@@ -10,6 +10,7 @@ import traceback
 from pathlib import Path
 from types import SimpleNamespace
 
+import httpx
 import uvicorn
 from cryptography.fernet import Fernet
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
@@ -81,6 +82,8 @@ class BrowserEngineeringModel(ScriptedToolChatModel):
                         return run_browser_mcp_script(messages)
                     if "Inspect and prepare a Mage run" in str(message.content):
                         return run_browser_mage_script(messages)
+                    if "List my connected GitLab projects" in str(message.content):
+                        return run_browser_account_script(messages)
                     fixture = re.search(r"M407 fixture ([a-f0-9]{32}) ([a-f0-9]{32}) ([a-f0-9]{32})", str(message.content))
                     if fixture:
                         return run_browser_patch_script(messages, *fixture.groups())
@@ -105,6 +108,31 @@ class BrowserEngineeringModel(ScriptedToolChatModel):
             table.append(f"| {item['rationale']} | {item['monthly_estimate']} | {', '.join(item['unknown_costs'])} |")
         sections.append("\n".join(table))
         return ChatResult(generations=[ChatGeneration(message=AIMessage(content="\n\n".join(sections)))])
+
+
+def run_browser_account_script(messages):
+    results = {item.tool_call_id: json.loads(item.content) for item in messages
+               if isinstance(item, ToolMessage) and item.tool_call_id.startswith("gitlab-account-")}
+    if "gitlab-account-read" in results:
+        projects = results["gitlab-account-read"].get("result", {}).get("projects", [])
+        reply = AIMessage(content="GitLab projects: " + ", ".join(item["name"] for item in projects))
+    else:
+        reply = AIMessage(content="", tool_calls=[{"id": "gitlab-account-read", "name": "invoke_connector_read", "args": {
+            "capability_id": "gitlab.account.projects.list", "schema_version": 1, "arguments": {}}}])
+    return ChatResult(generations=[ChatGeneration(message=reply)])
+
+
+def account_provider_fixture(request):
+    assert request.url.host == "gitlab.com"
+    if request.url.path == "/oauth/token":
+        assert request.method == "POST" and b"code_verifier=" in request.content
+        return httpx.Response(200, json={"access_token": "browser-controlled-account", "token_type": "bearer",
+                                          "scope": "read_api", "expires_in": 3600})
+    assert request.headers["Authorization"] == "Bearer browser-controlled-account"
+    if request.url.path == "/api/v4/user":
+        return httpx.Response(200, json={"id": 914, "username": "fixture-engineer"})
+    assert request.url.path == "/api/v4/projects" and request.url.params["membership"] == "true"
+    return httpx.Response(200, json=[{"id": 715, "path_with_namespace": "delivery/example-api"}])
 
 
 def run_browser_azure_deallocation_script(messages):
@@ -391,6 +419,10 @@ def main():
     os.environ["GITHUB_APP_CLIENT_ID"] = "fixture-app"
     os.environ["GITHUB_APP_CLIENT_SECRET"] = "fixture-secret"
     os.environ["MERCURIVOPS_PUBLIC_API"] = "http://127.0.0.1:8100"
+    if os.getenv("MERCURIVOPS_ACCOUNT_BROWSER_FIXTURE") == "1":
+        os.environ["GITLAB_OAUTH_CLIENT_ID"] = "browser-controlled-client"
+        os.environ["GITLAB_OAUTH_CLIENT_SECRET"] = "browser-controlled-client-credential"
+        os.environ["MERCURIVOPS_LOCAL_VAULT_DIR"] = str(database_path.parent / "account-vault")
     from test_m57_controlled_stop import controlled_fixture
     from test_m58_azure_mutations import execution_fixture
     from test_m59_gcp import authority_fixture, gcp_fixture
@@ -428,6 +460,8 @@ def main():
         gcp_adapter=gcp_adapter, gcp_authority=gcp_authority,
         kube_adapter=kube_adapter, kube_authority=kube_authority,
     )
+    if os.getenv("MERCURIVOPS_ACCOUNT_BROWSER_FIXTURE") == "1":
+        application.app.state.account_oauth_transport = httpx.MockTransport(account_provider_fixture)
     add_cloud_stop_fixture_routes(application, cloud_state)
     add_azure_fixture_routes(application, azure_state)
     add_gcp_fixture_routes(application, gcp_state)

@@ -11,6 +11,8 @@ import { failureMessage, load, loadOrPost, post, Project, put, Repository, Works
 import { SelfServiceConnections } from "./self-service-connections";
 import { MageExecutions } from "./mage-executions";
 import { providerLabel } from "./chat-tools";
+import { WorkspaceIcon } from "./workspace-icon";
+import { AccountAuthorization } from "./account-authorization";
 
 type ViewProps = { base: string; repositories: Repository[]; owner: boolean };
 
@@ -68,12 +70,38 @@ type CatalogConnector = { connector_id: string; name: string; version: string; d
 
 type DirectAccount = {
   connection_id: string; provider_id: string; display_name: string;
+  owner_id?: string; auth_strategy?: string;
   ownership_scope?: string; project_id?: string | null;
   status: string; health_status?: string; revision?: number; verified_at?: string | null;
   authorized_resources?: string[]; credential_ref?: string | null;
 };
 
 type DirectProvider = { connector_id: string; name: string; category: string; auth: string };
+const APP_DESCRIPTIONS: Record<string, string> = {
+  github: "Work with repositories, issues, and pull requests.", gitlab: "Investigate projects and delivery pipelines.",
+  jenkins: "Investigate builds and delivery pipelines.", azure_devops: "Work with builds and Azure Pipelines.",
+  aws: "Inspect and operate authorized AWS resources.", azure_cloud: "Work with authorized Azure resources.",
+  gcp: "Work with authorized Google Cloud resources.", kubernetes: "Inspect and operate cluster workloads.",
+  mage: "Inspect and run approved data and ML pipelines.", container_registry: "Work with images and container registries.",
+  ssh: "Verify and work with a trusted server.", local_agent: "Pair a device for approved local operations.",
+  mcp: "Connect a reviewed server and its tools.", google_drive: "Find documents and project files.",
+  microsoft_365: "Find files and collaborate in Microsoft 365.", slack: "Find information across your team.",
+  notion: "Find pages and team documentation.", grafana: "Explore monitoring data.",
+};
+const GUIDED_APPS = [
+  { id: "aws", name: "AWS", category: "Cloud" }, { id: "azure_cloud", name: "Microsoft Azure", category: "Cloud" },
+  { id: "gcp", name: "Google Cloud", category: "Cloud" }, { id: "kubernetes", name: "Kubernetes", category: "Infrastructure" },
+  { id: "mage", name: "Mage", category: "Data" },
+];
+const PLANNED_APPS = [
+  { id: "google_drive", name: "Google Drive" }, { id: "microsoft_365", name: "Microsoft 365" },
+  { id: "slack", name: "Slack" }, { id: "notion", name: "Notion" }, { id: "grafana", name: "Grafana" },
+];
+const SIGN_IN_PROVIDERS = new Set(["github", "gitlab"]);
+
+function AppMark({ name, category }: { name: string; category: string }) {
+  return <span className="app-mark" data-category={category} aria-hidden="true">{name.trim().split(/\s+/).map(word => word[0]).join("").slice(0, 2).toUpperCase()}</span>;
+}
 const DIRECT_PROVIDERS: DirectProvider[] = [
   { connector_id: "github", name: "GitHub", category: "Development", auth: "GitHub App or scoped personal access token" },
   { connector_id: "gitlab", name: "GitLab", category: "Development", auth: "Scoped API token" },
@@ -89,10 +117,13 @@ type Setup =
   | { kind: "account"; provider: DirectProvider }
   | { kind: "project"; connector: CatalogConnector };
 
-export function ConnectionsView({ base, repositories, projects, owner }: ViewProps & { projects: Project[] }) {
-  const [model, setModel] = useState("");
+export function ConnectionsView({ base, repositories, projects, owner, userId, guide, tab, changeTab }: ViewProps & {
+  projects: Project[]; userId?: string; guide: (id: string) => void;
+  tab: "discover" | "connected"; changeTab: (tab: "discover" | "connected") => void;
+}) {
   const [connections, setConnections] = useState<Connection[]>([]);
   const [accounts, setAccounts] = useState<DirectAccount[]>([]);
+  const [accountsReady, setAccountsReady] = useState(false);
   const [catalog, setCatalog] = useState<CatalogConnector[]>([]);
   const [providers, setProviders] = useState<ResearchProvider[]>([]);
   const [deviceError, setDeviceError] = useState("");
@@ -112,6 +143,9 @@ export function ConnectionsView({ base, repositories, projects, owner }: ViewPro
   const [managed, setManaged] = useState("");
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [selectedConnector, setSelectedConnector] = useState("");
+  const [authorization, setAuthorization] = useState<DirectProvider>();
+  const [authOptions, setAuthOptions] = useState<Record<string, boolean>>();
+  const [gitlabProjects, setGitlabProjects] = useState<{ id: number; name: string }[]>();
 
   const refreshAccounts = useCallback(async () => {
     const [instances, direct] = await Promise.all([
@@ -120,12 +154,20 @@ export function ConnectionsView({ base, repositories, projects, owner }: ViewPro
     ]);
     setConnections(instances);
     setAccounts(direct.connections ?? []);
+    setAccountsReady(true);
   }, [base]);
+  const authorized = useCallback(async () => {
+    setAuthorization(undefined);
+    changeTab("connected");
+    try { await refreshAccounts(); } catch (error) { setConnectionError(failureMessage(error)); }
+  }, [changeTab, refreshAccounts]);
 
   useEffect(() => {
     let current = true;
     load<CatalogConnector[]>(base + "/connectors/catalog").then(items => { if (current) setCatalog(items); })
       .catch(error => { if (current) setConnectionError(failureMessage(error)); });
+    load<Record<string, boolean>>(base + "/account-authorization").then(items => { if (current) setAuthOptions(items); })
+      .catch(() => { if (current) setAuthOptions({}); });
     load<{ providers: ResearchProvider[] }>(base + "/research/providers")
       .then(result => { if (current) setProviders(result.providers); })
       .catch(error => { if (current) setProviderError(failureMessage(error)); });
@@ -156,26 +198,29 @@ export function ConnectionsView({ base, repositories, projects, owner }: ViewPro
     return "Other";
   }
 
-  type Entry = { key: string; name: string; category: string; version: string; auth: string;
-    connectorId: string; setup: Setup };
+  type Entry = { key: string; name: string; category: string; description: string;
+    connectorId: string; setup?: Setup; action?: "guided" | "planned" };
   const entries: Entry[] = [
     ...DIRECT_PROVIDERS.map(provider => ({
       key: "account:" + provider.connector_id, name: provider.name, category: provider.category,
-      version: "1.0.0", auth: provider.auth, connectorId: provider.connector_id,
+      description: APP_DESCRIPTIONS[provider.connector_id], connectorId: provider.connector_id,
       setup: { kind: "account", provider } as Setup,
     })),
+    ...GUIDED_APPS.map(item => ({ key: item.id, name: item.name, category: item.category,
+      description: APP_DESCRIPTIONS[item.id], connectorId: item.id, action: "guided" as const })),
     ...projectDefinitions.map(connector => ({
       key: "project:" + connector.connector_id, name: connector.name,
-      category: categoryOf(connector.connector_id), version: connector.version,
-      auth: connector.authentication_methods?.join(", ") || "Provider configuration",
+      category: categoryOf(connector.connector_id),
+      description: connector.description || "Connect this service to a project.",
       connectorId: connector.connector_id, setup: { kind: "project", connector } as Setup,
     })),
+    ...PLANNED_APPS.map(item => ({ key: item.id, name: item.name, category: "Planned",
+      description: APP_DESCRIPTIONS[item.id], connectorId: item.id, action: "planned" as const })),
   ].filter((entry, index, all) => all.findIndex(item => item.connectorId === entry.connectorId) === index);
   const categories = ["All", ...Array.from(new Set(entries.map(item => item.category)))];
   const visibleEntries = entries.filter(item =>
     (category === "All" || item.category === category) &&
-    (item.name.toLowerCase().includes(search.toLowerCase()) ||
-      item.connectorId.toLowerCase().includes(search.toLowerCase())));
+    `${item.name} ${item.connectorId} ${item.description}`.toLowerCase().includes(search.trim().toLowerCase()));
 
   async function changeConnection(connection: Connection, action: "connect" | "revoke") {
     setChanging(true);
@@ -274,6 +319,7 @@ export function ConnectionsView({ base, repositories, projects, owner }: ViewPro
       await post<Connection>(base + "/connectors/instances/" + encodedConnector + "/" + encodedTarget + "/connect",
         reference ? { credential_ref: reference } : {});
       setSetup(undefined);
+      changeTab("connected");
       await refreshAccounts();
     } catch (error) { setFocusedError(failureMessage(error)); }
     finally { setFocusedBusy(false); }
@@ -304,6 +350,7 @@ export function ConnectionsView({ base, repositories, projects, owner }: ViewPro
         resources: resource ? [resource] : [],
       });
       setSetup(undefined);
+      changeTab("connected");
       await refreshAccounts();
     } catch (error) { setFocusedError(failureMessage(error)); }
     finally { setFocusedBusy(false); }
@@ -344,23 +391,41 @@ export function ConnectionsView({ base, repositories, projects, owner }: ViewPro
 
   const connectedTotal = accounts.filter(item => item.status === "CONNECTED" && item.verified_at).length
     + projectConnectors.filter(item => item.status === "active" && item.availability === "available" && item.last_verified_at).length;
-  const cardStyle = { border: "1px solid rgba(0,0,0,0.08)", borderRadius: 10, padding: "10px 12px" } as const;
-
+  function openAccount(provider: DirectProvider) {
+    setFocusedError("");
+    if (SIGN_IN_PROVIDERS.has(provider.connector_id)) {
+      setAuthorization(provider);
+      setSetup(undefined);
+    } else {
+      setAuthorization(undefined);
+      setSetup({ kind: "account", provider });
+    }
+    window.requestAnimationFrame(() => document.querySelector(".connections-view [role=dialog]")?.scrollIntoView({ block: "nearest" }));
+  }
   return <div className="workspace-sections connections-view">
-    <section className="card stack" aria-label="Connected accounts">
-      <div className="row" style={{ justifyContent: "space-between" }}>
+    <div className="apps-tabs" role="group" aria-label="Apps views">
+      <button className="ghost" aria-pressed={tab === "discover"} onClick={() => changeTab("discover")}>Discover</button>
+      <button className="ghost" aria-pressed={tab === "connected"} onClick={() => changeTab("connected")}>Connected</button>
+    </div>
+    {authorization && <AccountAuthorization key={authorization.connector_id} base={base} provider={authorization.connector_id}
+      name={authorization.name} configured={authOptions ? Boolean(authOptions[authorization.connector_id]) : undefined}
+      close={() => setAuthorization(undefined)} connected={authorized} />}
+    {tab === "connected" && <section className="stack" aria-label="Connected accounts" aria-busy={!accountsReady && !connectionError}>
+      <div className="section-row">
         <h2>Connected accounts</h2>
         <div className="row">
-          <small className="muted">{connectedTotal} verified</small>
+          {accountsReady && <small className="muted">{connectedTotal} verified</small>}
           <button className="ghost" type="button"
             onClick={() => void refreshAccounts().catch(error => setConnectionError(failureMessage(error)))}>Refresh</button>
         </div>
       </div>
       {connectionError && <p role="alert">{connectionError}</p>}
-      {accounts.length + projectConnectors.length === 0
-        ? <p className="muted">No accounts connected yet. Connect a service once, then use it in Chat.</p>
-        : <div style={{ display: "grid", gap: 8, gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))" }}>
-          {accounts.map(item => <div key={item.connection_id} style={cardStyle} className="account-card">
+      {!accountsReady ? !connectionError && <p role="status">Loading connected accounts…</p>
+        : accounts.length + projectConnectors.length === 0
+        ? <div className="row"><p className="muted">No accounts connected yet.</p>
+          <button className="ghost" type="button" onClick={() => changeTab("discover")}>Find an app</button></div>
+        : <div className="app-grid">
+          {accounts.map(item => <div key={item.connection_id} className="account-card">
             <div className="row" style={{ justifyContent: "space-between" }}>
               <strong>{providerLabel(item.provider_id)}</strong>
               <small className="muted">{item.ownership_scope === "PERSONAL" ? "Personal" : item.ownership_scope?.toLowerCase() ?? "Personal"}</small>
@@ -370,7 +435,7 @@ export function ConnectionsView({ base, repositories, projects, owner }: ViewPro
               : item.status === "CONNECTED" && item.verified_at ? "Connected"
               : ["CONNECTED", "VERIFICATION_PENDING"].includes(item.status) ? "Verification pending"
               : item.status.replaceAll("_", " ").toLowerCase()}</small>
-            {owner && <div className="row">
+            {(owner || (userId && item.owner_id === userId)) && <div className="row">
               <button className="ghost" disabled={changing} aria-expanded={managed === item.connection_id}
                 onClick={() => setManaged(managed === item.connection_id ? "" : item.connection_id)}>Manage</button>
               {item.status !== "REVOKED" && <button disabled={changing}
@@ -378,8 +443,12 @@ export function ConnectionsView({ base, repositories, projects, owner }: ViewPro
               {item.status === "REVOKED" && <button disabled={changing}
                 onClick={() => {
                   const provider = DIRECT_PROVIDERS.find(candidate => candidate.connector_id === item.provider_id);
-                  if (provider) setSetup({ kind: "account", provider });
+                  if (provider) openAccount(provider);
                 }}>Reconnect</button>}
+              {item.auth_strategy === "oauth2_pkce" && item.status === "CONNECTED" && <button type="button" onClick={() => {
+                const provider = DIRECT_PROVIDERS.find(candidate => candidate.connector_id === item.provider_id);
+                if (provider) openAccount(provider);
+              }}>Reauthorize</button>}
             </div>}
             {managed === item.connection_id && <div className="account-manage stack">
               <dl>
@@ -388,13 +457,19 @@ export function ConnectionsView({ base, repositories, projects, owner }: ViewPro
                 {item.revision !== undefined && <><dt>Revision</dt><dd>{item.revision}</dd></>}
                 <dt>Resources</dt><dd>{item.authorized_resources?.length ? item.authorized_resources.join(", ") : "None granted"}</dd>
               </dl>
-              {item.credential_ref && item.status !== "REVOKED" && <form className="row" onSubmit={event => void rotateAccount(event, item)}>
+              {item.auth_strategy === "oauth2_pkce" && item.provider_id === "gitlab" && item.status === "CONNECTED" && <>
+                <button onClick={() => void load<{ id: number; name: string }[]>(base + "/account-authorization/gitlab/projects")
+                  .then(setGitlabProjects).catch(error => setConnectionError(failureMessage(error)))}>List GitLab projects</button>
+                {gitlabProjects && (gitlabProjects.length ? <ul>{gitlabProjects.map(project => <li key={project.id}>{project.name}</li>)}</ul>
+                  : <p>No member projects returned.</p>)}
+              </>}
+              {item.credential_ref && item.auth_strategy !== "oauth2_pkce" && item.status !== "REVOKED" && <form className="row" onSubmit={event => void rotateAccount(event, item)}>
                 <label>Rotate credential <input name="new_secret" type="password" autoComplete="new-password" minLength={12} required /></label>
                 <button disabled={changing}>Rotate</button>
               </form>}
             </div>}
           </div>)}
-          {projectConnectors.map(item => <div key={item.id} style={cardStyle} className="account-card">
+          {projectConnectors.map(item => <div key={item.id} className="account-card">
             <div className="row" style={{ justifyContent: "space-between" }}>
               <strong>{providerLabel(item.connector_id)}</strong>
               <small className="muted">Project</small>
@@ -412,29 +487,34 @@ export function ConnectionsView({ base, repositories, projects, owner }: ViewPro
             </div>}
           </div>)}
         </div>}
-    </section>
+    </section>}
 
-    <section className="card stack" aria-label="Discover connectors">
-      <h2>Discover connectors</h2>
-      <label>Search connectors <input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search by name" /></label>
-      <div className="row" role="tablist" aria-label="Connector categories">
-        {categories.map(item => <button key={item} role="tab" aria-selected={category === item}
+    {tab === "discover" && <section className="stack apps-directory" aria-label="Discover apps">
+      {connectionError && <p role="alert">{connectionError}</p>}
+      <label className="app-search"><span className="sr-only">Search apps</span><input type="search" value={search}
+        onChange={event => setSearch(event.target.value)} placeholder="Search apps by name or capability" /></label>
+      <div className="row app-categories" role="group" aria-label="App categories">
+        {categories.map(item => <button key={item} aria-pressed={category === item}
           onClick={() => setCategory(item)}>{item}</button>)}
       </div>
-      <div style={{ display: "grid", gap: 8, gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))" }}>
-        {visibleEntries.map(item => <div key={item.key} style={cardStyle}>
-          <strong>{item.name}</strong>
-          <div className="muted">{item.category} · v{item.version}</div>
-          <small>{item.auth}</small>
-          <div className="row">
-            {owner
-              ? <button onClick={() => { setSetup(item.setup); setFocusedError(""); }}>Configure</button>
-              : <small>Owner access required</small>}
+      <div className="app-grid">
+        {visibleEntries.map(item => <article key={item.key} className="app-tile" aria-label={item.name}>
+          <div className="app-tile-head"><AppMark name={item.name} category={item.category} /><h2>{item.name}</h2></div>
+          <p>{item.description}</p>
+          <div className="app-tile-actions">
+            {item.action === "planned" ? <small>Planned</small>
+              : owner || SIGN_IN_PROVIDERS.has(item.connectorId) ? <button type="button" className="ghost" aria-label={`${item.action === "guided" ? "Set up" : "Connect"} ${item.name}`}
+                onClick={() => {
+                  if (item.action === "guided") guide(item.connectorId);
+                  else if (item.setup?.kind === "account") openAccount(item.setup.provider);
+                  else { setAuthorization(undefined); setSetup(item.setup); setFocusedError(""); }
+                }}>{item.action === "guided" ? "Set up" : "Connect"}<WorkspaceIcon name="next" /></button>
+                : <small>Workspace owner required</small>}
           </div>
-        </div>)}
-        {visibleEntries.length === 0 && <p className="muted">No connectors match this search.</p>}
+        </article>)}
+        {visibleEntries.length === 0 && <p role="status">No apps match this search.</p>}
       </div>
-    </section>
+    </section>}
 
     {setup && <section className="card stack" role="dialog" aria-modal="false"
       aria-label={setup.kind === "account" ? "Configure " + setup.provider.name : "Configure " + setup.connector.name}>
@@ -461,7 +541,7 @@ export function ConnectionsView({ base, repositories, projects, owner }: ViewPro
           </label>
           <label>Authorized resource (optional, e.g. org/repo) <input name="resource" maxLength={200} /></label>
           <label>Scoped credential (optional) <input name="secret" type="password" autoComplete="new-password" /></label>
-          <p className="muted">{setup.provider.auth}. Live OAuth registration is not configured for this build; use a scoped credential.</p>
+          <p className="muted">{setup.provider.auth}.</p>
           <div className="row">
             <button className="primary" disabled={focusedBusy}>Connect account</button>
             <button type="button" disabled={focusedBusy} onClick={() => setSetup(undefined)}>Cancel</button>
@@ -593,8 +673,6 @@ export function ConnectionsView({ base, repositories, projects, owner }: ViewPro
             : <p>No files recorded.</p>}
         </div>}
       </section>
-      {model && <p className="muted">Selected model connection: {model}</p>}
-      <ModelSettings base={base} owner={owner} blocked={false} load={load} save={put} onActive={setModel} />
       <SelfServiceConnections base={base} projects={projects} />
       <section className="card stack">
         <h2>Research provider catalogue</h2>
@@ -617,6 +695,7 @@ export function SettingsView({ base, workspace, theme, setTheme, createWorkspace
   const [panel, setPanel] = useState<"infrastructure" | "readiness" | "ecosystem" | null>(null);
   const [error, setError] = useState("");
   const [creating, setCreating] = useState(false);
+  const [model, setModel] = useState("");
   const owner = workspace.role === "owner";
   return <div className="workspace-sections">
     <section className="card stack">
@@ -651,18 +730,21 @@ export function SettingsView({ base, workspace, theme, setTheme, createWorkspace
       </div>
       {error && <p role="alert">{error}</p>}
     </section>
-    <section className="card stack">
-      <h2>Administration</h2>
-      <p className="section-desc">Open an administration surface. Each view keeps its own evidence.</p>
+    <details className="card stack">
+      <summary aria-label="Model settings">Model settings{model ? ` · ${model}` : ""}</summary>
+      <ModelSettings base={base} owner={owner} blocked={false} load={load} save={put} onActive={setModel} />
+    </details>
+    <details className="card stack" open={panel !== null || undefined}>
+      <summary>Administration</summary>
       <div className="row">
         <button aria-pressed={panel === "infrastructure"} onClick={() => setPanel("infrastructure")}>Infrastructure plans</button>
         <button aria-pressed={panel === "readiness"} onClick={() => setPanel("readiness")}>Governance and audit</button>
         <button aria-pressed={panel === "ecosystem"} onClick={() => setPanel("ecosystem")}>API access and integrations</button>
       </div>
-    </section>
     {panel === "infrastructure" && <CloudPanel base={base} owner={owner} repositoryId="" load={load} post={post} />}
     {panel === "readiness" && <ReadinessPanel base={base} owner={owner} load={load} save={put} />}
     {panel === "ecosystem" && <EcosystemPanel base={base} owner={owner} workspaceId={workspace.id} load={load} post={post} />}
+    </details>
   </div>;
 }
 

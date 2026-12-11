@@ -7,7 +7,7 @@
     "start": "next start --hostname 127.0.0.1",
     "check": "tsc --noEmit",
     "test:e2e": "node run-browser-tests.mjs workspace.spec.ts",
-    "test:integration": "node run-browser-tests.mjs --backend backend-workspace.spec.ts --shard=1/2 && node run-browser-tests.mjs --backend backend-workspace.spec.ts --shard=2/2 && node run-browser-tests.mjs --backend mage-workspace.spec.ts"
+    "test:integration": "node run-browser-tests.mjs --backend backend-workspace.spec.ts --shard=1/2 && node run-browser-tests.mjs --backend backend-workspace.spec.ts --shard=2/2 && node run-browser-tests.mjs --backend mage-workspace.spec.ts && node run-browser-tests.mjs --backend account-workspace.spec.ts"
   },
   "dependencies": {
     "next": "^16.0.0",

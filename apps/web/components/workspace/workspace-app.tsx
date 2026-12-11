@@ -40,14 +40,14 @@ function useView() {
     return () => window.removeEventListener("popstate", sync);
   }, []);
 
-  function navigate(next: View) {
+  const navigate = useCallback((next: View) => {
     if (next === view) return;
     const url = new URL(window.location.href);
     if (next === "chat") url.searchParams.delete("view");
     else url.searchParams.set("view", next);
     window.history.pushState(null, "", url);
     setView(next);
-  }
+  }, [view]);
   return { view, navigate };
 }
 
@@ -61,10 +61,13 @@ function WorkspaceExperience({ user, workspaces, workspace, choose, signOut, cre
   const base = "/workspaces/" + workspace.id;
   const owner = workspace.role === "owner";
   const { view, navigate } = useView();
+  const changeAppTab = useCallback((tab: "discover" | "connected") =>
+    navigate(tab === "discover" ? "integrations" : "connectors"), [navigate]);
   const [repositories, setRepositories] = useState<Repository[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
   const [planRepo, setPlanRepo] = useState("");
   const [inspectedProject, setInspectedProject] = useState("");
+  const [providerGuide, setProviderGuide] = useState("");
   const [error, setError] = useState("");
   const recordProject = (project: Project) => setProjects(items => items.some(item => item.id === project.id)
     ? items : [project, ...items]);
@@ -91,16 +94,16 @@ function WorkspaceExperience({ user, workspaces, workspace, choose, signOut, cre
   }, [refresh]);
 
   return <WorkspaceShell user={user} workspaces={workspaces} selected={workspace.id} view={view}
-    busy={chat.busy} recent={chat.recent} active={chat.active} navigate={navigate}
+    busy={chat.busy} recent={chat.recent} active={chat.active} activeTitle={chat.title} navigate={navigate}
     changeWorkspace={choose} signOut={signOut}
     newConversation={() => { chat.reset(); navigate("chat"); }}
     openConversation={item => { chat.open(item); navigate("chat"); }}>
     {error && <p className="banner error" role="alert">{error}</p>}
     {view === "history" && <ConversationHistory base={base} busy={chat.busy}
       open={item => { chat.open(item); navigate("chat"); }} />}
-    {view === "chat" && <ChatView key={chat.active ?? chat.context.project_id ?? chat.context.repository_id ?? "general"}
-      base={base} chat={chat} repositories={repositories} projects={projects} openModels={() => navigate("integrations")}
-      openConnections={() => navigate("integrations")}
+    {view === "chat" && <ChatView key={chat.navigationVersion}
+      base={base} chat={chat} repositories={repositories} projects={projects} openModels={() => navigate("settings")}
+      openConnections={() => navigate("connectors")}
       operationPanel={chat.context.project_id
         ? <>
           {chat.active && <PatchOperations key={chat.active + String(chat.messages.length)} base={base} conversation={chat.active} />}
@@ -120,6 +123,11 @@ function WorkspaceExperience({ user, workspaces, workspace, choose, signOut, cre
         </> : undefined}
       openExecutions={() => { setPlanRepo(chat.context.repository_id ?? ""); navigate("plans"); }} />}
     {view === "repositories" && <>
+      <ProjectsView base={base} user={user} owner={owner} repositories={repositories}
+        projects={projects} activeProject={chat.context.project_id ?? ""} refresh={refresh}
+        openApps={() => navigate("integrations")}
+        openChat={id => { chat.reset({ ...generalContext, project_id: id }); navigate("chat"); }}
+        openPlans={id => { setPlanRepo(id); navigate("plans"); }} />
       {projects.length > 0 && <details className="workspace-sections">
         <summary>Advanced engineering</summary>
         {projectPicker("Project for engineering")}
@@ -129,10 +137,6 @@ function WorkspaceExperience({ user, workspaces, workspace, choose, signOut, cre
         {owner && projectId && <GitOpsPanel key={projectId + "-gitops"} base={base} projectId={projectId} />}
         {owner && projectId && <LocalDeploymentPanel key={projectId + "-local"} base={base} projectId={projectId} />}
       </details>}
-      <ProjectsView base={base} user={user} owner={owner} repositories={repositories}
-      projects={projects} activeProject={chat.context.project_id ?? ""} refresh={refresh}
-      openChat={id => { chat.reset({ ...generalContext, project_id: id }); navigate("chat"); }}
-      openPlans={id => { setPlanRepo(id); navigate("plans"); }} />
     </>}
     {view === "plans" && <>
       {chat.active && chat.context.project_id && <details className="workspace-sections">
@@ -150,27 +154,34 @@ function WorkspaceExperience({ user, workspaces, workspace, choose, signOut, cre
         projects={projects} projectId={projectId} setProjectId={setInspectedProject}
         repoId={planRepo} choose={setPlanRepo} objective={chat.messages.filter(item => item.role === "user").at(-1)?.content} />
     </>}
-    {view === "integrations" && <>
-      <ConnectionsView base={base} repositories={repositories} projects={projects} owner={owner} />
-      {owner && <details className="workspace-sections advanced-provider-setup">
+    {(view === "integrations" || view === "connectors") && <>
+      <ConnectionsView base={base} repositories={repositories} projects={projects} owner={owner} userId={user.id}
+        tab={view === "integrations" ? "discover" : "connected"}
+        changeTab={changeAppTab} guide={id => {
+        setProviderGuide(id);
+        window.requestAnimationFrame(() => document.getElementById("provider-setup")?.scrollIntoView({ block: "start" }));
+      }} />
+      {owner && <details className="workspace-sections advanced-provider-setup" id="provider-setup"
+        open={Boolean(providerGuide) || undefined} onToggle={event => { if (!event.currentTarget.open) setProviderGuide(""); }}>
         <summary>Advanced provider setup</summary>
-        {projects.length > 0 && <section className="workspace-sections" aria-label="AWS connections">
+        {projects.length === 0 && <p>Create a project before setting up an infrastructure connection.</p>}
+        {projects.length > 0 && (!providerGuide || providerGuide === "aws") && <section className="workspace-sections" aria-label="AWS connections">
           {projectPicker("Project for AWS connections")}
           {projectId && <AwsPanel key={projectId} base={base} projectId={projectId} />}
         </section>}
-        {projects.length > 0 && <section className="workspace-sections" aria-label="Azure Cloud">
+        {projects.length > 0 && (!providerGuide || providerGuide === "azure_cloud") && <section className="workspace-sections" aria-label="Azure Cloud">
           {projectPicker("Project for Azure connections")}
           {projectId && <AzureCloudPanel key={projectId} base={base} projectId={projectId} />}
         </section>}
-        {projects.length > 0 && <section className="workspace-sections" aria-label="Google Cloud">
+        {projects.length > 0 && (!providerGuide || providerGuide === "gcp") && <section className="workspace-sections" aria-label="Google Cloud">
           {projectPicker("Project for GCP connections")}
           {projectId && <GcpCloudPanel key={projectId} base={base} projectId={projectId} />}
         </section>}
-        {projects.length > 0 && <section className="workspace-sections" aria-label="Kubernetes">
+        {projects.length > 0 && (!providerGuide || providerGuide === "kubernetes") && <section className="workspace-sections" aria-label="Kubernetes">
           {projectPicker("Project for Kubernetes connections")}
           {projectId && <KubePanel key={projectId} base={base} projectId={projectId} />}
         </section>}
-        {projects.length > 0 && <section className="workspace-sections" aria-label="Mage">
+        {projects.length > 0 && (!providerGuide || providerGuide === "mage") && <section className="workspace-sections" aria-label="Mage">
           {projectPicker("Project for Mage connections")}
           {projectId && <MagePanel key={projectId} base={base} projectId={projectId} />}
         </section>}

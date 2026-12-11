@@ -37,3 +37,18 @@ Architecture and security review remain pending for provider OAuth and identity 
 | Static and prototype checks | Ruff, dependency consistency, `python -m py_compile server.py`, and `node --check web/app.js` passed. |
 
 Local execution logs and native screenshots are stored in `artifacts/product-recovery/m63-audit/`. The current evidence covers the corrections and the controlled native lifecycle. Full web/native visual parity and the broader M63.1 authorization and product gates remain open. Hosted providers, live external mutations, production database rollout, a signed desktop release, commercial acceptance and M64 entry remain pending.
+
+## Shared product rebuild
+
+The shared shell follows the supplied MercurivOps mockup, with a compact sidebar, searchable history, account menu and centered composer. **Apps** opens the searchable directory and **Connectors** opens connected accounts. Project context, model options and verified operations have dedicated controls. Web and Windows render the same workspace components and styles.
+
+GitHub and GitLab.com authorization routes use server-side PKCE and require an approved platform registration. The exact scopes, setup and migration are in [Connected account authorization](../architecture/ACCOUNT_AUTHORIZATION.md). Local screenshots and execution logs are stored in `artifacts/product-recovery/svg-ui/`.
+
+| Rebuild check | Result and scope |
+| --- | --- |
+| Web and phone layouts | Next.js type check and production build passed. Seven mocked browser journeys covered navigation, saved conversations, themes, and composer behavior. |
+| Controlled web integration | Passed 30 workspace journeys across the main run and the six-case cloud rerun, plus the Mage and account authorization journeys. The latter verified the actual FastAPI callback, connected status, GitLab membership-project reads from Chat, and local disconnect. |
+| Focused API regression | 14 tests passed, including the verified token exchange, callback replay prevention, tenant isolation, refresh, GitLab tool exclusion, and the versioned SQLite migration. |
+| Native and comparison | Built the Windows Tauri app and exercised native authentication, the shared sidebar, keyboard use, approvals, worker execution, restart, and revocation. Captured matched shared surfaces in `native-final/` and `web-parity/`. The native opener allowlist passed its Rust test. |
+
+Live provider consent and operation tests, PostgreSQL migration execution, broader provider OAuth coverage, and M63/M63.1 acceptance are pending. M64 has not started.

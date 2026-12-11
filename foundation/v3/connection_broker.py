@@ -19,7 +19,7 @@ from typing import Any, Literal
 from cryptography.fernet import Fernet, InvalidToken
 from pydantic import BaseModel, Field
 
-from foundation.local_vault import windows_local_key
+from foundation.local_vault import broker_key
 from foundation.v3.aws_engineering import AwsRoleBinding
 from foundation.v3.azure_cloud import AzureIdentity
 from foundation.v3.google_cloud import GcpIdentity
@@ -158,7 +158,7 @@ class UniversalCredentialBroker:
     """Tenant- and connection-bound encrypted credential broker reusing local_vault."""
 
     def __init__(self, vault_dir: str | None = None):
-        raw_key = windows_local_key(Path(vault_dir) / "broker.key") if vault_dir else base64.urlsafe_b64encode(hashlib.sha256(b"mercurivops-broker-default").digest())
+        raw_key = broker_key(Path(vault_dir) / "broker.key") if vault_dir else base64.urlsafe_b64encode(hashlib.sha256(b"mercurivops-broker-default").digest())
         self._fernet = Fernet(raw_key)
         self._records_path: Path | None = Path(vault_dir) / "broker_records.json" if vault_dir else None
         self._lock = threading.RLock()

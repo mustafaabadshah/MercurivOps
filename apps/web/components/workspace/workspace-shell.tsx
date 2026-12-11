@@ -3,12 +3,14 @@
 import { ReactNode, useState } from "react";
 import { Conversation, User, Workspace } from "../../lib/workspace-api";
 import { Brand } from "./sign-in";
+import { WorkspaceIcon } from "./workspace-icon";
 
 export const views = [
-  { id: "chat", title: "Chat" }, { id: "repositories", title: "Projects" },
-  { id: "plans", title: "Executions" }, { id: "integrations", title: "Connections" },
-  { id: "knowledge", title: "Knowledge" }, { id: "operations", title: "Automations" },
-  { id: "settings", title: "Settings" }, { id: "history", title: "Chat history" },
+  { id: "chat", title: "Chat", icon: "chat" }, { id: "repositories", title: "Projects", icon: "projects" },
+  { id: "integrations", title: "Apps", icon: "apps" }, { id: "history", title: "Search chats", icon: "history" },
+  { id: "plans", title: "Executions", icon: "activity" }, { id: "knowledge", title: "Knowledge", icon: "knowledge" },
+  { id: "operations", title: "Automations", icon: "activity" }, { id: "settings", title: "Settings", icon: "settings" },
+  { id: "connectors", title: "Connectors", icon: "connectors" },
 ] as const;
 export type View = typeof views[number]["id"];
 
@@ -19,6 +21,7 @@ type Props = {
   view: View;
   recent: Conversation[];
   active: string | null;
+  activeTitle: string;
   busy: boolean;
   navigate: (view: View) => void;
   changeWorkspace: (id: string) => void;
@@ -36,60 +39,86 @@ export function WorkspaceShell(props: Props) {
     action();
     setNavigation(false);
   }
-  return <div className="workspace-frame" data-collapsed={collapsed}>
+  const initials = props.user.name.trim().slice(0, 1).toUpperCase();
+  function navItem(item: typeof views[number]) {
+    return <button type="button" className="rail-link" key={item.id} aria-label={item.title} title={item.title}
+      aria-current={props.view === item.id ? "page" : undefined} onClick={event => {
+        event.currentTarget.closest("details")?.removeAttribute("open");
+        select(() => props.navigate(item.id));
+      }}>
+      <WorkspaceIcon name={item.icon} /><span>{item.title}</span>
+    </button>;
+  }
+  return <div className="workspace-frame" data-collapsed={collapsed} data-view={props.view}>
     <a className="skip-link" href="#workspace-content">Skip to workspace content</a>
     <button className="mobile-navigation ghost" aria-controls="workspace-navigation" aria-expanded={navigation}
-      onClick={() => setNavigation(!navigation)}>{navigation ? "Hide navigation" : "Show navigation"}</button>
+      aria-label={navigation ? "Hide navigation" : "Show navigation"} onClick={() => setNavigation(!navigation)}>
+      <WorkspaceIcon name="rail" />
+    </button>
     <aside className="workspace-rail" id="workspace-navigation" data-expanded={navigation}
       onKeyDown={event => { if (event.key === "Escape") setNavigation(false); }}>
       <div className="rail-header"><Brand />
-        <button type="button" className="rail-collapse ghost" aria-expanded={!collapsed}
+        <button type="button" className="rail-collapse ghost" aria-expanded={!collapsed} title={collapsed ? "Expand navigation" : "Collapse navigation"}
+          aria-label={collapsed ? "Expand navigation" : "Collapse navigation"}
           aria-controls="rail-content" onClick={() => setCollapsed(!collapsed)}>
-          {collapsed ? "Expand navigation" : "Collapse navigation"}
+          <WorkspaceIcon name="rail" />
         </button>
       </div>
       <div className="rail-content" id="rail-content">
-        {props.workspaces.length > 0 && <label className="rail-select">Workspace
-          <select value={props.selected} disabled={props.busy}
-            onChange={event => select(() => props.changeWorkspace(event.target.value))}>
-            {props.workspaces.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-          </select>
-        </label>}
-        {props.selected && <button className="rail-new" disabled={props.busy}
-          onClick={() => select(props.newConversation)}>New chat</button>}
+        {props.selected && <button className="rail-new rail-link" aria-label="New chat" title="New chat" disabled={props.busy}
+          onClick={() => select(props.newConversation)}><WorkspaceIcon name="plus" /><span>New chat</span></button>}
         <nav aria-label="Workspace" className="rail-nav">
-          <div className="rail-group">
-            <span className="rail-group-label">Work</span>
-            {views.slice(0, 3).map(item => <button aria-current={props.view === item.id ? "page" : undefined}
-              onClick={() => select(() => props.navigate(item.id))} key={item.id}>{item.title}</button>)}
-          </div>
-          <div className="rail-group">
-            <span className="rail-group-label">Configure</span>
-            {views.slice(3, -1).map(item => <button aria-current={props.view === item.id ? "page" : undefined}
-              onClick={() => select(() => props.navigate(item.id))} key={item.id}>{item.title}</button>)}
-          </div>
+          {props.view !== "chat" && navItem(views[0])}
+          {[views[3], views[1], views[2], views[8], views[5]].map(navItem)}
         </nav>
-        <button type="button" className="ghost rail-history-link"
-          aria-current={props.view === "history" ? "page" : undefined}
-          onClick={() => select(() => props.navigate("history"))}>Chat history</button>
         {props.recent.length > 0 && <section aria-labelledby="recent-chats-title" className="rail-history">
-          <h2 id="recent-chats-title">Recent chats</h2>
-          {props.recent.map(item => <button key={item.id} disabled={props.busy}
+          <h2 id="recent-chats-title">Recent</h2>
+          {props.recent.slice(0, 10).map(item => <button key={item.id} disabled={props.busy}
             aria-current={props.view === "chat" && props.active === item.id ? "page" : undefined}
             onClick={() => select(() => props.openConversation(item))}>{item.title}</button>)}
         </section>}
-        <div className="rail-account">
-          <strong>{props.user.name}</strong>
-          <button className="ghost" disabled={props.busy} onClick={props.signOut}>Sign out</button>
+        <div className="rail-footer">
+          <details className="rail-account">
+            <summary aria-label="Account" title={props.user.name}><span className="account-avatar" aria-hidden="true">{initials}</span><strong>My account</strong></summary>
+            <div className="rail-account-menu">
+              <small>{props.user.name}</small>
+              {navItem(views[7])}
+              <button className="ghost" disabled={props.busy} onClick={props.signOut}>Sign out</button>
+            </div>
+          </details>
         </div>
       </div>
     </aside>
     <main className="workspace-main" id="workspace-content" tabIndex={-1}>
-      <header className="workspace-heading">
-        <h1>{views.find(item => item.id === props.view)?.title}</h1>
-        {workspaceName && <p className="workspace-eyebrow">{workspaceName}</p>}
+      <header className="workspace-topbar">
+        <div className="workspace-location">
+          <details className="workspace-switcher">
+            <summary>MercurivOps</summary>
+            <div className="workspace-switcher-menu stack">
+              <small>Workspace</small>
+              {props.workspaces.map(item => <button className="ghost" type="button" key={item.id} value={item.id}
+                aria-current={item.id === props.selected || undefined} disabled={props.busy}
+                onClick={event => { event.currentTarget.closest("details")?.removeAttribute("open"); props.changeWorkspace(item.id); }}>
+                {item.name}
+              </button>)}
+              {workspaceName && <button type="button" className="ghost" onClick={event => {
+                event.currentTarget.closest("details")?.removeAttribute("open"); props.navigate("settings");
+              }}>Workspace settings</button>}
+            </div>
+          </details>
+          {props.view === "chat" && props.activeTitle && <><WorkspaceIcon name="next" /><strong>{props.activeTitle}</strong></>}
+        </div>
+        <details className="workspace-actions">
+          <summary aria-label="Workspace tools" title="Workspace tools"><WorkspaceIcon name="more" /></summary>
+          <nav aria-label="Workspace tools" className="workspace-switcher-menu">
+            {[views[4], views[6]].map(navItem)}
+          </nav>
+        </details>
       </header>
-      {props.children}
+      <div className="workspace-page">
+        <h1 className={props.view === "chat" ? "sr-only" : "workspace-page-title"}>{views.find(item => item.id === props.view)?.title}</h1>
+        {props.children}
+      </div>
     </main>
   </div>;
 }

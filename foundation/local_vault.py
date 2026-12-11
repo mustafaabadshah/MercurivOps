@@ -1,4 +1,5 @@
 import os
+import stat
 import tempfile
 from pathlib import Path
 
@@ -54,3 +55,35 @@ def windows_local_key(path=None):
         if path is not None:
             raise
         return _read_or_create_windows_key(FALLBACK_KEY_PATH)
+
+
+def broker_key(path: Path) -> bytes:
+    if os.name == "nt":
+        return windows_local_key(path)
+
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+
+    def read():
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as source:
+            info = os.fstat(source.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_mode & 0o077 or info.st_uid != os.geteuid():
+                raise PermissionError("The broker key must be a private file owned by the broker process.")
+            return source.read(4096)
+
+    try:
+        return read()
+    except FileNotFoundError:
+        with tempfile.NamedTemporaryFile(dir=path.parent, prefix=path.name + ".", delete=False) as temporary:
+            candidate = Path(temporary.name)
+            try:
+                temporary.write(Fernet.generate_key())
+                temporary.flush()
+                os.fsync(temporary.fileno())
+                try:
+                    os.link(candidate, path)
+                except FileExistsError:
+                    pass
+            finally:
+                candidate.unlink(missing_ok=True)
+        return read()

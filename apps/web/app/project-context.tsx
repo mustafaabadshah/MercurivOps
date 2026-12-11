@@ -54,19 +54,31 @@ export default function ProjectContext({ base, projects, active, load, openChat,
     } finally { setSwitching(false); }
   }
 
-  return <section className="card stack" aria-labelledby="saved-projects-heading">
+  function selectProject(id: string) {
+    setSelected(id);
+    setEvidence(null);
+    setSources(undefined);
+    setError("");
+  }
+
+  return <section className="project-library stack" aria-labelledby="saved-projects-heading">
     <h2 id="saved-projects-heading">Saved projects</h2>
     {projects.length === 0 ? <p className="muted">Projects onboarded through chat appear here.</p> : <>
-      <label htmlFor="saved-project">Project</label>
-      <select id="saved-project" value={projectId} disabled={switching} onChange={event => {
-        setSelected(event.target.value);
-        setEvidence(null);
-        setSources(undefined);
-        setError("");
-      }}>
-        <option value="">Select a project</option>
-        {projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}
-      </select>
+      <div className="project-grid" aria-label="Saved project cards">
+        {projects.map(project => <article className="project-tile" key={project.id}>
+          <h3>{project.name}</h3>
+          <div className="row"><button type="button" onClick={() => openChat(project.id)}>Open chat</button>
+            <button type="button" className="ghost" aria-pressed={projectId === project.id}
+              onClick={() => { if (projectId !== project.id) selectProject(project.id); }}>Details</button></div>
+        </article>)}
+      </div>
+      <div className="standalone-field stack">
+        <label htmlFor="saved-project">Project</label>
+        <select id="saved-project" value={projectId} disabled={switching} onChange={event => selectProject(event.target.value)}>
+          <option value="">Select a project</option>
+          {projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}
+        </select>
+      </div>
       {projectId && <button type="button" onClick={() => openChat(projectId)}>Open project chat</button>}
       {projectId && !error && !evidence && <p role="status">Loading project evidence…</p>}
       {error && <p role="alert">{error}</p>}

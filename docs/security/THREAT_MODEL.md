@@ -18,3 +18,5 @@ Assets include tenant records, source and build artifacts, model credentials, Gi
 | Ambiguous write replay or false completion | High / medium | Execution team reconciles possible writes before retry and verifies externally | Provider outages. Inject disconnect after acceptance and compare external state |
 
 Likelihood ratings are initial design judgments. All tests in this table are pending. See the [permissions matrix](PERMISSION_MATRIX.md) and [execution states](../architecture/EXECUTION_ARCHITECTURE.md).
+
+Connected-account authorization adds provider callback replay, cross-session account substitution, token rotation races, and callback logs to the trust boundary. The server consumes authorization state once and requires the initiating session again before linking an account. Provider URLs are fixed, credentials stay server-side, and the Windows bridge opens only approved PKCE endpoints. Controlled tests exercise these boundaries. Live consent, production proxy logging and security review remain open. [Connected account authorization](../architecture/ACCOUNT_AUTHORIZATION.md)

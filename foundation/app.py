@@ -40,6 +40,13 @@ from foundation import (
     tools,
     use_cases,
 )
+from foundation.account_routes import (
+    account_access_token,
+    account_key,
+    authorize_gitlab_projects,
+    install_account_oauth,
+    read_gitlab_projects,
+)
 from foundation.agent_runtime import DEEPAGENTS_AVAILABLE, MercurivOpsAgentRuntime
 from foundation.agent_runtime.checkpointer import TenantCheckpointError
 from foundation.agent_runtime.tool_adapter import ConnectorOffer, ToolRuntimeContext
@@ -229,6 +236,7 @@ from foundation.v3 import (
     fetch_official_pricing_status,
     generate_architecture_candidates,
     github_connector,
+    gitlab_account_connector,
     invalidate_architecture_generation,
     invalidate_artifact_bundle,
     invalidate_comparison_snapshot,
@@ -984,9 +992,13 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             raise HTTPException(404, "Repository not found.")
         return repo
 
-    def github_user_token(session):
+    def github_user_token(session, db=None, workspace_id=None):
+        if db is not None and workspace_id:
+            row = db.get(SelfServiceConnectionRecord, account_key(workspace_id, session.user_id, "github"))
+            if row is not None:
+                return account_access_token(app, factory, credential_broker, row)
         if not session.github_token:
-            raise HTTPException(409, "Sign in with the configured GitHub App.")
+            raise HTTPException(409, "Connect GitHub in Apps to continue.")
         return unseal(session.github_token)
 
     def current_grant(token, repo):
@@ -1335,10 +1347,19 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         except (httpx.HTTPError, KeyError, ValueError):
             raise HTTPException(502, "GitHub repositories could not be listed.") from None
 
+    @router.get("/workspaces/{workspace_id}/github/repositories")
+    def workspace_github_repositories(workspace_id: str, session=Depends(auth), db=Depends(get_db)):
+        membership(db, session, workspace_id)
+        token = github_user_token(session, db, workspace_id)
+        try:
+            return list(github.available_repositories(token))
+        except (httpx.HTTPError, KeyError, ValueError):
+            raise HTTPException(502, "GitHub repositories could not be listed.") from None
+
     @router.post("/workspaces/{workspace_id}/repositories", status_code=201)
     def connect_repo(workspace_id: str, body: RepositoryInput, session=Depends(auth), db=Depends(get_db)):
         membership(db, session, workspace_id, owner=True)
-        token = github_user_token(session)
+        token = github_user_token(session, db, workspace_id)
         try:
             match = next((item for item in github.available_repositories(token)
                           if item["installation_id"] == body.installation_id and item["github_id"] == body.github_id), None)
@@ -1375,7 +1396,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
     @router.post("/workspaces/{workspace_id}/repositories/{repository_id}/index")
     def index(workspace_id: str, repository_id: str, session=Depends(auth), db=Depends(get_db)):
         repo = repository(db, session, workspace_id, repository_id)
-        current_grant(github_user_token(session), repo)
+        current_grant(github_user_token(session, db, workspace_id), repo)
         cached = {doc.path: (doc.blob_sha, doc.text) for doc in db.scalars(
             select(Document).where(Document.repository_id == repo.id))}
         epoch, installation, github_id = repo.head_epoch, repo.installation_id, repo.github_id
@@ -1521,7 +1542,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             raise HTTPException(422, "Select either a repository or a project.")
         if repository_id:
             repo = repository(db, session, workspace_id, repository_id)
-            current_grant(github_user_token(session), repo)
+            current_grant(github_user_token(session, db, workspace_id), repo)
         if project_id:
             project_in_workspace(db, workspace_id, project_id)
 
@@ -1783,7 +1804,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             raise HTTPException(422, "Select either a repository or a project.")
         if body.repository_id:
             repo = repository(db, session, workspace_id, body.repository_id)
-            current_grant(github_user_token(session), repo)
+            current_grant(github_user_token(session, db, workspace_id), repo)
             if not repo.commit or repo.needs_index:
                 raise HTTPException(409, "Index or refresh the selected repository first.")
             docs_list = list(db.scalars(select(Document).where(Document.repository_id == repo.id)))
@@ -1980,6 +2001,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 or body.repository_id is not None
                 or active_project_id is not None
                 or onboarded_url_info is not None
+                or gitlab_account_connector.CAPABILITY_ID in connector_reads
                 or effective_mode in {"plan", "execute", "autopilot"}
             )
         )
@@ -2190,7 +2212,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         docs_list = []
         if body.repository_id:
             repo = repository(db, session, workspace_id, body.repository_id)
-            current_grant(github_user_token(session), repo)
+            current_grant(github_user_token(session, db, workspace_id), repo)
             if not repo.commit or repo.needs_index:
                 raise HTTPException(409, "Index or refresh the selected repository first.")
             docs_list = list(db.scalars(select(Document).where(Document.repository_id == repo.id)))
@@ -2270,7 +2292,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         docs_list = []
         if body.repository_id:
             repo = repository(db, session, workspace_id, body.repository_id)
-            current_grant(github_user_token(session), repo)
+            current_grant(github_user_token(session, db, workspace_id), repo)
             if not repo.commit or repo.needs_index:
                 raise HTTPException(409, "Index or refresh the selected repository first.")
             docs_list = list(db.scalars(select(Document).where(Document.repository_id == repo.id)))
@@ -2341,6 +2363,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         }
 
     connector_registry = github_connector.built_in_connectors()
+    gitlab_account_connector.register(connector_registry)
     knowledge_connector.register_knowledge(connector_registry)
     local_agent_connector.register_local_agent(connector_registry)
     register_project_manifest(connector_registry)
@@ -2424,7 +2447,9 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         def can_discover_github(actor, db):
             repo = repository(db, actor, workspace_id, repo_id)
             instance = github_instance(db, workspace_id, repo_id, actor.user_id)
-            return (bool(actor.github_token and repo.commit) and not repo.needs_index
+            account = db.get(SelfServiceConnectionRecord, account_key(workspace_id, actor.user_id, "github"))
+            linked = account.status == "CONNECTED" and bool(account.credential_ref) if account else bool(actor.github_token)
+            return (linked and bool(repo.commit) and not repo.needs_index
                     and (instance is None or (instance.revoked_at is None and connector_matches_grant(instance, repo))))
 
         def offer(adapter, execute, check_resource, tool_key=None):
@@ -2465,6 +2490,25 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             return out
 
         offers = {}
+        def gitlab_account(actor, db):
+            member = membership(db, actor, workspace_id)
+            control = enforce_control(db, workspace_id, mutating=False)
+            row = authorize_gitlab_projects(db, workspace_id, actor, member.role, control)
+            return row, member.role, control
+
+        def gitlab_projects(arguments, actor, db):
+            row, role, control = gitlab_account(actor, db)
+            return run_connector_read(gitlab_account_connector, arguments.model_dump(), role=role, action="mercurivops.repository.read",
+                permission=gitlab_account_connector.PERMISSION, control=control,
+                context=lambda limit: read_gitlab_projects(app, factory, credential_broker, row, limit),
+                revalidate=lambda: bool(gitlab_account(actor, db)))
+
+        def has_gitlab_account(actor, db):
+            return bool(gitlab_account(actor, db))
+
+        if available(has_gitlab_account):
+            offers[gitlab_account_connector.CAPABILITY_ID] = offer(gitlab_account_connector, gitlab_projects,
+                has_gitlab_account, tool_key=gitlab_account_connector.CONNECTOR_ID)
         if {knowledge_connector.CONNECTOR_ID, knowledge_connector.CAPABILITY_ID, "knowledge"} & excluded:
             excluded_connector_ids.add(knowledge_connector.CONNECTOR_ID)
         else:
@@ -3173,10 +3217,14 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         if instance.status == "reconnect_required":
             return "STALE"
         if connector_id == github_connector.CONNECTOR_ID:
-            if not session.github_token:
-                return "AUTHENTICATION_REQUIRED"
             repo = repository(db, session, workspace_id, target_id)
-            return github.probe_repository_grant(repo.installation_id, repo.github_id, github_user_token(session))
+            try:
+                token = github_user_token(session, db, workspace_id)
+            except HTTPException as error:
+                if error.status_code != 409:
+                    raise
+                return "AUTHENTICATION_REQUIRED"
+            return github.probe_repository_grant(repo.installation_id, repo.github_id, token)
         if connector_id == knowledge_connector.CONNECTOR_ID:
             read_knowledge_connector(workspace_id, "technology", session, db, 1)
             return "CONNECTED"
@@ -3890,7 +3938,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         enforce_control(db, workspace_id, mutating=True)
         instance = github_instance(db, workspace_id, repository_id, session.user_id)
         installation_id = repo.installation_id
-        current_grant(github_user_token(session), repo)
+        current_grant(github_user_token(session, db, workspace_id), repo)
         db.refresh(repo)
         if repo.revoked or repo.installation_id != installation_id or repo.connected_by != session.user_id:
             raise HTTPException(409, "Repository grant changed. Reload and retry.")
@@ -3944,7 +3992,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 raise HTTPException(403, "The repository inventory connector has been revoked.")
             if not connector_matches_grant(instance, repo):
                 raise HTTPException(409, "The connector grant changed. Reconnect to continue.")
-        current_grant(github_user_token(session), repo)
+        current_grant(github_user_token(session, db, workspace_id), repo)
         if repo.needs_index or not repo.commit:
             raise HTTPException(409, "The authorized repository needs a current index.")
         epoch, installation = repo.head_epoch, repo.installation_id
@@ -6465,7 +6513,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         if not plan or plan.workspace_id != workspace_id or plan.author_id != session.user_id:
             raise HTTPException(404, "Plan not found.")
         repo = repository(db, session, workspace_id, plan.repository_id)
-        current_grant(github_user_token(session), repo)
+        current_grant(github_user_token(session, db, workspace_id), repo)
         if mutation:
             # Release the read transaction used during the provider check, then lock and reload.
             repo_id, installation_id, github_id = repo.id, repo.installation_id, repo.github_id
@@ -6482,7 +6530,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
     @router.get("/workspaces/{workspace_id}/repositories/{repository_id}/plans")
     def list_plans(workspace_id: str, repository_id: str, session=Depends(auth), db=Depends(get_db)):
         repo = repository(db, session, workspace_id, repository_id)
-        current_grant(github_user_token(session), repo)
+        current_grant(github_user_token(session, db, workspace_id), repo)
         rows = db.scalars(select(Plan).where(
             Plan.workspace_id == workspace_id, Plan.repository_id == repository_id,
             Plan.author_id == session.user_id,
@@ -6493,7 +6541,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
     def create_plan(workspace_id: str, body: PlanDraftInput, session=Depends(auth), db=Depends(get_db)):
         membership(db, session, workspace_id, owner=True)
         repo = repository(db, session, workspace_id, body.repository_id)
-        current_grant(github_user_token(session), repo)
+        current_grant(github_user_token(session, db, workspace_id), repo)
         if not repo.commit or repo.needs_index:
             raise HTTPException(409, "Refresh the repository index before planning.")
         objective = body.objective.strip()
@@ -6578,7 +6626,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
     @router.get("/workspaces/{workspace_id}/repositories/{repository_id}/intelligence")
     def repository_intelligence(workspace_id: str, repository_id: str, session=Depends(auth), db=Depends(get_db)):
         repo = repository(db, session, workspace_id, repository_id)
-        current_grant(github_user_token(session), repo)
+        current_grant(github_user_token(session, db, workspace_id), repo)
         if not repo.commit or repo.needs_index:
             raise HTTPException(409, "Refresh the repository index first.")
         docs = db.scalars(select(Document).where(Document.repository_id == repo.id)).all()
@@ -6593,7 +6641,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
     def diagnose_repository(workspace_id: str, repository_id: str, body: DiagnoseInput,
                             session=Depends(auth), db=Depends(get_db)):
         repo = repository(db, session, workspace_id, repository_id)
-        current_grant(github_user_token(session), repo)
+        current_grant(github_user_token(session, db, workspace_id), repo)
         if not repo.commit or repo.needs_index:
             raise HTTPException(409, "Refresh the repository index first.")
         docs = db.scalars(select(Document).where(Document.repository_id == repo.id)).all()
@@ -6750,7 +6798,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             raise HTTPException(404, "Cloud connection not found.")
         if body.repository_id:
             repo = repository(db, session, workspace_id, body.repository_id)
-            current_grant(github_user_token(session), repo)
+            current_grant(github_user_token(session, db, workspace_id), repo)
         target = cloud.CLOUD_TARGETS[conn.provider]
         iac_hcl = cloud.generate_opentofu(
             conn.provider, body.service_name, conn.region, body.artifact_ref, body.environment,
@@ -7194,7 +7242,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
     def operate_release_notes(workspace_id: str, body: ReleaseNotesInput,
                               session=Depends(auth), db=Depends(get_db)):
         repo = repository(db, session, workspace_id, body.repository_id)
-        current_grant(github_user_token(session), repo)
+        current_grant(github_user_token(session, db, workspace_id), repo)
         if not repo.commit or repo.needs_index:
             raise HTTPException(409, "Refresh the repository index first.")
         docs = db.scalars(select(Document).where(Document.repository_id == repo.id)).all()
@@ -7213,7 +7261,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
     def secure_remediate(workspace_id: str, repository_id: str,
                          session=Depends(auth), db=Depends(get_db)):
         repo = repository(db, session, workspace_id, repository_id)
-        current_grant(github_user_token(session), repo)
+        current_grant(github_user_token(session, db, workspace_id), repo)
         if not repo.commit or repo.needs_index:
             raise HTTPException(409, "Refresh the repository index first.")
         docs = db.scalars(select(Document).where(Document.repository_id == repo.id)).all()
@@ -7245,7 +7293,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
     def living_runbook(workspace_id: str, repository_id: str,
                        session=Depends(auth), db=Depends(get_db)):
         repo = repository(db, session, workspace_id, repository_id)
-        current_grant(github_user_token(session), repo)
+        current_grant(github_user_token(session, db, workspace_id), repo)
         if not repo.commit or repo.needs_index:
             raise HTTPException(409, "Refresh the repository index first.")
         docs = db.scalars(select(Document).where(Document.repository_id == repo.id)).all()
@@ -7274,7 +7322,11 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         workflow_id: str | None = None
         ref: str | None = None
 
-    credential_broker = UniversalCredentialBroker(os.getenv("MERCURIVOPS_LOCAL_VAULT_DIR"))
+    broker_dir = os.getenv("MERCURIVOPS_LOCAL_VAULT_DIR")
+    credential_broker = UniversalCredentialBroker(broker_dir)
+    install_account_oauth(router, app=app, factory=factory, broker=credential_broker, auth=auth,
+                          membership=membership, get_db=get_db, enforce_control=enforce_control,
+                          credential_store_configured=bool(broker_dir), seal=seal, unseal=unseal, audit=record_audit)
 
     def scoped_operation(db, model, operation_id, workspace_id, project_id):
         row = db.get(model, operation_id)
@@ -10377,6 +10429,8 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 continue
             data = json.loads(r.connection_json)
             owner_by_connection[r.id] = r.owner_id
+            if data.get("auth_strategy") == "oauth2_pkce":
+                data.pop("credential_ref", None)
             if r.owner_id != session.user_id:
                 data.pop("credential_ref", None)
                 aws_role = data.get("aws_role")
@@ -10461,6 +10515,9 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             raise HTTPException(404, "Connection not found.")
         if row.owner_id != session.user_id:
             raise HTTPException(403, "Only connection owner may rotate credentials.")
+        view = SelfServiceConnectionView.model_validate_json(row.connection_json)
+        if view.auth_strategy == "oauth2_pkce":
+            raise HTTPException(409, "Reauthorize this account with its provider in Apps.")
         if not row.credential_ref:
             raise HTTPException(409, "Connection has no stored credential reference.")
         ver = credential_broker.rotate_secret(
@@ -10469,7 +10526,6 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         )
         row.revision += 1
         row.updated_at = now()
-        view = SelfServiceConnectionView.model_validate_json(row.connection_json)
         view.revision = row.revision
         row.connection_json = view.model_dump_json()
         record_audit(db, workspace_id, session.user_id, "connection.v31.rotate", connection_id, "allowed", f"ver={ver}")
@@ -10492,6 +10548,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         view = SelfServiceConnectionView.model_validate_json(row.connection_json)
         view.status = "REVOKED"
         view.health_status = "revoked"
+        view.revision = row.revision
         row.connection_json = view.model_dump_json()
         db.execute(update(ResourceGrantRecord).where(ResourceGrantRecord.connection_id == connection_id).values(status="REVOKED", updated_at=now()))
         record_audit(db, workspace_id, session.user_id, "connection.v31.revoke", connection_id, "allowed", "revoked")

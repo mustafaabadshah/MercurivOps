@@ -1,9 +1,9 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import ProjectContext from "../../app/project-context";
 import { ProjectLocalWorkspace } from "./project-local-workspace";
-import { apiOrigin, failureMessage, load, post, Project, Repository, User } from "../../lib/workspace-api";
+import { failureMessage, load, post, Project, Repository, User } from "../../lib/workspace-api";
 
 type Available = { github_id: number; installation_id: number; name: string };
 type Inspection = {
@@ -12,9 +12,9 @@ type Inspection = {
   security: { verdict: string; findings: { path: string; line: number; message: string }[] };
 };
 
-export function ProjectsView({ base, user, owner, repositories, projects, activeProject, refresh, openChat, openPlans }: {
+export function ProjectsView({ base, user, owner, repositories, projects, activeProject, refresh, openChat, openPlans, openApps }: {
   base: string; user: User; owner: boolean; repositories: Repository[]; projects: Project[];
-  activeProject: string; refresh: () => Promise<void>; openChat: (id: string) => void; openPlans: (id: string) => void;
+  activeProject: string; refresh: () => Promise<void>; openChat: (id: string) => void; openPlans: (id: string) => void; openApps: () => void;
 }) {
   const [available, setAvailable] = useState<Available[]>([]);
   const [discovered, setDiscovered] = useState(false);
@@ -22,6 +22,18 @@ export function ProjectsView({ base, user, owner, repositories, projects, active
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [githubAccount, setGithubAccount] = useState<boolean>();
+
+  useEffect(() => {
+    const controller = new AbortController();
+    load<{ connections: { provider_id: string; auth_strategy?: string; status: string; verified_at?: string }[] }>(
+      base + "/connections/v31", controller.signal,
+    ).then(result => {
+      const account = result.connections.find(item => item.provider_id === "github" && item.auth_strategy === "oauth2_pkce");
+      setGithubAccount(account ? account.status === "CONNECTED" && Boolean(account.verified_at) : user.github);
+    }).catch(() => { if (!controller.signal.aborted) setGithubAccount(user.github); });
+    return () => controller.abort();
+  }, [base, user.github]);
 
   async function run(action: () => Promise<void>) {
     if (busy) return;
@@ -54,13 +66,12 @@ export function ProjectsView({ base, user, owner, repositories, projects, active
       localWorkspace={owner ? (id, reload) => <ProjectLocalWorkspace key={id} base={base} project={id} onSnapshot={reload} /> : undefined} />
     <section className="card stack">
       <div className="section-row"><h2>GitHub repositories</h2>
-        {owner && user.github && <button disabled={busy} onClick={() => void run(async () => {
-          setAvailable(await load<Available[]>("/github/repositories"));
+        {owner && githubAccount && <button disabled={busy} onClick={() => void run(async () => {
+          setAvailable(await load<Available[]>(base + "/github/repositories"));
           setDiscovered(true);
         })}>List available repositories</button>}
-        {owner && !user.github && user.github_configured && <a href={apiOrigin + "/auth/github"}>Authorize GitHub App</a>}
+        {owner && githubAccount === false && <button type="button" onClick={openApps}>Connect GitHub in Apps</button>}
       </div>
-      {owner && !user.github && !user.github_configured && <p className="muted">Configure GitHub App credentials on the API to connect repositories.</p>}
       {discovered && available.length === 0 && <p role="status">GitHub returned no available repositories.</p>}
       {available.map(item => <div className="data-row" key={item.github_id}>
         <strong>{item.name}</strong><button disabled={busy} onClick={() => void run(async () => {

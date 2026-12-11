@@ -21,6 +21,7 @@ export function useConversation(base: string, onProject: (project: Project) => v
 
   const [recent, setRecent] = useState<Conversation[]>([]);
   const [active, setActive] = useState<string | null>(null);
+  const [navigationVersion, setNavigationVersion] = useState(0);
   const [legacy, setLegacy] = useState(true);
   const [context, setContext] = useState<Context>(generalContext);
   const [awsConnection, setAwsConnection] = useState("");
@@ -129,6 +130,7 @@ export function useConversation(base: string, onProject: (project: Project) => v
 
   function clear(next: Context, savedId: string | null, useLegacy: boolean) {
     if (busy) return;
+    setNavigationVersion(version => version + 1);
     setContext(next);
     activeTitle.current = "";
     setAwsConnection(savedId ? readSaved("aws", savedId) : "");
@@ -314,7 +316,7 @@ export function useConversation(base: string, onProject: (project: Project) => v
         }
         setError(failureMessage(error));
       }
-      return false;
+      return savedPrompt && !controller.signal.aborted;
     } finally {
       if (stream.current === controller) stream.current = null;
       if (!controller.signal.aborted) setBusy(false);
@@ -322,7 +324,7 @@ export function useConversation(base: string, onProject: (project: Project) => v
   }
 
   return {
-    recent, active, context, messages, answer, evidence, activity, model, error, ready, busy, open, send,
+    recent, active, navigationVersion, title: activeTitle.current, context, messages, answer, evidence, activity, model, error, ready, busy, open, send,
     awsConnection, chooseAwsConnection, azureConnection, chooseAzureConnection, gcpConnection, chooseGcpConnection,
     kubeConnection, chooseKubeConnection,
     excluded, setConnectionEnabled, reconcileInventory,

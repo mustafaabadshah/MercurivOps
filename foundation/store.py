@@ -43,6 +43,20 @@ class Organization(Base):
     name: Mapped[str]
 
 
+class AccountOAuthAttempt(Base):
+    __tablename__ = "account_oauth_attempts"
+    id: Mapped[str] = mapped_column(primary_key=True)
+    state_hash: Mapped[str] = mapped_column(unique=True)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"))
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    session_id: Mapped[str]
+    provider_id: Mapped[str]
+    callback_uri: Mapped[str]
+    expires: Mapped[int] = mapped_column(index=True)
+    status: Mapped[str]
+    encrypted_payload: Mapped[str | None]
+
+
 class OrganizationMember(Base):
     __tablename__ = "organization_members"
     organization_id: Mapped[str] = mapped_column(ForeignKey("organizations.id"), primary_key=True)

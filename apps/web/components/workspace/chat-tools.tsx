@@ -8,6 +8,8 @@ export type AccountChoice = {
   display_name: string;
   project_id?: string | null;
   ownership_scope?: string;
+  auth_strategy?: string;
+  verified_at?: string | null;
   status: string;
   authorized_resources?: string[];
   aws_role?: { account_id: string; region: string };
@@ -81,10 +83,15 @@ export function stableInstanceKey(instance: ConnectorInstanceChoice): string {
 
 /** Normalize self-service accounts and connector instances into stable tool groups. */
 export function buildChatToolGroups(
-  accounts: AccountChoice[], instances: ConnectorInstanceChoice[], projectId: string,
+  accounts: AccountChoice[], instances: ConnectorInstanceChoice[], projectId: string, repositoryId?: string,
 ): ToolGroup[] {
   const groups: ToolGroup[] = [];
-  const relevant = accounts.filter(item => item.status === "CONNECTED" && item.project_id === projectId);
+  const relevant = accounts.filter(item => projectId && item.status === "CONNECTED" && item.project_id === projectId);
+  const gitlabAccount = accounts.find(item => item.provider_id === "gitlab" && item.auth_strategy === "oauth2_pkce"
+    && item.status === "CONNECTED" && item.verified_at);
+  if (gitlabAccount) groups.push({ key: "gitlab-account", label: "GitLab", choices: [{
+    tool_key: "gitlab-account", display_name: `${gitlabAccount.display_name} · Project list`, provider_id: "gitlab",
+  }] });
   for (const provider of cloudProviders) {
     const choices = relevant.filter(item => item.provider_id === provider).map(item => ({
       tool_key: item.connection_id, display_name: item.display_name, provider_id: provider, detail: item.status,
@@ -104,7 +111,7 @@ export function buildChatToolGroups(
   }
   const active = instances.filter(instance => instance.status === "active");
   const projectConnectors = dedupe(active.filter(instance =>
-    instance.target_kind === "project" && !["knowledge", "github"].includes(instance.connector_id)).map(instance => ({
+    instance.target_kind === "project" && instance.target_id === projectId && !["knowledge", "github"].includes(instance.connector_id)).map(instance => ({
     tool_key: instance.connector_id, display_name: instance.label, provider_id: instance.connector_id,
     detail: "Project connector",
   })));
@@ -115,12 +122,12 @@ export function buildChatToolGroups(
     tool_key: "knowledge", display_name: instance.label, provider_id: "knowledge", detail: instance.status,
   })));
   if (knowledge.length) groups.push({ key: "knowledge", label: "Knowledge", choices: knowledge });
-  const github = dedupe(active.filter(instance => instance.connector_id === "github").map(instance => ({
+  const github = dedupe(active.filter(instance => instance.connector_id === "github" && instance.target_id === repositoryId).map(instance => ({
     tool_key: `github:${instance.target_id}`, display_name: `GitHub · ${instance.label}`,
     provider_id: "github", detail: instance.status,
   })));
   if (github.length) groups.push({ key: "github", label: "GitHub inventory", choices: github });
-  const devices = dedupe(active.filter(instance => instance.target_kind === "device").map(instance => ({
+  const devices = dedupe(active.filter(instance => projectId && instance.target_kind === "device").map(instance => ({
     tool_key: `device:${instance.target_id || instance.id}`, display_name: instance.label,
     provider_id: "local_agent", detail: instance.status,
   })));
@@ -165,7 +172,7 @@ export function ChatTools({
 
   return <div className="chat-tools" ref={container}>
     <button type="button" className="ghost" aria-expanded={open} aria-controls={panelId}
-      disabled={!projectId} title={projectId ? "Connected tools" : "Select a project to use connected tools"}
+      title="Connected tools"
       onClick={() => setOpen(value => !value)}>
       Tools{enabledCount > 0 ? <span className="pill"> {enabledCount}</span> : null}
     </button>
@@ -174,10 +181,10 @@ export function ChatTools({
         <strong>Connected tools</strong>
         <button type="button" className="ghost" onClick={openConnections}>Manage connections</button>
       </div>
-      {!projectId && <p className="muted">Select a project to scope connected tools and resource grants.</p>}
+      {!projectId && activeGroups.length === 0 && <p className="muted">Connect an account or choose a project to bring more tools into Chat.</p>}
       {projectId && activeGroups.length === 0 && <p className="muted">No tools connected for this project.
         Automatic discovery still applies to authorized project connectors.</p>}
-      {projectId && activeGroups.map(group => <fieldset key={group.key} className="chat-tools-group">
+      {activeGroups.map(group => <fieldset key={group.key} className="chat-tools-group">
         <legend>{group.label}</legend>
         {group.choices.map(choice => {
           const excludedNow = excluded.includes(choice.tool_key);

@@ -2,7 +2,7 @@
 
 ## Current implementation status
 
-- **Active product recovery:** Prioritize conversational engineering, durable history, evidence-backed account connections, and shared web and desktop workflows. M64 remains paused. [Product decision and audit](../product/PRODUCT_RECOVERY.md)
+- **Active product recovery:** The shared workspace now has separate Apps and Connectors destinations, searchable history, and account authorization for GitHub and GitLab.com when registered. Guided infrastructure connection and exact operation approvals remain available. M64 remains paused pending the outstanding M63 and M63.1 gates. [Product decision and evidence](../product/PRODUCT_RECOVERY.md) · [Provider setup](../architecture/ACCOUNT_AUTHORIZATION.md)
 
 - **M63 and M63.1:** Product recovery corrected chat retention, account grant checks, connection status, and independent worker startup. The rebuilt native application passed its controlled workflow. Full web/native visual parity, guided sharing with broader provider coverage, and complete product acceptance remain open. [Current recovery evidence](../product/PRODUCT_RECOVERY.md) · [Historical M63.1 report](M63_1_FINAL_ACCEPTANCE_REPORT.md)
 

@@ -75,6 +75,7 @@ try {
       cwd: root,
       env: { ...process.env, PYTHONPATH: root, MERCURIVOPS_BROWSER_TEST: "1",
         MERCURIVOPS_WEB_ORIGIN: "http://127.0.0.1:3100",
+        MERCURIVOPS_ACCOUNT_BROWSER_FIXTURE: args.some(arg => arg.includes("account-workspace.spec.ts")) ? "1" : "0",
         MERCURIVOPS_DATABASE: "sqlite:///" + join(directory, "browser.sqlite3").replaceAll("\\", "/"),
         ...mageEnv },
     });

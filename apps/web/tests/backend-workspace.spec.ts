@@ -1,3 +1,4 @@
+import { openChat, openSummary, selectChatContext, selectWorkspace, signedInControl } from "./workspace-navigation";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -42,7 +43,7 @@ test("provisions reviewed stdio MCP and reopens authorized read evidence", async
   await page.getByLabel("Work email").fill("reviewed-mcp@example.test");
   await page.getByLabel("Password").fill("disposable-reviewed-mcp-password");
   await page.getByRole("button", { name: "Create account", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await expect(signedInControl(page)).toBeVisible();
   const workspace = await page.request.post(api + "/workspaces", { headers, data: { name: "M41 MCP fixture" } });
   expect(workspace.status()).toBe(201);
   const base = api + "/workspaces/" + (await workspace.json()).id;
@@ -52,7 +53,7 @@ test("provisions reviewed stdio MCP and reopens authorized read evidence", async
   expect(project.status()).toBe(200);
   const projectId = (await project.json()).project_id;
   await page.reload();
-  await page.getByRole("button", { name: "Connections", exact: true }).click();
+  await page.getByRole("button", { name: "Apps", exact: true }).click();
   await expandDetails(page, "Advanced settings");
   await page.getByLabel("Connector definition").selectOption("mcp-reviewed-manifest");
   await page.getByLabel("Approved project").selectOption(projectId);
@@ -64,8 +65,8 @@ test("provisions reviewed stdio MCP and reopens authorized read evidence", async
   await page.getByRole("button", { name: "Check health", exact: true }).click();
   await expect(page.getByText(/CONNECTED · checked/)).toBeVisible({ timeout: 20_000 });
   await capture(page, "mcp-connection");
-  await page.getByRole("button", { name: "Chat", exact: true }).click();
-  await page.getByLabel("Chat context").selectOption("project:" + projectId);
+  await openChat(page);
+  await selectChatContext(page, "project:" + projectId);
   await page.getByRole("textbox", { name: "Message" }).fill("M41 reviewed MCP manifest. What Python runtime does it require?");
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(page.getByText("The reviewed manifest declares Python >=3.11.")).toBeVisible({ timeout: 20_000 });
@@ -84,7 +85,7 @@ test("provisions reviewed stdio MCP and reopens authorized read evidence", async
   await evidence.getByText("View MCP receipt").click();
   await expect(evidence.getByText(receipts[0].operation_id)).toBeVisible();
   await capture(page, "mcp-saved-receipt");
-  await page.getByRole("button", { name: "Connections", exact: true }).click();
+  await page.getByRole("button", { name: "Apps", exact: true }).click();
   await expandDetails(page, "Advanced settings");
   await page.getByRole("button", { name: "Revoke access", exact: true }).click();
   await expect(page.getByRole("region", { name: "Project connectors" }).getByText("Revoked", { exact: true })).toBeVisible();
@@ -114,7 +115,7 @@ test("reviews and approves a project chat patch and reopens verified evidence", 
   await page.getByLabel("Work email").fill("engineering-m407@example.test");
   await page.getByLabel("Password").fill("disposable-engineering-password");
   await page.getByRole("button", { name: "Create account", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await expect(signedInControl(page)).toBeVisible();
   page.on("pageerror", error => browserErrors.push(error.message));
   page.on("console", entry => { if (entry.type() === "error") browserErrors.push(entry.text()); });
   const created = await page.request.post(api + "/workspaces", { headers, data: { name: "M40.7 engineering" } });
@@ -142,7 +143,7 @@ test("reviews and approves a project chat patch and reopens verified evidence", 
   expect(grant.status()).toBe(200);
   const grantId = (await grant.json()).grant_id;
   await page.reload();
-  await page.getByRole("combobox", { name: "Workspace", exact: true }).selectOption(workspace);
+  await selectWorkspace(page, workspace);
   await page.getByRole("button", { name: "Projects", exact: true }).click();
   await page.getByRole("combobox", { name: "Project", exact: true }).selectOption(projectId);
   await page.getByLabel("Approved directory").selectOption(grantId);
@@ -167,7 +168,7 @@ test("reviews and approves a project chat patch and reopens verified evidence", 
   await indexedSource.getByRole("button", { name: "Activate source" }).click();
   await expect(indexedSource).toContainText("Active");
 
-  await page.getByRole("button", { name: "Connections", exact: true }).click();
+  await page.getByRole("button", { name: "Apps", exact: true }).click();
   await expandDetails(page, "Advanced settings");
   await page.getByLabel("Connector definition").selectOption("project-manifest");
   await page.getByLabel("Approved project").selectOption(projectId);
@@ -179,9 +180,10 @@ test("reviews and approves a project chat patch and reopens verified evidence", 
   const connection = await page.request.get(base + "/connectors/instances/project-manifest/" + projectId);
   const manifestId = (await connection.json()).id;
 
-  await page.getByRole("button", { name: "Chat", exact: true }).click();
-  await page.getByLabel("Chat context").selectOption("project:" + projectId);
-  await page.getByRole("combobox", { name: "Mode", exact: true }).selectOption("plan");
+  await openChat(page);
+  await selectChatContext(page, "project:" + projectId);
+  await openSummary(page, "Response options");
+  await page.getByLabel("Mode").selectOption("plan");
   await page.getByRole("textbox", { name: "Message" }).fill(
     "Inspect this project and propose a change. M407 fixture " + enrolled.device_id + " " + preparedId + " " + manifestId);
   await page.getByRole("button", { name: "Send", exact: true }).click();
@@ -265,7 +267,7 @@ test("registers and persists streamed chat against FastAPI", async ({ page }) =>
   await page.getByLabel("Work email").fill("backend-browser@example.test");
   await page.getByLabel("Password").fill("fixture-browser-password");
   await page.getByRole("button", { name: "Create account", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await expect(signedInControl(page)).toBeVisible();
   const workspace = await page.request.post(api + "/workspaces", { headers, data: { name: "Backend integration" } });
   expect(workspace.status()).toBe(201);
   const base = api + "/workspaces/" + (await workspace.json()).id;
@@ -275,7 +277,7 @@ test("registers and persists streamed chat against FastAPI", async ({ page }) =>
   expect(project.status()).toBe(200);
   const projectId = (await project.json()).project_id;
   await page.reload();
-  await expect(page.getByRole("heading", { name: "What are you working on?" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "What can I help with?" })).toBeVisible();
   await capture(page, "new-chat");
   await page.locator("textarea").fill("Hello from the browser");
   await page.getByRole("button", { name: "Send", exact: true }).click();
@@ -306,7 +308,7 @@ test("registers and persists streamed chat against FastAPI", async ({ page }) =>
     .toBe("Hello from the browser");
   expect((await (await page.request.get(base + "/chat", { params: { conversation_id: projectConversation! } })).json())[0].content)
     .toBe("Review the selected project");
-  await page.getByRole("button", { name: "Chat history", exact: true }).click();
+  await page.getByRole("button", { name: "Search chats", exact: true }).click();
   const history = page.getByRole("region", { name: "Saved conversations" });
   await history.getByRole("searchbox", { name: "Search by title" }).fill("Hello from");
   await expect(history.getByRole("button", { name: "Review the selected project", exact: true })).toHaveCount(0);
@@ -318,7 +320,7 @@ test("registers and persists streamed chat against FastAPI", async ({ page }) =>
   await page.getByRole("button", { name: "Search", exact: true }).click();
   await expect(page.getByText("Fixture evidence for Kubernetes deployments.")).toBeVisible();
   await capture(page, "knowledge");
-  await page.getByRole("button", { name: "Connections", exact: true }).click();
+  await page.getByRole("button", { name: "Apps", exact: true }).click();
   await expandDetails(page, "Advanced settings");
   await page.getByRole("button", { name: "Revoke knowledge search" }).click();
   await expect(page.getByText("Knowledge search access revoked")).toBeVisible();
@@ -362,6 +364,7 @@ test("registers and persists streamed chat against FastAPI", async ({ page }) =>
   await capture(page, "credential-health");
   await proof.getByRole("button", { name: "Revoke credential" }).click();
   await expect(proof.getByText("Revoked", { exact: true })).toBeVisible();
+  await openSummary(page, "Account");
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await page.getByLabel("Appearance").selectOption("dark");
   await expect(page.locator("html")).toHaveCSS("color-scheme", "dark");
@@ -390,7 +393,8 @@ test("uses real connector state and denies inventory after revocation", async ({
   expect((await page.request.post(`${base}/repositories/${id}/index`, { headers, data: {} })).status()).toBe(200);
 
   await page.goto("/");
-  await page.getByRole("button", { name: "Executions", exact: true }).click();
+  await openSummary(page, "Workspace tools");
+  await page.getByRole("navigation", { name: "Workspace tools" }).getByRole("button", { name: "Executions", exact: true }).click();
   await page.getByLabel("Repository for plans").selectOption(id);
   await page.getByLabel("Objective").fill("Review the indexed CI workflow");
   await page.getByRole("button", { name: "Draft governed plan" }).click();
@@ -433,7 +437,7 @@ test("uses real connector state and denies inventory after revocation", async ({
     }, null, 2));
   }
 
-  await page.getByRole("button", { name: "Connections", exact: true }).click();
+  await page.getByRole("button", { name: "Apps", exact: true }).click();
   await expandDetails(page, "Advanced settings");
   await page.getByLabel("Repository", { exact: true }).selectOption(id);
   await page.getByRole("button", { name: "Enable inventory" }).click();
@@ -446,13 +450,15 @@ test("uses real connector state and denies inventory after revocation", async ({
   ]));
   await capture(page, "connections");
 
-  await page.getByRole("button", { name: "Chat", exact: true }).click();
-  await page.getByLabel("Chat context").selectOption("repo:" + id);
+  await openChat(page);
+  await selectChatContext(page, "repo:" + id);
   await page.getByRole("textbox", { name: "Message" }).fill(
     "Analyze this project, inspect its existing CI/CD configuration, research suitable alternatives and tell me which connected capabilities are available.");
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(page.getByRole("log").getByText("Unpriced items")).toBeVisible({ timeout: 20_000 });
+  await openSummary(page, null, 'summary:text-matches("^Activity")');
   await expect(page.getByText("github.snapshot.inventory · allowed")).toBeVisible();
+  await openSummary(page, null, 'summary:text-matches("^Activity")');
   await expect(page.getByText("knowledge.evidence.search · allowed")).toBeVisible();
   await page.getByText(/Repository evidence/).click();
   await expect(page.getByRole("link", { name: ".github/workflows/ci.yml" })).toBeVisible();
@@ -460,22 +466,24 @@ test("uses real connector state and denies inventory after revocation", async ({
   const audit = await (await page.request.get(base + "/audit")).json();
   expect(audit.some((event: { action: string }) => event.action === "knowledge.evidence.search")).toBe(true);
 
-  await page.getByRole("button", { name: "Connections", exact: true }).click();
+  await page.getByRole("button", { name: "Apps", exact: true }).click();
   await expandDetails(page, "Advanced settings");
   await page.getByLabel("Repository", { exact: true }).selectOption(id);
   await page.getByRole("button", { name: "Revoke inventory access" }).click();
   await expect(page.getByText("Inventory connector revoked")).toBeVisible();
   expect((await page.request.get(`${base}/connectors/github/${id}/inventory`)).status()).toBe(403);
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Connections", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Apps", exact: true })).toBeVisible();
   await expandDetails(page, "Advanced settings");
   await page.getByLabel("Repository", { exact: true }).selectOption(id);
   await expect(page.getByRole("button", { name: "Reconnect inventory" })).toBeVisible();
   await page.getByRole("button", { name: "New chat", exact: true }).click();
-  await page.getByLabel("Chat context").selectOption("repo:" + id);
+  await selectChatContext(page, "repo:" + id);
   await page.getByRole("textbox", { name: "Message" }).fill("Check the inventory access again");
   await page.getByRole("button", { name: "Send", exact: true }).click();
+  await openSummary(page, null, 'summary:text-matches("^Activity")');
   await expect(page.getByText("github.snapshot.inventory · blocked")).toBeVisible({ timeout: 20_000 });
+  await openSummary(page, null, 'summary:text-matches("^Activity")');
   await expect(page.getByText("github.snapshot.inventory · allowed")).toHaveCount(0);
   await expect(page.getByRole("log").getByText(/Available capabilities:/)).not.toContainText("github.snapshot.inventory");
 });
@@ -487,7 +495,7 @@ test("verifies administrative refresh, rules and workspace settings against Fast
   await page.getByLabel("Work email").fill("admin-m4071@example.test");
   await page.getByLabel("Password").fill("disposable-admin-password");
   await page.getByRole("button", { name: "Create account", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await expect(signedInControl(page)).toBeVisible();
   const created = await page.request.post(api + "/workspaces", { headers, data: { name: "Administration fixture" } });
   expect(created.status()).toBe(201);
   const ws = await created.json();
@@ -506,7 +514,8 @@ test("verifies administrative refresh, rules and workspace settings against Fast
   await page.getByRole("button", { name: "Refresh stored evidence" }).click();
   await expect(page.getByText(/No eligible job claimed/)).toBeVisible();
 
-  await page.getByRole("button", { name: "Automations", exact: true }).click();
+  await openSummary(page, "Workspace tools");
+  await page.getByRole("navigation", { name: "Workspace tools" }).getByRole("button", { name: "Automations", exact: true }).click();
   await page.getByLabel("Automation name").fill("Review failed builds");
   await page.getByLabel("Automation trigger").selectOption("workflow_failed");
   await page.getByLabel("Automation action").selectOption("ci_review");
@@ -519,8 +528,10 @@ test("verifies administrative refresh, rules and workspace settings against Fast
     action: "ci_review", enabled: true })]);
   await capture(page, "automations");
 
+  await openSummary(page, "Account");
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await page.getByLabel("Appearance").selectOption("dark");
+  await expandDetails(page, "Administration");
   await page.getByRole("button", { name: "Governance and audit" }).click();
   await page.getByRole("button", { name: "Safe Mode (Read-Only)" }).click();
   await expect(page.getByText("safe mode · max L2")).toBeVisible();
@@ -531,6 +542,7 @@ test("verifies administrative refresh, rules and workspace settings against Fast
   await expect(page.getByText("emergency halt · max L2")).toBeVisible();
   await page.reload();
   await expect(page.getByLabel("Appearance")).toHaveValue("dark");
+  await expandDetails(page, "Administration");
   await page.getByRole("button", { name: "Governance and audit" }).click();
   await expect(page.getByText("emergency halt · max L2")).toBeVisible();
   expect((await (await page.request.get(base + "/control")).json()).kill_switch_state).toBe("emergency_halt");
@@ -538,15 +550,14 @@ test("verifies administrative refresh, rules and workspace settings against Fast
   await page.getByRole("button", { name: "Normal", exact: true }).click();
   await expect(page.getByText("normal · max L2")).toBeVisible();
   await page.getByLabel("Appearance").selectOption("light");
-  await page.getByRole("button", { name: "Connections", exact: true }).click();
-  await expandDetails(page, "Advanced settings");
+  await openSummary(page, "Model settings");
   await page.getByRole("button", { name: /^Groq\b/ }).click();
   const providerKey = page.locator("#provider-key");
   await providerKey.fill("synthetic-model-key-for-browser");
   await page.getByRole("button", { name: "Activate Groq" }).click();
   await expect.poll(async () => (await (await page.request.get(base + "/model")).json()).provider).toBe("groq");
   await page.reload();
-  await expandDetails(page, "Advanced settings");
+  await openSummary(page, "Model settings");
   await expect(page.getByRole("button", { name: /^Groq.*Workspace BYOK/ })).toBeVisible();
   const providerResponse = await (await page.request.get(base + "/model")).text();
   expect(providerResponse).not.toContain("synthetic-model-key-for-browser");
@@ -592,7 +603,7 @@ test("persists real command output in its authorized project conversation", asyn
   await page.getByLabel("Work email").fill("command-m4071@example.test");
   await page.getByLabel("Password").fill("disposable-command-password");
   await page.getByRole("button", { name: "Create account", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await expect(signedInControl(page)).toBeVisible();
   const created = await page.request.post(api + "/workspaces", { headers, data: { name: "Command evidence fixture" } });
   expect(created.status()).toBe(201);
   const workspace = (await created.json()).id;
@@ -633,7 +644,7 @@ test("persists real command output in its authorized project conversation", asyn
   expect(target.status).toBe("SUCCEEDED");
 
   await page.reload();
-  await page.getByLabel("Chat context").selectOption("project:" + projectId);
+  await selectChatContext(page, "project:" + projectId);
   await page.getByRole("textbox", { name: "Message" }).fill("Record the trusted verification command result.");
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(page).toHaveURL(/conversation=/);
@@ -678,7 +689,7 @@ test("persists real command output in its authorized project conversation", asyn
   await expect(success.getByLabel("Standard error")).toContainText("fixture stderr");
   await capture(page, "persisted-command");
   await page.getByRole("button", { name: "New chat", exact: true }).click();
-  await page.getByLabel("Chat context").selectOption("project:" + alternateId);
+  await selectChatContext(page, "project:" + alternateId);
   await expect(page.getByRole("region", { name: "Command evidence" })).toHaveCount(0);
   const recent = workspaceApi + "/conversations";
   await page.route(recent, async route => {
@@ -694,9 +705,9 @@ test("persists real command output in its authorized project conversation", asyn
   const foreign = (await other.json()).id;
   expect((await page.request.get(evidenceUrl.replace(workspace, foreign))).status()).toBe(404);
   await page.reload();
-  await page.getByRole("combobox", { name: "Workspace", exact: true }).selectOption(foreign);
+  await selectWorkspace(page, foreign);
   await expect(page.getByRole("region", { name: "Command evidence" })).toHaveCount(0);
-  await page.getByRole("combobox", { name: "Workspace", exact: true }).selectOption(workspace);
+  await selectWorkspace(page, workspace);
   await page.goto(saved);
   await expect(success).toBeVisible();
   expect((await page.request.post(device + "/grants/" + grantId + "/revoke", { headers, data: {} })).status()).toBe(200);
@@ -719,7 +730,7 @@ test("executes governed MCP mutation, persists verified receipt, and enforces re
   await page.getByLabel("Work email").fill("mcp-mutate-ui@example.test");
   await page.getByLabel("Password").fill("disposable-mcp-mutate-password");
   await page.getByRole("button", { name: "Create account", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await expect(signedInControl(page)).toBeVisible();
 
   const workspace = await page.request.post(api + "/workspaces", { headers, data: { name: "M41.1 MCP Mutation UI" } });
   expect(workspace.status()).toBe(201);
@@ -743,8 +754,8 @@ test("executes governed MCP mutation, persists verified receipt, and enforces re
   const dwsJson = await dws.json();
 
   await page.reload();
-  await page.getByRole("button", { name: "Chat", exact: true }).click();
-  await page.getByLabel("Chat context").selectOption("project:" + projectId);
+  await openChat(page);
+  await selectChatContext(page, "project:" + projectId);
   await page.getByRole("textbox", { name: "Message" }).fill("Track M41.1 governed MCP mutation.");
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(page).toHaveURL(/conversation=/, { timeout: 10_000 });
@@ -798,7 +809,7 @@ test("extracts, clarifies, and persists engineering requirements across reload",
   await page.getByLabel("Work email").fill("m42-reqs-ui@example.test");
   await page.getByLabel("Password").fill("disposable-m42-reqs-password");
   await page.getByRole("button", { name: "Create account", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await expect(signedInControl(page)).toBeVisible();
 
   const workspace = await page.request.post(api + "/workspaces", { headers, data: { name: "M42 Reqs UI" } });
   expect(workspace.status()).toBe(201);
@@ -811,8 +822,8 @@ test("extracts, clarifies, and persists engineering requirements across reload",
   const projectId = (await project.json()).project_id;
 
   await page.reload();
-  await page.getByRole("combobox", { name: "Workspace" }).selectOption(wsId);
-  await page.getByRole("button", { name: "Chat", exact: true }).click();
+  await selectWorkspace(page, wsId);
+  await openChat(page);
   await openAdvancedEngineering(page, projectId);
   const reqRegion = page.getByRole("region", { name: "Project requirements" });
   await expect(reqRegion.getByRole("heading", { name: "Engineering requirements" })).toBeVisible({ timeout: 10_000 });
@@ -824,8 +835,8 @@ test("extracts, clarifies, and persists engineering requirements across reload",
   await capture(page, "m42-requirements-ready");
 
   await page.reload();
-  await page.getByRole("combobox", { name: "Workspace" }).selectOption(wsId);
-  await page.getByRole("button", { name: "Chat", exact: true }).click();
+  await selectWorkspace(page, wsId);
+  await openChat(page);
   await openAdvancedEngineering(page, projectId);
   await expect(reqRegion.getByText(/Revision 2/)).toBeVisible({ timeout: 10_000 });
 });
@@ -837,7 +848,7 @@ test("generates, inspects topology, and invalidates architecture candidates acro
   await page.getByLabel("Work email").fill("m43-arch-ui@example.test");
   await page.getByLabel("Password").fill("disposable-m43-arch-password");
   await page.getByRole("button", { name: "Create account", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await expect(signedInControl(page)).toBeVisible();
 
   const workspace = await page.request.post(api + "/workspaces", { headers, data: { name: "M43 Arch UI" } });
   expect(workspace.status()).toBe(201);
@@ -850,8 +861,8 @@ test("generates, inspects topology, and invalidates architecture candidates acro
   const projectId = (await project.json()).project_id;
 
   await page.reload();
-  await page.getByRole("combobox", { name: "Workspace" }).selectOption(wsId);
-  await page.getByRole("button", { name: "Chat", exact: true }).click();
+  await selectWorkspace(page, wsId);
+  await openChat(page);
   await openAdvancedEngineering(page, projectId);
 
   const reqRegion = page.getByRole("region", { name: "Project requirements" });
@@ -869,8 +880,8 @@ test("generates, inspects topology, and invalidates architecture candidates acro
   await capture(page, "m43-architecture-candidates");
 
   await page.reload();
-  await page.getByRole("combobox", { name: "Workspace" }).selectOption(wsId);
-  await page.getByRole("button", { name: "Chat", exact: true }).click();
+  await selectWorkspace(page, wsId);
+  await openChat(page);
   await openAdvancedEngineering(page, projectId);
   await expect(archRegion.getByText(/Req rev 2/)).toBeVisible({ timeout: 10_000 });
 
@@ -878,8 +889,8 @@ test("generates, inspects topology, and invalidates architecture candidates acro
   await reqRegion.getByRole("button", { name: "Update requirements", exact: true }).click();
   await expect(reqRegion.getByText(/Revision 3/)).toBeVisible();
   await page.reload();
-  await page.getByRole("combobox", { name: "Workspace" }).selectOption(wsId);
-  await page.getByRole("button", { name: "Chat", exact: true }).click();
+  await selectWorkspace(page, wsId);
+  await openChat(page);
   await openAdvancedEngineering(page, projectId);
   await expect(archRegion.getByText(/STALE/).first()).toBeVisible({ timeout: 10_000 });
 });
@@ -891,7 +902,7 @@ test("enumerates, inspects DAG, and invalidates pipeline candidates across requi
   await page.getByLabel("Work email").fill("m44-pipe-ui@example.test");
   await page.getByLabel("Password").fill("disposable-m44-pipe-password");
   await page.getByRole("button", { name: "Create account", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await expect(signedInControl(page)).toBeVisible();
 
   const workspace = await page.request.post(api + "/workspaces", { headers, data: { name: "M44 Pipe UI" } });
   expect(workspace.status()).toBe(201);
@@ -904,8 +915,8 @@ test("enumerates, inspects DAG, and invalidates pipeline candidates across requi
   const projectId = (await project.json()).project_id;
 
   await page.reload();
-  await page.getByRole("combobox", { name: "Workspace" }).selectOption(wsId);
-  await page.getByRole("button", { name: "Chat", exact: true }).click();
+  await selectWorkspace(page, wsId);
+  await openChat(page);
   await openAdvancedEngineering(page, projectId);
 
   const reqRegion = page.getByRole("region", { name: "Project requirements" });
@@ -928,8 +939,8 @@ test("enumerates, inspects DAG, and invalidates pipeline candidates across requi
   await capture(page, "m44-pipeline-dags");
 
   await page.reload();
-  await page.getByRole("combobox", { name: "Workspace" }).selectOption(wsId);
-  await page.getByRole("button", { name: "Chat", exact: true }).click();
+  await selectWorkspace(page, wsId);
+  await openChat(page);
   await openAdvancedEngineering(page, projectId);
   await expect(pipeRegion.getByText(/Req rev 2/)).toBeVisible({ timeout: 10_000 });
 
@@ -937,8 +948,8 @@ test("enumerates, inspects DAG, and invalidates pipeline candidates across requi
   await reqRegion.getByRole("button", { name: "Update requirements", exact: true }).click();
   await expect(reqRegion.getByText(/Revision 3/)).toBeVisible();
   await page.reload();
-  await page.getByRole("combobox", { name: "Workspace" }).selectOption(wsId);
-  await page.getByRole("button", { name: "Chat", exact: true }).click();
+  await selectWorkspace(page, wsId);
+  await openChat(page);
   await openAdvancedEngineering(page, projectId);
   await expect(pipeRegion.getByText(/STALE/).first()).toBeVisible({ timeout: 10_000 });
 });
@@ -950,7 +961,7 @@ test("evaluates compatibility, re-ranks with preference profile, and invalidates
   await page.getByLabel("Work email").fill("m45-eval-ui@example.test");
   await page.getByLabel("Password").fill("disposable-m45-eval-password");
   await page.getByRole("button", { name: "Create account", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await expect(signedInControl(page)).toBeVisible();
 
   const workspace = await page.request.post(api + "/workspaces", { headers, data: { name: "M45 Eval UI" } });
   expect(workspace.status()).toBe(201);
@@ -963,8 +974,8 @@ test("evaluates compatibility, re-ranks with preference profile, and invalidates
   const projectId = (await project.json()).project_id;
 
   await page.reload();
-  await page.getByRole("combobox", { name: "Workspace" }).selectOption(wsId);
-  await page.getByRole("button", { name: "Chat", exact: true }).click();
+  await selectWorkspace(page, wsId);
+  await openChat(page);
   await openAdvancedEngineering(page, projectId);
 
   const reqRegion = page.getByRole("region", { name: "Project requirements" });
@@ -993,8 +1004,8 @@ test("evaluates compatibility, re-ranks with preference profile, and invalidates
   await capture(page, "m45-compatibility-ranking");
 
   await page.reload();
-  await page.getByRole("combobox", { name: "Workspace" }).selectOption(wsId);
-  await page.getByRole("button", { name: "Chat", exact: true }).click();
+  await selectWorkspace(page, wsId);
+  await openChat(page);
   await openAdvancedEngineering(page, projectId);
   await expect(evalRegion.getByText(/Profile: minimize_cost/)).toBeVisible({ timeout: 10_000 });
 
@@ -1002,8 +1013,8 @@ test("evaluates compatibility, re-ranks with preference profile, and invalidates
   await reqRegion.getByRole("button", { name: "Update requirements", exact: true }).click();
   await expect(reqRegion.getByText(/Revision 3/)).toBeVisible();
   await page.reload();
-  await page.getByRole("combobox", { name: "Workspace" }).selectOption(wsId);
-  await page.getByRole("button", { name: "Chat", exact: true }).click();
+  await selectWorkspace(page, wsId);
+  await openChat(page);
   await openAdvancedEngineering(page, projectId);
   await expect(evalRegion.getByText(/STALE/).first()).toBeVisible({ timeout: 10_000 });
 });
@@ -1015,7 +1026,7 @@ test("compiles, inspects diff, exports bundle, and invalidates artifacts across 
   await page.getByLabel("Work email").fill("m46-art-ui@example.test");
   await page.getByLabel("Password").fill("disposable-m46-art-password");
   await page.getByRole("button", { name: "Create account", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await expect(signedInControl(page)).toBeVisible();
 
   const workspace = await page.request.post(api + "/workspaces", { headers, data: { name: "M46 Art UI" } });
   expect(workspace.status()).toBe(201);
@@ -1028,8 +1039,8 @@ test("compiles, inspects diff, exports bundle, and invalidates artifacts across 
   const projectId = (await project.json()).project_id;
 
   await page.reload();
-  await page.getByRole("combobox", { name: "Workspace" }).selectOption(wsId);
-  await page.getByRole("button", { name: "Chat", exact: true }).click();
+  await selectWorkspace(page, wsId);
+  await openChat(page);
   await openAdvancedEngineering(page, projectId);
 
   const reqRegion = page.getByRole("region", { name: "Project requirements" });
@@ -1055,8 +1066,8 @@ test("compiles, inspects diff, exports bundle, and invalidates artifacts across 
   await capture(page, "m46-compiled-artifacts");
 
   await page.reload();
-  await page.getByRole("combobox", { name: "Workspace" }).selectOption(wsId);
-  await page.getByRole("button", { name: "Chat", exact: true }).click();
+  await selectWorkspace(page, wsId);
+  await openChat(page);
   await openAdvancedEngineering(page, projectId);
   await expect(artRegion.getByText(/Req rev 2/)).toBeVisible({ timeout: 10_000 });
 
@@ -1064,8 +1075,8 @@ test("compiles, inspects diff, exports bundle, and invalidates artifacts across 
   await reqRegion.getByRole("button", { name: "Update requirements", exact: true }).click();
   await expect(reqRegion.getByText(/Revision 3/)).toBeVisible();
   await page.reload();
-  await page.getByRole("combobox", { name: "Workspace" }).selectOption(wsId);
-  await page.getByRole("button", { name: "Chat", exact: true }).click();
+  await selectWorkspace(page, wsId);
+  await openChat(page);
   await openAdvancedEngineering(page, projectId);
   await expect(artRegion.getByText(/STALE/).first()).toBeVisible({ timeout: 10_000 });
 });
@@ -1077,7 +1088,7 @@ test("estimates cost, updates scenario, persists across reload, and marks stale 
   await page.getByLabel("Work email").fill("m47-cost-ui@example.test");
   await page.getByLabel("Password").fill("disposable-m47-cost-password");
   await page.getByRole("button", { name: "Create account", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await expect(signedInControl(page)).toBeVisible();
 
   const workspace = await page.request.post(api + "/workspaces", { headers, data: { name: "M47 Cost UI" } });
   expect(workspace.status()).toBe(201);
@@ -1090,8 +1101,8 @@ test("estimates cost, updates scenario, persists across reload, and marks stale 
   const projectId = (await project.json()).project_id;
 
   await page.reload();
-  await page.getByRole("combobox", { name: "Workspace" }).selectOption(wsId);
-  await page.getByRole("button", { name: "Chat", exact: true }).click();
+  await selectWorkspace(page, wsId);
+  await openChat(page);
   await openAdvancedEngineering(page, projectId);
 
   const reqRegion = page.getByRole("region", { name: "Project requirements" });
@@ -1121,8 +1132,8 @@ test("estimates cost, updates scenario, persists across reload, and marks stale 
   await capture(page, "m47-cost-intelligence");
 
   await page.reload();
-  await page.getByRole("combobox", { name: "Workspace" }).selectOption(wsId);
-  await page.getByRole("button", { name: "Chat", exact: true }).click();
+  await selectWorkspace(page, wsId);
+  await openChat(page);
   await openAdvancedEngineering(page, projectId);
   await expect(costRegion.getByText(/Scenario v2/)).toBeVisible({ timeout: 10_000 });
 
@@ -1130,8 +1141,8 @@ test("estimates cost, updates scenario, persists across reload, and marks stale 
   await reqRegion.getByRole("button", { name: "Update requirements", exact: true }).click();
   await expect(reqRegion.getByText(/Revision 3/)).toBeVisible();
   await page.reload();
-  await page.getByRole("combobox", { name: "Workspace" }).selectOption(wsId);
-  await page.getByRole("button", { name: "Chat", exact: true }).click();
+  await selectWorkspace(page, wsId);
+  await openChat(page);
   await openAdvancedEngineering(page, projectId);
   await expect(costRegion.getByText(/STALE/).first()).toBeVisible({ timeout: 10_000 });
 });
@@ -1143,7 +1154,7 @@ test("compares alternatives, updates preference and scenario, selects design, ex
   await page.getByLabel("Work email").fill("m48-cmp-ui@example.test");
   await page.getByLabel("Password").fill("disposable-m48-cmp-password");
   await page.getByRole("button", { name: "Create account", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await expect(signedInControl(page)).toBeVisible();
 
   const workspace = await page.request.post(api + "/workspaces", { headers, data: { name: "M48 Compare UI" } });
   expect(workspace.status()).toBe(201);
@@ -1156,8 +1167,8 @@ test("compares alternatives, updates preference and scenario, selects design, ex
   const projectId = (await project.json()).project_id;
 
   await page.reload();
-  await page.getByRole("combobox", { name: "Workspace" }).selectOption(wsId);
-  await page.getByRole("button", { name: "Chat", exact: true }).click();
+  await selectWorkspace(page, wsId);
+  await openChat(page);
   await openAdvancedEngineering(page, projectId);
 
   const reqRegion = page.getByRole("region", { name: "Project requirements" });
@@ -1189,8 +1200,8 @@ test("compares alternatives, updates preference and scenario, selects design, ex
   await capture(page, "m48-comparative-explorer");
 
   await page.reload();
-  await page.getByRole("combobox", { name: "Workspace" }).selectOption(wsId);
-  await page.getByRole("button", { name: "Chat", exact: true }).click();
+  await selectWorkspace(page, wsId);
+  await openChat(page);
   await openAdvancedEngineering(page, projectId);
   await expect(cmpRegion.getByText(/Selected design:/)).toBeVisible({ timeout: 10_000 });
 
@@ -1198,8 +1209,8 @@ test("compares alternatives, updates preference and scenario, selects design, ex
   await reqRegion.getByRole("button", { name: "Update requirements", exact: true }).click();
   await expect(reqRegion.getByText(/Revision 3/)).toBeVisible();
   await page.reload();
-  await page.getByRole("combobox", { name: "Workspace" }).selectOption(wsId);
-  await page.getByRole("button", { name: "Chat", exact: true }).click();
+  await selectWorkspace(page, wsId);
+  await openChat(page);
   await openAdvancedEngineering(page, projectId);
   await expect(cmpRegion.getByText(/STALE/).first()).toBeVisible({ timeout: 10_000 });
 });
@@ -1211,7 +1222,7 @@ test("runs end-to-end recommendation workflow, selects design, persists across r
   await page.getByLabel("Work email").fill("m49-wf-ui@example.test");
   await page.getByLabel("Password").fill("disposable-m49-wf-password");
   await page.getByRole("button", { name: "Create account", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await expect(signedInControl(page)).toBeVisible();
 
   const workspace = await page.request.post(api + "/workspaces", { headers, data: { name: "M49 Workflow UI" } });
   expect(workspace.status()).toBe(201);
@@ -1224,8 +1235,8 @@ test("runs end-to-end recommendation workflow, selects design, persists across r
   const projectId = (await project.json()).project_id;
 
   await page.reload();
-  await page.getByRole("combobox", { name: "Workspace" }).selectOption(wsId);
-  await page.getByRole("button", { name: "Chat", exact: true }).click();
+  await selectWorkspace(page, wsId);
+  await openChat(page);
   await openAdvancedEngineering(page, projectId);
 
   const reqRegion = page.getByRole("region", { name: "Project requirements" });
@@ -1242,8 +1253,8 @@ test("runs end-to-end recommendation workflow, selects design, persists across r
   await capture(page, "m49-recommendation-workflow");
 
   await page.reload();
-  await page.getByRole("combobox", { name: "Workspace" }).selectOption(wsId);
-  await page.getByRole("button", { name: "Chat", exact: true }).click();
+  await selectWorkspace(page, wsId);
+  await openChat(page);
   await openAdvancedEngineering(page, projectId);
   await expect(cmpRegion.getByText(/Workflow:/)).toBeVisible({ timeout: 10_000 });
   await expect(cmpRegion.getByText(/Selected design:/)).toBeVisible({ timeout: 10_000 });
@@ -1252,8 +1263,8 @@ test("runs end-to-end recommendation workflow, selects design, persists across r
   await reqRegion.getByRole("button", { name: "Update requirements", exact: true }).click();
   await expect(reqRegion.getByText(/Revision 3/)).toBeVisible();
   await page.reload();
-  await page.getByRole("combobox", { name: "Workspace" }).selectOption(wsId);
-  await page.getByRole("button", { name: "Chat", exact: true }).click();
+  await selectWorkspace(page, wsId);
+  await openChat(page);
   await openAdvancedEngineering(page, projectId);
   await expect(cmpRegion.getByText(/STALE/).first()).toBeVisible({ timeout: 10_000 });
 });
@@ -1265,7 +1276,7 @@ test("executes governed GitHub proposal, approval, PR, and Actions receipt in UI
   await page.getByLabel("Work email").fill("m50-gh-ui@example.test");
   await page.getByLabel("Password").fill("disposable-m50-gh-password");
   await page.getByRole("button", { name: "Create account", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await expect(signedInControl(page)).toBeVisible();
 
   const workspace = await page.request.post(api + "/workspaces", { headers, data: { name: "M50 GitHub UI" } });
   expect(workspace.status()).toBe(201);
@@ -1278,8 +1289,8 @@ test("executes governed GitHub proposal, approval, PR, and Actions receipt in UI
   const projectId = (await project.json()).project_id;
 
   await page.reload();
-  await page.getByRole("combobox", { name: "Workspace" }).selectOption(wsId);
-  await page.getByRole("button", { name: "Chat", exact: true }).click();
+  await selectWorkspace(page, wsId);
+  await openChat(page);
   await openAdvancedEngineering(page, projectId);
 
   const ghRegion = page.getByRole("region", { name: "GitHub engineering execution" });
@@ -1296,8 +1307,8 @@ test("executes governed GitHub proposal, approval, PR, and Actions receipt in UI
   await capture(page, "m50-github-engineering");
 
   await page.reload();
-  await page.getByRole("combobox", { name: "Workspace" }).selectOption(wsId);
-  await page.getByRole("button", { name: "Chat", exact: true }).click();
+  await selectWorkspace(page, wsId);
+  await openChat(page);
   await openAdvancedEngineering(page, projectId);
   await expect(ghRegion.getByText(/PR #12/)).toBeVisible({ timeout: 10_000 });
 });
@@ -1309,7 +1320,7 @@ test("executes governed Jenkins proposal, approval, build, and log/test evidence
   await page.getByLabel("Work email").fill("m51-jk-ui@example.test");
   await page.getByLabel("Password").fill("disposable-m51-jk-password");
   await page.getByRole("button", { name: "Create account", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await expect(signedInControl(page)).toBeVisible();
 
   const workspace = await page.request.post(api + "/workspaces", { headers, data: { name: "M51 Jenkins UI" } });
   expect(workspace.status()).toBe(201);
@@ -1322,8 +1333,8 @@ test("executes governed Jenkins proposal, approval, build, and log/test evidence
   const projectId = (await project.json()).project_id;
 
   await page.reload();
-  await page.getByRole("combobox", { name: "Workspace" }).selectOption(wsId);
-  await page.getByRole("button", { name: "Chat", exact: true }).click();
+  await selectWorkspace(page, wsId);
+  await openChat(page);
   await openAdvancedEngineering(page, projectId);
 
   const jkRegion = page.getByRole("region", { name: "Jenkins engineering execution" });
@@ -1339,8 +1350,8 @@ test("executes governed Jenkins proposal, approval, build, and log/test evidence
   await capture(page, "m51-jenkins-engineering");
 
   await page.reload();
-  await page.getByRole("combobox", { name: "Workspace" }).selectOption(wsId);
-  await page.getByRole("button", { name: "Chat", exact: true }).click();
+  await selectWorkspace(page, wsId);
+  await openChat(page);
   await openAdvancedEngineering(page, projectId);
   await expect(jkRegion.getByText(/Jenkins Build #/)).toBeVisible({ timeout: 10_000 });
 });
@@ -1352,15 +1363,15 @@ test("provisions self-service connection and quarantined custom MCP in Connectio
   await page.getByLabel("Work email").fill("m51-1-conn-ui@example.test");
   await page.getByLabel("Password").fill("disposable-m51-1-password");
   await page.getByRole("button", { name: "Create account", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await expect(signedInControl(page)).toBeVisible();
 
   const workspace = await page.request.post(api + "/workspaces", { headers, data: { name: "M51.1 Connections UI" } });
   expect(workspace.status()).toBe(201);
   const wsId = (await workspace.json()).id;
 
   await page.reload();
-  await page.getByRole("combobox", { name: "Workspace" }).selectOption(wsId);
-  await page.getByRole("button", { name: "Connections", exact: true }).click();
+  await selectWorkspace(page, wsId);
+  await page.getByRole("button", { name: "Apps", exact: true }).click();
   await expandDetails(page, "Advanced settings");
 
   const ssRegion = page.getByRole("region", { name: "Self-service provider connections" });
@@ -1389,7 +1400,7 @@ test("M52 GitLab CI/CD and Azure Pipelines self-service connections and governed
   await page.getByLabel("Work email").fill("m52-ci-ui@example.test");
   await page.getByLabel("Password").fill("disposable-m52-password");
   await page.getByRole("button", { name: "Create account", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await expect(signedInControl(page)).toBeVisible();
 
   const workspace = await page.request.post(api + "/workspaces", { headers, data: { name: "M52 4-Provider CI" } });
   expect(workspace.status()).toBe(201);
@@ -1402,8 +1413,8 @@ test("M52 GitLab CI/CD and Azure Pipelines self-service connections and governed
   const projectId = (await projectRes.json()).project_id;
 
   await page.reload();
-  await page.getByRole("combobox", { name: "Workspace" }).selectOption(wsId);
-  await page.getByRole("button", { name: "Connections", exact: true }).click();
+  await selectWorkspace(page, wsId);
+  await page.getByRole("button", { name: "Apps", exact: true }).click();
   await expandDetails(page, "Advanced settings");
 
   const ssRegion = page.getByRole("region", { name: "Self-service provider connections" });
@@ -1415,7 +1426,7 @@ test("M52 GitLab CI/CD and Azure Pipelines self-service connections and governed
   await ssRegion.getByRole("button", { name: "Connect account", exact: true }).click();
   await expect(ssRegion.getByText(/My GitLab CI/)).toBeVisible({ timeout: 10_000 });
 
-  await page.getByRole("button", { name: "Chat", exact: true }).click();
+  await openChat(page);
   await openAdvancedEngineering(page, projectId);
   const ciRegion = page.getByRole("region", { name: "GitLab and Azure Pipelines CI execution" });
   await expect(ciRegion.getByText(/GitLab & Azure Pipelines CI \(M52\)/)).toBeVisible({ timeout: 10_000 });
@@ -1433,7 +1444,7 @@ test("M53 Docker and Podman container build, digest verification and registry co
   await page.getByLabel("Work email").fill("m53-cnt-ui@example.test");
   await page.getByLabel("Password").fill("disposable-m53-password");
   await page.getByRole("button", { name: "Create account", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await expect(signedInControl(page)).toBeVisible();
 
   const workspace = await page.request.post(api + "/workspaces", { headers, data: { name: "M53 Containers UI" } });
   expect(workspace.status()).toBe(201);
@@ -1446,8 +1457,8 @@ test("M53 Docker and Podman container build, digest verification and registry co
   const projectId = (await projectRes.json()).project_id;
 
   await page.reload();
-  await page.getByRole("combobox", { name: "Workspace" }).selectOption(wsId);
-  await page.getByRole("button", { name: "Connections", exact: true }).click();
+  await selectWorkspace(page, wsId);
+  await page.getByRole("button", { name: "Apps", exact: true }).click();
   await expandDetails(page, "Advanced settings");
   const ssRegion = page.getByRole("region", { name: "Self-service provider connections" });
   await ssRegion.getByLabel("Provider").selectOption("container_registry");
@@ -1457,7 +1468,7 @@ test("M53 Docker and Podman container build, digest verification and registry co
   await ssRegion.getByRole("button", { name: "Connect account", exact: true }).click();
   await expect(ssRegion.getByText(/My GHCR Registry/)).toBeVisible({ timeout: 10_000 });
 
-  await page.getByRole("button", { name: "Chat", exact: true }).click();
+  await openChat(page);
   await openAdvancedEngineering(page, projectId);
   const cntRegion = page.getByRole("region", { name: "Containers Docker Podman execution" });
   await expect(cntRegion.getByText(/Containers \(docker/)).toBeVisible({ timeout: 10_000 });
@@ -1473,7 +1484,7 @@ test("M54 tool readiness, enrolled Local Agent device, and governed tool install
   await page.getByLabel("Work email").fill("m54-tools-ui@example.test");
   await page.getByLabel("Password").fill("disposable-m54-password");
   await page.getByRole("button", { name: "Create account", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await expect(signedInControl(page)).toBeVisible();
 
   const workspace = await page.request.post(api + "/workspaces", { headers, data: { name: "M54 Tools UI" } });
   expect(workspace.status()).toBe(201);
@@ -1506,8 +1517,8 @@ test("M54 tool readiness, enrolled Local Agent device, and governed tool install
   expect(enrRes.status()).toBe(200);
 
   await page.reload();
-  await page.getByRole("combobox", { name: "Workspace" }).selectOption(wsId);
-  await page.getByRole("button", { name: "Chat", exact: true }).click();
+  await selectWorkspace(page, wsId);
+  await openChat(page);
   await openAdvancedEngineering(page, projectId);
 
   const tlRegion = page.getByRole("region", { name: "Tool readiness and governed installation" });
@@ -1524,7 +1535,7 @@ test("M55 governed SSH connection, pinned host key, and remote engineering opera
   await page.getByLabel("Work email").fill("m55-ssh-ui@example.test");
   await page.getByLabel("Password").fill("disposable-m55-password");
   await page.getByRole("button", { name: "Create account", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await expect(signedInControl(page)).toBeVisible();
 
   const workspace = await page.request.post(api + "/workspaces", { headers, data: { name: "M55 SSH UI" } });
   expect(workspace.status()).toBe(201);
@@ -1553,8 +1564,8 @@ test("M55 governed SSH connection, pinned host key, and remote engineering opera
   expect(sshConn.status()).toBe(200);
 
   await page.reload();
-  await page.getByRole("combobox", { name: "Workspace" }).selectOption(wsId);
-  await page.getByRole("button", { name: "Chat", exact: true }).click();
+  await selectWorkspace(page, wsId);
+  await openChat(page);
   await openAdvancedEngineering(page, projectId);
 
   const sshRegion = page.getByRole("region", { name: "SSH remote engineering" });
@@ -1572,7 +1583,7 @@ test("M56 governed OpenTofu plan, approval, apply, and verified state serial", a
   await page.getByLabel("Work email").fill("m56-iac-ui@example.test");
   await page.getByLabel("Password").fill("disposable-m56-password");
   await page.getByRole("button", { name: "Create account", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await expect(signedInControl(page)).toBeVisible();
 
   const workspace = await page.request.post(api + "/workspaces", { headers, data: { name: "M56 IaC UI" } });
   expect(workspace.status()).toBe(201);
@@ -1585,8 +1596,8 @@ test("M56 governed OpenTofu plan, approval, apply, and verified state serial", a
   const projectId = (await projectRes.json()).project_id;
 
   await page.reload();
-  await page.getByRole("combobox", { name: "Workspace" }).selectOption(wsId);
-  await page.getByRole("button", { name: "Chat", exact: true }).click();
+  await selectWorkspace(page, wsId);
+  await openChat(page);
   await openAdvancedEngineering(page, projectId);
 
   const iacRegion = page.getByRole("region", { name: "IaC and configuration management" });
@@ -1603,7 +1614,7 @@ test("M57 verifies AWS scope and approves a graceful stop from chat", async ({ p
   await page.getByLabel("Work email").fill("m57-aws-ui@example.test");
   await page.getByLabel("Password").fill("disposable-m57-browser-password");
   await page.getByRole("button", { name: "Create account", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await expect(signedInControl(page)).toBeVisible();
   const workspace = await page.request.post(api + "/workspaces", { headers, data: { name: "M57 AWS UI" } });
   expect(workspace.status()).toBe(201);
   const id = (await workspace.json()).id;
@@ -1612,13 +1623,13 @@ test("M57 verifies AWS scope and approves a graceful stop from chat", async ({ p
   });
   expect(project.status()).toBe(200);
   await page.reload();
-  await page.getByRole("combobox", { name: "Workspace", exact: true }).selectOption(id);
-  await page.getByLabel("Chat context").selectOption("project:" + (await project.json()).project_id);
-  await expect(page.getByRole("heading", { name: "What are you working on?" })).toBeVisible();
+  await selectWorkspace(page, id);
+  await selectChatContext(page, "project:" + (await project.json()).project_id);
+  await expect(page.getByRole("heading", { name: "What can I help with?" })).toBeVisible();
   await expect(page.getByLabel("Message")).toBeInViewport();
   await expect(page.getByText("AWS role and resource inspection", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("region", { name: "Comparative architecture explorer" })).toHaveCount(0);
-  await page.getByRole("navigation", { name: "Workspace" }).getByRole("button", { name: "Connections", exact: true }).click();
+  await page.getByRole("navigation", { name: "Workspace" }).getByRole("button", { name: "Apps", exact: true }).click();
   await expandDetails(page, "Advanced provider setup");
   await page.getByText("AWS role and resource inspection", { exact: true }).click();
   await page.getByLabel("Connection name", { exact: true }).fill("Fixture AWS role");
@@ -1651,15 +1662,18 @@ test("M57 verifies AWS scope and approves a graceful stop from chat", async ({ p
   await page.getByRole("button", { name: "Inspect EC2 instance" }).click();
   await expect(page.getByText("t3.micro", { exact: true })).toBeVisible();
   await capture(page, "m57-aws-ec2-instance");
-  await page.getByRole("navigation", { name: "Workspace" }).getByRole("button", { name: "Chat", exact: true }).click();
+  await openChat(page);
+  await openSummary(page, "Response options");
   const chatAws = page.getByLabel("AWS connection");
   await chatAws.selectOption({ label: "Fixture AWS role · 123456789012 · us-east-1" });
   await page.getByLabel("Message").fill("Inspect my fixture EC2 instance");
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(page.getByText("Instance type t3.micro · stopped.", { exact: true })).toBeVisible();
+  await openSummary(page, null, 'summary:text-matches("^Activity")');
   await expect(page.getByText("aws.ec2.instance.inspect · allowed", { exact: true })).toBeVisible();
   await capture(page, "m57-chat-first-desktop");
   await page.reload();
+  await openSummary(page, "Response options");
   await expect(chatAws).not.toHaveValue("");
   await expect(page.getByText("Instance type t3.micro · stopped.", { exact: true })).toBeVisible();
   await page.setViewportSize({ width: 390, height: 780 });
@@ -1671,6 +1685,7 @@ test("M57 verifies AWS scope and approves a graceful stop from chat", async ({ p
   const provisioned = await page.request.post(fixture + connectionId + "/grant", { headers });
   expect(provisioned.status()).toBe(200);
   expect((await provisioned.json()).writes).toBe(0);
+  await openSummary(page, "Response options");
   await page.getByLabel("Mode").selectOption("execute");
   await page.getByLabel("Message").fill("Prepare a graceful stop of my fixture EC2 instance");
   await page.getByRole("button", { name: "Send", exact: true }).click();
@@ -1689,7 +1704,7 @@ test("M57 verifies AWS scope and approves a graceful stop from chat", async ({ p
   await page.reload();
   await expect(cloud.getByText("Stopped state observed")).toBeVisible();
   await capture(page, "m57-graceful-stop");
-  await page.getByRole("navigation", { name: "Workspace" }).getByRole("button", { name: "Connections", exact: true }).click();
+  await page.getByRole("navigation", { name: "Workspace" }).getByRole("button", { name: "Apps", exact: true }).click();
   await expandDetails(page, "Advanced provider setup");
   await page.getByText("AWS role and resource inspection", { exact: true }).click();
   await page.getByRole("combobox", { name: "AWS connection", exact: true }).selectOption({ label: "Fixture AWS role" });
@@ -1701,7 +1716,7 @@ test("M57 verifies AWS scope and approves a graceful stop from chat", async ({ p
   await expect(page.getByText("An active resource grant is required for this instance.")).toBeVisible();
   await page.getByRole("button", { name: "Revoke AWS connection" }).click();
   await expect(page.getByText(/revoked · us-east-1/)).toBeVisible();
-  await page.getByRole("navigation", { name: "Workspace" }).getByRole("button", { name: "Chat", exact: true }).click();
+  await openChat(page);
   await expect(cloud).toHaveCount(0);
 });
 
@@ -1711,7 +1726,7 @@ test("M58 verifies exact Azure read grants and governs VM deallocation from chat
   await page.getByLabel("Work email").fill("m58-azure-ui@example.test");
   await page.getByLabel("Password").fill("disposable-m58-browser-password");
   await page.getByRole("button", { name: "Create account", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await expect(signedInControl(page)).toBeVisible();
   const workspace = await page.request.post(api + "/workspaces", { headers, data: { name: "M58 Azure UI" } });
   expect(workspace.status()).toBe(201);
   const id = (await workspace.json()).id;
@@ -1721,8 +1736,8 @@ test("M58 verifies exact Azure read grants and governs VM deallocation from chat
   expect(project.status()).toBe(200);
   const projectId = (await project.json()).project_id;
   await page.reload();
-  await page.getByRole("combobox", { name: "Workspace", exact: true }).selectOption(id);
-  await page.getByRole("navigation", { name: "Workspace" }).getByRole("button", { name: "Connections", exact: true }).click();
+  await selectWorkspace(page, id);
+  await page.getByRole("navigation", { name: "Workspace" }).getByRole("button", { name: "Apps", exact: true }).click();
   await expandDetails(page, "Advanced provider setup");
   const azure = page.getByRole("region", { name: "Azure Cloud", exact: true });
   await azure.getByRole("combobox", { name: "Project for Azure connections", exact: true }).selectOption(projectId);
@@ -1757,8 +1772,9 @@ test("M58 verifies exact Azure read grants and governs VM deallocation from chat
   await azure.getByText("Azure Cloud connections", { exact: true }).click();
   await azure.getByRole("button", { name: "Register reviewed VM" }).click();
   await expect(azure.getByText("Reviewed Azure VM registered for management.")).toBeVisible();
-  await page.getByRole("navigation", { name: "Workspace" }).getByRole("button", { name: "Chat", exact: true }).click();
-  await page.getByRole("combobox", { name: "Chat context" }).selectOption("project:" + projectId);
+  await openChat(page);
+  await selectChatContext(page, "project:" + projectId);
+  await openSummary(page, "Response options");
   await page.getByRole("combobox", { name: "Azure connection", exact: true }).selectOption(connection);
   await page.getByLabel("Mode").selectOption("execute");
   await page.getByLabel("Message").fill("Prepare deallocation of my fixture Azure VM");
@@ -1776,15 +1792,16 @@ test("M58 verifies exact Azure read grants and governs VM deallocation from chat
     .toEqual({ effects: 1, status: "VERIFIED" });
   await expect(card.getByText("Deallocated state observed")).toBeVisible();
   await page.reload();
+  await openSummary(page, "Response options");
   await expect(page.getByRole("combobox", { name: "Azure connection", exact: true })).toHaveValue(connection);
   await expect(card.getByText("Deallocated state observed")).toBeVisible();
-  await page.getByRole("navigation", { name: "Workspace" }).getByRole("button", { name: "Connections", exact: true }).click();
+  await page.getByRole("navigation", { name: "Workspace" }).getByRole("button", { name: "Apps", exact: true }).click();
   await expandDetails(page, "Advanced provider setup");
   await azure.getByText("Azure Cloud connections", { exact: true }).click();
   await azure.getByRole("combobox", { name: "Azure Cloud connection", exact: true }).selectOption(connection);
   await azure.getByRole("button", { name: "Revoke Azure connection", exact: true }).click();
   await expect(azure.getByText("revoked", { exact: true })).toBeVisible();
-  await page.getByRole("navigation", { name: "Workspace" }).getByRole("button", { name: "Chat", exact: true }).click();
+  await openChat(page);
   await expect(card).toHaveCount(0);
 });
 
@@ -1794,7 +1811,7 @@ test("M59 verifies exact GCP reads and governs instance stop from chat", async (
   await page.getByLabel("Work email").fill("m59-gcp-ui@example.test");
   await page.getByLabel("Password").fill("disposable-m59-browser-password");
   await page.getByRole("button", { name: "Create account", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await expect(signedInControl(page)).toBeVisible();
   const workspace = await page.request.post(api + "/workspaces", { headers, data: { name: "M59 GCP UI" } });
   expect(workspace.status()).toBe(201);
   const id = (await workspace.json()).id;
@@ -1804,8 +1821,8 @@ test("M59 verifies exact GCP reads and governs instance stop from chat", async (
   expect(project.status()).toBe(200);
   const projectId = (await project.json()).project_id;
   await page.reload();
-  await page.getByRole("combobox", { name: "Workspace", exact: true }).selectOption(id);
-  await page.getByRole("navigation", { name: "Workspace" }).getByRole("button", { name: "Connections", exact: true }).click();
+  await selectWorkspace(page, id);
+  await page.getByRole("navigation", { name: "Workspace" }).getByRole("button", { name: "Apps", exact: true }).click();
   await expandDetails(page, "Advanced provider setup");
   const gcp = page.getByRole("region", { name: "Google Cloud", exact: true });
   await gcp.getByRole("combobox", { name: "Project for GCP connections", exact: true }).selectOption(projectId);
@@ -1839,8 +1856,9 @@ test("M59 verifies exact GCP reads and governs instance stop from chat", async (
   await gcp.getByText("Google Cloud connections", { exact: true }).click();
   await gcp.getByRole("button", { name: "Register reviewed instance" }).click();
   await expect(gcp.getByText("Reviewed GCP instance registered for management.")).toBeVisible();
-  await page.getByRole("navigation", { name: "Workspace" }).getByRole("button", { name: "Chat", exact: true }).click();
-  await page.getByRole("combobox", { name: "Chat context" }).selectOption("project:" + projectId);
+  await openChat(page);
+  await selectChatContext(page, "project:" + projectId);
+  await openSummary(page, "Response options");
   await page.getByRole("combobox", { name: "GCP connection", exact: true }).selectOption(connection);
   await page.getByLabel("Mode").selectOption("execute");
   await page.getByLabel("Message").fill("Prepare a graceful stop of my fixture GCP instance");
@@ -1858,15 +1876,16 @@ test("M59 verifies exact GCP reads and governs instance stop from chat", async (
     .toEqual({ status: "VERIFIED" });
   await expect(card.getByText("Stopped state observed")).toBeVisible();
   await page.reload();
+  await openSummary(page, "Response options");
   await expect(page.getByRole("combobox", { name: "GCP connection", exact: true })).toHaveValue(connection);
   await expect(card.getByText("Stopped state observed")).toBeVisible();
-  await page.getByRole("navigation", { name: "Workspace" }).getByRole("button", { name: "Connections", exact: true }).click();
+  await page.getByRole("navigation", { name: "Workspace" }).getByRole("button", { name: "Apps", exact: true }).click();
   await expandDetails(page, "Advanced provider setup");
   await gcp.getByText("Google Cloud connections", { exact: true }).click();
   await gcp.getByRole("combobox", { name: "Google Cloud connection", exact: true }).selectOption(connection);
   await gcp.getByRole("button", { name: "Revoke GCP connection", exact: true }).click();
   await expect(gcp.getByText("revoked", { exact: true })).toBeVisible();
-  await page.getByRole("navigation", { name: "Workspace" }).getByRole("button", { name: "Chat", exact: true }).click();
+  await openChat(page);
   await expect(card).toHaveCount(0);
 });
 
@@ -1876,7 +1895,7 @@ test("M60 governs a Kubernetes Deployment rolling restart from chat", async ({ p
   await page.getByLabel("Work email").fill("m60-kube-ui@example.test");
   await page.getByLabel("Password").fill("disposable-m60-browser-password");
   await page.getByRole("button", { name: "Create account", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await expect(signedInControl(page)).toBeVisible();
   const workspace = await page.request.post(api + "/workspaces", { headers, data: { name: "M60 Kube UI" } });
   expect(workspace.status()).toBe(201);
   const id = (await workspace.json()).id;
@@ -1886,8 +1905,8 @@ test("M60 governs a Kubernetes Deployment rolling restart from chat", async ({ p
   expect(project.status()).toBe(200);
   const projectId = (await project.json()).project_id;
   await page.reload();
-  await page.getByRole("combobox", { name: "Workspace", exact: true }).selectOption(id);
-  await page.getByRole("navigation", { name: "Workspace" }).getByRole("button", { name: "Connections", exact: true }).click();
+  await selectWorkspace(page, id);
+  await page.getByRole("navigation", { name: "Workspace" }).getByRole("button", { name: "Apps", exact: true }).click();
   await expandDetails(page, "Advanced provider setup");
   const kube = page.getByRole("region", { name: "Kubernetes", exact: true });
   await kube.getByRole("combobox", { name: "Project for Kubernetes connections", exact: true }).selectOption(projectId);
@@ -1913,8 +1932,9 @@ test("M60 governs a Kubernetes Deployment rolling restart from chat", async ({ p
   await expect(kube.getByText("Kubernetes read granted.", { exact: true })).toBeVisible();
   await kube.getByRole("button", { name: "Register reviewed Deployment" }).click();
   await expect(kube.getByText("Reviewed Kubernetes Deployment registered for management.")).toBeVisible();
-  await page.getByRole("navigation", { name: "Workspace" }).getByRole("button", { name: "Chat", exact: true }).click();
-  await page.getByRole("combobox", { name: "Chat context" }).selectOption("project:" + projectId);
+  await openChat(page);
+  await selectChatContext(page, "project:" + projectId);
+  await openSummary(page, "Response options");
   await page.getByRole("combobox", { name: "Kubernetes connection", exact: true }).selectOption(connection);
   await page.getByLabel("Mode").selectOption("execute");
   await page.getByLabel("Message").fill("Prepare a rolling restart of my fixture Kubernetes Deployment");
@@ -1932,6 +1952,7 @@ test("M60 governs a Kubernetes Deployment rolling restart from chat", async ({ p
     .toEqual({ status: "VERIFIED" });
   await expect(card.getByText("Rollout observed")).toBeVisible();
   await page.reload();
+  await openSummary(page, "Response options");
   await expect(page.getByRole("combobox", { name: "Kubernetes connection", exact: true })).toHaveValue(connection);
   await expect(card.getByText("Rollout observed")).toBeVisible();
 });
@@ -1942,7 +1963,7 @@ test("M60 Helm chart generation and release plan render accurately", async ({ pa
   await page.getByLabel("Work email").fill("m60-helm-ui@example.test");
   await page.getByLabel("Password").fill("disposable-m60-browser-password");
   await page.getByRole("button", { name: "Create account", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await expect(signedInControl(page)).toBeVisible();
   const workspace = await page.request.post(api + "/workspaces", { headers, data: { name: "M60 Helm UI" } });
   const id = (await workspace.json()).id;
   const project = await page.request.post(api + "/workspaces/" + id + "/projects/onboard-url", {
@@ -1950,7 +1971,7 @@ test("M60 Helm chart generation and release plan render accurately", async ({ pa
   });
   const projectId = (await project.json()).project_id;
   await page.reload();
-  await page.getByRole("combobox", { name: "Workspace", exact: true }).selectOption(id);
+  await selectWorkspace(page, id);
   await page.getByRole("navigation", { name: "Workspace" }).getByRole("button", { name: "Projects", exact: true }).click();
   await page.getByText("Advanced engineering", { exact: true }).click();
   await page.getByRole("combobox", { name: "Project for engineering" }).selectOption(projectId);
@@ -1969,7 +1990,7 @@ test("M60 GitOps drift comparison classifies material drift", async ({ page }) =
   await page.getByLabel("Work email").fill("m60-gitops-ui@example.test");
   await page.getByLabel("Password").fill("disposable-m60-browser-password");
   await page.getByRole("button", { name: "Create account", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await expect(signedInControl(page)).toBeVisible();
   const workspace = await page.request.post(api + "/workspaces", { headers, data: { name: "M60 GitOps UI" } });
   const id = (await workspace.json()).id;
   const project = await page.request.post(api + "/workspaces/" + id + "/projects/onboard-url", {
@@ -1977,7 +1998,7 @@ test("M60 GitOps drift comparison classifies material drift", async ({ page }) =
   });
   const projectId = (await project.json()).project_id;
   await page.reload();
-  await page.getByRole("combobox", { name: "Workspace", exact: true }).selectOption(id);
+  await selectWorkspace(page, id);
   await page.getByRole("navigation", { name: "Workspace" }).getByRole("button", { name: "Projects", exact: true }).click();
   await page.getByText("Advanced engineering", { exact: true }).click();
   await page.getByRole("combobox", { name: "Project for engineering" }).selectOption(projectId);
@@ -2006,7 +2027,7 @@ test("M61 repository-to-deployment workflow verifies real application health and
   await page.getByLabel("Work email").fill("m61-browser@example.test");
   await page.getByLabel("Password").fill("disposable-m61-browser-password");
   await page.getByRole("button", { name: "Create account", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await expect(signedInControl(page)).toBeVisible();
   const workspace = await page.request.post(api + "/workspaces", { headers, data: { name: "M61 Browser" } });
   expect(workspace.status()).toBe(201);
   const id = (await workspace.json()).id;
@@ -2016,7 +2037,7 @@ test("M61 repository-to-deployment workflow verifies real application health and
   expect(project.status()).toBe(200);
   const projectId = (await project.json()).project_id;
   await page.reload();
-  await page.getByRole("combobox", { name: "Workspace", exact: true }).selectOption(id);
+  await selectWorkspace(page, id);
   await page.getByRole("navigation", { name: "Workspace" }).getByRole("button", { name: "Projects", exact: true }).click();
   await page.getByText("Advanced engineering", { exact: true }).click();
   await page.getByRole("combobox", { name: "Project for engineering" }).selectOption(projectId);

@@ -217,7 +217,7 @@ class Native:
             element = until(lambda: self.script("""
                 const [selector, caption] = arguments;
                 const label = [...document.querySelectorAll('label')].find(node =>
-                  node.firstChild?.textContent.trim() === caption &&
+                  (node.firstChild?.textContent.trim() === caption || node.querySelector(':scope > .sr-only')?.textContent.trim() === caption) &&
                   node.checkVisibility({contentVisibilityAuto: true}));
                 return label?.querySelector(selector) || null;
             """, selector, label), label)[ELEMENT]
@@ -230,7 +230,7 @@ class Native:
         until(lambda: self.script("""
             const [caption, value] = arguments;
             const label = [...document.querySelectorAll('label')].find(node =>
-              node.firstChild?.textContent.trim() === caption && node.getClientRects().length);
+              (node.firstChild?.textContent.trim() === caption || node.querySelector(':scope > .sr-only')?.textContent.trim() === caption) && node.getClientRects().length);
             const field = label?.querySelector('select');
             if (!field || field.disabled || ![...field.options].some(option => option.value === value)) return false;
             field.value = value;
@@ -291,6 +291,12 @@ def run_workflow(native):
             .map(command => invoke(command).then(() => false, () => true))).then(done);
     """, async_script=True)
     assert capability_denials == [True] * 6
+    invalid_browser_open = native.script("""
+        const done = arguments[arguments.length - 1];
+        window.__TAURI_INTERNALS__.invoke('open_provider_authorization', {url: arguments[0]})
+            .then(() => done(false), () => done(true));
+    """, API + "/health", async_script=True)
+    assert invalid_browser_open
     native.script("window.open(arguments[0])", API + "/health")
     assert len(native.call("GET", native.session + "/window/handles")) == 1
     native.script("location.assign(arguments[0])", API + "/health")
@@ -341,7 +347,7 @@ def run_workflow(native):
         raise AssertionError(f"Tab never reached the workspace navigation: {focused}")
     print("keyboard Tab reached skip link and workspace navigation", flush=True)
 
-    native.click("Connections", "nav[aria-label=Workspace] button")
+    native.click("Connectors", "nav[aria-label=Workspace] button")
     native.click("Advanced provider setup", "summary")
     native.select("Project for Mage connections", project_id)
     native.click("Mage connections", "summary")
@@ -361,8 +367,9 @@ def run_workflow(native):
     mark("C native connection, discovery and exact grants")
 
     native.click("Chat", "nav[aria-label=Workspace] button")
+    native.click(None, "summary[aria-label='Project context']")
     native.select("Chat context", "project:" + project_id)
-    assert native.script("return document.querySelector('#workspace-question').value") == ""
+    until(lambda: native.script("return document.querySelector('#workspace-question')?.value === ''"), "empty chat composer")
     native.screenshot("empty-chat")
     native.click(None, "button[title='Connected tools']")
     until(lambda: native.script("""
@@ -377,10 +384,13 @@ def run_workflow(native):
         "return !!document.querySelector('[role=region][aria-label=\"Connected tools\"]')"),
         "Connected tools panel to close")
     native.screenshot("chat")
+    native.click(None, "summary[aria-label='Response options']")
     native.select("Mode", "execute")
+    native.click(None, "summary[aria-label='Response options']")
     native.fill("#workspace-question", PROMPT)
-    native.click("Send")
+    native.click(None, "button[aria-label='Send']")
     native.sees("Reviewed Mage proposal prepared", 55)
+    native.click(None, ".conversation-evidence > summary")
     native.sees("mage.pipeline.inspect · allowed")
     native.click("Mage operation", "summary")
     native.sees("Reviewed proposal")
@@ -421,7 +431,8 @@ def run_workflow(native):
     assert effect["runs"][str(receipt["provider_run_id"])] == {"pipeline_uuid": "p1", "status": "success"}
     mark("E trusted approval, durable queue, independent worker and verified receipt")
 
-    native.click("Executions", "nav[aria-label=Workspace] button")
+    native.click(None, "summary[aria-label='Workspace tools']")
+    native.click("Executions", 'nav[aria-label="Workspace tools"] button')
     native.element("[aria-label='Mage executions']")
     native.select("Project for Mage operations", project_id)
     native.sees(operation_id)
@@ -430,11 +441,14 @@ def run_workflow(native):
     native.click("Execution details", "summary")
     native.sees(str(receipt["provider_run_id"]))
     native.click("Projects", "nav[aria-label=Workspace] button")
+    native.element("h1", "Projects")
     native.click("Advanced engineering", "summary")
     native.select("Project for engineering", project_id)
+    native.screenshot("projects-engineering")
     native.element("[aria-label='Comparative architecture explorer']")
     native.screenshot("projects")
-    native.click("Settings", "nav[aria-label=Workspace] button")
+    native.click(None, "summary[aria-label='Account']")
+    native.click("Settings", ".rail-account button")
     for theme in ("system", "light", "dark"):
         native.select("Appearance", theme)
         until(lambda expected=theme: native.script("return document.documentElement.dataset.theme") == expected, theme)
@@ -453,19 +467,22 @@ def run_workflow(native):
     assert persisted["project_id"] == project_id
     assert get(project_path + "/artifacts")["latest"]["bundle_id"] == bundle["bundle_id"]
     assert get(mage + "/proposals")["proposals"][0]["proposal_id"] == proposal["proposal_id"]
-    native.click("Executions", "nav[aria-label=Workspace] button")
+    native.click(None, "summary[aria-label='Workspace tools']")
+    native.click("Executions", 'nav[aria-label="Workspace tools"] button')
     native.select("Project for Mage operations", project_id)
     native.sees(operation_id)
     mark("F native restart, reauthentication, conversation and receipt recovery")
 
-    for surface in ("Knowledge", "Automations"):
-        native.keyboard_open(surface, "nav[aria-label=Workspace] button")
-        native.element("h1", surface)
+    native.keyboard_open("Knowledge", "nav[aria-label=Workspace] button")
+    native.element("h1", "Knowledge")
+    native.keyboard_open(None, "summary[aria-label='Workspace tools']")
+    native.keyboard_open("Automations", 'nav[aria-label="Workspace tools"] button')
+    native.element("h1", "Automations")
     native.click("New chat")
     native.resize(620, 710)
     until(lambda: native.script("return innerWidth <= 720"), "compact native window")
-    native.keyboard_open("Show navigation", ".mobile-navigation")
-    native.keyboard_open("Chat", "nav[aria-label=Workspace] button")
+    native.keyboard_open(None, ".mobile-navigation")
+    native.keyboard_open("New chat", ".rail-new")
     assert native.script("""
         const composer = document.querySelector('.conversation-composer');
         const box = composer.getBoundingClientRect();
@@ -476,7 +493,7 @@ def run_workflow(native):
     until(lambda: native.script("return innerWidth > 720"), "wide native window")
     mark("M shared navigation, keyboard focus and compact composer")
 
-    native.click("Connections", "nav[aria-label=Workspace] button")
+    native.click("Connectors", "nav[aria-label=Workspace] button")
     native.click("Advanced provider setup", "summary")
     native.select("Project for Mage connections", project_id)
     native.click("Mage connections", "summary")
@@ -484,16 +501,20 @@ def run_workflow(native):
     native.click("Revoke Mage connection")
     native.sees("revoked")
     native.click("New chat")
+    native.click(None, "summary[aria-label='Project context']")
     native.select("Chat context", "project:" + project_id)
+    native.click(None, "summary[aria-label='Response options']")
     native.select("Mode", "execute")
+    native.click(None, "summary[aria-label='Response options']")
     native.fill("#workspace-question", PROMPT)
-    native.click("Send")
+    native.click(None, "button[aria-label='Send']")
     native.sees("Mage preparation blocked:", 55)
     api("/api/v1" + mage + "/executions", {"connection_id": connection["connection_id"],
         "pipeline_uuid": "p1", "schedule_id": "7", "variables": {}}, expected=(404, 409))
     assert get(mage + "/executions")["operations"] == [receipt]
     assert provider_state() == effect
     sessions = native_session_count()
+    native.click(None, "summary[aria-label='Account']")
     native.click("Sign out")
     native.sees("Sign in")
     assert native_session_count() == sessions - 1

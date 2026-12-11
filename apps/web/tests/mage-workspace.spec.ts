@@ -1,3 +1,4 @@
+import { openChat, openSummary, selectChatContext, signedInControl } from "./workspace-navigation";
 import { expect, Page, test } from "@playwright/test";
 import { resolve } from "node:path";
 
@@ -43,7 +44,7 @@ test("governs a Mage pipeline run: connect, agent prepare, approve, worker, rece
   await page.getByLabel("Work email").fill(email);
   await page.getByLabel("Password").fill("disposable-mage-browser-password");
   await page.getByRole("button", { name: "Create account", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await expect(signedInControl(page)).toBeVisible();
 
   const workspace = await page.request.post(api + "/workspaces", { headers, data: { name: "M61.1 Mage fixture" } });
   expect(workspace.status()).toBe(201);
@@ -56,7 +57,7 @@ test("governs a Mage pipeline run: connect, agent prepare, approve, worker, rece
   await page.reload();
 
   // Connections: configure, verify, discover, grant read + execution.
-  await page.getByRole("button", { name: "Connections", exact: true }).click();
+  await page.getByRole("button", { name: "Apps", exact: true }).click();
   await page.getByText("Advanced provider setup", { exact: true }).click();
   await page.getByLabel("Project for Mage connections").selectOption(projectId);
   await page.getByText("Mage connections", { exact: true }).click();
@@ -82,13 +83,14 @@ test("governs a Mage pipeline run: connect, agent prepare, approve, worker, rece
     headers, data: { pipeline_uuid: "p1" },
   });
   expect(execGrant.status()).toBe(201);
+  await page.getByRole("button", { name: "Connected", exact: true }).click();
   await page.getByRole("region", { name: "Connected accounts" })
     .getByRole("button", { name: "Refresh", exact: true }).click();
   await captureParity(page, "connections");
 
   // Chat: real conversation with the agent runtime (Mode=Execute enables Deep Agents).
-  await page.getByRole("button", { name: "Chat", exact: true }).click();
-  await page.getByLabel("Chat context").selectOption("project:" + projectId);
+  await openChat(page);
+  await selectChatContext(page, "project:" + projectId);
   await expect(page.getByRole("textbox", { name: "Message" })).toHaveValue("");
   await captureParity(page, "empty-chat");
   const tools = page.getByRole("button", { name: /^Tools/ });
@@ -103,6 +105,7 @@ test("governs a Mage pipeline run: connect, agent prepare, approve, worker, rece
   await tools.click();
   await expect(toolsPanel).toBeHidden();
   await captureParity(page, "chat");
+  await openSummary(page, "Response options");
   await page.getByLabel("Mode").selectOption("execute");
   await page.getByRole("textbox", { name: "Message" }).fill("Inspect and prepare a Mage run");
   await page.getByRole("button", { name: "Send", exact: true }).click();
@@ -143,7 +146,8 @@ test("governs a Mage pipeline run: connect, agent prepare, approve, worker, rece
   expect(executions.operations[0].provider_run_id).toBeTruthy();
 
   // Dedicated Executions surface shows the same operation.
-  await page.getByRole("navigation", { name: "Workspace" }).getByRole("button", { name: "Executions", exact: true }).click();
+  await openSummary(page, "Workspace tools");
+  await page.getByRole("navigation", { name: "Workspace tools" }).getByRole("button", { name: "Executions", exact: true }).click();
   await page.getByLabel("Project for Mage operations").selectOption(projectId);
   await expect(page.getByText(/verified/)).toBeVisible({ timeout: 20_000 });
   await expect(page.getByText(operationId, { exact: false })).toBeVisible({ timeout: 20_000 });
@@ -159,20 +163,22 @@ test("governs a Mage pipeline run: connect, agent prepare, approve, worker, rece
   await captureParity(page, "projects");
 
   if (parityDir) {
+    await openSummary(page, "Account");
     await page.getByRole("button", { name: "Settings", exact: true }).click();
     for (const theme of ["light", "dark", "system"]) {
       await page.getByLabel("Appearance").selectOption(theme);
       await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
       await captureParity(page, "settings-" + theme);
     }
-    for (const section of ["Knowledge", "Automations"]) {
-      await page.getByRole("button", { name: section, exact: true }).press("Enter");
-      await expect(page.getByRole("heading", { name: section, exact: true }).first()).toBeVisible();
-    }
+    await page.getByRole("button", { name: "Knowledge", exact: true }).press("Enter");
+    await expect(page.getByRole("heading", { name: "Knowledge", exact: true }).first()).toBeVisible();
+    await openSummary(page, "Workspace tools");
+    await page.getByRole("button", { name: "Automations", exact: true }).press("Enter");
+    await expect(page.getByRole("heading", { name: "Automations", exact: true }).first()).toBeVisible();
     await page.getByRole("button", { name: "New chat", exact: true }).click();
     await page.setViewportSize({ width: 640, height: 550 });
     await page.getByRole("button", { name: "Show navigation", exact: true }).press("Enter");
-    await page.getByRole("navigation", { name: "Workspace" }).getByRole("button", { name: "Chat", exact: true }).press("Enter");
+    await page.getByRole("button", { name: "New chat", exact: true }).press("Enter");
     await expect(page.getByRole("textbox", { name: "Message" })).toBeInViewport();
     await captureParity(page, "compact-chat");
     await page.setViewportSize({ width: 1200, height: 800 });
@@ -180,7 +186,8 @@ test("governs a Mage pipeline run: connect, agent prepare, approve, worker, rece
 
   // Conversation reload preserves authoritative operation identity cross-surface.
   await page.reload();
-  await page.getByRole("navigation", { name: "Workspace" }).getByRole("button", { name: "Executions", exact: true }).click();
+  await openSummary(page, "Workspace tools");
+  await page.getByRole("navigation", { name: "Workspace tools" }).getByRole("button", { name: "Executions", exact: true }).click();
   await page.getByLabel("Project for Mage operations").selectOption(projectId);
   await expect(page.getByText(operationId, { exact: false })).toBeVisible({ timeout: 25_000 });
 
