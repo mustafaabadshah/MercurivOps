@@ -1,0 +1,46 @@
+from fastapi.testclient import TestClient
+
+from foundation import app as app_module
+from foundation import models
+
+
+def test_saved_prompt_survives_stream_failure_and_history_is_private(tmp_path, monkeypatch):
+    def interrupted(*_args, **_options):
+        yield "Unexpected partial output."
+        raise ValueError("Fixture stream interrupted")
+
+    monkeypatch.setattr(models, "stream_model", interrupted)
+    app = app_module.create_app(f"sqlite:///{tmp_path / 'history.sqlite3'}")
+    headers = {"Origin": app_module.ORIGIN}
+    with TestClient(app, headers=headers) as owner, TestClient(app, headers=headers) as outsider:
+        for client, label in ((owner, "owner"), (outsider, "outsider")):
+            created = client.post("/auth/register", json={
+                "email": f"{label}@example.test", "password": "fixture-password-long",
+            })
+            assert created.status_code == 201
+        base = "/workspaces/" + owner.post("/workspaces", json={"name": "History"}).json()["id"]
+        interrupted_turn = owner.post(base + "/chat", json={"question": "Review 100% uptime", "new_conversation": True})
+        assert "event: conversation_saved" in interrupted_turn.text
+        assert "event: error" in interrupted_turn.text and "event: done" not in interrupted_turn.text
+        result = owner.get(base + "/conversation-history", params={"q": "100%"}).json()
+        first, = result["items"]
+        assert first["title"] == "Review 100% uptime"
+        assert owner.get(base + "/conversation-history", params={"q": "%x"}).json()["items"] == []
+        route = base + "/conversations/" + first["id"] + "/messages"
+        assert owner.get(route).json() == {
+            "items": [{"role": "user", "content": "Review 100% uptime"}], "next_cursor": None,
+        }
+        assert outsider.get(base + "/conversation-history").status_code == 404
+        assert outsider.get(route).status_code == 404
+
+        monkeypatch.setattr(models, "stream_model", lambda *_args, **_options: iter(["Verified fixture reply"]))
+        complete = owner.post(base + "/chat", json={"question": "Follow up", "conversation_id": first["id"]})
+        assert "event: done" in complete.text
+        newest = owner.get(route, params={"limit": 2}).json()
+        assert [m["content"] for m in newest["items"]] == ["Follow up", "Verified fixture reply"]
+        assert owner.get(route, params={"before": newest["next_cursor"]}).json()["items"][0]["content"] == "Review 100% uptime"
+        assert "event: done" in owner.post(base + "/chat", json={"question": "Inspect artifacts", "new_conversation": True}).text
+        recent = owner.get(base + "/conversation-history", params={"limit": 1}).json()
+        earlier = owner.get(base + "/conversation-history", params={"limit": 1, "cursor": recent["next_cursor"]}).json()
+        assert recent["items"][0]["id"] != earlier["items"][0]["id"]
+        assert earlier["next_cursor"] is None

@@ -16,7 +16,7 @@ from foundation.v3.cloud_governance import (
     price_reviewed_stop,
     require_native_ownership,
 )
-from foundation.v3.connection_broker import ResourceGrantView, compute_effective_authority
+from foundation.v3.connection_broker import ResourceGrantView, check_resource_authority
 from foundation.v3.google_cloud import (
     PROVIDER,
     GcpAsyncObservation,
@@ -54,7 +54,7 @@ class GoogleMutations:
         ) != (resource.workspace_id, resource.project_id, resource.connection_id, actor.user_id, resource.canonical_id):
             raise HTTPException(403, "An exact GCP management grant is required.")
         grant = ResourceGrantView.model_validate_json(stored.grant_json)
-        allowed, _ = compute_effective_authority(
+        allowed, _ = check_resource_authority(db,
             actor_id=actor.user_id, actor_role="owner", workspace_id=resource.workspace_id,
             connection=connection, grant=grant, operation_id=purpose,
         )
@@ -103,7 +103,7 @@ class GoogleMutations:
         grant_id = plans.fingerprint(f"{connection_id}:{key}:{REGISTER}")[:32]
         record = db.get(ResourceGrantRecord, grant_id)
         grant = ResourceGrantView.model_validate_json(record.grant_json) if record else None
-        allowed, _ = compute_effective_authority(
+        allowed, _ = check_resource_authority(db,
             actor_id=actor.user_id, actor_role="owner", workspace_id=workspace,
             connection=connection, grant=grant, operation_id=REGISTER,
         )

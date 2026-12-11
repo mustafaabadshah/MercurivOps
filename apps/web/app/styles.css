@@ -195,3 +195,9 @@ summary { cursor: pointer; }
 .mage-execution-meta dt { color: var(--text-muted); }
 .mage-execution-meta dd { margin: 0; overflow-wrap: anywhere; }
 .mage-execution-card details > summary { color: var(--text-muted); font-size: var(--font-xs); }
+.chat-history { max-width: 44rem; margin-inline: auto; }
+.chat-history label { display: grid; gap: .45rem; }
+.chat-history h2 { color: var(--text-muted); font-size: .82rem; font-weight: 600; margin-block: .5rem .25rem; }
+.chat-history ul { list-style: none; padding: 0; margin: 0; }
+.chat-history li + li { border-top: 1px solid var(--border); }
+.chat-history li button, .rail-history-link { width: 100%; text-align: left; }

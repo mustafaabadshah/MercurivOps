@@ -206,8 +206,8 @@ class Native:
             rect = self.call("GET", self.session + "/window/rect")
             self.call("POST", self.session + "/window/rect", {
                 "x": rect.get("x", 0), "y": rect.get("y", 0),
-                "width": max(1, int(round(rect["width"] + width - inner_width))),
-                "height": max(1, int(round(rect["height"] + height - inner_height))),
+                "width": max(1, round(rect["width"] + width - inner_width)),
+                "height": max(1, round(rect["height"] + height - inner_height)),
             })
         dpr = self.script("return window.devicePixelRatio")
         print(f"resize {width}x{height} -> inner {inner_width}x{inner_height} dpr {dpr}", flush=True)

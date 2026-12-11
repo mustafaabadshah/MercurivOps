@@ -5,6 +5,7 @@ import { Context, Conversation, Evidence, failureMessage, generalContext, load, 
 import { webClient } from "../../lib/web-client";
 
 type Activity = { kind: string; text: string };
+type MessagePage = { items: Message[]; next_cursor: number | null };
 
 export function useConversation(base: string, onProject: (project: Project) => void, userId?: string) {
   const scope = userId || "anonymous";
@@ -28,6 +29,8 @@ export function useConversation(base: string, onProject: (project: Project) => v
   const [kubeConnection, setKubeConnection] = useState("");
   const [excluded, setExcluded] = useState<string[]>([]);
   const [messages, setMessages] = useState<Message[]>([]);
+  const [messageCursor, setMessageCursor] = useState<number | null>(null);
+  const [loadingEarlier, setLoadingEarlier] = useState(false);
   const [answer, setAnswer] = useState("");
   const [evidence, setEvidence] = useState<Evidence[]>([]);
   const [activity, setActivity] = useState<Activity[]>([]);
@@ -37,6 +40,11 @@ export function useConversation(base: string, onProject: (project: Project) => v
   const [busy, setBusy] = useState(false);
   const [hydrated, setHydrated] = useState(false);
   const stream = useRef<AbortController | null>(null);
+  const earlierRequest = useRef<AbortController | null>(null);
+  const activeTitle = useRef("");
+  const repositoryId = context.repository_id;
+  const projectId = context.project_id;
+  const transcriptPath = (id: string) => base + "/conversations/" + encodeURIComponent(id) + "/messages";
   useEffect(() => () => stream.current?.abort(), []);
 
   useEffect(() => {
@@ -49,6 +57,7 @@ export function useConversation(base: string, onProject: (project: Project) => v
         await load<Conversation>(base + "/conversations/" + encodeURIComponent(id)) : undefined;
       if (!current) return;
       if (saved) {
+        activeTitle.current = saved.title;
         setActive(saved.id);
         setContext({ repository_id: saved.repository_id, project_id: saved.project_id });
         setAwsConnection(readSaved("aws", saved.id));
@@ -66,19 +75,50 @@ export function useConversation(base: string, onProject: (project: Project) => v
 
   useEffect(() => {
     if (!hydrated) return;
-    let current = true;
+    const controller = new AbortController();
     const query = new URLSearchParams();
-    if (active) query.set("conversation_id", active);
-    else if (context.repository_id) query.set("repository_id", context.repository_id);
-    else if (context.project_id) query.set("project_id", context.project_id);
+    if (repositoryId) query.set("repository_id", repositoryId);
+    else if (projectId) query.set("project_id", projectId);
     if (!active && !legacy) return;
-    load<Message[]>(base + "/chat" + (query.size ? "?" + query : "")).then(items => {
-      if (current) setMessages(items);
+    const page = active
+      ? load<MessagePage>(transcriptPath(active), controller.signal)
+      : load<Message[]>(base + "/chat" + (query.size ? "?" + query : ""), controller.signal)
+        .then(items => ({ items, next_cursor: null }));
+    page.then(result => {
+      if (!controller.signal.aborted) {
+        setMessages(result.items);
+        setMessageCursor(result.next_cursor);
+      }
     }).catch(error => {
-      if (current) setError(failureMessage(error));
-    }).finally(() => { if (current) setReady(true); });
-    return () => { current = false; };
-  }, [base, active, legacy, context, hydrated]);
+      if (!controller.signal.aborted) setError(failureMessage(error));
+    }).finally(() => { if (!controller.signal.aborted) setReady(true); });
+    return () => {
+      controller.abort();
+      earlierRequest.current?.abort();
+      earlierRequest.current = null;
+    };
+  }, [base, active, legacy, repositoryId, projectId, hydrated]);
+
+  async function loadEarlier() {
+    if (!active || messageCursor === null || earlierRequest.current || busy) return;
+    const controller = new AbortController();
+    earlierRequest.current = controller;
+    setLoadingEarlier(true);
+    try {
+      const page = await load<MessagePage>(transcriptPath(active) + "?before=" + messageCursor, controller.signal);
+      if (!controller.signal.aborted) {
+        setMessages(items => [...page.items, ...items]);
+        setMessageCursor(page.next_cursor);
+      }
+    } catch (error) {
+      if (!controller.signal.aborted) setError(failureMessage(error));
+    } finally {
+      if (earlierRequest.current === controller) {
+        earlierRequest.current = null;
+        setLoadingEarlier(false);
+      }
+    }
+  }
 
   function remember(id: string | null) {
     const url = new URL(window.location.href);
@@ -90,6 +130,7 @@ export function useConversation(base: string, onProject: (project: Project) => v
   function clear(next: Context, savedId: string | null, useLegacy: boolean) {
     if (busy) return;
     setContext(next);
+    activeTitle.current = "";
     setAwsConnection(savedId ? readSaved("aws", savedId) : "");
     setAzureConnection(savedId ? readSaved("azure", savedId) : "");
     setGcpConnection(savedId ? readSaved("gcp", savedId) : "");
@@ -98,6 +139,8 @@ export function useConversation(base: string, onProject: (project: Project) => v
     setActive(savedId);
     setLegacy(useLegacy);
     setMessages([]);
+    setMessageCursor(null);
+    setLoadingEarlier(false);
     setAnswer("");
     setActivity([]);
     setModel("");
@@ -108,7 +151,9 @@ export function useConversation(base: string, onProject: (project: Project) => v
   }
 
   function open(item: Conversation) {
+    if (busy) return;
     clear({ repository_id: item.repository_id, project_id: item.project_id }, item.id, false);
+    activeTitle.current = item.title;
   }
 
   function includeKey(key: string) {
@@ -199,7 +244,26 @@ export function useConversation(base: string, onProject: (project: Project) => v
     setModel("");
     let reply = "";
     let id = active;
+    let savedPrompt = false;
     let nextContext = context;
+    function openSavedConversation(savedId: string) {
+      const title = activeTitle.current || question.trim().replace(/\s+/g, " ").slice(0, 100);
+      activeTitle.current = title;
+      writeSaved("aws", savedId, awsConnection);
+      writeSaved("azure", savedId, azureConnection);
+      writeSaved("gcp", savedId, gcpConnection);
+      writeSaved("kube", savedId, kubeConnection);
+      writeSaved("tools-excluded", savedId, JSON.stringify(excluded));
+      setRecent(items => [{
+        ...nextContext, id: savedId,
+        title,
+        updated_at: Math.floor(Date.now() / 1000),
+      }, ...items.filter(item => item.id !== savedId)].slice(0, 30));
+      setActive(savedId);
+      setLegacy(false);
+      setContext(nextContext);
+      remember(savedId);
+    }
     try {
       const payload = {
         question, mode, task_type: taskType,
@@ -219,6 +283,7 @@ export function useConversation(base: string, onProject: (project: Project) => v
             nextContext = { repository_id: null, project_id: event.projectId };
             if (!context.project_id) onProject({ id: event.projectId, name: event.name });
             break;
+          case "conversation_saved": id = event.conversationId; savedPrompt = true; break;
           case "done": id = event.conversationId; break;
           case "meta": if (event.model) setModel(event.provider ? `${event.provider} · ${event.model}` : event.model); break;
           case "tool": setActivity(items => [...items, { kind: "tool", text: `${event.name} · ${event.allowed ? "allowed" : "blocked"}` }]); break;
@@ -238,26 +303,17 @@ export function useConversation(base: string, onProject: (project: Project) => v
       const pair = [{ role: "user", content: question }, { role: "assistant", content: reply }];
       setMessages(items => active ? [...items, ...pair] : pair);
       setAnswer("");
-      if (id) {
-        writeSaved("aws", id, awsConnection);
-        writeSaved("azure", id, azureConnection);
-        writeSaved("gcp", id, gcpConnection);
-        writeSaved("kube", id, kubeConnection);
-        writeSaved("tools-excluded", id, JSON.stringify(excluded));
-        const saved = recent.find(item => item.id === id);
-        const updated: Conversation = {
-          ...nextContext, id, title: saved?.title ?? question.trim().replace(/\s+/g, " ").slice(0, 100),
-          updated_at: Math.floor(Date.now() / 1000),
-        };
-        setRecent(items => [updated, ...items.filter(item => item.id !== id)].slice(0, 30));
-        setActive(id);
-        setLegacy(false);
-        setContext(nextContext);
-        remember(id);
-      }
+      if (id) openSavedConversation(id);
       return true;
     } catch (error) {
-      if (!controller.signal.aborted) setError(failureMessage(error));
+      if (!controller.signal.aborted) {
+        if (savedPrompt && id) {
+          setMessages(items => [...items, { role: "user", content: question }]);
+          setAnswer("");
+          openSavedConversation(id);
+        }
+        setError(failureMessage(error));
+      }
       return false;
     } finally {
       if (stream.current === controller) stream.current = null;
@@ -270,6 +326,7 @@ export function useConversation(base: string, onProject: (project: Project) => v
     awsConnection, chooseAwsConnection, azureConnection, chooseAzureConnection, gcpConnection, chooseGcpConnection,
     kubeConnection, chooseKubeConnection,
     excluded, setConnectionEnabled, reconcileInventory,
+    loadEarlier, loadingEarlier, hasEarlier: messageCursor !== null,
     reset: (next = generalContext) => clear(next, null, false),
     showEarlier: () => clear(context, null, true),
   };

@@ -120,6 +120,8 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
       {!chat.active && <button className="ghost" type="button" disabled={chat.busy} onClick={chat.showEarlier}>Earlier messages</button>}
     </div>
     <div className="messages" role="log" aria-live="polite">
+      {chat.hasEarlier && <button type="button" className="ghost" onClick={() => void chat.loadEarlier()}
+        disabled={chat.busy || chat.loadingEarlier}>{chat.loadingEarlier ? "Loading earlier messages…" : "Load earlier messages"}</button>}
       {!chat.messages.length && !chat.answer && <div className="chat-empty">
         <h2>What are you working on?</h2>
         <p>Ask a question, describe a change, or share a public repository URL.</p>

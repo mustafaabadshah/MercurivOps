@@ -2,7 +2,9 @@
 
 ## Current implementation status
 
-- **M63.1:** Unified product UX and account-first connectors. Directory-first Connections, account-first guided setup, contextual advanced settings, functional Chat Tools with per-conversation inclusion/exclusion, and account isolation are implemented and locally verified (backend 363 passed/1 skipped; mocked 4; integrated 30+1; tsc/build/client checks pass). Remaining before acceptance: cross-member account sharing execution, full premium UX across shell/Projects/Executions/Settings, and rebuilt-native journey/parity. Verdict `M63_1_PARTIAL_IMPLEMENTATION`; M63 Gate M (visual parity) is explicitly superseded by M63.1 source changes and remains open. M64 remains blocked by M63.1 local defects. [Final report](M63_1_FINAL_ACCEPTANCE_REPORT.md) · [Matrix](../../artifacts/m63-1/final_acceptance_matrix.json)
+- **Active product recovery:** Prioritize conversational engineering, durable history, evidence-backed account connections, and shared web and desktop workflows. M64 remains paused. [Product decision and audit](../product/PRODUCT_RECOVERY.md)
+
+- **M63 and M63.1:** Product recovery corrected chat retention, account grant checks, connection status, and independent worker startup. The rebuilt native application passed its controlled workflow. Full web/native visual parity, guided sharing with broader provider coverage, and complete product acceptance remain open. [Current recovery evidence](../product/PRODUCT_RECOVERY.md) · [Historical M63.1 report](M63_1_FINAL_ACCEPTANCE_REPORT.md)
 
 - **M61:** Repository-to-deployment operational validation passed local acceptance (253 backend tests, production build, and 30 integrated + 4 mocked browser tests, including the M61 journey; real reference-app execution, operation-specific health, engineering-content binding, and the full chat-first operational lifecycle). M61.1 is ready. Live providers and production deployment gates remain open. [Final sign-off](M61_FINAL_SIGNOFF_REPORT.md) · [Handoff](M61_1_HANDOFF.md)
 

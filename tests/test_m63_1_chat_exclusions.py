@@ -6,6 +6,7 @@ import json
 import time
 
 import pytest
+from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
 from langchain_core.messages import AIMessage, ToolMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
@@ -189,6 +190,7 @@ def test_knowledge_exclusion_removes_offer_and_alternate_discovery(tmp_path, mon
 
 
 def test_github_inventory_exclusion_removes_offer(tmp_path, monkeypatch):
+    monkeypatch.setenv("MERCURIVOPS_ENCRYPTION_KEY", Fernet.generate_key().decode())
     app, client, workspace, user_id = _setup(tmp_path, monkeypatch, "github-exclusion")
     try:
         with app.state.database.begin() as db:

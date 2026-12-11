@@ -69,7 +69,7 @@ type CatalogConnector = { connector_id: string; name: string; version: string; d
 type DirectAccount = {
   connection_id: string; provider_id: string; display_name: string;
   ownership_scope?: string; project_id?: string | null;
-  status: string; health_status?: string; revision?: number;
+  status: string; health_status?: string; revision?: number; verified_at?: string | null;
   authorized_resources?: string[]; credential_ref?: string | null;
 };
 
@@ -342,7 +342,8 @@ export function ConnectionsView({ base, repositories, projects, owner }: ViewPro
     }
   }
 
-  const connectedTotal = accounts.filter(item => item.status !== "REVOKED").length + projectConnectors.length;
+  const connectedTotal = accounts.filter(item => item.status === "CONNECTED" && item.verified_at).length
+    + projectConnectors.filter(item => item.status === "active" && item.availability === "available" && item.last_verified_at).length;
   const cardStyle = { border: "1px solid rgba(0,0,0,0.08)", borderRadius: 10, padding: "10px 12px" } as const;
 
   return <div className="workspace-sections connections-view">
@@ -350,12 +351,13 @@ export function ConnectionsView({ base, repositories, projects, owner }: ViewPro
       <div className="row" style={{ justifyContent: "space-between" }}>
         <h2>Connected accounts</h2>
         <div className="row">
-          <small className="muted">{connectedTotal} connected</small>
-          <button className="ghost" type="button" onClick={() => void refreshAccounts().catch(() => undefined)}>Refresh</button>
+          <small className="muted">{connectedTotal} verified</small>
+          <button className="ghost" type="button"
+            onClick={() => void refreshAccounts().catch(error => setConnectionError(failureMessage(error)))}>Refresh</button>
         </div>
       </div>
       {connectionError && <p role="alert">{connectionError}</p>}
-      {connectedTotal === 0
+      {accounts.length + projectConnectors.length === 0
         ? <p className="muted">No accounts connected yet. Connect a service once, then use it in Chat.</p>
         : <div style={{ display: "grid", gap: 8, gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))" }}>
           {accounts.map(item => <div key={item.connection_id} style={cardStyle} className="account-card">
@@ -365,7 +367,9 @@ export function ConnectionsView({ base, repositories, projects, owner }: ViewPro
             </div>
             <div className="muted">{item.display_name}</div>
             <small>{item.status === "REVOKED" ? "Revoked"
-              : item.status === "CONNECTED" ? "Connected" : "Configuration required"}</small>
+              : item.status === "CONNECTED" && item.verified_at ? "Connected"
+              : ["CONNECTED", "VERIFICATION_PENDING"].includes(item.status) ? "Verification pending"
+              : item.status.replaceAll("_", " ").toLowerCase()}</small>
             {owner && <div className="row">
               <button className="ghost" disabled={changing} aria-expanded={managed === item.connection_id}
                 onClick={() => setManaged(managed === item.connection_id ? "" : item.connection_id)}>Manage</button>
@@ -380,7 +384,7 @@ export function ConnectionsView({ base, repositories, projects, owner }: ViewPro
             {managed === item.connection_id && <div className="account-manage stack">
               <dl>
                 <dt>Scope</dt><dd>{item.ownership_scope ?? "PERSONAL"}</dd>
-                <dt>Health</dt><dd>{item.health_status ?? "unknown"}</dd>
+                <dt>Health</dt><dd>{item.verified_at ? item.health_status ?? "Unknown" : "Unverified"}</dd>
                 {item.revision !== undefined && <><dt>Revision</dt><dd>{item.revision}</dd></>}
                 <dt>Resources</dt><dd>{item.authorized_resources?.length ? item.authorized_resources.join(", ") : "None granted"}</dd>
               </dl>
@@ -397,7 +401,8 @@ export function ConnectionsView({ base, repositories, projects, owner }: ViewPro
             </div>
             <div className="muted">{item.label}</div>
             <small>{item.status === "revoked" ? "Revoked"
-              : item.availability === "available" ? "Connected" : "Unavailable"}</small>
+              : item.availability !== "available" ? "Unavailable"
+              : item.last_verified_at ? "Connected" : "Verification pending"}</small>
             {owner && <div className="row">
               <button className="ghost" disabled={changing} aria-expanded={managed === item.id}
                 onClick={() => { setManaged(managed === item.id ? "" : item.id); setAdvancedOpen(true); }}>Manage</button>

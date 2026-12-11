@@ -1,0 +1,39 @@
+# MercurivOps product recovery
+
+## Product direction
+
+MercurivOps is a chat-first engineering workspace. Users bring an objective, a project, or an authorized account. The agent chooses whether to answer directly, inspect source, research, plan, or request an action. The platform validates identity, scope, approval and execution independently. A receipt and independent observation support verified outcomes.
+
+Chat, Projects, Connections, Knowledge and Settings organize the shared web and desktop application. Chat history keeps earlier work accessible across sessions. Operational details belong with the conversation or project that produced them.
+
+## M63 and M63.1 audit
+
+| Area | Decision | Current source and gap |
+| --- | --- | --- |
+| Web and Tauri | Keep shared WorkspaceApp | Native email sessions use the scoped transport. Native evidence must identify the exact rebuilt executable and shared source. |
+| Agent and operators | Keep Deep Agents, LangGraph, the connector gateway and independent workers | Current deterministic fixtures exercise scoped capabilities. Hosted-model decisions and deployment on live systems remain separate validation. |
+| Engineering services | Keep and expose on demand | Requirements, architecture, cost and artifact services can support complex work. Simple chat should stay on its lightweight path. |
+| Conversation storage | Make accepted prompts durable and add history paging | The sidebar still provides a short recent list. The history and transcript APIs provide the remaining records without expanding model context. |
+| Account authority | Enforce the owner grant at use time | Derived grants now depend on current owner authority. A unified OAuth exchange, guided cross-project share management and full provider authorization coverage remain local implementation work. |
+| Connection status | Distinguish setup from verification | A configured account stays visible while verification is pending. The directory uses recorded evidence for the verified count. |
+| Upgrade orchestration | Reuse compatible schema preparation across process entry points | HTTP startup and the independent worker run the same preparation. A versioned commercial migration strategy and PostgreSQL validation remain open. |
+| Milestone progression | Pause M64 | Product recovery is the active priority. Historical M63 and M63.1 evidence remains available under the test source that produced it. |
+
+The local recovery baseline is commit `a7a3ef7` on `main`. Recovery work is on `codex/product-recovery`. The repository has no configured remote. Ownership of the appropriate GitHub destination remains unresolved because the project references an internship assignment.
+
+Seven of the twelve recorded M63.1 source hashes differed from the initial recovery checkout. The [historical M63.1 report](../milestones/M63_1_FINAL_ACCEPTANCE_REPORT.md) remains a record of its original run. The checks below establish the recovery checkout's status.
+
+Architecture and security review remain pending for provider OAuth and identity lifecycle, database rollout, production worker isolation, and provider sharing. Existing [architecture v3.1](../architecture/ARCHITECTURE_V3_1.md), [trust boundaries](../security/THREAT_MODEL.md), and [roadmap](../milestones/ROADMAP.md) remain the reference for those reviews.
+
+## Recovery verification
+
+| Check | Result and scope |
+| --- | --- |
+| Full backend regression | 390 passed and 1 skipped in 715.14 seconds from a disposable copy of the recovery source. The PostgreSQL integration URL was unavailable. |
+| Focused backend checks | 76 passed across chat history, grants, connectors, cloud governance, and native authentication. A subsequent worker-focused run passed 27 tests and included an upgrade of a legacy SQLite database. These runs overlap. |
+| Frontend checks | Next.js type check and production build passed. The client unit suite passed 8 tests. The final mocked browser suite passed 6 tests. |
+| Controlled web workflows | 30 workspace journeys and 1 Mage journey passed using Next.js, FastAPI and Edge with controlled provider operations. The persisted chat and history journey passed again on the final chat implementation. |
+| Controlled native workflow | Built and launched the Windows Tauri executable. The native bridge, registration, restart, role and connection scope, approval, independent worker, receipt, revocation, keyboard navigation and both viewport checks passed. Executable SHA-256 `7f64aaf60d51e79763c9f979642a17a5b1241a3000e81b9e997ea34c321385b8`. |
+| Static and prototype checks | Ruff, dependency consistency, `python -m py_compile server.py`, and `node --check web/app.js` passed. |
+
+Local execution logs and native screenshots are stored in `artifacts/product-recovery/m63-audit/`. The current evidence covers the corrections and the controlled native lifecycle. Full web/native visual parity and the broader M63.1 authorization and product gates remain open. Hosted providers, live external mutations, production database rollout, a signed desktop release, commercial acceptance and M64 entry remain pending.

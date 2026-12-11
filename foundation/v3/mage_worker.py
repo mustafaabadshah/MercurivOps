@@ -25,7 +25,7 @@ from foundation.v3.artifact_compiler import ArtifactBundle
 from foundation.v3.connection_broker import (
     ResourceGrantView,
     SelfServiceConnectionView,
-    compute_effective_authority,
+    check_resource_authority,
 )
 from foundation.v3.mage_engineering import MageApiError, MageIdentity
 from foundation.v3.mage_execution import (
@@ -69,7 +69,7 @@ def _grant_allowed(db, proposal: MageExecutionProposal, view: SelfServiceConnect
         ResourceGrantRecord.status == "ACTIVE",
     ))
     for row in rows:
-        allowed, _ = compute_effective_authority(
+        allowed, _ = check_resource_authority(db,
             actor_id=proposal.actor_id, actor_role=role, workspace_id=proposal.workspace_id,
             connection=view, grant=ResourceGrantView.model_validate_json(row.grant_json),
             operation_id=MAGE_EXECUTE_OP, kill_switch_state=control["kill_switch_state"],
@@ -102,7 +102,7 @@ def _read_grant_allowed(db, proposal: MageExecutionProposal, view: SelfServiceCo
         read_ops = sorted(set(grant.permitted_operations) & MAGE_READ_OPS)
         if not read_ops:
             continue
-        allowed, _ = compute_effective_authority(
+        allowed, _ = check_resource_authority(db,
             actor_id=proposal.actor_id, actor_role=role, workspace_id=proposal.workspace_id,
             connection=view, grant=grant, operation_id=read_ops[0],
             kill_switch_state=control["kill_switch_state"],

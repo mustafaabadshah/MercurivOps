@@ -386,6 +386,7 @@ def compute_effective_authority(
     grant: ResourceGrantView | None,
     operation_id: str,
     kill_switch_state: str = "normal",
+    source_grant: ResourceGrantView | None = None,
 ) -> tuple[bool, str]:
     """Enforce intersection of platform identity, scope, grant, connection health, and Emergency Halt."""
     if kill_switch_state != "normal":
@@ -404,9 +405,43 @@ def compute_effective_authority(
         return False, "Resource grant expired."
     if operation_id not in grant.permitted_operations:
         return False, f"Resource grant does not permit '{operation_id}'."
+    if grant.source_grant_id is not None:
+        if (
+            source_grant is None
+            or source_grant.grant_id != grant.source_grant_id
+            or source_grant.source_grant_id is not None
+            or source_grant.actor_id != connection.owner_id
+            or grant.granted_by != connection.owner_id
+            or source_grant.resource_id != grant.resource_id
+            or source_grant.provider_id != grant.provider_id
+        ):
+            return False, "The account owner's source grant is unavailable."
+        allowed, _ = compute_effective_authority(
+            actor_id=connection.owner_id, actor_role="owner", workspace_id=workspace_id,
+            connection=connection, grant=source_grant, operation_id=operation_id,
+            kill_switch_state=kill_switch_state,
+        )
+        if not allowed:
+            return False, "The account owner's source grant no longer authorizes this operation."
     if actor_role == "viewer" and operation_id.split(".")[-1] in {"create", "schedule", "stop", "cancel", "dispatch", "rerun"}:
         return False, "Viewer role cannot perform mutating operations."
     return True, "Authorized"
+
+
+def check_resource_authority(db, *, grant: ResourceGrantView | None, **request) -> tuple[bool, str]:
+    from foundation.store import ResourceGrantRecord
+
+    source = None
+    if grant and grant.source_grant_id:
+        row = db.get(ResourceGrantRecord, grant.source_grant_id, populate_existing=True)
+        if row is not None and row.status == "ACTIVE" and (
+            row.workspace_id, row.connection_id, row.resource_id, row.actor_id
+        ) == (grant.workspace_id, grant.connection_id, grant.resource_id, grant.granted_by):
+            try:
+                source = ResourceGrantView.model_validate_json(row.grant_json)
+            except ValueError:
+                return False, "The account owner's source grant is invalid."
+    return compute_effective_authority(grant=grant, source_grant=source, **request)
 
 
 def create_oauth_setup_tx(

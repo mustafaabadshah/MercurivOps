@@ -280,6 +280,21 @@ def test_full_disconnect_revokes_all_shares(tmp_path):
         _teardown(ctx)
 
 
+def test_shared_read_ends_when_owner_source_grant_is_revoked(tmp_path):
+    ctx = _setup(tmp_path)
+    try:
+        shared = _share(ctx)
+        assert shared.status_code == 200
+        source_id = shared.json()["source_grant_id"]
+        path = f"{ctx['base']}/{ctx['connection']}/vpc-inspection"
+        assert ctx["member"].post(path, json={"vpc_id": VPC}).status_code == 200
+        with ctx["app"].state.database.begin() as db:
+            db.get(ResourceGrantRecord, source_id).status = "REVOKED"
+        assert ctx["member"].post(path, json={"vpc_id": VPC}).status_code == 403
+    finally:
+        _teardown(ctx)
+
+
 def test_cross_workspace_access_is_denied(tmp_path):
     ctx = _setup(tmp_path)
     try:

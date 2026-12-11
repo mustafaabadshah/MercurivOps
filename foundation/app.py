@@ -19,7 +19,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse, StreamingResponse
 from pydantic import BaseModel, Field, SecretStr, ValidationError, field_validator
-from sqlalchemy import delete, func, or_, select, text, update
+from sqlalchemy import and_, delete, func, or_, select, text, update
 from sqlalchemy.exc import IntegrityError
 from starlette.concurrency import run_in_threadpool
 
@@ -205,9 +205,9 @@ from foundation.v3 import (
     build_engineering_graph,
     build_or_refine_requirements_profile,
     build_seed_knowledge_store,
+    check_resource_authority,
     classify_repository_artifacts,
     compile_engineering_artifacts,
-    compute_effective_authority,
     detect_project_tool_requirements,
     enumerate_pipeline_candidates,
     estimate_candidate_cost,
@@ -877,18 +877,19 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         checkpoint_path = None
     deep_runtime = MercurivOpsAgentRuntime(checkpoint_db_path=checkpoint_path)
 
+    def prepare_database():
+        Base.metadata.create_all(engine)
+        ensure_schema_columns(engine)
+
     @asynccontextmanager
     async def lifespan(_app):
-        def _init_db():
-            Base.metadata.create_all(engine)
-            ensure_schema_columns(engine)
-
-        await run_in_threadpool(_init_db)
+        await run_in_threadpool(prepare_database)
         yield
         engine.dispose()
 
     app = FastAPI(title="MercurivOps Phase 1", lifespan=lifespan)
     app.state.database = factory
+    app.state.prepare_database = prepare_database
     app.state.aws_read_adapter = aws_read_adapter
     DESKTOP_ORIGIN = os.getenv("MERCURIVOPS_DESKTOP_ORIGIN", "http://tauri.localhost")
     app.add_middleware(CORSMiddleware, allow_origins=[ORIGIN, DESKTOP_ORIGIN], allow_credentials=True,
@@ -1484,13 +1485,60 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         ).order_by(Conversation.updated_at.desc(), Conversation.id.desc()).limit(30))
         return [describe_conversation(row) for row in rows]
 
-    def chat_rows(db, session, workspace_id, repo_id, project_id=None, conversation_id=None):
-        return list(reversed(db.scalars(select(ChatMessage).where(
+    @router.get("/workspaces/{workspace_id}/conversation-history")
+    def search_conversations(workspace_id: str, q: str = Query(default="", max_length=100),
+                             cursor: str | None = Query(default=None, pattern=r"^\d{1,12}\.[0-9a-f]{32}$"),
+                             limit: int = Query(default=30, ge=1, le=100), session=Depends(auth), db=Depends(get_db)):
+        membership(db, session, workspace_id)
+        query = select(Conversation).where(Conversation.workspace_id == workspace_id, Conversation.user_id == session.user_id)
+        if q.strip():
+            query = query.where(Conversation.title.icontains(q.strip(), autoescape=True))
+        if cursor:
+            stamp, last_id = cursor.split(".", 1)
+            query = query.where(or_(
+                Conversation.updated_at < int(stamp),
+                and_(Conversation.updated_at == int(stamp), Conversation.id < last_id),
+            ))
+        rows = db.scalars(query.order_by(Conversation.updated_at.desc(), Conversation.id.desc()).limit(limit + 1)).all()
+        page = rows[:limit]
+        return {"items": [describe_conversation(row) for row in page],
+                "next_cursor": f"{page[-1].updated_at}.{page[-1].id}" if len(rows) > limit else None}
+
+    def chat_message_query(session, workspace_id, repo_id, project_id, conversation_id):
+        return select(ChatMessage).where(
             ChatMessage.workspace_id == workspace_id, ChatMessage.user_id == session.user_id,
             ChatMessage.repository_id == repo_id,
             ChatMessage.project_id == project_id,
             ChatMessage.conversation_id == conversation_id,
-        ).order_by(ChatMessage.id.desc()).limit(24)).all()))
+        )
+
+    def chat_rows(db, session, workspace_id, repo_id, project_id=None, conversation_id=None):
+        query = chat_message_query(session, workspace_id, repo_id, project_id, conversation_id)
+        return list(reversed(db.scalars(query.order_by(ChatMessage.id.desc()).limit(24)).all()))
+
+    def authorize_chat_scope(db, session, workspace_id, repository_id, project_id):
+        if repository_id and project_id:
+            raise HTTPException(422, "Select either a repository or a project.")
+        if repository_id:
+            repo = repository(db, session, workspace_id, repository_id)
+            current_grant(github_user_token(session), repo)
+        if project_id:
+            project_in_workspace(db, workspace_id, project_id)
+
+    @router.get("/workspaces/{workspace_id}/conversations/{conversation_id}/messages")
+    def conversation_messages(workspace_id: str, conversation_id: str,
+                              before: int | None = Query(default=None, gt=0, le=2**63 - 1),
+                              limit: int = Query(default=24, ge=1, le=100), session=Depends(auth), db=Depends(get_db)):
+        membership(db, session, workspace_id)
+        conversation = owned_conversation(db, session, workspace_id, conversation_id)
+        authorize_chat_scope(db, session, workspace_id, conversation.repository_id, conversation.project_id)
+        query = chat_message_query(session, workspace_id, conversation.repository_id, conversation.project_id, conversation.id)
+        if before is not None:
+            query = query.where(ChatMessage.id < before)
+        rows = db.scalars(query.order_by(ChatMessage.id.desc()).limit(limit + 1)).all()
+        page = rows[:limit]
+        return {"items": [{"role": row.role, "content": row.text} for row in reversed(page)],
+                "next_cursor": page[-1].id if len(rows) > limit else None}
 
     @router.get("/workspaces/{workspace_id}/chat")
     def chat_history(workspace_id: str, repository_id: str | None = None, project_id: str | None = None,
@@ -1500,13 +1548,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         if conversation_id:
             conversation = owned_conversation(db, session, workspace_id, conversation_id)
             repository_id, project_id = conversation.repository_id, conversation.project_id
-        if repository_id and project_id:
-            raise HTTPException(422, "Select either a repository or a project.")
-        if repository_id:
-            repo = repository(db, session, workspace_id, repository_id)
-            current_grant(github_user_token(session), repo)
-        if project_id:
-            project_in_workspace(db, workspace_id, project_id)
+        authorize_chat_scope(db, session, workspace_id, repository_id, project_id)
         return [{"role": row.role, "content": row.text}
                 for row in chat_rows(db, session, workspace_id, repository_id, project_id, conversation_id)]
 
@@ -1906,18 +1948,25 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             )
         db.rollback()
 
-        def persist_conversation(writer):
-            if body.new_conversation:
-                writer.add(Conversation(
-                    id=conversation_id, workspace_id=workspace_id, user_id=fields["user_id"],
-                    repository_id=body.repository_id, project_id=active_project_id,
-                    title=" ".join(question.split())[:100], updated_at=now(),
-                ))
-            elif conversation_id:
-                writer.execute(update(Conversation).where(
-                    Conversation.id == conversation_id, Conversation.workspace_id == workspace_id,
-                    Conversation.user_id == fields["user_id"],
-                ).values(updated_at=now()))
+        if conversation_id:
+            with factory.begin() as writer:
+                if body.new_conversation:
+                    writer.add(Conversation(
+                        id=conversation_id, workspace_id=workspace_id, user_id=fields["user_id"],
+                        repository_id=body.repository_id, project_id=active_project_id,
+                        title=" ".join(question.split())[:100], updated_at=now(),
+                    ))
+                else:
+                    writer.execute(update(Conversation).where(
+                        Conversation.id == conversation_id, Conversation.workspace_id == workspace_id,
+                        Conversation.user_id == fields["user_id"],
+                    ).values(updated_at=now()))
+                writer.add(ChatMessage(**fields, role="user", text=question))
+
+        def persist_reply(writer, answer):
+            if not conversation_id:
+                writer.add(ChatMessage(**fields, role="user", text=question))
+            writer.add(ChatMessage(**fields, role="assistant", text=answer))
 
         def event(label, data):
             return f"event: {label}\ndata: {json.dumps(data)}\n\n"
@@ -1943,6 +1992,8 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         def stream():
             if active_project_id:
                 yield event("project", {"project_id": active_project_id, "name": repo.name if repo else "project"})
+            if conversation_id:
+                yield event("conversation_saved", {"conversation_id": conversation_id})
             if use_cognitive_runtime:
                 yield event("status", {"stage": "Investigating repository", "engine": "deepagents"})
                 thread_id = body.thread_id or (
@@ -2005,7 +2056,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 if agent_res.answer:
                     yield event("delta", agent_res.answer)
                 with factory.begin() as writer:
-                    persist_conversation(writer)
+                    persist_reply(writer, agent_res.answer)
                     if conversation_id and connector_receipt_ids:
                         writer.flush()
                         writer.execute(update(AuditEvent).where(
@@ -2020,8 +2071,6 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                             LocalOperation.operation_type == "apply_patch", LocalOperation.conversation_id.is_(None),
                         ).values(conversation_id=conversation_id))
                     writer.add_all([
-                        ChatMessage(**fields, role="user", text=question),
-                        ChatMessage(**fields, role="assistant", text=agent_res.answer),
                         UsageEvent(
                             workspace_id=workspace_id,
                             category="agent_turn",
@@ -2078,10 +2127,8 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                         parts.append(chunk)
                         yield event("delta", chunk)
                 with factory.begin() as writer:
-                    persist_conversation(writer)
+                    persist_reply(writer, "".join(parts))
                     writer.add_all([
-                        ChatMessage(**fields, role="user", text=question),
-                        ChatMessage(**fields, role="assistant", text="".join(parts)),
                         UsageEvent(
                             workspace_id=workspace_id,
                             category="chat_turn",
@@ -2466,7 +2513,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                                 ResourceGrantRecord.connection_id == azure_id, ResourceGrantRecord.actor_id == actor.user_id,
                                 ResourceGrantRecord.status == "ACTIVE",
                             ))
-                            return any(compute_effective_authority(
+                            return any(check_resource_authority(db,
                                 actor_id=actor.user_id, actor_role=actor_role, workspace_id=workspace_id,
                                 connection=connection, grant=ResourceGrantView.model_validate_json(row.grant_json),
                                 operation_id=capability,
@@ -2538,7 +2585,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                                 ResourceGrantRecord.connection_id == gcp_id, ResourceGrantRecord.actor_id == actor.user_id,
                                 ResourceGrantRecord.status == "ACTIVE",
                             ))
-                            return any(compute_effective_authority(
+                            return any(check_resource_authority(db,
                                 actor_id=actor.user_id, actor_role=actor_role, workspace_id=workspace_id,
                                 connection=connection, grant=ResourceGrantView.model_validate_json(row.grant_json),
                                 operation_id=capability,
@@ -2610,7 +2657,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                                 ResourceGrantRecord.connection_id == kube_id, ResourceGrantRecord.actor_id == actor.user_id,
                                 ResourceGrantRecord.status == "ACTIVE",
                             ))
-                            return any(compute_effective_authority(
+                            return any(check_resource_authority(db,
                                 actor_id=actor.user_id, actor_role=actor_role, workspace_id=workspace_id,
                                 connection=connection, grant=ResourceGrantView.model_validate_json(row.grant_json),
                                 operation_id=capability,
@@ -2696,7 +2743,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                             ))
                             _row, view, _identity = mage_connection(db, actor, workspace_id, project_id, mage_id,
                                                                     for_execution=True)
-                            return any(compute_effective_authority(
+                            return any(check_resource_authority(db,
                                 actor_id=actor.user_id, actor_role=actor_role, workspace_id=workspace_id,
                                 connection=view, grant=ResourceGrantView.model_validate_json(grow.grant_json),
                                 operation_id=capability, kill_switch_state=control["kill_switch_state"],
@@ -7290,7 +7337,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 ):
                     grant_view = gv
                     break
-            allowed, reason = compute_effective_authority(
+            allowed, reason = check_resource_authority(db,
                 actor_id=effective_actor,
                 actor_role=actor_role,
                 workspace_id=workspace_id,
@@ -8149,7 +8196,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 db, connection_id=connection_id, workspace_id=workspace_id, project_id=project_id,
                 actor_id=session.user_id, resource_id=body.resource_id, operation_id=operation,
             )
-            allowed, _ = compute_effective_authority(
+            allowed, _ = check_resource_authority(db,
                 actor_id=session.user_id, actor_role=membership(db, session, workspace_id).role,
                 workspace_id=workspace_id, connection=connection, grant=grant, operation_id=operation,
             )
@@ -8436,7 +8483,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 db, connection_id=connection_id, workspace_id=workspace_id, project_id=project_id,
                 actor_id=session.user_id, resource_id=body.resource_path, operation_id=operation,
             )
-            allowed, _ = compute_effective_authority(
+            allowed, _ = check_resource_authority(db,
                 actor_id=session.user_id, actor_role=membership(db, session, workspace_id).role,
                 workspace_id=workspace_id, connection=connection, grant=grant, operation_id=operation,
             )
@@ -8621,7 +8668,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 db, connection_id=connection_id, workspace_id=workspace_id, project_id=project_id,
                 actor_id=session.user_id, resource_id=body.resource_path, operation_id=operation,
             )
-            allowed, _ = compute_effective_authority(
+            allowed, _ = check_resource_authority(db,
                 actor_id=session.user_id, actor_role=membership(db, session, workspace_id).role,
                 workspace_id=workspace_id, connection=connection, grant=grant, operation_id=operation,
             )
@@ -8831,7 +8878,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 db, connection_id=connection_id, workspace_id=workspace_id, project_id=project_id,
                 actor_id=session.user_id, resource_id=resource, operation_id=operation,
             )
-            authorized, _ = compute_effective_authority(
+            authorized, _ = check_resource_authority(db,
                 actor_id=session.user_id, actor_role=membership(db, session, workspace_id).role,
                 workspace_id=workspace_id, connection=connection, grant=grant, operation_id=operation,
             )
@@ -8913,7 +8960,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             ResourceGrantRecord.resource_id == resource.canonical_id, ResourceGrantRecord.status == "ACTIVE",
         ).execution_options(populate_existing=True))
         grant = ResourceGrantView.model_validate_json(grant_row.grant_json) if grant_row else None
-        allowed, _ = compute_effective_authority(
+        allowed, _ = check_resource_authority(db,
             actor_id=actor.user_id, actor_role="owner", workspace_id=workspace_id,
             connection=connection, grant=grant, operation_id=operation,
             kill_switch_state=control["kill_switch_state"],
@@ -9337,7 +9384,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             db, connection_id=connection_id, workspace_id=workspace_id, project_id=project_id,
             actor_id=actor.user_id, resource_id=resource_id, operation_id=operation_id,
         )
-        allowed, _reason = compute_effective_authority(
+        allowed, _reason = check_resource_authority(db,
             actor_id=actor.user_id, actor_role=membership(db, actor, workspace_id).role,
             workspace_id=workspace_id, connection=view, grant=grant,
             operation_id=operation_id, kill_switch_state=control["kill_switch_state"],
@@ -9450,7 +9497,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             ResourceGrantRecord.resource_id == pipeline_uuid, ResourceGrantRecord.status == "ACTIVE",
         ))
         for grow in rows:
-            allowed, _reason = compute_effective_authority(
+            allowed, _reason = check_resource_authority(db,
                 actor_id=actor.user_id, actor_role="owner", workspace_id=workspace_id, connection=view,
                 grant=ResourceGrantView.model_validate_json(grow.grant_json), operation_id=MAGE_EXECUTE_OP,
                 kill_switch_state=control["kill_switch_state"],
@@ -9546,7 +9593,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             if grant.expires_at is not None and ts >= grant.expires_at:
                 continue
             if MAGE_EXECUTE_OP in grant.permitted_operations:
-                allowed, _reason = compute_effective_authority(
+                allowed, _reason = check_resource_authority(db,
                     actor_id=actor_id, actor_role=actor_role, workspace_id=workspace_id, connection=view,
                     grant=grant, operation_id=MAGE_EXECUTE_OP, kill_switch_state=control["kill_switch_state"],
                 )
@@ -9554,7 +9601,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                     exec_row = grow
             read_ops = sorted(set(grant.permitted_operations) & MAGE_READ_OPS)
             if read_ops:
-                allowed, _reason = compute_effective_authority(
+                allowed, _reason = check_resource_authority(db,
                     actor_id=actor_id, actor_role=actor_role, workspace_id=workspace_id, connection=view,
                     grant=grant, operation_id=read_ops[0], kill_switch_state=control["kill_switch_state"],
                 )

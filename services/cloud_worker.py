@@ -171,6 +171,7 @@ def main(argv: list[str] | None = None) -> int:
     from foundation.app import create_app
 
     application = create_app(args.database_url, **options)
+    application.state.prepare_database()
     run_cloud_worker_loop(application, worker_id, max_polls=args.max_polls,
                           interval_s=args.interval, provider=args.provider)
     return 0

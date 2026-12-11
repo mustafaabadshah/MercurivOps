@@ -306,6 +306,13 @@ test("registers and persists streamed chat against FastAPI", async ({ page }) =>
     .toBe("Hello from the browser");
   expect((await (await page.request.get(base + "/chat", { params: { conversation_id: projectConversation! } })).json())[0].content)
     .toBe("Review the selected project");
+  await page.getByRole("button", { name: "Chat history", exact: true }).click();
+  const history = page.getByRole("region", { name: "Saved conversations" });
+  await history.getByRole("searchbox", { name: "Search by title" }).fill("Hello from");
+  await expect(history.getByRole("button", { name: "Review the selected project", exact: true })).toHaveCount(0);
+  await history.getByRole("button", { name: "Hello from the browser", exact: true }).click();
+  await expect(page.getByRole("log").getByText("Backend-integrated fixture reply.")).toBeVisible();
+  expect(new URL(page.url()).searchParams.get("conversation")).toBe(generalId);
   await page.getByRole("button", { name: "Knowledge", exact: true }).click();
   await page.getByLabel("Search stored technology evidence").fill("Kubernetes");
   await page.getByRole("button", { name: "Search", exact: true }).click();

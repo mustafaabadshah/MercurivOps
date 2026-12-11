@@ -4,6 +4,7 @@ import { FormEvent, useCallback, useEffect, useState } from "react";
 import KnowledgePanel from "../../app/knowledge-panel";
 import { failureMessage, generalContext, load, post, Project, Repository, User, Workspace } from "../../lib/workspace-api";
 import { ChatView } from "./chat-view";
+import { ConversationHistory } from "./conversation-history";
 import { AwsPanel } from "./aws-panel";
 import { AzureCloudPanel } from "./azure-cloud-panel";
 import { GcpCloudPanel } from "./gcp-cloud-panel";
@@ -95,6 +96,8 @@ function WorkspaceExperience({ user, workspaces, workspace, choose, signOut, cre
     newConversation={() => { chat.reset(); navigate("chat"); }}
     openConversation={item => { chat.open(item); navigate("chat"); }}>
     {error && <p className="banner error" role="alert">{error}</p>}
+    {view === "history" && <ConversationHistory base={base} busy={chat.busy}
+      open={item => { chat.open(item); navigate("chat"); }} />}
     {view === "chat" && <ChatView key={chat.active ?? chat.context.project_id ?? chat.context.repository_id ?? "general"}
       base={base} chat={chat} repositories={repositories} projects={projects} openModels={() => navigate("integrations")}
       openConnections={() => navigate("integrations")}

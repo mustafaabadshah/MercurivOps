@@ -8,7 +8,7 @@ export const views = [
   { id: "chat", title: "Chat" }, { id: "repositories", title: "Projects" },
   { id: "plans", title: "Executions" }, { id: "integrations", title: "Connections" },
   { id: "knowledge", title: "Knowledge" }, { id: "operations", title: "Automations" },
-  { id: "settings", title: "Settings" },
+  { id: "settings", title: "Settings" }, { id: "history", title: "Chat history" },
 ] as const;
 export type View = typeof views[number]["id"];
 
@@ -65,10 +65,13 @@ export function WorkspaceShell(props: Props) {
           </div>
           <div className="rail-group">
             <span className="rail-group-label">Configure</span>
-            {views.slice(3).map(item => <button aria-current={props.view === item.id ? "page" : undefined}
+            {views.slice(3, -1).map(item => <button aria-current={props.view === item.id ? "page" : undefined}
               onClick={() => select(() => props.navigate(item.id))} key={item.id}>{item.title}</button>)}
           </div>
         </nav>
+        <button type="button" className="ghost rail-history-link"
+          aria-current={props.view === "history" ? "page" : undefined}
+          onClick={() => select(() => props.navigate("history"))}>Chat history</button>
         {props.recent.length > 0 && <section aria-labelledby="recent-chats-title" className="rail-history">
           <h2 id="recent-chats-title">Recent chats</h2>
           {props.recent.map(item => <button key={item.id} disabled={props.busy}

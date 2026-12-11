@@ -5,6 +5,8 @@
 
 Baseline v2.0, December 4, 2026. Requirements below describe target capabilities. See the [feature matrix](FEATURE_MATRIX.md), [roadmap](../milestones/ROADMAP.md), [agent architecture](../architecture/AGENT_ARCHITECTURE.md), and [system architecture](../architecture/SYSTEM_ARCHITECTURE.md).
 
+The [product recovery decision](PRODUCT_RECOVERY.md) sets the current implementation priority for the chat-first workspace and defines how current evidence relates to M63 and M63.1.
+
 ## **0. Reconciled v2.0 Scope & Boundaries**
 
 - **14 DevOps Domains / 75 Use Cases**: 34 Core + 41 Stretch use cases (`AGT`, `CI`, `IAC`, `K8S`, `OBS`, `INC`, `SEC`, `REL`, `QA`, `DB`, `FIN`, `DX`, `GOV`, `DOC`), tracked in [FEATURE_MATRIX.md](FEATURE_MATRIX.md).

@@ -48,6 +48,13 @@ test.beforeEach(async ({ page }) => {
         needs_index: false, partial: false, index_epoch: 1 }],
       "/workspaces/work/chat": [],
       "/workspaces/work/conversations": [],
+      "/workspaces/work/conversation-history": { items: [{
+        id: "older-thread", title: "Release notes review", project_id: null, repository_id: null, updated_at: 1796500000,
+      }], next_cursor: null },
+      "/workspaces/work/conversations/older-thread/messages": {
+        items: [{ role: "user", content: "Review the old release" }], next_cursor: null,
+      },
+      "/workspaces/work/conversations/reconciliation-fixture/messages": { items: [], next_cursor: null },
       "/workspaces/work/conversations/reconciliation-fixture/commands": [],
       "/workspaces/work/conversations/reconciliation-fixture/connector-receipts": [],
       "/workspaces/work/conversations/reconciliation-fixture": {
@@ -82,6 +89,19 @@ test.beforeEach(async ({ page }) => {
     await route.fulfill({ status: data[path] ? 200 : 404, headers,
       json: data[path] ?? { detail: "Unrecognized fixture route" } });
   });
+});
+
+test("opens a saved chat outside the sidebar recents from searchable history", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Chat history", exact: true }).click();
+  const search = page.getByRole("searchbox", { name: "Search by title" });
+  await Promise.all([
+    page.waitForRequest(request => new URL(request.url()).searchParams.get("q") === "Release"),
+    search.fill("Release"),
+  ]);
+  await page.getByRole("button", { name: "Release notes review" }).click();
+  await expect(page.getByText("Review the old release")).toBeVisible();
+  await expect(page).toHaveURL(/conversation=older-thread/);
 });
 
 test("streams chat and reads authorized inventory through the connections tab", async ({ page }) => {

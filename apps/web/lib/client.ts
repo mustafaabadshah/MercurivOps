@@ -54,6 +54,7 @@ export type ChatEvent =
   | { type: "meta"; provider?: string; model?: string }
   | { type: "plan"; digest: string }
   | { type: "interrupt"; reason?: string }
+  | { type: "conversation_saved"; conversationId: string }
   | { type: "done"; conversationId: string }
   | { type: "error"; message: string }
   | { type: "unknown"; raw: string };
@@ -91,9 +92,10 @@ export function parseChatEvent(event: string, payload: unknown): ChatEvent {
         : typeof nested.reason === "string" ? nested.reason : undefined;
       return { type: "interrupt", reason };
     }
+    case "conversation_saved":
     case "done":
       return typeof data.conversation_id === "string"
-        ? { type: "done", conversationId: data.conversation_id }
+        ? { type: event, conversationId: data.conversation_id }
         : { type: "unknown", raw: event };
     case "error":
       return { type: "error", message: typeof data.message === "string" ? data.message : "stream error" };
