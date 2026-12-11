@@ -1,0 +1,106 @@
+"use client";
+
+import { FormEvent, useState } from "react";
+import ProjectContext from "../../app/project-context";
+import { ProjectLocalWorkspace } from "./project-local-workspace";
+import { apiOrigin, failureMessage, load, post, Project, Repository, User } from "../../lib/workspace-api";
+
+type Available = { github_id: number; installation_id: number; name: string };
+type Inspection = {
+  repository: string; commit: string;
+  stack: { indexed_files: number; languages: string[]; frameworks: string[] };
+  security: { verdict: string; findings: { path: string; line: number; message: string }[] };
+};
+
+export function ProjectsView({ base, user, owner, repositories, projects, activeProject, refresh, openChat, openPlans }: {
+  base: string; user: User; owner: boolean; repositories: Repository[]; projects: Project[];
+  activeProject: string; refresh: () => Promise<void>; openChat: (id: string) => void; openPlans: (id: string) => void;
+}) {
+  const [available, setAvailable] = useState<Available[]>([]);
+  const [discovered, setDiscovered] = useState(false);
+  const [inspection, setInspection] = useState<Inspection>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+
+  async function run(action: () => Promise<void>) {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try { await action(); } catch (error) { setError(failureMessage(error)); }
+    finally { setBusy(false); }
+  }
+
+  function onboard(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const url = String(new FormData(form).get("url") || "").trim();
+    if (!url) return;
+    void run(async () => {
+      await post(base + "/projects/onboard-url", { url });
+      await refresh();
+      form.reset();
+      setNotice("Project saved. Inspect its indexed evidence below.");
+    });
+  }
+
+  return <div className="workspace-sections">
+    {error && <p role="alert" className="banner error">{error}</p>}
+    {notice && <p role="status">{notice}</p>}
+    <ProjectContext base={base} projects={projects} active={activeProject} load={load} openChat={openChat}
+      chooseSource={owner ? (project, source) => post(base + "/projects/" + encodeURIComponent(project) +
+        "/sources/" + encodeURIComponent(source) + "/select") : undefined}
+      localWorkspace={owner ? (id, reload) => <ProjectLocalWorkspace key={id} base={base} project={id} onSnapshot={reload} /> : undefined} />
+    <section className="card stack">
+      <div className="section-row"><h2>GitHub repositories</h2>
+        {owner && user.github && <button disabled={busy} onClick={() => void run(async () => {
+          setAvailable(await load<Available[]>("/github/repositories"));
+          setDiscovered(true);
+        })}>List available repositories</button>}
+        {owner && !user.github && user.github_configured && <a href={apiOrigin + "/auth/github"}>Authorize GitHub App</a>}
+      </div>
+      {owner && !user.github && !user.github_configured && <p className="muted">Configure GitHub App credentials on the API to connect repositories.</p>}
+      {discovered && available.length === 0 && <p role="status">GitHub returned no available repositories.</p>}
+      {available.map(item => <div className="data-row" key={item.github_id}>
+        <strong>{item.name}</strong><button disabled={busy} onClick={() => void run(async () => {
+          await post(base + "/repositories", { installation_id: item.installation_id, github_id: item.github_id });
+          await refresh();
+          setAvailable(rows => rows.filter(row => row.github_id !== item.github_id));
+        })}>Connect repository</button>
+      </div>)}
+      {repositories.length === 0 && <p className="muted">No GitHub repositories connected.</p>}
+      {repositories.map(repo => <div className="data-row" key={repo.id}>
+        <div><strong>{repo.name}</strong><div className="muted">
+          {repo.commit ? `Commit ${repo.commit.slice(0, 8)}` : "Awaiting index"}
+          {repo.needs_index && repo.commit && " · Refresh required"}{repo.partial && " · Partial snapshot"}
+        </div></div>
+        <div className="row">
+          <button disabled={busy} onClick={() => void run(async () => {
+            await post(`${base}/repositories/${repo.id}/index`);
+            await refresh();
+          })}>{repo.commit ? "Refresh index" : "Index repository"}</button>
+          {repo.commit && !repo.needs_index && <button disabled={busy} onClick={() => void run(async () => {
+            setInspection(await load(`${base}/repositories/${repo.id}/intelligence`));
+          })}>Inspect index</button>}
+          <button onClick={() => openPlans(repo.id)}>Plans</button>
+        </div>
+      </div>)}
+    </section>
+    <form onSubmit={onboard} className="card stack">
+      <h2>Add a project</h2>
+      <label>Repository URL<input name="url" type="url" placeholder="https://github.com/owner/repository" required /></label>
+      <button className="primary" disabled={busy}>Onboard project</button>
+    </form>
+    {inspection && <details className="card stack">
+      <summary>Index inspection evidence</summary>
+      <h2>{inspection.repository} · index evidence</h2>
+      <p>{inspection.stack.indexed_files} files at <code>{inspection.commit.slice(0, 12)}</code></p>
+      <div className="row">{[...new Set([...inspection.stack.languages, ...inspection.stack.frameworks])].map(item =>
+        <span className="pill" key={item}>{item}</span>)}</div>
+      <p>Security checks: {inspection.security.verdict}</p>
+      {inspection.security.findings.map((item, index) => <p key={index}>
+        <code>{item.path}:{item.line}</code> {item.message}</p>)}
+    </details>}
+  </div>;
+}

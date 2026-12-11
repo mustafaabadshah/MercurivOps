@@ -1,0 +1,288 @@
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from langchain_core.language_models.chat_models import BaseChatModel
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langgraph.types import Command
+
+try:
+    from deepagents import create_deep_agent
+    from deepagents.middleware.filesystem import FilesystemPermission
+
+    DEEPAGENTS_AVAILABLE = True
+except ImportError:  # pragma: no cover - fallback when deepagents is absent
+    create_deep_agent = None  # type: ignore[assignment]
+    FilesystemPermission = None  # type: ignore[assignment]
+    DEEPAGENTS_AVAILABLE = False
+
+from foundation.agent_runtime.adaptive_harness import (
+    HarnessProfile,
+    build_system_prompt_for_profile,
+    select_harness_profile,
+)
+from foundation.agent_runtime.checkpointer import SqliteCheckpointSaver
+from foundation.agent_runtime.model_adapter import build_chat_model
+from foundation.agent_runtime.reliability import (
+    ProviderCooldownError,
+    ProviderReliabilityController,
+    select_model_for_task,
+)
+from foundation.agent_runtime.specialists import (
+    UNTRUSTED_DATA_RULE,
+    build_specialist_subagents,
+)
+from foundation.agent_runtime.tool_adapter import (
+    ToolRuntimeContext,
+    build_governed_tools,
+)
+from foundation.agent_runtime.turn_budget import TurnBudget, TurnBudgetExceeded
+
+SUPERVISOR_SYSTEM_PROMPT = (
+    "You are MercurivOps, an autonomous DevOps engineering platform.\n"
+    "Operating rules:\n"
+    "1. Investigate first using retrieve_repository_evidence, inspect_repository_stack, or diagnose_ci_iac_k8s.\n"
+    "2. Delegate specialized work to subagents (repository_intelligence, solution_architect, cicd_engineer, github_ops, independent_verifier) when appropriate.\n"
+    "3. Never fabricate file paths, commit SHAs, test results, or external cluster state.\n"
+    "4. Any state-mutating action MUST first go through draft_governed_plan and await human approval before execute_governed_plan_step.\n"
+    "5. Respect emergency halt / kill-switch blocks immediately.\n"
+    + UNTRUSTED_DATA_RULE
+)
+
+
+@dataclass
+class AgentTurnResult:
+    answer: str
+    thread_id: str
+    runtime_engine: str
+    interrupted: bool = False
+    interrupt_payload: Any = None
+    tool_calls: list[dict[str, Any]] = field(default_factory=list)
+    delegations: list[str] = field(default_factory=list)
+    drafted_plans: list[dict[str, Any]] = field(default_factory=list)
+    status_events: list[str] = field(default_factory=list)
+    usage_summary: dict[str, int] = field(default_factory=dict)
+    rate_limited: bool = False
+
+
+class MercurivOpsAgentRuntime:
+    """Cognitive orchestration runtime powered by Deep Agents + LangGraph checkpointing."""
+
+    def __init__(
+        self,
+        *,
+        checkpoint_db_path: str | Path | None = None,
+        checkpointer: SqliteCheckpointSaver | None = None,
+        reliability: ProviderReliabilityController | None = None,
+    ) -> None:
+        self.checkpointer = checkpointer or SqliteCheckpointSaver(checkpoint_db_path)
+        self.reliability = reliability or ProviderReliabilityController()
+
+    def _compile_agent(
+        self,
+        ctx: ToolRuntimeContext,
+        *,
+        chat_model: BaseChatModel | None = None,
+        provider: str = "local",
+        model: str | None = None,
+        api_key: str | None = None,
+        budget: TurnBudget | None = None,
+        harness_profile: HarnessProfile | None = None,
+    ):
+        if not DEEPAGENTS_AVAILABLE or create_deep_agent is None:
+            raise RuntimeError("deepagents SDK is not installed in the active Python environment.")
+
+        llm = chat_model or build_chat_model(provider=provider, model=model, api_key=api_key)
+        ctx.turn_budget = budget
+        governed = build_governed_tools(ctx)
+        if harness_profile is not None:
+            cfg = select_harness_profile(requested_profile=harness_profile)
+            prompt = build_system_prompt_for_profile(cfg.profile)
+            subagents = build_specialist_subagents(governed) if cfg.enable_specialists else []
+        else:
+            prompt = SUPERVISOR_SYSTEM_PROMPT
+            subagents = build_specialist_subagents(governed)
+        if budget:
+            for specialist in subagents:
+                specialist["middleware"] = [budget]
+        permissions = (
+            [FilesystemPermission(operations=["read", "write"], paths=["/**"], mode="deny")]
+            if FilesystemPermission is not None
+            else None
+        )
+        return create_deep_agent(
+            model=llm,
+            tools=list(governed.values()),
+            system_prompt=prompt,
+            middleware=[budget] if budget else [],
+            subagents=subagents,
+            permissions=permissions,
+            interrupt_on={"execute_governed_plan_step": True},
+            checkpointer=self.checkpointer,
+            name="mercurivops_supervisor",
+        )
+
+    def _extract_result(
+        self,
+        state: dict[str, Any],
+        *,
+        thread_id: str,
+        ctx: ToolRuntimeContext,
+        status_events: list[str],
+    ) -> AgentTurnResult:
+        messages = state.get("messages", []) if isinstance(state, dict) else []
+        delegations: list[str] = []
+        answer = ""
+        for msg in messages:
+            if isinstance(msg, AIMessage):
+                for tc in getattr(msg, "tool_calls", []) or []:
+                    if tc.get("name") == "task":
+                        target = (tc.get("args") or {}).get("subagent_type")
+                        if target and target not in delegations:
+                            delegations.append(str(target))
+                if msg.content:
+                    answer = msg.content if isinstance(msg.content, str) else str(msg.content)
+            elif isinstance(msg, ToolMessage) and not answer:
+                # Fallback only if model ended on tool output
+                answer = ""
+
+        interrupts = state.get("__interrupt__", []) if isinstance(state, dict) else []
+        interrupted = bool(interrupts)
+        interrupt_payload = None
+        if interrupted:
+            first = interrupts[0]
+            interrupt_payload = getattr(first, "value", first)
+            status_events.append("Awaiting human approval for governed mutation")
+            if not answer:
+                answer = "Execution paused for human approval of the governed plan step."
+
+        return AgentTurnResult(
+            answer=answer,
+            thread_id=thread_id,
+            runtime_engine="deepagents",
+            interrupted=interrupted,
+            interrupt_payload=interrupt_payload,
+            tool_calls=list(ctx.tool_log),
+            delegations=delegations,
+            drafted_plans=list(ctx.drafted_plans),
+            status_events=status_events,
+        )
+
+    def run_turn(
+        self,
+        *,
+        question: str,
+        thread_id: str,
+        ctx: ToolRuntimeContext,
+        chat_model: BaseChatModel | None = None,
+        provider: str = "local",
+        model: str | None = None,
+        api_key: str | None = None,
+        history: list[dict[str, str]] | None = None,
+        task_type: str = "auto",
+        harness_profile: HarnessProfile | None = None,
+    ) -> AgentTurnResult:
+        status_events = ["Investigating repository"]
+        if ctx.current_kill_switch() == "emergency_halt":
+            return AgentTurnResult(
+                answer="Blocked: Global emergency halt is active; all agent actions are suspended.",
+                thread_id=thread_id,
+                runtime_engine="deepagents",
+                status_events=["Emergency halt active"],
+            )
+
+        self.checkpointer.bind_thread_owner(thread_id, ctx.workspace_id)
+        if ctx.consume_plan_fn is None:
+            ctx.consume_plan_fn = lambda d: self.checkpointer.try_consume_plan_digest(ctx.workspace_id, d, thread_id)
+        routed_model = select_model_for_task(provider, task_type, model)
+
+        graph = self._compile_agent(
+            ctx,
+            chat_model=chat_model,
+            provider=provider,
+            model=routed_model,
+            api_key=api_key,
+            budget=TurnBudget(provider, self.reliability),
+            harness_profile=harness_profile,
+        )
+        prior_messages = []
+        for item in (history or [])[-6:]:
+            role = item.get("role", "user")
+            content = item.get("content", "")
+            if not content:
+                continue
+            if role == "assistant":
+                prior_messages.append(AIMessage(content=content))
+            else:
+                prior_messages.append(HumanMessage(content=content))
+        prior_messages.append(HumanMessage(content=question))
+
+        config = {"configurable": {"thread_id": thread_id}}
+        try:
+            state = graph.invoke({"messages": prior_messages}, config=config)
+        except Exception as exc:
+            if isinstance(exc, TurnBudgetExceeded):
+                return AgentTurnResult(
+                    answer=str(exc), thread_id=thread_id, runtime_engine="deepagents",
+                    interrupted=True, interrupt_payload={"reason": "turn_budget_exhausted"},
+                    tool_calls=list(ctx.tool_log), status_events=[*status_events, "Turn budget exhausted"],
+                )
+            if isinstance(exc, ProviderCooldownError) or self.reliability._is_rate_limit_or_transient(exc):
+                return AgentTurnResult(
+                    answer=(
+                        f"Paused: Provider `{provider}` rate/quota limit reached ({type(exc).__name__}). "
+                        "Retry when the provider is available."
+                    ),
+                    thread_id=thread_id,
+                    runtime_engine="deepagents",
+                    interrupted=True,
+                    interrupt_payload={"reason": "provider_rate_limit", "provider": provider},
+                    tool_calls=list(ctx.tool_log),
+                    status_events=[*status_events, "Provider quota paused"],
+                    rate_limited=True,
+                )
+            raise
+        status_events.append("Verifying results")
+        result = self._extract_result(state, thread_id=thread_id, ctx=ctx, status_events=status_events)
+        result.usage_summary = self.reliability.record_usage(provider, state.get("messages", []))
+        return result
+
+    def resume_turn(
+        self,
+        *,
+        thread_id: str,
+        ctx: ToolRuntimeContext,
+        decision: str = "approve",
+        chat_model: BaseChatModel | None = None,
+        provider: str = "local",
+        model: str | None = None,
+        api_key: str | None = None,
+    ) -> AgentTurnResult:
+        status_events = ["Resuming approved plan"]
+        if ctx.current_kill_switch() == "emergency_halt":
+            return AgentTurnResult(
+                answer="Blocked: Global emergency halt is active; resume denied.",
+                thread_id=thread_id,
+                runtime_engine="deepagents",
+                status_events=["Emergency halt active"],
+            )
+
+        self.checkpointer.assert_thread_owner(thread_id, ctx.workspace_id)
+        if ctx.consume_plan_fn is None:
+            ctx.consume_plan_fn = lambda d: self.checkpointer.try_consume_plan_digest(ctx.workspace_id, d, thread_id)
+
+        graph = self._compile_agent(
+            ctx,
+            chat_model=chat_model,
+            provider=provider,
+            model=model,
+            api_key=api_key,
+            budget=TurnBudget(provider, self.reliability),
+        )
+        config = {"configurable": {"thread_id": thread_id}}
+        resume_payload = {"decisions": [{"type": decision}]}
+        state = graph.invoke(Command(resume=resume_payload), config=config)
+        status_events.append("Verifying results")
+        return self._extract_result(state, thread_id=thread_id, ctx=ctx, status_events=status_events)

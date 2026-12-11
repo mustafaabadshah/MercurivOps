@@ -1,0 +1,194 @@
+import { mkdir } from "node:fs/promises";
+import { resolve } from "node:path";
+import { expect, test } from "@playwright/test";
+
+const commit = "ac".repeat(20);
+const github = { connector_id: "github", name: "GitHub repository", description: "Read indexed metadata",
+  operations: [{ name: "Snapshot inventory" }] };
+
+test.beforeEach(async ({ page }) => {
+  let instance: { id: string; repository_id: string; repository_name: string; status: "active" | "revoked";
+    last_verified_at: number } | null = null;
+  await page.route("http://127.0.0.1:8100/api/v1/**", async route => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname.replace(/^\/api\/v1/, "");
+    const headers = {
+      "access-control-allow-origin": "http://127.0.0.1:3100",
+      "access-control-allow-credentials": "true",
+      "access-control-allow-headers": "Content-Type",
+      "access-control-allow-methods": "GET, POST, OPTIONS",
+    };
+    if (request.method() === "OPTIONS") {
+      await route.fulfill({ status: 204, headers });
+      return;
+    }
+    if (path === "/workspaces/work/chat" && request.method() === "POST") {
+      const interrupted = request.postDataJSON()?.question === "Interrupted fixture";
+      const paused = request.postDataJSON()?.question === "Provider pause fixture";
+      await route.fulfill({ status: 200, headers, contentType: "text/event-stream",
+        body: interrupted ? 'event: delta\ndata: "Partial fixture response."\n\n'
+          : paused ? 'event: interrupt\ndata: {"payload":{"reason":"provider_rate_limit"}}\n\nevent: done\ndata: {}\n\n'
+          : 'event: delta\ndata: "CI review fixture reply."\n\nevent: done\ndata: {}\n\n' });
+      return;
+    }
+    if (request.method() === "POST" && /^\/workspaces\/work\/connectors\/github\/repo\/(connect|revoke)$/.test(path)) {
+      instance = { id: "connector", repository_id: "repo", repository_name: "example/project",
+        last_verified_at: 1796500000, status: path.endsWith("/revoke") ? "revoked" : "active" };
+      await route.fulfill({ status: 200, headers, json: instance });
+      return;
+    }
+    if (path.endsWith("/inventory") && instance?.status !== "active") {
+      await route.fulfill({ status: 403, headers, json: { detail: "Inventory connector inactive." } });
+      return;
+    }
+    const data: Record<string, object> = {
+      "/me": { name: "Test operator", github: true },
+      "/workspaces": [{ id: "work", name: "Test workspace", role: "owner", organization_id: "org" }],
+      "/workspaces/work/repositories": [{ id: "repo", name: "example/project", commit,
+        needs_index: false, partial: false, index_epoch: 1 }],
+      "/workspaces/work/chat": [],
+      "/workspaces/work/conversations": [],
+      "/workspaces/work/conversations/reconciliation-fixture/commands": [],
+      "/workspaces/work/conversations/reconciliation-fixture/connector-receipts": [],
+      "/workspaces/work/conversations/reconciliation-fixture": {
+        id: "reconciliation-fixture", title: "Controlled reconciliation", project_id: "local-fixture", repository_id: null,
+      },
+      "/workspaces/work/conversations/reconciliation-fixture/operations": [{
+        id: "controlled-operation", device_id: "device-fixture", device_name: "Fixture worker",
+        project_id: "local-fixture", connector_instance_id: "device-fixture", status: "RECONCILIATION_REQUIRED",
+        operation_digest: "a".repeat(64), capability_id: "local-agent.workspace.patch", risk: "R2",
+        execution_workspace_id: "controlled-copy", source_snapshot: "b".repeat(64), expires_at: 1796500000,
+        limits: { files: 10, bytes: 65536 }, edits: [], can_approve: false,
+        result: { reason: "Controlled fixture simulating unavailable mutation evidence." },
+      }],
+      "/workspaces/work/projects": [{ id: "proj-tools", name: "Tools project" }],
+      "/workspaces/work/model": { provider: "local", model: "", providers: [
+        { id: "local", label: "Local evidence", has_key: false, server_key: false, default_model: "" },
+      ] },
+      "/workspaces/work/routes": { routes: [] },
+      "/workspaces/work/devices": [],
+      "/workspaces/work/research/providers": { providers: [] },
+      "/workspaces/work/connectors/catalog": [github],
+      "/workspaces/work/connections/v31": { connections: [{
+        connection_id: "conn_tools", provider_id: "aws", display_name: "Tools AWS",
+        project_id: "proj-tools", ownership_scope: "PROJECT", status: "CONNECTED",
+        authorized_resources: ["vpc-0123456789abcdef0"],
+        aws_role: { account_id: "123456789012", region: "us-east-1" },
+      }] },
+      "/workspaces/work/connectors/instances": instance ? [instance] : [],
+      "/workspaces/work/connectors/github/repo/inventory": { commit, indexed_files: 2, coverage_partial: true,
+        paths: [".github/workflows/ci.yml", "README.md"] },
+    };
+    await route.fulfill({ status: data[path] ? 200 : 404, headers,
+      json: data[path] ?? { detail: "Unrecognized fixture route" } });
+  });
+});
+
+test("streams chat and reads authorized inventory through the connections tab", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Chat", exact: true })).toBeVisible();
+  await page.locator("textarea").fill("Review the CI workflow");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(page.getByText("CI review fixture reply.")).toBeVisible();
+  await page.getByRole("button", { name: "Connections", exact: true }).click();
+  await page.getByText("Advanced settings", { exact: true }).click();
+  await page.getByLabel("Repository", { exact: true }).selectOption("repo");
+  await expect(page.getByText("Inventory connector inactive")).toBeVisible();
+  await page.getByRole("button", { name: "Enable inventory" }).click();
+  await page.getByRole("button", { name: "Snapshot inventory" }).click();
+  await expect(page.getByText(".github/workflows/ci.yml", { exact: true })).toBeVisible();
+  await expect(page.getByText(/Partial snapshot/)).toBeVisible();
+  await page.getByRole("button", { name: "Revoke inventory access" }).click();
+  await expect(page.getByText("Inventory connector revoked")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Snapshot inventory" })).toHaveCount(0);
+  await expect(page.getByText(".github/workflows/ci.yml", { exact: true })).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Connections", exact: true })).toBeVisible();
+  await page.getByText("Advanced settings", { exact: true }).click();
+  await page.getByLabel("Repository", { exact: true }).selectOption("repo");
+  await expect(page.getByRole("button", { name: "Reconnect inventory" })).toBeVisible();
+});
+
+test("keeps settings keyboard-reachable and restores dark theme on a phone viewport", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Show navigation" }).click();
+  await page.getByRole("button", { name: "Settings", exact: true }).press("Enter");
+  await page.getByLabel("Appearance").selectOption("dark");
+  await expect(page.locator("html")).toHaveCSS("color-scheme", "dark");
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  const layout = await page.locator("body").evaluate(body => ({ width: body.clientWidth, scroll: body.scrollWidth }));
+  expect(layout.scroll).toBeLessThanOrEqual(layout.width);
+});
+
+test("follows system appearance and keeps the keyboard composer visible at four sizes", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", error => errors.push(error.message));
+  page.on("console", message => {
+    if (message.type() === "error") errors.push(message.text());
+  });
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.goto("/");
+  const composer = page.getByRole("textbox", { name: "Message" });
+  await expect(composer).toBeVisible();
+  const skip = page.getByRole("link", { name: "Skip to workspace content" });
+  await page.keyboard.press("Tab");
+  await expect(skip).toBeFocused();
+  await expect(skip).toHaveCSS("clip-path", "none");
+  const light = await page.locator("body").evaluate(body => getComputedStyle(body).backgroundColor);
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(page.locator("body")).not.toHaveCSS("background-color", light);
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 800 },
+    { width: 768, height: 1024 }, { width: 390, height: 844 }]) {
+    await page.setViewportSize(viewport);
+    await composer.focus();
+    await expect(composer).toBeFocused();
+    await expect(composer).toHaveCSS("outline-style", "solid");
+    await expect(composer).toBeInViewport();
+    const dimensions = await page.locator("body").evaluate(body => ({ width: body.clientWidth, scroll: body.scrollWidth }));
+    expect(dimensions.scroll).toBeLessThanOrEqual(dimensions.width);
+  }
+  expect(errors).toEqual([]);
+});
+
+test("recovers from an interrupted stream and presents controlled reconciliation without an approval action", async ({ page }) => {
+  await page.goto("/");
+  const message = page.getByRole("textbox", { name: "Message" });
+  await message.fill("Interrupted fixture");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "The response ended before completion." })).toBeVisible();
+  await expect(message).toHaveValue("Interrupted fixture");
+  await message.fill("Retry after interruption");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(page.getByText("CI review fixture reply.")).toBeVisible();
+  await expect(message).toHaveValue("");
+  await message.fill("Provider pause fixture");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(page.getByText("Model provider paused this run.")).toBeVisible();
+  await page.goto("/?conversation=reconciliation-fixture");
+  await expect(page.getByText("Reconciliation required", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Approve exact changes" })).toHaveCount(0);
+  if (process.env.MERCURIVOPS_CAPTURE_UI === "1" && process.env.MERCURIVOPS_UI_EVIDENCE) {
+    const dir = resolve(process.env.MERCURIVOPS_UI_EVIDENCE);
+    await mkdir(dir, { recursive: true });
+    await page.screenshot({ path: resolve(dir, "controlled-reconciliation.png"), fullPage: true });
+  }
+});
+
+test("selects and excludes a connected tool for a conversation", async ({ page }) => {
+  await page.goto("/");
+  await page.getByLabel("Chat context").selectOption("project:proj-tools");
+  const tools = page.getByRole("button", { name: /^Tools/ });
+  await expect(tools).toBeEnabled();
+  await tools.click();
+  const panel = page.getByRole("region", { name: "Connected tools" });
+  await expect(panel.getByText("Tools AWS")).toBeVisible();
+  const toggle = panel.getByRole("checkbox", { name: /Tools AWS/ });
+  await expect(toggle).toBeChecked();
+  await toggle.uncheck();
+  await expect(toggle).not.toBeChecked();
+  await expect(panel.getByText("Excluded for this conversation")).toBeVisible();
+  await toggle.check();
+  await expect(panel.getByText("Included in this conversation")).toBeVisible();
+});

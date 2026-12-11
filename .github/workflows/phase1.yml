@@ -1,0 +1,43 @@
+name: Phase 1 checks
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: phase1
+          POSTGRES_PASSWORD: phase1-ci
+          POSTGRES_DB: phase1
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U phase1 -d phase1"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements-api.txt pytest ruff
+      - run: ruff check foundation tests
+      - run: python -m pytest -q
+        env:
+          MERCURIVOPS_TEST_POSTGRES: postgresql+psycopg://phase1:phase1-ci@localhost:5432/phase1
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - run: npm ci
+        working-directory: apps/web
+      - run: npm run check
+        working-directory: apps/web
+      - run: npm run build
+        working-directory: apps/web

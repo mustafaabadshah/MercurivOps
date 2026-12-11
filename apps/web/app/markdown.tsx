@@ -1,0 +1,191 @@
+"use client";
+
+import { Fragment, ReactNode } from "react";
+
+function renderInline(text: string): ReactNode[] {
+  const nodes: ReactNode[] = [];
+  const pattern = /(\*\*[^*]+\*\*|`[^`]+`|\*[^*]+\*|\[[^\]]+\]\(https?:\/\/[^)]+\))/g;
+  let last = 0;
+  let idx = 0;
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(text)) !== null) {
+    if (match.index > last) {
+      nodes.push(text.slice(last, match.index));
+    }
+    const token = match[0];
+    if (token.startsWith("**") && token.endsWith("**")) {
+      nodes.push(<strong key={idx++}>{token.slice(2, -2)}</strong>);
+    } else if (token.startsWith("`") && token.endsWith("`")) {
+      nodes.push(<code key={idx++}>{token.slice(1, -1)}</code>);
+    } else if (token.startsWith("*") && token.endsWith("*")) {
+      nodes.push(<em key={idx++}>{token.slice(1, -1)}</em>);
+    } else if (token.startsWith("[")) {
+      const split = token.indexOf("](");
+      const label = token.slice(1, split);
+      const url = token.slice(split + 2, -1);
+      nodes.push(
+        <a key={idx++} href={url} target="_blank" rel="noreferrer">
+          {label}
+        </a>,
+      );
+    }
+    last = match.index + token.length;
+  }
+  if (last < text.length) {
+    nodes.push(text.slice(last));
+  }
+  return nodes;
+}
+
+export default function MarkdownBody({ content }: { content: string }) {
+  const lines = content.replace(/\r\n/g, "\n").split("\n");
+  const blocks: ReactNode[] = [];
+  let i = 0;
+  let key = 0;
+
+  while (i < lines.length) {
+    const line = lines[i];
+    const trimmed = line.trim();
+
+    if (!trimmed) {
+      i++;
+      continue;
+    }
+
+    if (trimmed.startsWith("```")) {
+      const codeLines: string[] = [];
+      i++;
+      while (i < lines.length && !lines[i].trim().startsWith("```")) {
+        codeLines.push(lines[i]);
+        i++;
+      }
+      if (i < lines.length) i++;
+      blocks.push(
+        <pre key={key++} className="md-pre">
+          <code>{codeLines.join("\n")}</code>
+        </pre>,
+      );
+      continue;
+    }
+
+    if (/^---+$/.test(trimmed)) {
+      blocks.push(<hr key={key++} className="md-hr" />);
+      i++;
+      continue;
+    }
+
+    if (trimmed.startsWith("### ")) {
+      blocks.push(<h4 key={key++} className="md-h4">{renderInline(trimmed.slice(4))}</h4>);
+      i++;
+      continue;
+    }
+    if (trimmed.startsWith("## ")) {
+      blocks.push(<h3 key={key++} className="md-h3">{renderInline(trimmed.slice(3))}</h3>);
+      i++;
+      continue;
+    }
+    if (trimmed.startsWith("# ")) {
+      blocks.push(<h2 key={key++} className="md-h2">{renderInline(trimmed.slice(2))}</h2>);
+      i++;
+      continue;
+    }
+
+    if (trimmed.startsWith("> ")) {
+      const quoteLines: string[] = [];
+      while (i < lines.length && lines[i].trim().startsWith("> ")) {
+        quoteLines.push(lines[i].trim().slice(2));
+        i++;
+      }
+      blocks.push(
+        <blockquote key={key++} className="md-quote">
+          {quoteLines.map((ql, qi) => (
+            <Fragment key={qi}>{renderInline(ql)}{qi < quoteLines.length - 1 ? <br /> : null}</Fragment>
+          ))}
+        </blockquote>,
+      );
+      continue;
+    }
+
+    if (trimmed.startsWith("|") && i + 1 < lines.length && /^\|?[\s:-]+\|/.test(lines[i + 1].trim())) {
+      const parseRow = (row: string) =>
+        row.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map(cell => cell.trim());
+      const headers = parseRow(trimmed);
+      i += 2;
+      const rows: string[][] = [];
+      while (i < lines.length && lines[i].trim().startsWith("|")) {
+        rows.push(parseRow(lines[i]));
+        i++;
+      }
+      blocks.push(
+        <div key={key++} className="table-wrap md-table">
+          <table>
+            <thead>
+              <tr>{headers.map((h, hi) => <th key={hi}>{renderInline(h)}</th>)}</tr>
+            </thead>
+            <tbody>
+              {rows.map((r, ri) => (
+                <tr key={ri}>
+                  {headers.map((_, ci) => <td key={ci}>{renderInline(r[ci] || "")}</td>)}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>,
+      );
+      continue;
+    }
+
+    if (/^[-*•]\s+/.test(trimmed)) {
+      const items: string[] = [];
+      while (i < lines.length && /^[-*•]\s+/.test(lines[i].trim())) {
+        items.push(lines[i].trim().replace(/^[-*•]\s+/, ""));
+        i++;
+      }
+      blocks.push(
+        <ul key={key++} className="md-list">
+          {items.map((item, li) => <li key={li}>{renderInline(item)}</li>)}
+        </ul>,
+      );
+      continue;
+    }
+
+    if (/^\d+\.\s+/.test(trimmed)) {
+      const items: string[] = [];
+      while (i < lines.length && /^\d+\.\s+/.test(lines[i].trim())) {
+        items.push(lines[i].trim().replace(/^\d+\.\s+/, ""));
+        i++;
+      }
+      blocks.push(
+        <ol key={key++} className="md-list">
+          {items.map((item, li) => <li key={li}>{renderInline(item)}</li>)}
+        </ol>,
+      );
+      continue;
+    }
+
+    const paraLines: string[] = [];
+    while (
+      i < lines.length
+      && lines[i].trim()
+      && !lines[i].trim().startsWith("```")
+      && !lines[i].trim().startsWith("#")
+      && !lines[i].trim().startsWith("> ")
+      && !/^---+$/.test(lines[i].trim())
+      && !/^[-*•]\s+/.test(lines[i].trim())
+      && !/^\d+\.\s+/.test(lines[i].trim())
+      && !(lines[i].trim().startsWith("|") && i + 1 < lines.length && /^\|?[\s:-]+\|/.test(lines[i + 1].trim()))
+    ) {
+      paraLines.push(lines[i].trim());
+      i++;
+    }
+    blocks.push(
+      <p key={key++} className="md-p">
+        {paraLines.map((pl, pi) => (
+          <Fragment key={pi}>{renderInline(pl)}{pi < paraLines.length - 1 ? <br /> : null}</Fragment>
+        ))}
+      </p>,
+    );
+  }
+
+  return <div className="md-body">{blocks}</div>;
+}

@@ -1,0 +1,49 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lab-sample-app
+  namespace: lab
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: lab-sample-app
+  template:
+    metadata:
+      labels:
+        app: lab-sample-app
+    spec:
+      securityContext:
+        runAsNonRoot: true
+      containers:
+        - name: lab-sample-app
+          image: ghcr.io/mercurivops/lab-sample-app:v1.0.0
+          ports:
+            - containerPort: 8080
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 8080
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 250m
+              memory: 256Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: lab-sample-app
+  namespace: lab
+spec:
+  selector:
+    app: lab-sample-app
+  ports:
+    - port: 80
+      targetPort: 8080

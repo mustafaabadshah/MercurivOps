@@ -1,0 +1,180 @@
+# MercurivOps roadmap (v2.0)
+
+## Current implementation status
+
+- **M63.1:** Unified product UX and account-first connectors. Directory-first Connections, account-first guided setup, contextual advanced settings, functional Chat Tools with per-conversation inclusion/exclusion, and account isolation are implemented and locally verified (backend 363 passed/1 skipped; mocked 4; integrated 30+1; tsc/build/client checks pass). Remaining before acceptance: cross-member account sharing execution, full premium UX across shell/Projects/Executions/Settings, and rebuilt-native journey/parity. Verdict `M63_1_PARTIAL_IMPLEMENTATION`; M63 Gate M (visual parity) is explicitly superseded by M63.1 source changes and remains open. M64 remains blocked by M63.1 local defects. [Final report](M63_1_FINAL_ACCEPTANCE_REPORT.md) · [Matrix](../../artifacts/m63-1/final_acceptance_matrix.json)
+
+- **M61:** Repository-to-deployment operational validation passed local acceptance (253 backend tests, production build, and 30 integrated + 4 mocked browser tests, including the M61 journey; real reference-app execution, operation-specific health, engineering-content binding, and the full chat-first operational lifecycle). M61.1 is ready. Live providers and production deployment gates remain open. [Final sign-off](M61_FINAL_SIGNOFF_REPORT.md) · [Handoff](M61_1_HANDOFF.md)
+
+- **M60:** Governed Kubernetes, Helm and GitOps passed local acceptance (240 backend tests, production build, and 29 integrated + 4 mocked browser tests, including the Kubernetes restart, Helm and GitOps journeys and the governed GitOps PR pathway through M50). M61 is ready. Live providers and production deployment gates remain open. [Final acceptance](M60_FINAL_ACCEPTANCE_REPORT.md) · [Continuation VI](M60_CONTINUATION_VI_REPORT.md)
+
+- **M59:** Governed Google Cloud engineering passed local acceptance (233 backend tests, production build, and 26 integrated + 4 mocked browser tests, including the GCP stop journey). M60 is ready for local implementation. Live providers and production deployment gates remain open. [Final acceptance](M59_FINAL_ACCEPTANCE_REPORT.md) · [Continuation IV](M59_CONTINUATION_IV_REPORT.md) · [Continuation III](M59_CONTINUATION_III_REPORT.md)
+
+- **M61.1 proposed:** Governed Mage DataOps/MLOps integration after the original M61 vertical slice. [Mage provider ADR](../architecture/adr/ADR-026-optional-governed-mage-provider.md)
+
+- **M58:** Governed Azure VM deallocation passed local backend, production build and browser acceptance alongside existing Azure exact-grant reads. M59 is ready for local implementation. Live providers and production deployment gates remain open. [Continuation report](M58_CONTINUATION_I_REPORT.md) · [Initial Azure read report](M58_EXECUTION_REPORT.md)
+
+- **M57:** Governed AWS engineering passed local backend, production build and browser acceptance. Live provider validation and credential remediation remain open. [Final acceptance](../../artifacts/m57-final-acceptance/final-regression/acceptance.json)
+
+- **M41:** Governed stdio MCP reads and saved receipts are verified locally. MCP mutation acceptance and production remote transport remain open. M42 remains gated. [Execution report](M41_FINAL_EXECUTION_REPORT.md)
+
+- **M40.7.1:** Local M40 acceptance passed. M41 is ready for governed local MCP implementation with reviewed, controlled servers. [Execution report](M40_7_1_FINAL_EXECUTION_REPORT.md) · [Consolidated acceptance](M40_CONSOLIDATED_ACCEPTANCE.md)
+
+- **M40.7:** Edge exercised exact project-chat approval and a real verified Local Agent patch in a disposable copy. Frontend parity remains partial and M41 remains gated. [Execution report](M40_7_FINAL_EXECUTION_REPORT.md) · [Consolidated acceptance](M40_CONSOLIDATED_ACCEPTANCE.md)
+
+- **M40.6.1:** The [execution report](M40_6_1_FINAL_EXECUTION_REPORT.md) records local SDK verification for credential-backed reads, active health, and the governed patch. M40.7 is ready. M41 remains gated.
+- **M40.6:** The [execution report](M40_6_FINAL_EXECUTION_REPORT.md) covers reviewed project connector provisioning and dynamic Deep Agents invocation. The remaining M40.6 gates are tracked there.
+- **M40.5:** See the [Local Agent mutation execution report](M40_5_FINAL_EXECUTION_REPORT.md) for exact approvals, durable dispatch, and reconciliation. M41 remains gated.
+- **M40.4:** Common connector lifecycle routes, Knowledge revocation fixes, and Local Agent dispatch guards are covered in the [execution report](M40_4_FINAL_EXECUTION_REPORT.md). M41 remains gated.
+- **M40.3:** The active Next.js workspace was rebuilt and three connector families share governed read operations. The [execution report](M40_3_FINAL_EXECUTION_REPORT.md) records the remaining connector and acceptance gates. M41 is gated.
+- **M40.2 corrective work:** See the [M00–M40 evidence review](M00_M40_CONSOLIDATED_AUDIT.md) and [execution report](M40_2_FINAL_EXECUTION_REPORT.md) for current results and remaining gates. The milestones below retain their historical descriptions.
+
+- **Git & Local Foundation**: Local Git repository initialized (`.git` present; `.gitignore` excludes secrets, `.pem`, `.key`, local vaults, and SQLite files). All 6 software phases (`M00–M29`) are implemented across `foundation/`, `apps/web/`, `sdk/`, `cli/`, and `lab/` (`42 passed, 1 skipped` in `tests/`, `ruff` clean, `tsc` & `next build` passing, 10/10 browser QA walkthrough verified).
+- **Remaining External / Operational Runs**:
+  - **PostgreSQL CI** (`NOT RUN` locally — Docker daemon is not running; `test_postgresql_schema_and_workspace` runs in GitHub Actions CI when `MERCURIVOPS_TEST_POSTGRES` is set).
+  - **Live `kind`/`k3d` + Argo CD + Prometheus Cluster** (`NOT RUN` — `kind` and `k3d` are not installed; use [lab.ps1](file:///e:/MM%20Office/MercurivOps/lab/scripts/lab.ps1) and [compose.lab.yml](file:///e:/MM%20Office/MercurivOps/lab/compose.lab.yml) once Docker Desktop is started).
+  - **20-Minute Recorded Demo (`D6`) & `v1.0-final` Tag** (operator recording & release sign-off pending).
+- See [PHASE_1.md](PHASE_1.md), [PHASE_2.md](PHASE_2.md), [OPERATIONS_RUNBOOK.md](../runbooks/OPERATIONS_RUNBOOK.md), and [EVALUATION_REPORT.md](../evaluations/EVALUATION_REPORT.md).
+
+---
+
+## Part A — 12-Week Internship Delivery Roadmap (MercurivOps Lab)
+
+MercurivOps satisfies the **Mercurial Minds AADE-INT-01** assignment as its first validated release (**6 phases, 12 weeks**), targeting **Distinction (`44/75` use cases)** with **Pass (`18/75`)** as the first protected gate.
+
+### Completion Gates
+
+| Gate | Requirement |
+| --- | --- |
+| **Pass (`18/75`)** | All 6 Core `AGT` cases (`AGT-01`–`AGT-06`) + 12 additional Core cases from ≥ 7 other domains, covering all 9 use case types (`Platform`, `Generate`, `Detect`, `Diagnose`, `Remediate`, `Operate`, `Optimise`, `Govern`, `Assist`). Recommended first 18: `AGT-01`–`06`, `CI-01`–`03`, `IAC-01`–`03`, `K8S-01`–`02`, `REL-01`, `FIN-02`, `DX-01`, `DOC-01`. |
+| **Merit (`34/75`)** | All 34 Core use cases completed and evaluated. |
+| **Distinction (`44/75`)** | All 34 Core + ≥ 10 Stretch use cases (`AGT-07`, `AGT-08`, `CI-05`, `IAC-04`, `IAC-05`, `OBS-05`, `INC-05`, `SEC-05`, `DX-04`, `DOC-03`) completed and measured. |
+
+### Phase 1 — Foundation (Weeks 1–2)
+| Milestone | Deliverable |
+| --- | --- |
+| M00 | Reconciled PRD, v2.0 technical architecture, threat model, and 75-use-case registry |
+| M01 | Monorepo and development baseline |
+| M02 | Reproducible multi-service lab (`lab/sample-app/`) |
+| M03 | GitHub Actions, Kubernetes (`kind`/`k3d`), and monitoring baseline |
+| M04 | Threat model, `L0–L4` autonomy rules, and use case registry |
+**Exit gate:** One-command lab startup and mentor-approved design document.
+
+### Phase 2 — Agent Core (Weeks 3–4)
+| Milestone | Deliverable |
+| --- | --- |
+| M05 | Deep Agents orchestration and persistent state |
+| M06 | Typed tool gateway and multi-provider adapters |
+| M07 | Policy, `L0–L4` autonomy, and approval engine |
+| M08 | Global kill switch (`Emergency Halt`) and `Safe Mode` (`AGT-06`) |
+| M09 | Evaluation harness (`AGT-04`) and tamper-evident audit telemetry |
+**Exit gate:** All 6 mandatory Agent Platform Core use cases (`AGT-01`–`AGT-06`) independently verified.
+
+### Phase 3 — Build and Provision (Weeks 5–6)
+| Milestone | Deliverable |
+| --- | --- |
+| M10 | GitHub App integration and repository intelligence |
+| M11 | CI/CD generation, triage, and auto-fix PRs (`CI-01`–`CI-03`) |
+| M12 | OpenTofu and infrastructure plan analysis & drift PRs (`IAC-01`–`IAC-03`) |
+| M13 | Kubernetes, Helm, and GitOps (Argo CD) operations (`K8S-01`–`K8S-03`) |
+**Exit gate:** Selected `CI`, `IAC`, and `K8S` scenarios complete end to end via GitOps PRs.
+
+### Phase 4 — Operate (Weeks 7–8)
+| Milestone | Deliverable |
+| --- | --- |
+| M14 | Monitoring and instrumentation (`OBS-01`, `OBS-02`) |
+| M15 | Incident detection and root cause analysis (`INC-01`, `INC-02`) |
+| M16 | Approved runbook execution and rollback (`INC-03`, `INC-04`) |
+| M17 | Progressive deployment and release management (`REL-01`, `REL-02`) |
+| M18 | Quality checks and post-deployment smoke verification (`QA-01`, `QA-02`) |
+**Exit gate:** An injected operational fault is detected, diagnosed, safely remediated, and independently verified under lab autonomy policy.
+
+### Phase 5 — Secure and Optimize (Weeks 9–10)
+| Milestone | Deliverable |
+| --- | --- |
+| M19 | DevSecOps and secret leak response (`SEC-01`–`SEC-03`) |
+| M20 | Database backup restore verification (`DB-01`) |
+| M21 | FinOps anomaly detection and idle resource cleanup (`FIN-01`, `FIN-02`) |
+| M22 | ChatOps and developer experience (`DX-01`) |
+| M23 | Governance audit and living runbooks (`GOV-01`, `DOC-01`) |
+| M24 | Core coverage completion (34/34) and selected 10 Stretch cases |
+**Exit gate:** Complete Core coverage target with verified remediation scenarios.
+
+### Phase 6 — Harden and Present (Weeks 11–12)
+| Milestone | Deliverable |
+| --- | --- |
+| M25 | Full evaluation and regression suite |
+| M26 | Security and failure recovery testing |
+| M27 | Reproducibility and performance testing |
+| M28 | Documentation, runbooks, and final reports |
+| M29 | Recorded 20-minute demonstration and `v1.0-final` release sign-off |
+**Exit gate:** Evaluation report complete, all claimed use cases evidenced, demonstration delivered, and final repository tagged `v1.0-final`.
+
+### Mandatory Internship Deliverables (`D1–D8`)
+
+| ID | Deliverable | Due |
+| --- | --- | --- |
+| D1 | Design document, agent roles, permissions, autonomy, and risks | Week 2 |
+| D2 | Source repository with tests and README (`v1.0-final`) | Week 12 |
+| D3 | One-command reproducible lab setup and teardown | Week 2; final Week 12 |
+| D4 | Evaluation report with success, failures, cost, and latency | Week 12 |
+| D5 | Runbooks and user guide | Week 12 |
+| D6 | Recorded 20-minute demonstration covering ≥ 5 use cases (including ≥ 1 safe failure) | Week 12 |
+| D7 | Weekly one-page progress reports | Every week |
+| D8 | Final report and recommendations | Week 12 |
+
+### Use Case Definition of Done (0/8 Checklist)
+
+- [ ] Triggered through chat, webhook, alert, or schedule
+- [ ] Executed through the authorized typed tool layer
+- [ ] Correct autonomy level (`L0–L4`) and approval policy enforced
+- [ ] Independent verification confirms expected outcome
+- [ ] Failure has bounded retry, rollback, or escalation behavior
+- [ ] Complete decision and execution audit record exists
+- [ ] Replayable evaluation scenario passes
+- [ ] Runbook describes behavior, limits, and disable mechanism
+
+---
+
+## Part B — Long-Term Commercial Roadmap (Commercial V1 & Platform)
+
+After validating **MercurivOps Lab**, the platform expands into the full commercial SaaS and self-hosted product across 41 long-term milestones:
+
+- **Foundation (`M00–M05`)**: Product contracts, monorepo, auth & multi-tenancy, GitHub App, repository intelligence, LLM gateway & BYOK.
+- **Agentic Engineering MVP (`M06–M13`)**: Deep Agents orchestration, durable execution, OPA policy, isolated sandboxes, multi-file SWE agent, GitHub PR ops, CI/CD, DevSecOps.
+- **Multi-Cloud Commercial V1 (`M14–M24`)**: Cloud identity federation, OpenTofu/Terraform, AWS ECS/Fargate, Azure Container Apps, GCP Cloud Run, release/rollback, GitHub administration, monitoring, bounded self-healing, scheduled automations, metered billing.
+- **Production Commercialization (`M25–M31`)**: Advanced UX, continuous evaluation platform, load/recovery hardening, security review, Helm/Compose self-hosted distribution, private beta, Commercial V1 release.
+- **Ecosystem Expansion (`M32–M40`)**: Public API/SDKs/CLI, Provider Extension SDK, MCP ecosystem, GitLab & Bitbucket, Jenkins, advanced Kubernetes, enterprise SSO/SCIM, hybrid private workers, multi-repo platform autonomy.
+
+### Commercial V1 Release Gate (0/23)
+
+#### Core application
+- [ ] Authentication and tenant isolation verified
+- [ ] Repository intelligence grounded in actual code
+- [ ] Streaming chat and persistent sessions verified
+- [ ] Deep Agent orchestration passes evaluation suite
+
+#### Execution and governance
+- [ ] Approved plans execute and resume reliably
+- [ ] Sandbox isolation verified
+- [ ] High-risk approval gates enforced
+- [ ] All external mutations auditable
+- [ ] Independent verification implemented
+
+#### GitHub and cloud
+- [ ] GitHub integration tested with live repositories
+- [ ] CI/CD creation and failure repair verified
+- [ ] Security scanning and remediation verified
+- [ ] AWS deployment path verified
+- [ ] Azure deployment path verified
+- [ ] Google Cloud deployment path verified
+- [ ] Rollback and health checks verified
+
+#### Commercial readiness
+- [ ] Scheduled and event-driven automation verified
+- [ ] Billing and usage accounting verified
+- [ ] Performance targets tested
+- [ ] Backup and recovery tested
+- [ ] Production self-hosting verified
+- [ ] Security review completed
+- [ ] Documentation and runbooks completed

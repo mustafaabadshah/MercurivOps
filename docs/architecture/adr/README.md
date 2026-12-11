@@ -1,0 +1,28 @@
+# Architecture decision records
+
+M00 review is pending. These records capture the specification baseline and the proposed implementation contracts.
+
+- [ADR-001 Chat-first engineering control plane](ADR-001-chat-first-engineering-control-plane.md)
+- [ADR-002 Shared SaaS and self-hosted codebase](ADR-002-shared-saas-and-self-hosted-codebase.md)
+- [ADR-003 Control and execution plane separation](ADR-003-control-and-execution-plane-separation.md)
+- [ADR-004 Modular monolith and independent workers](ADR-004-modular-monolith-and-independent-workers.md)
+- [ADR-005 Deep Agents and LangGraph](ADR-005-deep-agents-and-langgraph.md)
+- [ADR-006 Temporal orchestration](ADR-006-temporal-orchestration.md)
+- [ADR-007 PostgreSQL authoritative storage](ADR-007-postgresql-authoritative-storage.md)
+- [ADR-008 PostgreSQL FTS pgvector and relational code graph](ADR-008-postgresql-fts-pgvector-and-relational-code-graph.md)
+- [ADR-009 GitHub App authentication](ADR-009-github-app-authentication.md)
+- [ADR-010 Provider-independent registry](ADR-010-provider-independent-registry.md)
+- [ADR-011 OPA-backed deterministic policy](ADR-011-opa-backed-deterministic-policy.md)
+- [ADR-012 Version-bound approvals](ADR-012-version-bound-approvals.md)
+- [ADR-013 Strong sandbox isolation](ADR-013-strong-sandbox-isolation.md)
+- [ADR-014 Short-lived federated cloud credentials](ADR-014-short-lived-federated-cloud-credentials.md)
+- [ADR-015 Built-in models and BYOK gateway](ADR-015-built-in-models-and-byok-gateway.md)
+- [ADR-016 OpenTofu and Terraform](ADR-016-opentofu-and-terraform.md)
+- [ADR-017 OpenTelemetry observability](ADR-017-opentelemetry-observability.md)
+- [ADR-018 Independent evidence-based verification](ADR-018-independent-evidence-based-verification.md)
+- [ADR-019 Kubernetes with lightweight development](ADR-019-kubernetes-with-lightweight-development.md)
+- [ADR-020 Policy-bounded self-healing](ADR-020-policy-bounded-self-healing.md)
+- [ADR-021 Metered resource accounting](ADR-021-metered-resource-accounting.md)
+- [ADR-022 AWS Azure and Google Cloud deployment targets](ADR-022-aws-azure-and-google-cloud-deployment-targets.md)
+- [ADR-023 Reversible engineering defaults](ADR-023-reversible-engineering-defaults.md)
+- [ADR-024 Tenant-scoped memory and retrieval](ADR-024-tenant-scoped-memory-and-retrieval.md)

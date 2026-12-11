@@ -1,0 +1,177 @@
+"use client";
+
+import { FormEvent, ReactNode, useEffect, useState } from "react";
+import MarkdownBody from "../../app/markdown";
+import { Context, generalContext, load, Project, Repository } from "../../lib/workspace-api";
+import { AccountChoice, buildChatToolGroups, ChatTools, ConnectorInstanceChoice } from "./chat-tools";
+import { useConversation } from "./use-conversation";
+
+export function ContextPicker({ value, choose, repositories, projects, disabled, label = "Chat context" }: {
+  value: Context; choose: (context: Context) => void; repositories: Repository[]; projects: Project[];
+  disabled?: boolean; label?: string;
+}) {
+  return <label>{label}
+    <select disabled={disabled} value={value.repository_id ? "repo:" + value.repository_id
+      : value.project_id ? "project:" + value.project_id : ""} onChange={event => {
+        const key = event.target.value;
+        choose(key.startsWith("repo:") ? { ...generalContext, repository_id: key.slice(5) }
+          : key.startsWith("project:") ? { ...generalContext, project_id: key.slice(8) } : generalContext);
+      }}>
+      <option value="">General workspace</option>
+      {projects.length > 0 && <optgroup label="Projects">
+        {projects.map(project => <option key={project.id} value={"project:" + project.id}>{project.name}</option>)}
+      </optgroup>}
+      {repositories.length > 0 && <optgroup label="Repositories">
+        {repositories.map(repo => <option key={repo.id} value={"repo:" + repo.id}>{repo.name}</option>)}
+      </optgroup>}
+    </select>
+  </label>;
+}
+
+export function ChatView({ base, chat, repositories, projects, openExecutions, openModels, openConnections, operationPanel }: {
+  base: string;
+  chat: ReturnType<typeof useConversation>; repositories: Repository[]; projects: Project[];
+  openExecutions: () => void; openModels: () => void; openConnections: () => void;
+  operationPanel?: ReactNode;
+}) {
+  const [question, setQuestion] = useState("");
+  const [mode, setMode] = useState("auto");
+  const [task, setTask] = useState("auto");
+  const [accounts, setAccounts] = useState<AccountChoice[]>([]);
+  const [instances, setInstances] = useState<ConnectorInstanceChoice[]>([]);
+  const [inventoryLoaded, setInventoryLoaded] = useState(false);
+  const projectId = chat.context.project_id;
+
+  useEffect(() => {
+    let current = true;
+    setInventoryLoaded(false);
+    if (!projectId) {
+      setAccounts([]);
+      setInstances([]);
+      setInventoryLoaded(true);
+      return () => { current = false; };
+    }
+    Promise.all([
+      load<{ connections: AccountChoice[] }>(base + "/connections/v31"),
+      load<ConnectorInstanceChoice[]>(base + "/connectors/instances?include_all=true"),
+    ]).then(([accountResult, instanceResult]) => {
+      if (!current) return;
+      setAccounts(accountResult.connections ?? []);
+      setInstances(instanceResult ?? []);
+      setInventoryLoaded(true);
+    }).catch(() => {
+      if (!current) return;
+      setAccounts([]);
+      setInstances([]);
+      setInventoryLoaded(true);
+    });
+    return () => { current = false; };
+  }, [base, projectId]);
+
+  const projectAccounts = accounts.filter(item => item.project_id === projectId && item.status === "CONNECTED");
+  const awsChoices = projectAccounts.filter(item => item.provider_id === "aws" && item.aws_role);
+  const azureChoices = projectAccounts.filter(item => item.provider_id === "azure_cloud" && item.azure_identity);
+  const gcpChoices = projectAccounts.filter(item => item.provider_id === "gcp" && item.gcp_identity);
+  const kubeChoices = projectAccounts.filter(item => item.provider_id === "kubernetes" && item.kube_identity);
+  const groups = projectId ? buildChatToolGroups(accounts, instances, projectId) : [];
+
+  useEffect(() => {
+    if (!projectId || !inventoryLoaded) return;
+    const offered = buildChatToolGroups(accounts, instances, projectId);
+    const toolKeys = Array.from(new Set(offered.flatMap(group => group.choices.map(choice => choice.tool_key))));
+    const connectionIds = accounts.filter(item =>
+      item.status === "CONNECTED" && item.project_id === projectId).map(item => item.connection_id);
+    chat.reconcileInventory(toolKeys, connectionIds);
+  }, [accounts, instances, inventoryLoaded, projectId]);
+
+  const repo = repositories.find(item => item.id === chat.context.repository_id);
+  const stale = Boolean(repo && (repo.needs_index || !repo.commit));
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!stale && await chat.send(question.trim(), mode, task)) setQuestion("");
+  }
+
+  return <section className="conversation">
+    <div className="conversation-toolbar">
+      <ContextPicker value={chat.context} choose={chat.reset} repositories={repositories}
+        projects={projects} disabled={chat.busy || Boolean(chat.active)} />
+      <ChatTools projectId={projectId ?? ""} openConnections={openConnections}
+        excluded={chat.excluded} setConnectionEnabled={chat.setConnectionEnabled} groups={groups} />
+      {[
+        { label: "AWS connection", choices: awsChoices, selected: chat.awsConnection, choose: chat.chooseAwsConnection },
+        { label: "Azure connection", choices: azureChoices, selected: chat.azureConnection, choose: chat.chooseAzureConnection },
+        { label: "GCP connection", choices: gcpChoices, selected: chat.gcpConnection, choose: chat.chooseGcpConnection },
+        { label: "Kubernetes connection", choices: kubeChoices, selected: chat.kubeConnection, choose: chat.chooseKubeConnection },
+      ].map(({ label, choices, selected, choose }) => (choices.length > 0 || selected) && <label key={label}>{label}
+        <select value={selected} disabled={chat.busy} onChange={event => choose(event.target.value)}>
+          <option value="">{choices.length > 1 ? "Choose a connection" : "No explicit selection"}</option>
+          {selected && !choices.some(item => item.connection_id === selected) &&
+            <option value={selected}>Selected connection unavailable</option>}
+          {choices.map(item => <option key={item.connection_id} value={item.connection_id}>
+            {item.display_name} · {item.kube_identity ? item.kube_identity.cluster_id + "/" + item.kube_identity.namespace :
+              item.gcp_identity?.project_id ?? item.azure_identity?.subscription_id ?? item.aws_role?.account_id}
+            {item.aws_role ? " · " + item.aws_role.region : ""}
+          </option>)}
+        </select>
+      </label>)}
+      <button className="ghost" type="button" onClick={openModels}>Model settings</button>
+      {chat.model && <span className="pill">{chat.model}</span>}
+      {!chat.active && <button className="ghost" type="button" disabled={chat.busy} onClick={chat.showEarlier}>Earlier messages</button>}
+    </div>
+    <div className="messages" role="log" aria-live="polite">
+      {!chat.messages.length && !chat.answer && <div className="chat-empty">
+        <h2>What are you working on?</h2>
+        <p>Ask a question, describe a change, or share a public repository URL.</p>
+      </div>}
+      {chat.messages.map((message, index) => <article className={`chat-message ${message.role}`} key={index}>
+        <strong>{message.role === "user" ? "You" : "MercurivOps"}</strong>
+        <MarkdownBody content={message.content} />
+      </article>)}
+      {chat.answer && <article className="chat-message assistant">
+        <strong>MercurivOps</strong><MarkdownBody content={chat.answer} />
+      </article>}
+    </div>
+    {chat.activity.length > 0 && <details className="conversation-evidence" open>
+      <summary>Run activity</summary>
+      <ul>{chat.activity.map((item, index) => <li key={index}>{item.text}</li>)}</ul>
+      {chat.activity.some(item => item.kind === "plan" || item.kind === "interrupt") &&
+        <button onClick={openExecutions}>Open executions</button>}
+    </details>}
+    {chat.evidence.length > 0 && <details className="conversation-evidence">
+      <summary>Repository evidence · {chat.evidence.length} files</summary>
+      <ul>{chat.evidence.map(item => <li key={item.path}>
+        {item.url?.startsWith("https://github.com/") ? <a href={item.url} target="_blank" rel="noreferrer">
+          <code>{item.path}</code></a> : <code>{item.path}</code>}
+        {item.commit && <small> · {item.commit.slice(0, 8)}</small>}
+      </li>)}</ul>
+    </details>}
+    {chat.error && <p className="banner error" role="alert">{chat.error}</p>}
+    {operationPanel}
+    {stale && <p role="status">Refresh this repository’s index in Projects before sending.</p>}
+    <form className="conversation-composer" onSubmit={submit}>
+      <label className="sr-only" htmlFor="workspace-question">Message</label>
+      <textarea id="workspace-question" rows={3} maxLength={3000} required placeholder="Ask MercurivOps"
+        value={question} onChange={event => setQuestion(event.target.value)}
+        onKeyDown={event => {
+          if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+            event.preventDefault();
+            event.currentTarget.form?.requestSubmit();
+          }
+        }} />
+      <div className="composer-actions">
+        <label>Mode<select value={mode} onChange={event => setMode(event.target.value)}>
+          <option value="auto">Auto</option><option value="ask">Ask</option><option value="plan">Plan</option>
+          <option value="execute">Execute</option><option value="autopilot">Autopilot</option>
+        </select></label>
+        <label>Task<select value={task} onChange={event => setTask(event.target.value)}>
+          <option value="auto">Auto</option><option value="chat">Q&amp;A</option><option value="planning">Architecture</option>
+          <option value="coding">Engineering</option><option value="review">Review</option>
+        </select></label>
+        <button className="primary" disabled={!chat.ready || chat.busy || stale || !question.trim()}>
+          {chat.busy ? "Sending…" : "Send"}
+        </button>
+      </div>
+    </form>
+  </section>;
+}

@@ -1,0 +1,29 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: mercurivops
+      POSTGRES_PASSWORD: ${MERCURIVOPS_POSTGRES_PASSWORD:?Set MERCURIVOPS_POSTGRES_PASSWORD}
+      POSTGRES_DB: mercurivops
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mercurivops -d mercurivops"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    env_file:
+      - .env
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8100:8100"
+
+volumes:
+  pgdata:

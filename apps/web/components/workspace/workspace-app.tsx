@@ -1,0 +1,272 @@
+"use client";
+
+import { FormEvent, useCallback, useEffect, useState } from "react";
+import KnowledgePanel from "../../app/knowledge-panel";
+import { failureMessage, generalContext, load, post, Project, Repository, User, Workspace } from "../../lib/workspace-api";
+import { ChatView } from "./chat-view";
+import { AwsPanel } from "./aws-panel";
+import { AzureCloudPanel } from "./azure-cloud-panel";
+import { GcpCloudPanel } from "./gcp-cloud-panel";
+import { KubePanel } from "./kube-panel";
+import { MagePanel } from "./mage-panel";
+import { MageChatOperations } from "./mage-chat-operations";
+import { HelmPanel } from "./helm-panel";
+import { GitOpsPanel } from "./gitops-panel";
+import { LocalDeploymentPanel } from "./local-deployment-panel";
+import { LocalDeploymentOperations } from "./local-deployment-operations";
+import { WorkloadRestartOperations } from "./workload-restart-operations";
+import { CloudStopOperations } from "./cloud-stop-operations";
+import { ProjectsView } from "./projects-view";
+import { PatchOperations } from "./patch-operations";
+import { CommandEvidence } from "./command-evidence";
+import { ConnectorReceipts } from "./connector-receipts";
+import { EngineeringExplorer } from "./engineering-explorer";
+import { SignIn } from "./sign-in";
+import { useConversation } from "./use-conversation";
+import { View, views, WorkspaceShell } from "./workspace-shell";
+import { AutomationsView, ConnectionsView, ExecutionsView, SettingsView, Theme } from "./workspace-views";
+
+function useView() {
+  const [view, setView] = useState<View>("chat");
+  useEffect(() => {
+    const sync = () => {
+      const requested = new URLSearchParams(window.location.search).get("view");
+      const older = ["infrastructure", "readiness", "ecosystem"].includes(requested || "") ? "settings" : requested;
+      setView(views.find(item => item.id === older)?.id ?? "chat");
+    };
+    sync();
+    window.addEventListener("popstate", sync);
+    return () => window.removeEventListener("popstate", sync);
+  }, []);
+
+  function navigate(next: View) {
+    if (next === view) return;
+    const url = new URL(window.location.href);
+    if (next === "chat") url.searchParams.delete("view");
+    else url.searchParams.set("view", next);
+    window.history.pushState(null, "", url);
+    setView(next);
+  }
+  return { view, navigate };
+}
+
+type AppProps = {
+  user: User; workspaces: Workspace[]; workspace: Workspace;
+  choose: (id: string) => void; signOut: () => void; create: (name: string) => Promise<void>;
+  theme: Theme; setTheme: (theme: Theme) => void;
+};
+
+function WorkspaceExperience({ user, workspaces, workspace, choose, signOut, create, theme, setTheme }: AppProps) {
+  const base = "/workspaces/" + workspace.id;
+  const owner = workspace.role === "owner";
+  const { view, navigate } = useView();
+  const [repositories, setRepositories] = useState<Repository[]>([]);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [planRepo, setPlanRepo] = useState("");
+  const [inspectedProject, setInspectedProject] = useState("");
+  const [error, setError] = useState("");
+  const recordProject = (project: Project) => setProjects(items => items.some(item => item.id === project.id)
+    ? items : [project, ...items]);
+  const chat = useConversation(base, recordProject, user.id);
+  const projectId = inspectedProject || chat.context.project_id || "";
+  const projectPicker = (label: string) => <label className="standalone-field">{label}
+    <select value={projectId} onChange={event => setInspectedProject(event.target.value)}>
+      <option value="">Select a project</option>
+      {projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}
+    </select>
+  </label>;
+  const refresh = useCallback(async () => {
+    const [repos, saved] = await Promise.all([
+      load<Repository[]>(base + "/repositories"), load<Project[]>(base + "/projects"),
+    ]);
+    setRepositories(repos);
+    setProjects(saved);
+  }, [base]);
+
+  useEffect(() => {
+    let current = true;
+    refresh().catch(error => { if (current) setError(failureMessage(error)); });
+    return () => { current = false; };
+  }, [refresh]);
+
+  return <WorkspaceShell user={user} workspaces={workspaces} selected={workspace.id} view={view}
+    busy={chat.busy} recent={chat.recent} active={chat.active} navigate={navigate}
+    changeWorkspace={choose} signOut={signOut}
+    newConversation={() => { chat.reset(); navigate("chat"); }}
+    openConversation={item => { chat.open(item); navigate("chat"); }}>
+    {error && <p className="banner error" role="alert">{error}</p>}
+    {view === "chat" && <ChatView key={chat.active ?? chat.context.project_id ?? chat.context.repository_id ?? "general"}
+      base={base} chat={chat} repositories={repositories} projects={projects} openModels={() => navigate("integrations")}
+      openConnections={() => navigate("integrations")}
+      operationPanel={chat.context.project_id
+        ? <>
+          {chat.active && <PatchOperations key={chat.active + String(chat.messages.length)} base={base} conversation={chat.active} />}
+          {chat.active && <CommandEvidence key={chat.active} base={base} conversation={chat.active} />}
+          {chat.active && <ConnectorReceipts key={chat.active + String(chat.messages.length) + "-receipts"} base={base} conversation={chat.active} />}
+          {owner && chat.active && <CloudStopOperations key={chat.active + String(chat.messages.length) + "-cloud"}
+            base={base} project={chat.context.project_id} conversation={chat.active} />}
+          {owner && chat.active && <CloudStopOperations key={chat.active + String(chat.messages.length) + "-azure"}
+            base={base} project={chat.context.project_id} conversation={chat.active} provider="azure" />}
+          {owner && chat.active && <CloudStopOperations key={chat.active + String(chat.messages.length) + "-gcp"}
+            base={base} project={chat.context.project_id} conversation={chat.active} provider="gcp" />}
+          {owner && chat.active && <WorkloadRestartOperations key={chat.active + String(chat.messages.length) + "-kube"}
+            base={base} project={chat.context.project_id} conversation={chat.active} />}
+          {owner && chat.active && <LocalDeploymentOperations key={chat.active + String(chat.messages.length) + "-local"}
+            base={base} project={chat.context.project_id} conversation={chat.active} />}
+          {chat.active && <MageChatOperations key={chat.active + "-magechat"} base={base} projectId={chat.context.project_id} />}
+        </> : undefined}
+      openExecutions={() => { setPlanRepo(chat.context.repository_id ?? ""); navigate("plans"); }} />}
+    {view === "repositories" && <>
+      {projects.length > 0 && <details className="workspace-sections">
+        <summary>Advanced engineering</summary>
+        {projectPicker("Project for engineering")}
+        {projectId && <EngineeringExplorer key={projectId} base={base} projectId={projectId}
+          conversationId={chat.context.project_id === projectId ? chat.active : null} owner={owner} />}
+        {owner && projectId && <HelmPanel key={projectId + "-helm"} base={base} projectId={projectId} />}
+        {owner && projectId && <GitOpsPanel key={projectId + "-gitops"} base={base} projectId={projectId} />}
+        {owner && projectId && <LocalDeploymentPanel key={projectId + "-local"} base={base} projectId={projectId} />}
+      </details>}
+      <ProjectsView base={base} user={user} owner={owner} repositories={repositories}
+      projects={projects} activeProject={chat.context.project_id ?? ""} refresh={refresh}
+      openChat={id => { chat.reset({ ...generalContext, project_id: id }); navigate("chat"); }}
+      openPlans={id => { setPlanRepo(id); navigate("plans"); }} />
+    </>}
+    {view === "plans" && <>
+      {chat.active && chat.context.project_id && <details className="workspace-sections">
+        <summary>Conversation operation receipts</summary>
+        {owner && <CloudStopOperations base={base} project={chat.context.project_id} conversation={chat.active} />}
+        {owner && <CloudStopOperations base={base} project={chat.context.project_id} conversation={chat.active} provider="azure" />}
+        {owner && <CloudStopOperations base={base} project={chat.context.project_id} conversation={chat.active} provider="gcp" />}
+        {owner && <WorkloadRestartOperations base={base} project={chat.context.project_id} conversation={chat.active} />}
+        {owner && <LocalDeploymentOperations base={base} project={chat.context.project_id} conversation={chat.active} />}
+        <PatchOperations key={chat.active} base={base} conversation={chat.active} />
+        <CommandEvidence key={chat.active + "-commands"} base={base} conversation={chat.active} />
+        <ConnectorReceipts key={chat.active + "-receipts"} base={base} conversation={chat.active} />
+      </details>}
+      <ExecutionsView base={base} repositories={repositories} owner={owner}
+        projects={projects} projectId={projectId} setProjectId={setInspectedProject}
+        repoId={planRepo} choose={setPlanRepo} objective={chat.messages.filter(item => item.role === "user").at(-1)?.content} />
+    </>}
+    {view === "integrations" && <>
+      <ConnectionsView base={base} repositories={repositories} projects={projects} owner={owner} />
+      {owner && <details className="workspace-sections advanced-provider-setup">
+        <summary>Advanced provider setup</summary>
+        {projects.length > 0 && <section className="workspace-sections" aria-label="AWS connections">
+          {projectPicker("Project for AWS connections")}
+          {projectId && <AwsPanel key={projectId} base={base} projectId={projectId} />}
+        </section>}
+        {projects.length > 0 && <section className="workspace-sections" aria-label="Azure Cloud">
+          {projectPicker("Project for Azure connections")}
+          {projectId && <AzureCloudPanel key={projectId} base={base} projectId={projectId} />}
+        </section>}
+        {projects.length > 0 && <section className="workspace-sections" aria-label="Google Cloud">
+          {projectPicker("Project for GCP connections")}
+          {projectId && <GcpCloudPanel key={projectId} base={base} projectId={projectId} />}
+        </section>}
+        {projects.length > 0 && <section className="workspace-sections" aria-label="Kubernetes">
+          {projectPicker("Project for Kubernetes connections")}
+          {projectId && <KubePanel key={projectId} base={base} projectId={projectId} />}
+        </section>}
+        {projects.length > 0 && <section className="workspace-sections" aria-label="Mage">
+          {projectPicker("Project for Mage connections")}
+          {projectId && <MagePanel key={projectId} base={base} projectId={projectId} />}
+        </section>}
+      </details>}
+    </>}
+    {view === "knowledge" && <KnowledgePanel base={base} load={load}
+      refreshEvidence={owner ? () => post(base + "/knowledge/refresh") : undefined} />}
+    {view === "operations" && <AutomationsView base={base} owner={owner} />}
+    {view === "settings" && <SettingsView base={base} workspace={workspace} theme={theme} setTheme={setTheme} createWorkspace={create} />}
+  </WorkspaceShell>;
+}
+
+function FirstWorkspace({ create, signOut }: { create: (name: string) => Promise<void>; signOut: () => void }) {
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const name = String(new FormData(event.currentTarget).get("name") ?? "").trim();
+    if (!name || busy) return;
+    setBusy(true);
+    setError("");
+    try { await create(name); } catch (error) { setError(failureMessage(error)); }
+    finally { setBusy(false); }
+  }
+  return <main className="auth-shell"><section className="auth-card">
+    <h1>Create a workspace</h1>
+    <form className="stack" onSubmit={submit}>
+      <label>Workspace name<input name="name" maxLength={80} required /></label>
+      <button className="primary" disabled={busy}>Create workspace</button>
+    </form>
+    {error && <p role="alert">{error}</p>}
+    <button type="button" className="ghost" onClick={signOut}>Sign out</button>
+  </section></main>;
+}
+
+export function WorkspaceApp() {
+  const [user, setUser] = useState<User>();
+  const [loading, setLoading] = useState(true);
+  const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
+  const [selected, setSelected] = useState("");
+  const [theme, setTheme] = useState<Theme>("system");
+  const [error, setError] = useState("");
+  const workspace = workspaces.find(item => item.id === selected);
+
+  const refresh = useCallback(async () => {
+    const profile = await load<User>("/me");
+    const items = await load<Workspace[]>("/workspaces");
+    const remembered = localStorage.getItem("mercurivops-workspace");
+    setUser(profile);
+    setWorkspaces(items);
+    setSelected(items.some(item => item.id === remembered) ? remembered! : items[0]?.id || "");
+  }, []);
+
+  useEffect(() => {
+    const stored = localStorage.getItem("mercurivops-theme");
+    if (stored === "light" || stored === "dark") {
+      document.documentElement.dataset.theme = stored;
+      setTheme(stored);
+    }
+    refresh().catch(error => {
+      if (failureMessage(error) !== "Sign in to continue.") setError(failureMessage(error));
+    }).finally(() => setLoading(false));
+  }, [refresh]);
+
+  function choose(id: string) {
+    const url = new URL(window.location.href);
+    url.searchParams.delete("conversation");
+    window.history.replaceState(null, "", url);
+    localStorage.setItem("mercurivops-workspace", id);
+    setSelected(id);
+  }
+
+  async function create(name: string) {
+    const saved = await post<Workspace>("/workspaces", {
+      name, ...(workspace ? { organization_id: workspace.organization_id } : {}),
+    });
+    setWorkspaces(await load<Workspace[]>("/workspaces"));
+    choose(saved.id);
+  }
+
+  function signOut() {
+    void post("/auth/logout").then(() => {
+      choose("");
+      setUser(undefined);
+      setWorkspaces([]);
+      setError("");
+    }).catch(error => setError(failureMessage(error)));
+  }
+
+  if (loading) return <main className="auth-shell"><p role="status">Opening MercurivOps…</p></main>;
+  return <>
+    {error && <p className="workspace-alert banner error" role="alert">{error}</p>}
+    {!user ? <SignIn onSignedIn={async () => { await refresh(); setError(""); }} />
+      : !workspace ? <FirstWorkspace create={create} signOut={signOut} />
+        : <WorkspaceExperience key={workspace.id} user={user} workspaces={workspaces} workspace={workspace}
+          choose={choose} signOut={signOut} create={create} theme={theme} setTheme={value => {
+            localStorage.setItem("mercurivops-theme", value);
+            document.documentElement.dataset.theme = value;
+            setTheme(value);
+          }} />}
+  </>;
+}

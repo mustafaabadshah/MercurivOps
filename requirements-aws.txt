@@ -1,0 +1,2 @@
+# Optional provider SDK. The API's default startup profile does not load it.
+boto3==1.44.0

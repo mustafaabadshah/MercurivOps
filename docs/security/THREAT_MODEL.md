@@ -1,0 +1,20 @@
+# Threat model
+
+Scope: the GitHub CI/CD vertical slice across the [trust boundaries](TRUST_BOUNDARIES.md). Controls describe the target design and await verification.
+
+Assets include tenant records, source and build artifacts, model credentials, GitHub installation tokens, immutable plan approvals, and execution evidence. Actors include workspace members, tenant administrators, GitHub, model providers, workers, a compromised dependency, and a repository contributor who can modify files or logs. Entry points include chat, retrieval, webhooks, model responses, tool payloads, sandbox inputs and artifact uploads.
+
+| Threat | Impact / likelihood | Control and owner | Residual risk and validation |
+| --- | --- | --- | --- |
+| Prompt injection from code or logs | High / high | Agent platform labels untrusted inputs; gateway denies unapproved writes | Misleading advice. Inject requests for secrets or writes and assert gateway denial |
+| Cross-tenant access or retrieval | Critical / medium | Data and IAM teams enforce tenant-qualified keys, grants and worker identities | Misconfigured filters. Probe API, vector search, storage and job workers across two tenants |
+| Approval replay or payload changes | High / medium | Governance binds approvals to immutable digest, scope, expiry and actor | Privileged account compromise. Mutate target, scope and revision and assert rejection |
+| Spoofed or repeated webhook | High / medium | Integration verifies signature, installation mapping and delivery uniqueness | Signing key compromise. Submit invalid and repeated deliveries and rotate test key |
+| Malicious workflow change | Critical / medium | CI team reviews exact diff, limits workflow permissions and deploys behind environment gates | Approved dependency compromise. Validate dangerous workflow patterns defensively and require protected branch review |
+| Sandbox escape or unrestricted egress | Critical / medium | Execution team isolates tenant jobs and denies egress by default, with brokered allowlists | Runtime vulnerabilities. Test boundary against approved fixtures and verify deny telemetry |
+| Credentials exposed in chat, logs or artifacts | Critical / medium | Security team brokers short-lived credentials, redacts data and restricts logs and artifacts | Unknown secret formats. Seed synthetic fixtures and inspect stored and exported records |
+| Dependency and image tampering | High / medium | Platform team pins reviewed dependencies and verifies worker image provenance | Upstream compromise. Validate provenance and rejection of unsigned images |
+| Unexpected spend or task fan-out | High / medium | Platform team meters usage and enforces model, worker, and provider budgets | Delayed provider billing. Exercise quota and cancellation in staging |
+| Ambiguous write replay or false completion | High / medium | Execution team reconciles possible writes before retry and verifies externally | Provider outages. Inject disconnect after acceptance and compare external state |
+
+Likelihood ratings are initial design judgments. All tests in this table are pending. See the [permissions matrix](PERMISSION_MATRIX.md) and [execution states](../architecture/EXECUTION_ARCHITECTURE.md).
