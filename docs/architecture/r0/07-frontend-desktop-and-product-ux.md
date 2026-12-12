@@ -1,0 +1,9 @@
+# Shared customer workspace
+
+apps/desktop/src/main.tsx installs native transport and the system-browser adapter, imports the web stylesheet and renders the same WorkspaceApp. Native session transport keeps bearer in memory, restricts attachment to the API origin and path, disables redirects on authenticated requests and revokes at sign-out. Tauri CSP currently names loopback API. Staging desktop needs a reviewed endpoint/CSP, signing and update verification.
+
+The current uncommitted web/desktop UI has one **Connectors** sidebar destination with Discover and Connected, a searchable two-column directory and custom app registration. Tile letters are intentional visual identifiers in this implementation. Planned labels distinguish unavailable providers. Chat shows pending user text, stream status, saved history, a suggestion that drafts a follow-up and an approval popup that opens the exact operation. Only the original approval action changes authority. This avoids accidental consent from closing or opening a dialog.
+
+Keep navigation, empty states, scoped tool selection, evidence links and theme settings. Advanced project panels expose historical stage names and provider-specific credential setup. Test whether a first-time engineer can connect GitHub and reach a sourced answer without visiting them. Keep visible distinctions among waiting for model, waiting for review, queued, dispatched, independently verified and uncertain. Prioritize accessible focus restoration after popup dismissal, contrast, screen-reader status announcements, lost network recovery and long chat performance. Controlled browser and Windows tests establish selected layout, keyboard and reload behavior. Complete assistive-technology coverage and signed distribution remain open.
+
+[Directory screenshot](../../../artifacts/product-recovery/connectors-chat/connectors-discover.png) · [Approval popup](../../../artifacts/product-recovery/connectors-chat/approval-popup.png)
