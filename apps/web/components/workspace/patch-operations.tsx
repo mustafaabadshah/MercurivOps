@@ -75,7 +75,7 @@ export function PatchOperations({ base, conversation }: { base: string; conversa
         <p role="status">{labels[item.status] ?? item.status}</p>
         <details open={item.status === "PENDING"}>
           <summary>Review exact changes</summary>
-          <dl className="patch-scope">
+          <details><summary>Technical details</summary><dl className="patch-scope">
             <div><dt>Operation</dt><dd><code>{item.id}</code></dd></div>
             <div><dt>Project</dt><dd><code>{item.project_id}</code></dd></div>
             <div><dt>Device</dt><dd>{item.device_name ?? item.device_id}</dd></div>
@@ -86,7 +86,7 @@ export function PatchOperations({ base, conversation }: { base: string; conversa
             <div><dt>Approval digest</dt><dd><code>{item.operation_digest}</code></dd></div>
             <div><dt>Limits</dt><dd>{item.limits.files} files · {item.limits.bytes.toLocaleString()} bytes</dd></div>
             <div><dt>Expiry</dt><dd>{new Date(item.expires_at * 1000).toLocaleString()}</dd></div>
-          </dl>
+          </dl></details>
           {item.edits.map(edit => <div className="stack" key={edit.path}>
             <h3>{edit.operation === "modify" ? "Modify" : "Create"} <code>{edit.path}</code></h3>
             <small>Base hash <code>{edit.expected_base_sha256 ?? "New file"}</code></small>

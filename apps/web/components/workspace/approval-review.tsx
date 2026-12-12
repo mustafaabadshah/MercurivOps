@@ -34,10 +34,10 @@ export function ApprovalReview({ children }: { children: ReactNode }) {
 
   return <ReviewQueue.Provider value={add}>
     {children}
-    {requests.length > 0 && <div className="approval-links" aria-label="Pending approvals">
-      {requests.map(item => <button className="ghost" type="button" key={item.id} onClick={() => setSelected(item.id)}>
-        Review {item.title}
-      </button>)}
+    {requests.length > 0 && !request && <div className="approval-links" aria-label="Pending approvals">
+      <button className="ghost" type="button" onClick={() => setSelected(requests[0].id)}>
+        Review pending proposals
+      </button>
     </div>}
     {request && <aside className="approval-popup" role="dialog" aria-label="Approval required"
       onKeyDown={event => { if (event.key === "Escape") close(); }}>

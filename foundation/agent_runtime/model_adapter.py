@@ -83,14 +83,16 @@ def build_chat_model(
     api_key: str | None = None,
     temperature: float = 0.0,
 ) -> BaseChatModel:
-    """Build a LangChain BaseChatModel backed by MercurivOps's provider catalog or local fallback."""
+    """Build the requested model, requiring explicit selection of local evidence mode."""
     adapter = models.PROVIDERS.get(provider)
-    if provider == "local" or adapter is None:
+    if provider == "local":
         return LocalEvidenceChatModel()
+    if adapter is None:
+        raise ValueError("The requested model provider is unsupported.")
 
     resolved_key = (api_key or "").strip() or os.getenv(adapter.key_env, "").strip()
     if adapter.requires_key and not resolved_key:
-        return LocalEvidenceChatModel()
+        raise ValueError("Configure credentials for the requested model provider.")
 
     resolved_model = (
         (model or "").strip()
@@ -99,7 +101,7 @@ def build_chat_model(
         or (adapter.supported_models[0] if adapter.supported_models else "")
     )
     if not resolved_model:
-        return LocalEvidenceChatModel()
+        raise ValueError("Select a model for the requested provider.")
 
     endpoint = adapter.endpoint.rstrip("/")
     base_url = endpoint.removesuffix("/chat/completions")

@@ -64,9 +64,14 @@ class SqliteCheckpointSaver(InMemorySaver):
             existing = self._thread_owners.get(thread_id)
             if existing and existing != workspace_id:
                 raise TenantCheckpointError("Thread belongs to another workspace.")
-            self._thread_owners[thread_id] = workspace_id
             if self.db_path and self.db_path != ":memory:":
                 with self._connect() as conn:
+                    conn.execute("BEGIN IMMEDIATE")
+                    persisted = conn.execute(
+                        "SELECT workspace_id FROM agent_checkpoints WHERE thread_id = ?", (thread_id,),
+                    ).fetchone()
+                    if persisted and persisted[0] and persisted[0] != workspace_id:
+                        raise TenantCheckpointError("Thread belongs to another workspace.")
                     conn.execute(
                         """
                         INSERT INTO agent_checkpoints(thread_id, workspace_id, payload_json)
@@ -80,10 +85,19 @@ class SqliteCheckpointSaver(InMemorySaver):
                         (thread_id, workspace_id),
                     )
                     conn.commit()
+            self._thread_owners[thread_id] = workspace_id
 
     def assert_thread_owner(self, thread_id: str, workspace_id: str) -> None:
         with self._lock:
             owner = self._thread_owners.get(thread_id)
+            if self.db_path and self.db_path != ":memory:":
+                with self._connect() as conn:
+                    row = conn.execute(
+                        "SELECT workspace_id FROM agent_checkpoints WHERE thread_id = ?", (thread_id,),
+                    ).fetchone()
+                if row is None or not row[0]:
+                    raise TenantCheckpointError("Thread has no established workspace owner.")
+                owner = row[0]
             if owner is not None and owner != workspace_id:
                 raise TenantCheckpointError("Thread belongs to another workspace.")
 

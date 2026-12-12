@@ -201,6 +201,27 @@ test("reviews and approves a project chat patch and reopens verified evidence", 
 
   const review = page.getByRole("dialog", { name: "Approval required" });
   await expect(review).toContainText("Proposed file changes");
+  for (const width of [1440, 620]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme });
+      const clear = await page.evaluate(() => {
+        const rect = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+        const composer = rect(".conversation-composer");
+        const approval = rect(".approval-popup");
+        const changes = rect('[aria-label="Governed operations"]');
+        const menu = rect(".conversation-options[open] .conversation-options-panel");
+        const overlaps = (a: DOMRect, b: DOMRect) =>
+          a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+        return !overlaps(composer, changes) && !overlaps(approval, menu)
+          && !overlaps(approval, composer);
+      });
+      expect(clear).toBe(true);
+    }
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect(page.locator(".chat-message b")).toHaveCount(0);
   await capture(page, "approval-popup");
   await review.getByRole("button", { name: "Review proposal" }).click();
   await expect(review).toHaveCount(0);
