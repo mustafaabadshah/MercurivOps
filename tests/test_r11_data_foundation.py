@@ -83,5 +83,3 @@ def test_invalid_backup_removes_only_its_new_destination(tmp_path):
         copy_database(source, destination)
     assert not destination.exists()
     assert source.read_bytes() == original
-
-
