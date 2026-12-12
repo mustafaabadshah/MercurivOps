@@ -1,0 +1,63 @@
+{
+  "classification": "LOCALLY_VERIFIED_REAL_APP_SYNTHETIC_ACCOUNT_NO_MODEL",
+  "records": [
+    {
+      "check": "platform_sign_in",
+      "status": "PASS",
+      "observed": "Real unmocked backend, local test-mode sign-in; no model or OAuth credentials.",
+      "elapsed_seconds": 1.27
+    },
+    {
+      "check": "mandatory_workspace_name",
+      "status": "PASS",
+      "observed": "Observed mandatory workspace naming before chat; product friction, not a runtime failure.",
+      "elapsed_seconds": 1.74
+    },
+    {
+      "check": "fresh_account_workspace",
+      "status": "PASS",
+      "observed": {
+        "workspace_name_form_required": true
+      },
+      "elapsed_seconds": 1.98
+    },
+    {
+      "check": "first_screen",
+      "status": "PASS",
+      "observed": {
+        "clicks_and_field_entries": 6,
+        "visible_buttons": [
+          "",
+          "New chat",
+          "Search chats",
+          "Projects",
+          "Connectors",
+          "Knowledge",
+          "Tools",
+          ""
+        ],
+        "text": "MercurivOps\nChat\nWhat can I help with?\nMessage\nTools\nAuto\n\nStart a conversation or bring an existing project"
+      },
+      "elapsed_seconds": 2.04
+    },
+    {
+      "check": "probe_execution",
+      "status": "FAIL",
+      "observed": {
+        "error": "expect(locator).toBeEnabled() failed\n\nLocator:  getByRole('button', { name: 'Send', exact: true })\nExpected: enabled\nReceived: disabled\nTimeout:  20000ms\n\nCall log:\n  - Expect \"toBeEnabled\" getByRole('button', { name: 'Send', exact: true }) with timeout 20000ms\n  - waiting for getByRole('button', { name: 'Send', exact: true })\n    41 × locator resolved to <button disabled aria-label=\"Send\" title=\"Send message\" class=\"primary composer-send\">…</button>\n       - unexpected value \"disabled\"\n",
+        "visible_state": "Skip to workspace content\nMercurivOps\nNew chat\nSearch chats\nProjects\nConnectors\nKnowledge\nRecent\nExplain how to investigate a failing CI pipeline.\nP\nMy account\nMercurivOps\nExplain how to investigate a failing CI pipeline.\nChat\nYou\n\nExplain how to investigate a failing CI pipeline.\n\nMercurivOps\n\nLocal evidence mode. Connect and index a repository to include evidence in this conversation.\n\nSuggested next steps\nMessage\nTools1\nAuto"
+      },
+      "elapsed_seconds": 22.24
+    }
+  ],
+  "errors": [],
+  "blocked_external_origins": [],
+  "interaction_count": 8,
+  "meaningful_real_model_time": "NOT_RUN",
+  "limitations": [
+    "No live provider consent/import/model call",
+    "Proposal and worker journey reused from R1.2; not rerun",
+    "No axe installation or WCAG certification",
+    "Native journey historical R1.2, not rerun"
+  ]
+}

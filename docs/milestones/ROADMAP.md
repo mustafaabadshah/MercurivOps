@@ -2,6 +2,8 @@
 
 ## Current implementation status
 
+- **P0 product/architecture review:** R1.3 progression is paused by owner instruction. The source and local UX review recommends targeted Architecture v4 corrections; P1/R1.3 implementation awaits a separate decision. Qualified R1.1/R1.2 guarantees remain preserved. [Review and owner decisions](../architecture/product-reset/00-executive-review.md)
+
 - **Locally qualified commercial phase R1.2:** Identity, tenancy and canonical authorization have 505 current backend cases covered by executed passing evidence, plus web/native and offline container qualification. Original failed-run evidence and external gates are retained. R1.3 requires separate instruction and has not started. [R1.2 scope and gates](../architecture/r1.2/07-verification-and-open-gates.md)
 
 - **Accepted commercial phase R1.1:** Architecture v4 uses targeted consolidation. PostgreSQL migrations, scoped durable graph state and recovery passed local PostgreSQL qualification and the final 440-case backend acceptance. R1.2 local qualification is recorded above; commercial release gates remain open. Historical milestones remain traceability. [Architecture decision](../architecture/adr/ADR-028-commercial-v4-data-foundation.md) · [R1.1 gates](../architecture/r1.1/06-verification-and-open-gates.md)

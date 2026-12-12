@@ -1,0 +1,125 @@
+{
+  "classification": "LOCALLY_VERIFIED_REAL_APP_SYNTHETIC_ACCOUNT_NO_MODEL",
+  "records": [
+    {
+      "check": "platform_sign_in",
+      "status": "PASS",
+      "observed": "Real unmocked backend, local test-mode sign-in; no model or OAuth credentials.",
+      "elapsed_seconds": 1.31
+    },
+    {
+      "check": "mandatory_workspace_name",
+      "status": "PASS",
+      "observed": "Observed mandatory workspace naming before chat; product friction, not a runtime failure.",
+      "elapsed_seconds": 1.8
+    },
+    {
+      "check": "fresh_account_workspace",
+      "status": "PASS",
+      "observed": {
+        "workspace_name_form_required": true
+      },
+      "elapsed_seconds": 2.07
+    },
+    {
+      "check": "first_screen",
+      "status": "PASS",
+      "observed": {
+        "clicks_and_field_entries": 6,
+        "visible_buttons": [
+          "",
+          "New chat",
+          "Search chats",
+          "Projects",
+          "Connectors",
+          "Knowledge",
+          "Tools",
+          ""
+        ],
+        "text": "MercurivOps\nChat\nWhat can I help with?\nMessage\nTools\nAuto\n\nStart a conversation or bring an existing project"
+      },
+      "elapsed_seconds": 2.14
+    },
+    {
+      "check": "general_question_without_project",
+      "status": "PASS",
+      "observed": {
+        "response": "MercurivOps\n\nLocal evidence mode. Connect and index a repository to include evidence in this conversation.",
+        "model_label": "",
+        "meaningful_live_model_result": "NOT_RUN",
+        "interactions": 8
+      },
+      "elapsed_seconds": 32.49
+    },
+    {
+      "check": "conversation_reload",
+      "status": "PASS",
+      "observed": "Synthetic general conversation retained across reload.",
+      "elapsed_seconds": 32.92
+    },
+    {
+      "check": "connector_directory",
+      "status": "PASS",
+      "observed": {
+        "tiles": [
+          "GGitHubWork with repositories, issues, and pull requests.",
+          "GGitLabInvestigate projects and delivery pipelines.",
+          "GDGoogle DriveFind documents and project files.Planned",
+          "MAMicrosoft AzureWork with authorized Azure resources.",
+          "AAWSInspect and operate authorized AWS resources.",
+          "GCGoogle CloudWork with authorized Google Cloud resources.",
+          "SSlackFind information across your team.Planned",
+          "JJenkinsInvestigate builds and delivery pipelines.",
+          "KKubernetesInspect and operate cluster workloads.",
+          "MMageInspect and run approved data and ML pipelines.",
+          "GGrafanaExplore monitoring data.Planned",
+          "NNotionFind pages and team documentation.Planned",
+          "ADAzure DevOpsWork with builds and Azure Pipelines.",
+          "CRContainer registryWork with images and container registries.",
+          "SSSSH serverVerify and work with a trusted server.",
+          "LALocal agentPair a device for approved local operations.",
+          "CMCustom MCP serverConnect a reviewed server and its tools.",
+          "M3Microsoft 365Find files and collaborate in Microsoft 365.Planned"
+        ]
+      },
+      "elapsed_seconds": 33.21
+    },
+    {
+      "check": "github_start_without_registration",
+      "status": "PASS",
+      "observed": {
+        "visible_state": "Discover\nConnected\nCustom app\nConnect GitHub\n\nChecking availability…\n\nCancel\nSearch connectors\nG\nGitHub\nWork with repositories, issues, and pull requests.\nG\nGitLab\nInvestigate projects and delivery pipelines.\nGD\nGoogle Drive\nFind documents and project files.\nPlanned\nMA\nMicrosoft Azure\nWork with authorized Azure resources.\nA\nAWS\nInspect and operate authorized AWS resources.\nGC\nGoogle Cloud\nWork with authorized Google Cloud resources.\nS\nSlack\nFind information across your team.\nPlanned\nJ\nJenkins\nInvestigate builds and delivery pipelines.\nK\nKubernetes\nInspect and operate cluster workloads.\nM\nMage\nInspect and run approved data and ML pipelines.\nG\nGrafana\nExplore monitoring data.\nPlanned\nN\nNotion\nFind pages and team documentation.\nPlanned\nAD\nAzure DevOps\nWork with builds and Azure Pipelines.\nCR\nContainer registry\nWork with images and container registries.\nSS\nSSH server\nVerify and work with a trusted server.\nLA\nLocal agent\nPair a device for approved local operations.\nCM\nCustom MCP server\nConnect a reviewed server and its tools.\nM3\nMicrosoft 365\nFind files and collaborate in Microsoft 365.\nPlanned\nAdvanced settings",
+        "live_consent": "NOT_RUN"
+      },
+      "elapsed_seconds": 33.5
+    },
+    {
+      "check": "projects_empty",
+      "status": "PASS",
+      "observed": {
+        "text": "Projects\nSaved projects\n\nProjects onboarded through chat appear here.\n\nGitHub repositories\n\nNo GitHub repositories connected.\n\nAdd a project\nRepository URL\nOnboard project",
+        "repository_import": "NOT_RUN: external requests prohibited"
+      },
+      "elapsed_seconds": 33.58
+    },
+    {
+      "check": "probe_execution",
+      "status": "FAIL",
+      "observed": {
+        "error": "locator.click: Timeout 30000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByRole('button', { name: 'Account', exact: true })\u001b[22m\n",
+        "visible_state": "Skip to workspace content\nMercurivOps\nNew chat\nChat\nSearch chats\nProjects\nConnectors\nKnowledge\nRecent\nExplain how to investigate a failing CI pipeline.\nP\nMy account\nMercurivOps\nProjects\nSaved projects\n\nProjects onboarded through chat appear here.\n\nGitHub repositories\nConnect GitHub\n\nNo GitHub repositories connected.\n\nAdd a project\nRepository URL\nOnboard project"
+      },
+      "elapsed_seconds": 63.59
+    }
+  ],
+  "errors": [],
+  "blocked_external_origins": [],
+  "interaction_count": 12,
+  "meaningful_real_model_time": "NOT_RUN",
+  "limitations": [
+    "No live provider consent/import/model call",
+    "Proposal and worker journey reused from R1.2; not rerun",
+    "No axe installation or WCAG certification",
+    "Native journey historical R1.2, not rerun"
+  ]
+}

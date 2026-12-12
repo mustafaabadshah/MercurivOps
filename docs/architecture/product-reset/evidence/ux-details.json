@@ -1,0 +1,33 @@
+{
+  "classification": "LOCALLY_VERIFIED_SYNTHETIC_ACCOUNT",
+  "results": [
+    {
+      "check": "unconfigured_github_settled",
+      "status": "PASS",
+      "observed": "Registration unavailable text is shown and Continue to GitHub is absent."
+    },
+    {
+      "check": "model_setup_disclosure",
+      "status": "PASS",
+      "observed": "Settings\nDisplay & theme\n\nChoose how MercurivOps follows your system appearance or stays fixed.\n\nAppearance\nSystem\nLight\nDark\nWorkspaces\n\nCurrent workspace\n\nP0 details · owner\n\nCreate workspace\n\nWorkspace name\nCreate workspace\nModel settings · Local evidence\nLLM Gateway & Provider Catalog\n\nConnect OpenAI, Anthropic, Groq, Google Gemini, BytePlus Seed (ModelArk), OpenRouter, DeepSeek, Mistral, OmniRoute, or a custom OpenAI-compatible endpoint.\n\nLocal evidence\nLocal evidence\nNo key required\noffline · evidence\nOpenAI\nKey needed\nstreaming · tools · structured · coding\nGroq\nKey needed\nstreaming · tools · fast\nGoogle Gemini\nKey needed\nstreaming · long-context · structured\nOpenRouter\nKey needed\nstreaming · multi-model · coding\nBytePlus Seed (ModelArk)\nKey needed\nstreaming · coding · reasoning\nDeepSeek\nKey needed\nstreaming · coding · reasoning\nMistral\nKey needed\nstreaming · tools · coding\nOmniRoute Gateway\nNo key required\nstreaming · routing · auto-fallback\nAnthropic (Claude)\nKey needed\nstreaming · tools · coding · reasoning\nSupported Model (OpenAI)\ngpt-4.1\ngpt-4.1-mini\ngpt-4o\no3-mini\nCustom model ID…\nWorkspace API Key\nActivate OpenAI\nTask-Based API Routing & Fallbacks\n\nRoute different engineering tasks to specialized models with automatic fallback when a primary provider is unavailable.\n\nTask\tPrimary Provider\tPrimary Model\tFallback Provider\tFallback Model\nConversational Q&A\nGeneral repository questions and intent\n\t\nUse workspace default\nLocal evidence\nOpenAI\nGroq\nGoogle Gemini\nOpenRouter\nBytePlus Seed (ModelArk)\nDeepSeek\nMistral\nOmniRoute Gateway\nAnthropic (Claude)\n\t\t\nNone\nLocal evidence\nOpenAI\nGroq\nGoogle Gemini\nOpenRouter\nBytePlus Seed (ModelArk)\nDeepSeek\nMistral\nOmniRoute Gateway\nAnthropic (Claude)\n\t\nArchitecture & Planning\nStructured execution plans and trade-offs\n\t\nUse workspace default\nLocal evidence\nOpenAI\nGroq\nGoogle Gemini\nOpenRouter\nBytePlus Seed (ModelArk)\nDeepSeek\nMistral\nOmniRoute Gateway\nAnthropic (Claude)\n\t\t\nNone\nLocal evidence\nOpenAI\nGroq\nGoogle Gemini\nOpenRouter\nBytePlus Seed (ModelArk)\nDeepSeek\nMistral\nOmniRoute Gateway\nAnthropic (Claude)\n\t\nSoftware Engineering\nMulti-file implementation and refactoring\n\t\nUse workspace default\nLocal evidence\nOpenAI\nGroq\nGoogle Gemini\nOpenRouter\nBytePlus Seed (ModelArk)\nDeepSeek\nMistral\nOmniRoute Gateway\nAnthropic (Claude)\n\t\t\nNone\nLocal evidence\nOpenAI\nGroq\nGoogle Gemini\nOpenRouter\nBytePlus Seed (ModelArk)\nDeepSeek\nMistral\nOmniRoute Gateway\nAnthropic (Claude)\n\t\nCI/CD & Security Review\nWorkflow diagnostics and security checks\n\t\nUse workspace default\nLocal evidence\nOpenAI\nGroq\nGoogle Gemini\nOpenRouter\nBytePlus Seed (ModelArk)\nDeepSeek\nMistral\nOmniRoute Gateway\nAnthropic (Claude)\n\t\t\nNone\nLocal evidence\nOpenAI\nGroq\nGoogle Gemini\nOpenRouter\nBytePlus Seed (ModelArk)\nDeepSeek\nMistral\nOmniRoute Gateway\nAnthropic (Claude)\n\t\nSave API routing\nAdministration"
+    },
+    {
+      "check": "theme_computed_style_sample",
+      "status": "PASS",
+      "observed": {
+        "foreground": "rgb(37, 39, 45)",
+        "background": "rgba(0, 0, 0, 0)"
+      },
+      "contrast_certified": false
+    },
+    {
+      "check": "css_zoom_200_sample",
+      "status": "PASS",
+      "observed": {
+        "width": 1280,
+        "scrollWidth": 1280
+      },
+      "limitation": "CSS zoom sample; not full browser/assistive technology conformance."
+    }
+  ]
+}

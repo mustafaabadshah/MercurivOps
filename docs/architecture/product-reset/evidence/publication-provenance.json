@@ -1,0 +1,156 @@
+[
+  {
+    "source": "artifacts/product-reset/source-measurements.json",
+    "published": "source-measurements.json",
+    "sha256": "246e776c5508ff73a22a69ea9e686dbdc6091d082c25c54821d8d50932d20f59",
+    "classification": "LOCALLY_VERIFIED_SYNTHETIC_DIAGNOSTIC",
+    "note": ""
+  },
+  {
+    "source": "artifacts/product-reset/ux-observations.json",
+    "published": "ux-observations.json",
+    "sha256": "599723742938873d4c7b05735f287ab5bcc29a6ff57f11a5dc23ae1e9813bc77",
+    "classification": "LOCALLY_VERIFIED_SYNTHETIC_DIAGNOSTIC",
+    "note": ""
+  },
+  {
+    "source": "artifacts/product-reset/ux-details.json",
+    "published": "ux-details.json",
+    "sha256": "4c6d9a860f9b2fd7027ce03d758aa4e59f4c0b304eb4b53572cae6d591e0a94d",
+    "classification": "LOCALLY_VERIFIED_SYNTHETIC_DIAGNOSTIC",
+    "note": ""
+  },
+  {
+    "source": "artifacts/product-reset/ux-cleanup.json",
+    "published": "ux-cleanup.json",
+    "sha256": "103c7bec4f6f65b221d591cab2706afa10456775266aa8e90db34507c536cd8e",
+    "classification": "LOCALLY_VERIFIED_SYNTHETIC_DIAGNOSTIC",
+    "note": ""
+  },
+  {
+    "source": "artifacts/product-reset/deferred-cleanup.json",
+    "published": "deferred-cleanup.json",
+    "sha256": "abe691493706a3d293a8fdf07969a8d3e67a3f0a0b766fb85ec439acfec8cf8e",
+    "classification": "LOCALLY_VERIFIED_SYNTHETIC_DIAGNOSTIC",
+    "note": ""
+  },
+  {
+    "source": "artifacts/product-reset/ux-initial-probe.json",
+    "published": "ux-initial-probe.json",
+    "sha256": "dedfe952fd3747a07893523948a840ed05d38ed9a71e1e3e14b65e6cb8530b11",
+    "classification": "LOCALLY_VERIFIED_SYNTHETIC_DIAGNOSTIC",
+    "note": "Original failed probe results are retained; not product regression failures."
+  },
+  {
+    "source": "artifacts/product-reset/ux-probe-2.json",
+    "published": "ux-probe-2.json",
+    "sha256": "e23e2ba93bab98b4697eb3d8abd396e89db42ab32af96a0e8e51bd044f67bab6",
+    "classification": "LOCALLY_VERIFIED_SYNTHETIC_DIAGNOSTIC",
+    "note": "Original failed probe results are retained; not product regression failures."
+  },
+  {
+    "source": "artifacts/product-reset/ux-probe-3.json",
+    "published": "ux-probe-3.json",
+    "sha256": "74651cfd13fdc7311f9e40f658815c194b495f970010f8b157b090621ef9c918",
+    "classification": "LOCALLY_VERIFIED_SYNTHETIC_DIAGNOSTIC",
+    "note": "Original failed probe results are retained; not product regression failures."
+  },
+  {
+    "source": "artifacts/product-reset/ux-initial-run.log",
+    "published": "ux-initial-run.log",
+    "sha256": "d70f8073cf081486df1da2144206167037b6e8ac86a00eec4e13a8c5e0fc95d9",
+    "classification": "LOCALLY_VERIFIED_SYNTHETIC_DIAGNOSTIC",
+    "note": "Original failed probe results are retained; not product regression failures."
+  },
+  {
+    "source": "artifacts/product-reset/ux-run-2.log",
+    "published": "ux-run-2.log",
+    "sha256": "a9c846fa20c6166028251cef6dee14b85786cf5d72b32a9751a71e3556d2e818",
+    "classification": "LOCALLY_VERIFIED_SYNTHETIC_DIAGNOSTIC",
+    "note": ""
+  },
+  {
+    "source": "artifacts/product-reset/ux-run-3.log",
+    "published": "ux-run-3.log",
+    "sha256": "02a29de890cc7c4f8fa07294389427fae18b6b28ad40d407c85e52927c2a3e20",
+    "classification": "LOCALLY_VERIFIED_SYNTHETIC_DIAGNOSTIC",
+    "note": ""
+  },
+  {
+    "source": "artifacts/product-reset/ux-run.log",
+    "published": "ux-run.log",
+    "sha256": "d439a5ab2c1dbd544fd4a28166775c6996bd05d564251791716ecfb7893a7185",
+    "classification": "LOCALLY_VERIFIED_SYNTHETIC_DIAGNOSTIC",
+    "note": ""
+  },
+  {
+    "source": "artifacts/product-reset/ux-details-run.log",
+    "published": "ux-details-run.log",
+    "sha256": "d3ac3ae19bd86dcc15b1e356cb506cf061da1a6e5c76beaa86fb93a812deef5d",
+    "classification": "LOCALLY_VERIFIED_SYNTHETIC_DIAGNOSTIC",
+    "note": ""
+  },
+  {
+    "source": "artifacts/product-reset/fresh-home.png",
+    "published": "fresh-home.png",
+    "sha256": "f7d5f704c9efc825ce4d794f54b569b73c5cda722f3c585b56ab631189841a00",
+    "classification": "LOCALLY_VERIFIED_SYNTHETIC_DIAGNOSTIC",
+    "note": ""
+  },
+  {
+    "source": "artifacts/product-reset/connector-discovery.png",
+    "published": "connector-discovery.png",
+    "sha256": "e7c8f23288a73e248da87086fd60e21599614e6f63d4ef4b0c50796e478f144a",
+    "classification": "LOCALLY_VERIFIED_SYNTHETIC_DIAGNOSTIC",
+    "note": ""
+  },
+  {
+    "source": "artifacts/product-reset/settings-dark.png",
+    "published": "settings-dark.png",
+    "sha256": "926afbd06334099a0a9cbbf0249a6d0b73010914e53583b9d9d3eb2ccf09c86e",
+    "classification": "LOCALLY_VERIFIED_SYNTHETIC_DIAGNOSTIC",
+    "note": ""
+  },
+  {
+    "source": "artifacts/product-reset/mobile-home.png",
+    "published": "mobile-home.png",
+    "sha256": "97d69b15dc685ac6b0be9e36cbf5b2a9d0d77a0932a4882dd2200e394330c873",
+    "classification": "LOCALLY_VERIFIED_SYNTHETIC_DIAGNOSTIC",
+    "note": ""
+  },
+  {
+    "source": "artifacts/product-reset/github-unavailable.png",
+    "published": "github-unavailable.png",
+    "sha256": "f4f0705e626a3802198d279283f7552a37a03239f32af278fc83c139eeeffc78",
+    "classification": "LOCALLY_VERIFIED_SYNTHETIC_DIAGNOSTIC",
+    "note": ""
+  },
+  {
+    "source": "artifacts/product-reset/inspect-current.py",
+    "published": "inspect-current.py",
+    "sha256": "b2ae97e31d94272914644780f14f217cf43d6a41d13bae3370c8a2cd6c1e95f8",
+    "classification": "REPRODUCTION_SCRIPT",
+    "note": ""
+  },
+  {
+    "source": "artifacts/product-reset/run-ux.py",
+    "published": "run-ux.py",
+    "sha256": "6c6e08d5ab2b561f81fa84f03cee203c59ad39f059e80ffa48f7fd3d60cd2992",
+    "classification": "REPRODUCTION_SCRIPT",
+    "note": ""
+  },
+  {
+    "source": "artifacts/product-reset/ux-probe.mjs",
+    "published": "ux-probe.mjs",
+    "sha256": "e60161d66f6cf49596573585aca7882b0f3d9f15b6fc29da68b0f46df3816801",
+    "classification": "REPRODUCTION_SCRIPT",
+    "note": "Browser reproduction scripts generate fresh passwords; initial disposable password literals were removed before publication. No customer/provider credentials."
+  },
+  {
+    "source": "artifacts/product-reset/ux-details.mjs",
+    "published": "ux-details.mjs",
+    "sha256": "f91dcc5b32ac5ee7c771bb44e51ddb424240b25f4a0fb61890d88532d9284613",
+    "classification": "REPRODUCTION_SCRIPT",
+    "note": "Browser reproduction scripts generate fresh passwords; initial disposable password literals were removed before publication. No customer/provider credentials."
+  }
+]

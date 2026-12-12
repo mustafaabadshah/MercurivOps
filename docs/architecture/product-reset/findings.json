@@ -1,0 +1,274 @@
+[
+  {
+    "id": "P0-01",
+    "severity": "High",
+    "classification": "LOCALLY_VERIFIED",
+    "confidence": "HIGH",
+    "title": "No usable first answer without model readiness",
+    "source_evidence": [
+      "apps/web/components/workspace/chat-view.tsx:112"
+    ],
+    "current_behavior": "Unconfigured user can send a question and receives evidence-only guidance.",
+    "customer_or_operational_impact": "New users cannot reach useful engineering help or see readiness before sending.",
+    "recommended_correction": "Explain readiness before Send and preserve the question through setup.",
+    "alternatives": "BYOK or budgeted managed access; owner business decision.",
+    "migration_risk": "Low UI risk; medium retry/history semantics.",
+    "verification_requirements": "Fresh account, explicit evidence/model selection, setup retry, no duplicate turn or silent fallback.",
+    "status": "OPEN_RECOMMENDATION_NOT_IMPLEMENTED"
+  },
+  {
+    "id": "P0-02",
+    "severity": "High",
+    "classification": "SOURCE_VERIFIED",
+    "confidence": "HIGH",
+    "title": "Direct and agent model transports disagree",
+    "source_evidence": [
+      "foundation/agent_runtime/model_adapter.py:85"
+    ],
+    "current_behavior": "Nonlocal graph adapters all use ChatOpenAI while direct Anthropic uses native protocol.",
+    "customer_or_operational_impact": "A catalog provider is not a qualified tool-capable graph provider.",
+    "recommended_correction": "Use a protocol-aware common factory and requested/effective trace.",
+    "alternatives": "Hide unqualified graph provider combinations pending parity.",
+    "migration_risk": "High routing/compatibility risk; preserve existing direct API.",
+    "verification_requirements": "Native-protocol contract tests, missing key, tools/stream/retry conformance; live calls separately authorized.",
+    "status": "OPEN_RECOMMENDATION_NOT_IMPLEMENTED"
+  },
+  {
+    "id": "P0-03",
+    "severity": "High",
+    "classification": "LOCALLY_VERIFIED",
+    "confidence": "HIGH",
+    "title": "Broad schemas survive compact discovery",
+    "source_evidence": [
+      "foundation/agent_runtime/runtime.py:133"
+    ],
+    "current_behavior": "59 baseline application definitions serialize to 18370 UTF-8 bytes.",
+    "customer_or_operational_impact": "Context overhead and tool-selection burden; accuracy/cost delta unmeasured.",
+    "recommended_correction": "Relevant bounded tools with authorized schema discovery.",
+    "alternatives": "Keep baseline while isolated benchmark establishes benefit.",
+    "migration_risk": "Medium discovery completeness risk; invocation policy unchanged.",
+    "verification_requirements": "Capture real schema payload, unfamiliar tasks, discover-more recovery, revocation denial.",
+    "status": "OPEN_RECOMMENDATION_NOT_IMPLEMENTED"
+  },
+  {
+    "id": "P0-04",
+    "severity": "High",
+    "classification": "SOURCE_VERIFIED",
+    "confidence": "HIGH",
+    "title": "Graph activity is delivered after completion",
+    "source_evidence": [
+      "foundation/app.py:2176"
+    ],
+    "current_behavior": "Synchronous graph invoke precedes tool/answer emission; verifying status is unconditional.",
+    "customer_or_operational_impact": "Users cannot accurately follow ongoing work or infer real verification.",
+    "recommended_correction": "Stream actual events and receipt-backed verification; define cancellation.",
+    "alternatives": "Retain coarse running state but label post-hoc trace honestly.",
+    "migration_risk": "Medium/high interrupt and persistence risk.",
+    "verification_requirements": "Slow controlled tool, ordered events, disconnect/reconnect and no manufactured verified state.",
+    "status": "OPEN_RECOMMENDATION_NOT_IMPLEMENTED"
+  },
+  {
+    "id": "P0-05",
+    "severity": "High",
+    "classification": "SOURCE_VERIFIED",
+    "confidence": "HIGH",
+    "title": "Budget lifetime ends at invocation",
+    "source_evidence": [
+      "foundation/agent_runtime/runtime.py:298"
+    ],
+    "current_behavior": "Run/resume constructs a new TurnBudget; current limits are process-local in-turn counters.",
+    "customer_or_operational_impact": "Repeated resume/retry can exceed intended economic envelope.",
+    "recommended_correction": "Durable reservation and idempotent settlement per run/attempt.",
+    "alternatives": "Keep paid access unavailable until qualification.",
+    "migration_risk": "High concurrency/accounting risk; no new paid entitlement implied.",
+    "verification_requirements": "Retry/delegation/resume/crash share balance; unknown cost conservative; tenant limit isolation.",
+    "status": "OPEN_RECOMMENDATION_NOT_IMPLEMENTED"
+  },
+  {
+    "id": "P0-06",
+    "severity": "High",
+    "classification": "SOURCE_VERIFIED",
+    "confidence": "HIGH",
+    "title": "Mage stale dispatch claim remains unrecovered",
+    "source_evidence": [
+      "foundation/v3/mage_worker.py:130"
+    ],
+    "current_behavior": "Scans exclude DISPATCHING, committed claim exists before provider call.",
+    "customer_or_operational_impact": "Crash can strand approved work; naive retry could duplicate effects.",
+    "recommended_correction": "Attempt/lease and observe-first reconciliation.",
+    "alternatives": "Manual uncertain-operation review while dispatch is restricted.",
+    "migration_risk": "High external-effects risk.",
+    "verification_requirements": "Controlled process termination before/after send, stale worker fence, no blind retrigger.",
+    "status": "OPEN_RECOMMENDATION_NOT_IMPLEMENTED"
+  },
+  {
+    "id": "P0-07",
+    "severity": "High",
+    "classification": "SOURCE_VERIFIED",
+    "confidence": "HIGH",
+    "title": "Commercial identity, key and execution boundaries unqualified",
+    "source_evidence": [
+      "foundation/v3/connection_broker.py:176"
+    ],
+    "current_behavior": "No-backend production broker denies access; KMS/recovery/live issuer/isolation still open.",
+    "customer_or_operational_impact": "Local test qualification is insufficient for customer credentials or hostile code.",
+    "recommended_correction": "Adopt qualified identity/keys and isolate execution; retain fail-closed controls.",
+    "alternatives": "Restricted internal read/draft workflow with explicit limits.",
+    "migration_risk": "High vendor, recovery and data handling risk.",
+    "verification_requirements": "Live identity/consent with owner authority, rotation/recovery, negative isolation/egress and incident ownership.",
+    "status": "OPEN_RECOMMENDATION_NOT_IMPLEMENTED"
+  },
+  {
+    "id": "P0-08",
+    "severity": "Medium",
+    "classification": "SOURCE_VERIFIED",
+    "confidence": "HIGH",
+    "title": "Application and operation responsibilities remain coupled",
+    "source_evidence": [
+      "foundation/app.py:899"
+    ],
+    "current_behavior": "12678-line application, repeated provider records and proposal/result paths.",
+    "customer_or_operational_impact": "Higher maintenance and inconsistent lifecycle-change risk.",
+    "recommended_correction": "Extract services and common projections behind unchanged contracts.",
+    "alternatives": "Retain monolith until a specific slice touches boundary.",
+    "migration_risk": "High if tables merge; medium for incremental extraction.",
+    "verification_requirements": "Caller inventory, API/schema parity, exact approvals and historical receipts preserved.",
+    "status": "OPEN_RECOMMENDATION_NOT_IMPLEMENTED"
+  },
+  {
+    "id": "P0-09",
+    "severity": "Medium",
+    "classification": "LOCALLY_VERIFIED",
+    "confidence": "HIGH",
+    "title": "Connector discovery mixes supported and planned integrations",
+    "source_evidence": [
+      "apps/web/components/workspace/workspace-views.tsx:96"
+    ],
+    "current_behavior": "18 directory cards include five Planned, plus account and instance models.",
+    "customer_or_operational_impact": "User must understand provider availability and configuration distinctions.",
+    "recommended_correction": "Default supported directory and reusable account/resources.",
+    "alternatives": "Explicit experimental filter rather than deletion.",
+    "migration_risk": "Medium account/resource mapping and revocation risk.",
+    "verification_requirements": "Configured/unconfigured/reconnect states, one account reused without widened grants.",
+    "status": "OPEN_RECOMMENDATION_NOT_IMPLEMENTED"
+  },
+  {
+    "id": "P0-10",
+    "severity": "Medium",
+    "classification": "LOCALLY_VERIFIED",
+    "confidence": "HIGH",
+    "title": "Onboarding and context expose internal choices",
+    "source_evidence": [
+      "apps/web/components/workspace/projects-view.tsx:101"
+    ],
+    "current_behavior": "Workspace naming is mandatory; empty project creation is URL-oriented; modes/tasks remain.",
+    "customer_or_operational_impact": "Extra cognitive effort before ordinary engineering work.",
+    "recommended_correction": "Default personal context, optional projects and permission-aware controls.",
+    "alternatives": "Keep advanced controls behind clear inspection affordance.",
+    "migration_risk": "Medium; mode currently influences mutation permission.",
+    "verification_requirements": "General chat needs no project, explicit mutation scope survives, existing workflow accessible.",
+    "status": "OPEN_RECOMMENDATION_NOT_IMPLEMENTED"
+  },
+  {
+    "id": "P0-11",
+    "severity": "High",
+    "classification": "SOURCE_VERIFIED",
+    "confidence": "HIGH",
+    "title": "Agent quality has no representative real-model baseline",
+    "source_evidence": [
+      "foundation/evals.py:17"
+    ],
+    "current_behavior": "Deterministic lab evaluations and scripted tool fixtures exist.",
+    "customer_or_operational_impact": "Test counts cannot establish diagnosis, patch quality or customer value.",
+    "recommended_correction": "Separate independent-outcome representative benchmark.",
+    "alternatives": "Small authorized manual task sample before broad automation.",
+    "migration_risk": "Low product risk, controlled evaluation spend/data risk.",
+    "verification_requirements": "Ground truth independent from tested model; measured cost/latency; NOT_RUN is never PASS.",
+    "status": "OPEN_RECOMMENDATION_NOT_IMPLEMENTED"
+  },
+  {
+    "id": "P0-12",
+    "severity": "Medium",
+    "classification": "SOURCE_VERIFIED",
+    "confidence": "HIGH",
+    "title": "Release build provenance remains incomplete",
+    "source_evidence": [
+      "Dockerfile.api:1"
+    ],
+    "current_behavior": "Mutable Python base and fetched dependencies; prior normal build failed, offline repack passed.",
+    "customer_or_operational_impact": "Development artifact cannot establish reproducible release provenance.",
+    "recommended_correction": "Pinned digest, verified upstream hashes and one release pipeline.",
+    "alternatives": "Managed registry/cache with verified artifacts, not installed-package repack as release source.",
+    "migration_risk": "Medium build compatibility risk.",
+    "verification_requirements": "Clean repeated build, SBOM/scans, final candidate regression and no credential artifacts.",
+    "status": "OPEN_RECOMMENDATION_NOT_IMPLEMENTED"
+  },
+  {
+    "id": "P0-13",
+    "severity": "Medium",
+    "classification": "SOURCE_VERIFIED",
+    "confidence": "HIGH",
+    "title": "Canonical authority still has distributed adapters",
+    "source_evidence": [
+      "foundation/authorization.py:200"
+    ],
+    "current_behavior": "Current base checks coexist with provider ownership, JSON/relational and credential guards.",
+    "customer_or_operational_impact": "Future changes may interpret grants inconsistently.",
+    "recommended_correction": "Typed authority context plus explicit complementary guards.",
+    "alternatives": "Retain guards with documented ownership rather than premature universalization.",
+    "migration_risk": "High if checks removed; defense in depth must survive.",
+    "verification_requirements": "Actor/owner/parent/expiry/current membership matrix across discovery, proposal, dispatch and resume.",
+    "status": "OPEN_RECOMMENDATION_NOT_IMPLEMENTED"
+  },
+  {
+    "id": "P0-14",
+    "severity": "Medium",
+    "classification": "SOURCE_VERIFIED",
+    "confidence": "HIGH",
+    "title": "Account/admin/native capabilities lack complete product surfaces",
+    "source_evidence": [
+      "foundation/identity_routes.py:304"
+    ],
+    "current_behavior": "Lifecycle and membership routes exist; settings mostly theme/workspace/models/admin; native OIDC absent.",
+    "customer_or_operational_impact": "Teams cannot self-serve complete security lifecycle; desktop distribution not ready.",
+    "recommended_correction": "Progressive role-aware account administration; web-first qualification.",
+    "alternatives": "Retain native for controlled internal/local workflows.",
+    "migration_risk": "Medium identity UX risk, high native auth changes.",
+    "verification_requirements": "Role-aware settings, reauthentication/revoke/export, native OIDC/signing/update separate gates.",
+    "status": "OPEN_RECOMMENDATION_NOT_IMPLEMENTED"
+  },
+  {
+    "id": "P0-15",
+    "severity": "Low",
+    "classification": "SOURCE_VERIFIED",
+    "confidence": "HIGH",
+    "title": "Current architecture context and verification entry points drift",
+    "source_evidence": [
+      "docs/architecture/SYSTEM_ARCHITECTURE.md:3"
+    ],
+    "current_behavior": "Old proposed topology/PRD coexist with adopted v4 ADR and multiple CI suites.",
+    "customer_or_operational_impact": "Agents/reviewers may mistake targets for deployed infrastructure.",
+    "recommended_correction": "Current-document index and one release entry point, historical links retained.",
+    "alternatives": "Keep historical docs visibly labeled without bulk moves.",
+    "migration_risk": "Low docs risk; avoid modifying historical evidence.",
+    "verification_requirements": "Paths/ADRs/gates resolve; focused development checks and final release acceptance distinguished.",
+    "status": "OPEN_RECOMMENDATION_NOT_IMPLEMENTED"
+  },
+  {
+    "id": "P0-16",
+    "severity": "Medium",
+    "classification": "SOURCE_VERIFIED",
+    "confidence": "HIGH",
+    "title": "Epoch integer capacity requires forward planning",
+    "source_evidence": [
+      "migrations/versions/r12_001_identity_authority.py:17"
+    ],
+    "current_behavior": "New expiry/audit values use Integer; historical fixture overflow was corrected.",
+    "customer_or_operational_impact": "Long-lived security/audit timestamp capacity is limited, not a current clock failure.",
+    "recommended_correction": "Inventory and propose additive bigint/timestamptz migration.",
+    "alternatives": "Explicit bounded horizon until migration.",
+    "migration_risk": "Medium data compatibility risk; no schema change in P0.",
+    "verification_requirements": "Boundary epochs, timezone semantics and populated PostgreSQL upgrade/rollback plan.",
+    "status": "OPEN_RECOMMENDATION_NOT_IMPLEMENTED"
+  }
+]

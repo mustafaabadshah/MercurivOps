@@ -1,0 +1,15 @@
+{
+  "status": "PASS",
+  "local_references_checked": 74,
+  "findings_with_existing_source_anchors": 16,
+  "review_gates_present": 20,
+  "current_probe_checks": 13,
+  "additional_detail_checks": 4,
+  "fresh_product_regression": "NOT_RUN_REUSED_UNCHANGED_R12",
+  "product_source_unchanged": true,
+  "servers_3100_8100_stopped": true,
+  "publication_token_pattern_scan": "PASS",
+  "live_model_or_provider": "NOT_RUN",
+  "p1_or_r13": "NOT_STARTED",
+  "original_probe_failures_retained": true
+}

@@ -1,0 +1,27 @@
+{
+  "classification": "LOCALLY_VERIFIED_REAL_APP_SYNTHETIC_ACCOUNT_NO_MODEL",
+  "records": [
+    {
+      "check": "platform_sign_in",
+      "status": "PASS",
+      "observed": "Real unmocked backend, local test-mode sign-in; no model or OAuth credentials.",
+      "elapsed_seconds": 1.37
+    },
+    {
+      "check": "probe_execution",
+      "status": "FAIL",
+      "observed": "expect(locator).toBeVisible() failed\n\nLocator: getByRole('button', { name: 'New chat', exact: true })\nExpected: visible\nTimeout: 15000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" getByRole('button', { name: 'New chat', exact: true }) with timeout 15000ms\n  - waiting for getByRole('button', { name: 'New chat', exact: true })\n",
+      "elapsed_seconds": 16.6
+    }
+  ],
+  "errors": [],
+  "blocked_external_origins": [],
+  "interaction_count": 4,
+  "meaningful_real_model_time": "NOT_RUN",
+  "limitations": [
+    "No live provider consent/import/model call",
+    "Proposal and worker journey reused from R1.2; not rerun",
+    "No axe installation or WCAG certification",
+    "Native journey historical R1.2, not rerun"
+  ]
+}
