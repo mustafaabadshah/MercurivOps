@@ -1,0 +1,57 @@
+[
+  {
+    "id": "R0.1-CP-001",
+    "parent": "R0-DATA-001",
+    "severity": "High",
+    "status": "REPRODUCED_FIXED",
+    "evidence": "tests/test_r0_1_qualification.py::test_stale_process_rejects_foreign_checkpoint",
+    "description": "A saver created before another process binds a thread previously accepted foreign ownership.",
+    "fix": "Transactional persisted owner validation on bind and persisted lookup on resume.",
+    "remaining": "Same-workspace writer fencing, personal ownership and PostgreSQL saver qualification remain open."
+  },
+  {
+    "id": "R0.1-MODEL-001",
+    "parent": "R0-MODEL-001",
+    "severity": "High",
+    "status": "REPRODUCED_FIXED",
+    "evidence": "foundation/agent_runtime/model_adapter.py",
+    "description": "Missing/unknown configured provider silently selected local evidence mode.",
+    "fix": "Raise a non-sensitive configuration error. Explicit local mode remains available.",
+    "remaining": "Durable requested/effective identity, authorized platform-key policy and direct/graph parity."
+  },
+  {
+    "id": "R0.1-BUDGET-001",
+    "parent": "R0-MODEL-001",
+    "severity": "High",
+    "status": "REPRODUCED_OPEN",
+    "evidence": "tests/test_r0_1_qualification.py::test_new_invocation_currently_resets_budget",
+    "description": "A new invocation has fresh limits, allowing run lifetime budget to reset on resume.",
+    "recommendation": "R1 persistent reservation and settlement keyed by stable run and attempt."
+  },
+  {
+    "id": "R0.1-OPS-001",
+    "parent": "R0-OPS-001",
+    "severity": "High",
+    "status": "REPRODUCED_OPEN",
+    "evidence": "tests/test_r0_1_qualification.py::test_claimed_mage_operation_has_no_recovery_scan",
+    "description": "Mage DISPATCHING state is absent from queue and reconciliation scans.",
+    "recommendation": "Fenced attempt/lease and conservative unknown-outcome recovery before retry."
+  },
+  {
+    "id": "R0.1-UX-001",
+    "severity": "Medium",
+    "status": "FIXED_CONTROLLED_VERIFIED",
+    "evidence": "apps/web/tests/backend-workspace.spec.ts",
+    "description": "Floating composer and notification covered review/settings.",
+    "fix": "Document flow layout, conditional pending-review navigation, expandable technical metadata.",
+    "remaining": "Logo assets, assistive technology and persistent composer usability qualification."
+  },
+  {
+    "id": "R0.1-PG-001",
+    "severity": "High",
+    "status": "BLOCKED",
+    "evidence": "docs/architecture/r0.1/05-postgresql-migration-strategy.md",
+    "description": "PostgreSQL test URL and maintained saver extension are unavailable.",
+    "recommendation": "Qualify maintained saver, historical migrations and restore with disposable PostgreSQL."
+  }
+]

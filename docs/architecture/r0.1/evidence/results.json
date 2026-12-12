@@ -1,0 +1,27 @@
+{
+  "verdict": "R0_1_LOCAL_QUALIFICATION_PARTIAL_EXTERNAL_GATES_OPEN",
+  "starting_head": "adfd52d36c89ec74d1a9d212e0ab14a32ed8ee89",
+  "ui_checkpoint": "ea7ad7e",
+  "r0_checkpoint": "7a1d88c",
+  "fix_checkpoint": "80f154c",
+  "final_backend": {
+    "exit_code": 0,
+    "passed": 79,
+    "skipped": 0
+  },
+  "final_browser": {
+    "exit_code": 0,
+    "controlled_patch": 1,
+    "fixtures_passed": 8,
+    "fixture_command_skips": 32
+  },
+  "final_native": {
+    "exit_code": 0
+  },
+  "static_and_builds": {
+    "exit_code": 0
+  },
+  "postgres": "NOT_RUN",
+  "live_models": "NOT_VERIFIED_LIVE",
+  "live_providers": "NOT_VERIFIED_LIVE"
+}
