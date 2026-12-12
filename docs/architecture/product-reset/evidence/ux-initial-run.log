@@ -1,0 +1,6 @@
+{"checks":[{"check":"platform_sign_in","status":"PASS"},{"check":"probe_execution","status":"FAIL"}],"page_errors":0}
+Traceback (most recent call last):
+  File "E:\MM Office\MercurivOps\artifacts\product-reset\run-ux.py", line 25, in <module>
+    if result.returncode:raise RuntimeError(f'UX probe exit {result.returncode}')
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+RuntimeError: UX probe exit 1

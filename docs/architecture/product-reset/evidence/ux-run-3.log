@@ -1,0 +1,33 @@
+{"checks":[{"check":"platform_sign_in","status":"PASS"},{"check":"mandatory_workspace_name","status":"PASS"},{"check":"fresh_account_workspace","status":"PASS"},{"check":"first_screen","status":"PASS"},{"check":"general_question_without_project","status":"PASS"},{"check":"conversation_reload","status":"PASS"},{"check":"connector_directory","status":"PASS"},{"check":"github_start_without_registration","status":"PASS"},{"check":"projects_empty","status":"PASS"},{"check":"probe_execution","status":"FAIL"}],"page_errors":0}
+Traceback (most recent call last):
+  File "E:\MM Office\MercurivOps\artifacts\product-reset\run-ux.py", line 25, in <module>
+    if result.returncode:raise RuntimeError(f'UX probe exit {result.returncode}')
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+RuntimeError: UX probe exit 1
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "C:\Users\Mustafa Badshah\AppData\Local\Programs\Python\Python312\Lib\shutil.py", line 646, in _rmtree_unsafe
+    os.unlink(fullname)
+PermissionError: [WinError 5] Access is denied: 'C:\\Users\\MUSTAF~1\\AppData\\Local\\Temp\\mercurivops-p0-u4b2c_ag\\review.sqlite3-shm'
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "E:\MM Office\MercurivOps\artifacts\product-reset\run-ux.py", line 10, in <module>
+    with tempfile.TemporaryDirectory(prefix='mercurivops-p0-') as tmp:
+  File "C:\Users\Mustafa Badshah\AppData\Local\Programs\Python\Python312\Lib\tempfile.py", line 946, in __exit__
+    self.cleanup()
+  File "C:\Users\Mustafa Badshah\AppData\Local\Programs\Python\Python312\Lib\tempfile.py", line 950, in cleanup
+    self._rmtree(self.name, ignore_errors=self._ignore_cleanup_errors)
+  File "C:\Users\Mustafa Badshah\AppData\Local\Programs\Python\Python312\Lib\tempfile.py", line 930, in _rmtree
+    _shutil.rmtree(name, onexc=onexc)
+  File "C:\Users\Mustafa Badshah\AppData\Local\Programs\Python\Python312\Lib\shutil.py", line 820, in rmtree
+    return _rmtree_unsafe(path, onexc)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Mustafa Badshah\AppData\Local\Programs\Python\Python312\Lib\shutil.py", line 648, in _rmtree_unsafe
+    onexc(os.unlink, fullname, err)
+  File "C:\Users\Mustafa Badshah\AppData\Local\Programs\Python\Python312\Lib\tempfile.py", line 905, in onexc
+    _os.unlink(path)
+PermissionError: [WinError 5] Access is denied: 'C:\\Users\\MUSTAF~1\\AppData\\Local\\Temp\\mercurivops-p0-u4b2c_ag\\review.sqlite3-shm'
