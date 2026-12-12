@@ -1,10 +1,13 @@
 export const apiOrigin = process.env.NEXT_PUBLIC_MERCURIVOPS_API || "http://127.0.0.1:8100";
 const api = apiOrigin + "/api/v1";
 let platformFetch: typeof fetch = (input, init) => fetch(input, init);
+let transportKind: "web" | "native" = "web";
 
-export function configureWorkspaceTransport(transport: typeof fetch) {
+export function configureWorkspaceTransport(transport: typeof fetch, kind: "web" | "native" = "web") {
   platformFetch = transport;
+  transportKind = kind;
 }
+export const workspaceTransportKind = () => transportKind;
 
 export const workspaceFetch: typeof fetch = (input, init) => platformFetch(input, init);
 
@@ -29,6 +32,9 @@ export async function request(path: string, body?: object, method = "POST", sign
     ...(body === undefined ? {} : { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
   });
   if (!response.ok) {
+    if (response.status === 401 && typeof window !== "undefined") {
+      window.dispatchEvent(new Event("mercurivops-auth-required"));
+    }
     const data = await response.json().catch(() => ({}));
     throw new Error(typeof data.detail === "string" ? data.detail : `Request failed (${response.status}).`);
   }

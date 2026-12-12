@@ -340,8 +340,10 @@ def test_production_api_reply_recovery_is_owned_and_idempotent(pg, monkeypatch):
     engine, factory = pg
     initialize(engine)
     monkeypatch.setenv("MERCURIVOPS_PERSISTENCE_MODE", "production")
+    monkeypatch.setenv("MERCURIVOPS_AUTH_METHODS", "local")
+    monkeypatch.setattr(app_module, "ORIGIN", "https://workspace.example.test")
     api = app_module.create_app(engine.url.render_as_string(hide_password=False))
-    with TestClient(api, headers={"Origin": app_module.ORIGIN}) as client:
+    with TestClient(api, base_url="https://api.example.test", headers={"Origin": app_module.ORIGIN}) as client:
         assert client.post("/auth/register", json={
             "email": "r11-api@example.test", "password": "controlled-r11-password",
         }).status_code == 201
@@ -374,7 +376,7 @@ def test_production_api_reply_recovery_is_owned_and_idempotent(pg, monkeypatch):
         assert client.post(recover).json() == {"status": "COMPLETED", "reply_available": True}
         with factory() as db:
             assert len(list(db.scalars(select(ChatMessage).where(ChatMessage.run_id == run_id)))) == 1
-        with TestClient(api, headers={"Origin": os.getenv("MERCURIVOPS_DESKTOP_ORIGIN", "http://tauri.localhost")}) as native:
+        with TestClient(api, base_url="https://api.example.test", headers={"Origin": os.getenv("MERCURIVOPS_DESKTOP_ORIGIN", "http://tauri.localhost")}) as native:
             authenticated = native.post("/auth/native-session", json={
                 "email": "r11-api@example.test", "password": "controlled-r11-password",
             })
@@ -383,7 +385,7 @@ def test_production_api_reply_recovery_is_owned_and_idempotent(pg, monkeypatch):
             assert native.get(route + "/runs", headers=bearer).status_code == 200
             assert native.delete("/auth/native-session", headers=bearer).status_code == 200
             assert native.get(route + "/runs", headers=bearer).status_code == 401
-        with TestClient(api, headers={"Origin": app_module.ORIGIN}) as foreign:
+        with TestClient(api, base_url="https://api.example.test", headers={"Origin": app_module.ORIGIN}) as foreign:
             assert foreign.post("/auth/register", json={
                 "email": "r11-foreign@example.test", "password": "controlled-r11-password",
             }).status_code == 201
@@ -397,6 +399,8 @@ def test_production_startup_rejects_missing_or_incompatible_storage(pg, monkeypa
     from foundation import app as app_module
     engine, _factory = pg
     monkeypatch.setenv("MERCURIVOPS_PERSISTENCE_MODE", "production")
+    monkeypatch.setenv("MERCURIVOPS_AUTH_METHODS", "local")
+    monkeypatch.setattr(app_module, "ORIGIN", "https://workspace.example.test")
     monkeypatch.delenv("MERCURIVOPS_DATABASE", raising=False)
     with pytest.raises(PersistenceUnavailable):
         app_module.create_app()

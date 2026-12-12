@@ -15,7 +15,8 @@ from psycopg.rows import dict_row
 from sqlalchemy import update
 
 from foundation.agent_runtime.checkpointer import TenantCheckpointError
-from foundation.store import AgentRun, Conversation, GraphThread, Member, OrganizationMember, Workspace
+from foundation.authorization import current_membership
+from foundation.store import AgentRun, Conversation, GraphThread
 
 
 class ThreadBusy(RuntimeError):
@@ -159,9 +160,9 @@ class PostgresExecutionStore:
                 raise ThreadBusy("This conversation is already running.")
             saver = ScopedPostgresSaver(connection, thread_id, ctx.workspace_id)
             with self.factory.begin() as db:
-                workspace = db.get(Workspace, ctx.workspace_id)
-                if (workspace is None or db.get(Member, (ctx.workspace_id, principal)) is None
-                        or db.get(OrganizationMember, (workspace.organization_id, principal)) is None):
+                member = current_membership(db, principal, ctx.workspace_id)
+                if (not member or member.role != ctx.actor_role
+                        or (ctx.authority_fn is not None and not ctx.authority_fn())):
                     raise TenantCheckpointError("Thread not found.")
                 if ctx.conversation_id:
                     conversation = db.get(Conversation, ctx.conversation_id)

@@ -11,11 +11,11 @@ import time
 
 from sqlalchemy import select, update
 
+from foundation.authorization import current_membership
 from foundation.store import (
     ArtifactBundleRecord,
     MageOperationRecord,
     MageProposalRecord,
-    Member,
     RequirementsProfileRecord,
     ResourceGrantRecord,
     SelfServiceConnectionRecord,
@@ -51,7 +51,7 @@ def _control(db, workspace_id: str) -> dict[str, str]:
 
 
 def _actor_role(db, workspace_id: str, actor_id: str) -> str | None:
-    member = db.get(Member, (workspace_id, actor_id))
+    member = current_membership(db, actor_id, workspace_id)
     return member.role if member is not None else None
 
 

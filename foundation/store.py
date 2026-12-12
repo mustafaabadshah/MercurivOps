@@ -7,6 +7,7 @@ from sqlalchemy import (
     UniqueConstraint,
     create_engine,
     inspect,
+    text,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
@@ -21,6 +22,8 @@ class User(Base):
     identity: Mapped[str] = mapped_column(unique=True)
     label: Mapped[str]
     password: Mapped[str | None]
+    status: Mapped[str] = mapped_column(default="ACTIVE", server_default="ACTIVE")
+    auth_version: Mapped[int] = mapped_column(default=0, server_default="0")
 
 
 class Session(Base):
@@ -29,6 +32,42 @@ class Session(Base):
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
     expires: Mapped[int]
     github_token: Mapped[str | None]
+    auth_method: Mapped[str] = mapped_column(default="local", server_default="legacy")
+    created_at: Mapped[int] = mapped_column(default=0, server_default="0")
+    auth_version: Mapped[int] = mapped_column(default=0, server_default="0")
+
+
+class ExternalIdentity(Base):
+    __tablename__ = "external_identities"
+    __table_args__ = (UniqueConstraint("issuer", "subject"),)
+    id: Mapped[str] = mapped_column(primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    issuer: Mapped[str]
+    subject: Mapped[str]
+    created_at: Mapped[int]
+
+
+class IdentityLoginAttempt(Base):
+    __tablename__ = "identity_login_attempts"
+    id: Mapped[str] = mapped_column(primary_key=True)
+    browser_hash: Mapped[str]
+    nonce_hash: Mapped[str]
+    verifier_ciphertext: Mapped[str]
+    config_digest: Mapped[str]
+    expires_at: Mapped[int]
+    purpose: Mapped[str]
+    user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"))
+    session_id: Mapped[str | None]
+
+
+class IdentityAudit(Base):
+    __tablename__ = "identity_audit"
+    id: Mapped[str] = mapped_column(primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    actor_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    action: Mapped[str]
+    target: Mapped[str]
+    created_at: Mapped[int]
 
 
 class OAuthAttempt(Base):
@@ -41,6 +80,7 @@ class Organization(Base):
     __tablename__ = "organizations"
     id: Mapped[str] = mapped_column(primary_key=True)
     name: Mapped[str]
+    kind: Mapped[str] = mapped_column(default="LEGACY", server_default="LEGACY")
 
 
 class AccountOAuthAttempt(Base):
@@ -62,6 +102,7 @@ class OrganizationMember(Base):
     organization_id: Mapped[str] = mapped_column(ForeignKey("organizations.id"), primary_key=True)
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), primary_key=True)
     role: Mapped[str]
+    status: Mapped[str] = mapped_column(default="ACTIVE", server_default="ACTIVE")
 
 
 class Workspace(Base):
@@ -101,6 +142,7 @@ class Member(Base):
     workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), primary_key=True)
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), primary_key=True)
     role: Mapped[str]
+    status: Mapped[str] = mapped_column(default="ACTIVE", server_default="ACTIVE")
 
 
 class Repository(Base):
@@ -364,6 +406,7 @@ class ApiToken(Base):
     scopes: Mapped[str]
     created_at: Mapped[int]
     revoked: Mapped[bool] = mapped_column(default=False)
+    expires_at: Mapped[int | None] = mapped_column(default=None)
 
 
 class McpIntegration(Base):
@@ -742,6 +785,7 @@ class JenkinsOperationRecord(Base):
 
 class WorkingMemoryRecord(Base):
     __tablename__ = "agent_working_memory"
+    __table_args__ = (UniqueConstraint("workspace_id", "project_id", "thread_id", "user_id"),)
     id: Mapped[str] = mapped_column(primary_key=True)
     workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"))
     project_id: Mapped[str]
@@ -750,6 +794,7 @@ class WorkingMemoryRecord(Base):
     revision: Mapped[int] = mapped_column(default=1)
     memory_json: Mapped[str]
     updated_at: Mapped[int]
+    user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), default=None)
 
 
 class SelfServiceConnectionRecord(Base):
@@ -1159,6 +1204,30 @@ def ensure_schema_columns(engine):
     if persistence_mode() == "production":
         raise ValueError("Production schema changes require explicit versioned migrations.")
     with engine.begin() as conn:
+        for table, fields in {
+            "users": [("status", "VARCHAR NOT NULL DEFAULT 'ACTIVE'"), ("auth_version", "INTEGER NOT NULL DEFAULT 0")],
+            "sessions": [("auth_method", "VARCHAR NOT NULL DEFAULT 'legacy'"), ("created_at", "INTEGER NOT NULL DEFAULT 0"),
+                         ("auth_version", "INTEGER NOT NULL DEFAULT 0")],
+            "organizations": [("kind", "VARCHAR NOT NULL DEFAULT 'LEGACY'")],
+            "organization_members": [("status", "VARCHAR NOT NULL DEFAULT 'ACTIVE'")],
+            "members": [("status", "VARCHAR NOT NULL DEFAULT 'ACTIVE'")],
+            "api_tokens": [("expires_at", "INTEGER")],
+            "agent_working_memory": [("user_id", "VARCHAR REFERENCES users(id)")],
+        }.items():
+            if not inspect(conn).has_table(table):
+                continue
+            columns = {c["name"] for c in inspect(conn).get_columns(table)}
+            for name, ddl in fields:
+                if name not in columns:
+                    conn.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}")
+        if inspect(conn).has_table("sessions") and inspect(conn).has_table("users"):
+            for prefix, method in (("email:%", "local"), ("github:%", "github")):
+                conn.execute(text(
+                    "UPDATE sessions SET auth_method=:method WHERE auth_method='legacy' "
+                    "AND user_id IN (SELECT id FROM users WHERE identity LIKE :prefix)"
+                ), {"method": method, "prefix": prefix})
+        if inspect(conn).has_table("agent_working_memory"):
+            conn.exec_driver_sql("CREATE UNIQUE INDEX IF NOT EXISTS uq_working_memory_owner ON agent_working_memory(workspace_id,project_id,thread_id,user_id)")
         run_cols = (
             {column["name"] for column in inspect(conn).get_columns("agent_runs")}
             if inspect(conn).has_table("agent_runs") else None

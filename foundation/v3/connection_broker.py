@@ -172,6 +172,11 @@ class UniversalCredentialBroker:
         except OSError:
             raise PermissionError("Broker record store is unreadable.") from None
 
+    def _require_configured_backend(self):
+        from foundation.persistence import persistence_mode
+        if persistence_mode() == "production" and self._records_path is None:
+            raise PermissionError("Configure a private credential store before production credential use.")
+
     @contextlib.contextmanager
     def _file_lock(self):
         """Cross-process serialization for load->modify->persist mutations (thread RLock is in-process only)."""
@@ -261,6 +266,7 @@ class UniversalCredentialBroker:
         provider_id: str,
         plaintext_secret: str,
     ) -> str:
+        self._require_configured_backend()
         with self._lock, self._file_lock():
             if not plaintext_secret.strip():
                 raise ValueError("Secret value cannot be empty.")
@@ -292,6 +298,7 @@ class UniversalCredentialBroker:
         connection_id: str,
         new_plaintext_secret: str,
     ) -> int:
+        self._require_configured_backend()
         with self._lock, self._file_lock():
             self._reload()
             rec = self._records.get(cred_ref)
@@ -350,6 +357,7 @@ class UniversalCredentialBroker:
         connection_id: str,
         provider_id: str,
     ) -> tuple[CredentialHandle, str]:
+        self._require_configured_backend()
         with self._lock, self._file_lock():
             self._reload()
             rec = self._records.get(cred_ref)
@@ -429,19 +437,8 @@ def compute_effective_authority(
 
 
 def check_resource_authority(db, *, grant: ResourceGrantView | None, **request) -> tuple[bool, str]:
-    from foundation.store import ResourceGrantRecord
-
-    source = None
-    if grant and grant.source_grant_id:
-        row = db.get(ResourceGrantRecord, grant.source_grant_id, populate_existing=True)
-        if row is not None and row.status == "ACTIVE" and (
-            row.workspace_id, row.connection_id, row.resource_id, row.actor_id
-        ) == (grant.workspace_id, grant.connection_id, grant.resource_id, grant.granted_by):
-            try:
-                source = ResourceGrantView.model_validate_json(row.grant_json)
-            except ValueError:
-                return False, "The account owner's source grant is invalid."
-    return compute_effective_authority(grant=grant, source_grant=source, **request)
+    from foundation.authorization import authorize_grant
+    return authorize_grant(db, grant=grant, **request)
 
 
 def create_oauth_setup_tx(

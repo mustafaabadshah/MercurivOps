@@ -42,6 +42,8 @@ export function nativeSessionFetch(apiOrigin: string, transport: typeof fetch = 
       token = undefined;
       return Response.json({ signed_out: true });
     }
-    return send(request, { headers });
+    const response = await send(request, { headers });
+    if (response.status === 401) token = undefined;
+    return response;
   };
 }

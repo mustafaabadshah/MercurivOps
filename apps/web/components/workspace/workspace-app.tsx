@@ -227,6 +227,18 @@ export function WorkspaceApp() {
   const [error, setError] = useState("");
   const workspace = workspaces.find(item => item.id === selected);
 
+  useEffect(() => {
+    if (!user) return;
+    const reauthenticate = () => {
+      setUser(undefined);
+      setWorkspaces([]);
+      setSelected("");
+      setError("Your session ended. Sign in to continue.");
+    };
+    window.addEventListener("mercurivops-auth-required", reauthenticate);
+    return () => window.removeEventListener("mercurivops-auth-required", reauthenticate);
+  }, [user]);
+
   const refresh = useCallback(async () => {
     const profile = await load<User>("/me");
     const items = await load<Workspace[]>("/workspaces");

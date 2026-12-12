@@ -43,6 +43,7 @@ test.beforeEach(async ({ page }) => {
       return;
     }
     const data: Record<string, object> = {
+      "/auth/methods": { password: true, github: true, oidc: false },
       "/me": { name: "Test operator", github: true },
       "/workspaces": [{ id: "work", name: "Test workspace", role: "owner", organization_id: "org" }],
       "/workspaces/work/repositories": [{ id: "repo", name: "example/project", commit,
@@ -286,4 +287,44 @@ test("selects and excludes a connected tool for a conversation", async ({ page }
   await expect(panel.getByText("Excluded for this conversation")).toBeVisible();
   await toggle.check();
   await expect(panel.getByText("Included in this conversation")).toBeVisible();
+});
+
+test("shows only the configured organization sign-in method", async ({ page }) => {
+  const headers = { "access-control-allow-origin": "http://127.0.0.1:3100", "access-control-allow-credentials": "true" };
+  await page.route("**/api/v1/me", route => route.fulfill({ status: 401, headers, json: { detail: "Sign in to continue." } }));
+  await page.route("**/api/v1/auth/methods", route => route.fulfill({ headers, json: { password: false, github: false, oidc: true } }));
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Sign in", exact: true })).toBeVisible();
+  const button = page.getByRole("button", { name: "Continue with organization sign-in" });
+  await expect(button).toBeVisible();
+  await expect(button.locator("..")).toHaveAttribute("method", "post");
+  await expect(button.locator("..")).toHaveAttribute("action", "http://127.0.0.1:8100/api/v1/auth/oidc/start");
+  await expect(page.getByLabel("Work email")).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Continue with GitHub App" })).toHaveCount(0);
+});
+
+test("requires sign-in again when an authenticated workspace request is rejected", async ({ page }) => {
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route("**/api/v1/workspaces/work/conversation-history?*", async route => {
+    await gate;
+    await route.fulfill({ status: 401, headers: { "access-control-allow-origin": "http://127.0.0.1:3100",
+      "access-control-allow-credentials": "true" }, json: { detail: "Sign in to continue." } });
+  });
+  await page.goto("/?view=history");
+  await expect(page.getByRole("region", { name: "Saved conversations" })).toBeVisible();
+  release();
+  await expect(page.getByRole("heading", { name: "Sign in", exact: true })).toBeVisible();
+  await expect(page.getByText("Your session ended. Sign in to continue.")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Saved conversations" })).toHaveCount(0);
+});
+
+test("keeps sign-in unavailable when configured methods cannot be loaded", async ({ page }) => {
+  const headers = { "access-control-allow-origin": "http://127.0.0.1:3100", "access-control-allow-credentials": "true" };
+  await page.route("**/api/v1/me", route => route.fulfill({ status: 401, headers, json: { detail: "Sign in to continue." } }));
+  await page.route("**/api/v1/auth/methods", route => route.fulfill({ status: 503, headers, json: { detail: "Unavailable" } }));
+  await page.goto("/");
+  await expect(page.getByText("Sign-in options are unavailable.", { exact: false })).toBeVisible();
+  await expect(page.getByLabel("Password", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Continue with organization sign-in" })).toHaveCount(0);
 });

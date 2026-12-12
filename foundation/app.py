@@ -51,6 +51,9 @@ from foundation.agent_runtime import DEEPAGENTS_AVAILABLE, MercurivOpsAgentRunti
 from foundation.agent_runtime.checkpointer import TenantCheckpointError
 from foundation.agent_runtime.persistence import PostgresExecutionStore, RecoveryRequired, ThreadBusy
 from foundation.agent_runtime.tool_adapter import ConnectorOffer, ToolRuntimeContext
+from foundation.authorization import Principal, authorize, connection_visible, current_membership
+from foundation.identity import active_user, allowed_methods, credential_current, resolve_authentication
+from foundation.identity_routes import install_identity_routes
 from foundation.local_vault import windows_local_key
 from foundation.path_safety import repository_relative_path
 from foundation.persistence import (
@@ -469,6 +472,7 @@ from foundation.v3.operational_workflow import (
 from foundation.v3.project_manifest_connector import register_project_manifest
 from foundation.v3.project_proof_connector import register_project_proof
 from foundation.v3.url_onboarding import extract_urls
+from foundation.worker_authority import install_worker_boundaries
 from services.local_agent.terminal_exec import (
     MAX_OUTPUT_BYTES,
     CommandRequest,
@@ -583,12 +587,16 @@ def native_session_id(token):
 
 
 def sign_in(db, response, user, github_token=None):
-    session = secrets.token_urlsafe(32)
     db.flush()
+    if user.status != "ACTIVE":
+        raise HTTPException(401, "Sign in to continue.")
+    session = secrets.token_urlsafe(32)
     db.add(Session(id=digest(session), user_id=user.id, expires=now() + DAY,
-                   github_token=seal(github_token) if github_token else None))
+                   github_token=seal(github_token) if github_token else None,
+                   created_at=now(), auth_method="github" if github_token else "local", auth_version=user.auth_version))
     db.commit()
-    response.set_cookie(COOKIE, session, max_age=DAY, httponly=True, secure=SECURE_COOKIE, samesite="lax")
+    response.set_cookie(COOKIE, session, max_age=DAY, httponly=True,
+                        secure=SECURE_COOKIE or persistence_mode() == "production", samesite="lax")
 
 
 class EmailAuth(BaseModel):
@@ -799,6 +807,7 @@ class IncidentCreateInput(BaseModel):
 
 class ApiTokenInput(BaseModel):
     name: str = Field(min_length=1, max_length=80)
+    expires_at: int | None = Field(default=None, gt=0)
     scopes: list[Literal["read", "chat", "evals"]] = Field(
         default_factory=lambda: ["read", "chat", "evals"], min_length=1, max_length=3,
     )
@@ -910,6 +919,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         Base.metadata.create_all(engine)
         ensure_schema_columns(engine)
     checkpoint_path = engine.url.database if engine.url.get_backend_name() == "sqlite" else None
+    authentication_methods = allowed_methods(production=production_persistence, origin=ORIGIN)
     if checkpoint_path == ":memory:" or engine.url.query.get("mode") == "memory":
         checkpoint_path = None
     deep_runtime = MercurivOpsAgentRuntime(
@@ -939,8 +949,11 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         return JSONResponse(status_code=409, content={"detail": str(error)})
     app.state.database = factory
     app.state.prepare_database = prepare_database
+    app.state.authentication_methods = authentication_methods
     app.state.aws_read_adapter = aws_read_adapter
     DESKTOP_ORIGIN = os.getenv("MERCURIVOPS_DESKTOP_ORIGIN", "http://tauri.localhost")
+    if production_persistence and DESKTOP_ORIGIN not in {"http://tauri.localhost", "https://tauri.localhost", "tauri://localhost"}:
+        raise PersistenceUnavailable("Configure the exact supported desktop origin.")
     app.add_middleware(CORSMiddleware, allow_origins=[ORIGIN, DESKTOP_ORIGIN], allow_credentials=True,
                        allow_methods=["GET", "POST", "PUT", "DELETE"], allow_headers=["Content-Type", "Authorization", "X-Request-ID"])
 
@@ -962,11 +975,12 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         }
         if (
             request.method in {"POST", "PUT", "PATCH", "DELETE"}
-            and (request.cookies.get(COOKIE) or path in {"/auth/register", "/auth/login"}
+            and (request.cookies.get(COOKIE) or path in {"/auth/register", "/auth/login", "/auth/oidc/start"}
                  or not request.headers.get("authorization", "").startswith("Bearer "))
             and not provider_hook
             and not path.endswith("/devices/enroll/complete")
             and not native_entry
+            and path != "/auth/oidc/callback"
         ):
             if origin != ORIGIN:
                 return Response("Invalid origin", status_code=403)
@@ -984,47 +998,33 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             yield db
 
     def auth(request: Request, db=Depends(get_db)):
-        auth_header = request.headers.get("authorization", "")
-        if auth_header.startswith("Bearer "):
-            raw = auth_header[7:].strip()
-            tok = db.scalar(select(ApiToken).where(ApiToken.token_hash == digest(raw), ~ApiToken.revoked))
-            if tok is not None:
-                if request.path_params.get("workspace_id") not in {None, tok.workspace_id}:
-                    raise HTTPException(404, "Workspace not found.")
-                route = request.scope["route"].path.removeprefix("/api/v1")
-                required = SDK_ROUTE_SCOPES.get((request.method, route))
-                try:
-                    scopes = json.loads(tok.scopes)
-                except (ValueError, TypeError):
-                    scopes = []
-                if not required or not isinstance(scopes, list) or required not in scopes:
-                    raise HTTPException(403, "API token is not authorized for this operation.")
-                return SimpleNamespace(user_id=tok.created_by, github_token=None, scoped_workspace_id=tok.workspace_id)
-            native = db.get(Session, native_session_id(raw))
-            if not native or native.expires <= now():
-                raise HTTPException(401, "Invalid or revoked native session.")
-            cookie_raw = request.cookies.get(COOKIE)
-            if cookie_raw:
-                cookie_session = db.get(Session, digest(cookie_raw))
-                if cookie_session and cookie_session.expires > now() and cookie_session.user_id != native.user_id:
-                    raise HTTPException(401, "Conflicting authenticated identities.")
-            return native
-        session = db.get(Session, digest(request.cookies.get(COOKIE, "")))
-        if not session or session.expires <= now():
-            raise HTTPException(401, "Sign in to continue.")
-        return session
+        return resolve_authentication(db, request, cookie_name=COOKIE, route_scopes=SDK_ROUTE_SCOPES,
+                                      methods=authentication_methods, production=production_persistence)
 
     def membership(db, session, workspace_id, owner=False):
-        scoped = getattr(session, "scoped_workspace_id", None)
-        if scoped and scoped != workspace_id:
-            raise HTTPException(404, "Workspace not found.")
-        member = db.get(Member, (workspace_id, session.user_id))
-        if not member or (owner and member.role != "owner"):
-            raise HTTPException(404, "Workspace not found.")
-        workspace = db.get(Workspace, workspace_id)
-        if not db.get(OrganizationMember, (workspace.organization_id, session.user_id)):
+        principal = getattr(session, "principal", None)
+        # Internal compatibility calls remain account-bound and resolve fresh roles.
+        if principal is None:
+            principal = Principal(session.user_id, session.user_id,
+                                  scoped_workspace_id=getattr(session, "scoped_workspace_id", None))
+        decision = authorize(db, principal, workspace_id=workspace_id,
+                             action="workspace.admin" if owner else "workspace.read")
+        member = current_membership(db, session.user_id, workspace_id) if decision.allowed else None
+        if member is None or (owner and member.role != "owner"):
             raise HTTPException(404, "Workspace not found.")
         return member
+
+    def runtime_authority(session, workspace_id, *, project_id=None, repository_id=None, expected_role=None):
+        principal = session.principal
+        def permitted():
+            with factory() as current:
+                if not credential_current(current, principal):
+                    return False
+                kind, resource = ("repository", repository_id) if repository_id else (("project", project_id) if project_id else ("workspace", workspace_id))
+                decision = authorize(current, principal, workspace_id=workspace_id, action="chat.use",
+                                     resource_type=kind, resource_id=resource, project_id=project_id)
+                return decision.allowed and decision.role == expected_role
+        return permitted
 
     def repository(db, session, workspace_id, repository_id):
         membership(db, session, workspace_id)
@@ -1084,6 +1084,8 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         }
 
     def new_email_user(body, db):
+        if "local" not in authentication_methods:
+            raise HTTPException(403, "Password sign-in is unavailable.")
         salt = secrets.token_hex(16)
         user = User(id=identifier(), identity="email:" + body.email.lower(), label=body.email,
                     password=salt + ":" + password_digest(body.password.get_secret_value(), salt))
@@ -1100,10 +1102,13 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         return {"name": user.label}
 
     def verify_email_user(body, db):
+        if "local" not in authentication_methods:
+            raise HTTPException(403, "Password sign-in is unavailable.")
         user = db.scalar(select(User).where(User.identity == "email:" + body.email.lower()))
         salt, expected = user.password.split(":") if user and user.password else ("00" * 16, "0" * 128)
         if not hmac.compare_digest(password_digest(body.password.get_secret_value(), salt), expected) or not user or not user.password:
             raise HTTPException(401, "Invalid email or password.")
+        active_user(db, user.id)
         return user
 
     @router.post("/auth/login")
@@ -1117,7 +1122,9 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         expires = now() + DAY
         try:
             db.flush()
-            db.add(Session(id=native_session_id(raw), user_id=user.id, expires=expires, github_token=None))
+            active_user(db, user.id)
+            db.add(Session(id=native_session_id(raw), user_id=user.id, expires=expires, github_token=None,
+                           created_at=now(), auth_method="local", auth_version=user.auth_version))
             db.commit()
         except IntegrityError:
             raise HTTPException(409, "Account could not be created.") from None
@@ -1150,6 +1157,8 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
 
     @router.get("/auth/github")
     def github_login(db=Depends(get_db)):
+        if "github" not in authentication_methods:
+            raise HTTPException(403, "This sign-in method is unavailable.")
         try:
             client = github.setting("GITHUB_APP_CLIENT_ID")
             callback = github.setting("MERCURIVOPS_PUBLIC_API") + "/auth/github/callback"
@@ -1171,6 +1180,8 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
     @router.get("/auth/github/callback")
     def github_callback(request: Request, code: str = Query(max_length=2048),
                         state: str = Query(max_length=128), db=Depends(get_db)):
+        if "github" not in authentication_methods:
+            raise HTTPException(403, "This sign-in method is unavailable.")
         if not hmac.compare_digest(state, request.cookies.get(OAUTH_COOKIE, "")):
             raise HTTPException(400, "Invalid GitHub OAuth state.")
         consumed = db.execute(delete(OAuthAttempt).where(
@@ -1219,11 +1230,11 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         organization_id = body.organization_id
         if organization_id:
             member = db.get(OrganizationMember, (organization_id, session.user_id))
-            if not member or member.role != "owner":
+            if not member or member.role != "owner" or member.status != "ACTIVE":
                 raise HTTPException(404, "Organization not found.")
         else:
             organization_id = identifier()
-            db.add(Organization(id=organization_id, name=name))
+            db.add(Organization(id=organization_id, name=name, kind="PERSONAL"))
             db.flush()
             db.add(OrganizationMember(organization_id=organization_id, user_id=session.user_id, role="owner"))
         workspace = Workspace(id=identifier(), name=name, organization_id=organization_id)
@@ -1238,7 +1249,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         rows = db.execute(select(Workspace, Member.role).join(Member).join(
             OrganizationMember, (OrganizationMember.organization_id == Workspace.organization_id)
             & (OrganizationMember.user_id == Member.user_id),
-        ).where(Member.user_id == session.user_id))
+        ).where(Member.user_id == session.user_id, Member.status == "ACTIVE", OrganizationMember.status == "ACTIVE"))
         return [{"id": workspace.id, "name": workspace.name, "role": role,
                  "organization_id": workspace.organization_id} for workspace, role in rows]
 
@@ -2116,6 +2127,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                     actor_id=fields["user_id"],
                     conversation_id=conversation_id,
                     project_id=active_project_id,
+                    authority_fn=runtime_authority(session, workspace_id, project_id=active_project_id, repository_id=body.repository_id, expected_role=member.role),
                     actor_role=member.role,
                     repository_id=body.repository_id,
                     repository_name=repo.name if repo else None,
@@ -2329,6 +2341,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         ctx = ToolRuntimeContext(
             workspace_id=workspace_id,
             actor_id=session.user_id,
+            authority_fn=runtime_authority(session, workspace_id, project_id=body.project_id, repository_id=body.repository_id, expected_role=member.role),
             project_id=body.project_id,
             actor_role=member.role,
             repository_id=body.repository_id,
@@ -2427,6 +2440,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         ctx = ToolRuntimeContext(
             workspace_id=workspace_id,
             actor_id=session.user_id,
+            authority_fn=runtime_authority(session, workspace_id, project_id=body.project_id, repository_id=body.repository_id, expected_role=member.role),
             project_id=body.project_id,
             conversation_id=conversation_id,
             actor_role=member.role,
@@ -5950,6 +5964,13 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             raise HTTPException(401, "Device session invalid, expired, or revoked.")
         if not hmac.compare_digest(dev.session_hash, digest(raw)):
             raise HTTPException(401, "Invalid device session credential.")
+        if not allow_revoked and not current_membership(db, dev.enrolled_by, dev.workspace_id):
+            raise HTTPException(401, "Device authority is unavailable.")
+        owner = db.get(User, dev.enrolled_by, populate_existing=True)
+        dev.principal = Principal(dev.enrolled_by, "device:" + dev.id, kind="device", credential_id=dev.id,
+            authentication_method="device_bearer", channel="device", expires_at=dev.session_expires_at,
+            scoped_workspace_id=dev.workspace_id, account_status=owner.status if owner else "UNAVAILABLE",
+            assurance="evidence_submission_only" if allow_revoked else "device_credential_validated")
         return dev
 
     def device_auth(device_id: str, request: Request, db=Depends(get_db)):
@@ -5983,6 +6004,8 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         tok = db.get(LocalEnrollmentToken, tok_hash)
         if not tok or tok.workspace_id != workspace_id or tok.revoked or tok.expires_at <= ts_now:
             raise HTTPException(401, "Invalid or expired enrollment token.")
+        if not current_membership(db, tok.created_by, workspace_id):
+            raise HTTPException(401, "Enrollment authority is unavailable.")
         upd = db.execute(
             update(LocalEnrollmentToken)
             .where(LocalEnrollmentToken.token_hash == tok_hash, LocalEnrollmentToken.consumed_at.is_(None))
@@ -6224,7 +6247,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         except ValidationError:
             raise ConnectorDenied("Recorded patch intent is invalid.") from None
         grant = db.get(LocalDirectoryGrant, op.grant_id, populate_existing=True)
-        actor = db.get(Member, (op.workspace_id, intent.actor_id), populate_existing=True)
+        actor = current_membership(db, intent.actor_id, op.workspace_id)
         workspace = db.get(Workspace, op.workspace_id)
         if (not actor or not workspace or not db.get(OrganizationMember, (workspace.organization_id, intent.actor_id))
                 or not grant or grant.revoked or grant.expires_at <= now() or grant.device_id != op.device_id
@@ -6475,7 +6498,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                         next_status = "BLOCKED"
                     elif op.conversation_id:
                         actor_id = payload.get("command_actor_id")
-                        actor = db.get(Member, (op.workspace_id, actor_id), populate_existing=True)
+                        actor = current_membership(db, actor_id, op.workspace_id)
                         conversation = db.get(Conversation, op.conversation_id, populate_existing=True)
                         workspace = db.get(Workspace, op.workspace_id)
                         if (not actor or actor.role != "owner" or not conversation or not workspace
@@ -7211,6 +7234,9 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         membership(db, session, workspace_id, owner=True)
         enforce_control(db, workspace_id, mutating=True)
         raw = f"mvops_{secrets.token_urlsafe(24)}"
+        expires = body.expires_at or now() + 90 * DAY
+        if not now() < expires <= now() + 90 * DAY:
+            raise HTTPException(422, "Choose an expiration within the next 90 days.")
         tok = ApiToken(
             id=identifier(),
             workspace_id=workspace_id,
@@ -7221,6 +7247,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             scopes=json.dumps(body.scopes),
             created_at=now(),
             revoked=False,
+            expires_at=expires,
         )
         db.add(tok)
         record_audit(db, workspace_id, session.user_id, "token.create", tok.id, "allowed", f"prefix={tok.prefix}")
@@ -7466,19 +7493,23 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             ).order_by(SelfServiceConnectionRecord.updated_at.desc())
         ).all()
         if not conn_rows:
+            if production_persistence:
+                raise HTTPException(409, "An explicit authorized account connection is required in production.")
             if db.scalar(select(SelfServiceConnectionRecord.id).where(
                 SelfServiceConnectionRecord.workspace_id == workspace_id,
                 SelfServiceConnectionRecord.provider_id == provider_id,
             ).limit(1)) is not None:
                 raise HTTPException(403, "No provider connection covers this project.")
             return None
+        if not actor_id:
+            raise HTTPException(403, "An authenticated requesting actor is required.")
         last_reason = "No active resource grant covers this operation."
         ts = int(time.time())
         for conn_row in conn_rows:
             conn_view = SelfServiceConnectionView.model_validate_json(conn_row.connection_json)
             if conn_row.ownership_scope != "ORGANIZATION" and conn_row.project_id not in (None, project_id):
                 continue
-            effective_actor = actor_id or conn_view.owner_id
+            effective_actor = actor_id
             grant_view = None
             grant_rows = db.scalars(
                 select(ResourceGrantRecord).where(
@@ -7596,6 +7627,8 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 kill_switch_state=ctrl["kill_switch_state"],
             )
         else:
+            if production_persistence:
+                raise HTTPException(409, "This GitHub path requires explicit project and account authorization.")
             v31_res = None
         if harness is not None:
             eng = getattr(app.state, "github_engine", None)
@@ -9689,7 +9722,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         if body.pipeline_uuid not in {p.uuid for p in pipelines}:
             raise HTTPException(409, "Execution grant target is not an authorized pipeline on this connection.")
         grantee_id = body.grantee_user_id or session.user_id
-        if grantee_id != session.user_id and db.get(Member, (workspace_id, grantee_id)) is None:
+        if grantee_id != session.user_id and current_membership(db, grantee_id, workspace_id) is None:
             raise HTTPException(404, "Execution grantee is not a workspace member.")
         if grantee_id == session.user_id:
             grant_id = digest(f"mageexec:{connection_id}:{body.pipeline_uuid}")[:32]
@@ -10073,7 +10106,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             return {"operation_id": body.operation_id, "state": existing.state}
         proposal = MageExecutionProposal.model_validate_json(row.proposal_json)
         approval = MageApprovalEnvelope.model_validate_json(row.approval_json)
-        approver_member = db.get(Member, (workspace_id, approval.approved_by))
+        approver_member = current_membership(db, approval.approved_by, workspace_id)
         try:
             authorize_mage_approver(
                 proposal, approver_id=approval.approved_by,
@@ -10534,7 +10567,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         visible = []
         owner_by_connection = {}
         for r in rows:
-            if r.ownership_scope == "PERSONAL" and r.owner_id != session.user_id:
+            if not connection_visible(db, r, session.user_id):
                 continue
             data = json.loads(r.connection_json)
             owner_by_connection[r.id] = r.owner_id
@@ -10699,7 +10732,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             raise HTTPException(403, "Only the connection owner may share it.")
         if row.status != "CONNECTED":
             raise HTTPException(409, "Only a connected account can be shared.")
-        if db.get(Member, (workspace_id, body.grantee_user_id)) is None:
+        if current_membership(db, body.grantee_user_id, workspace_id) is None:
             raise HTTPException(404, "Grantee is not a workspace member.")
         target_project_id = body.project_id if body.project_id is not None else row.project_id
         if target_project_id is not None:
@@ -10707,6 +10740,8 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         source = _owner_active_source_grant(db, row, body.resource_id)
         if source is None:
             raise HTTPException(409, "No active owner grant exists for this resource.")
+        if source.project_id is not None and target_project_id != source.project_id:
+            raise HTTPException(403, "Sharing cannot exceed the source project scope.")
         requested_operations = sorted(set(body.permitted_operations))
         if not set(requested_operations) <= set(source.permitted_operations):
             raise HTTPException(403, "Requested operations exceed the owner active grant.")
@@ -10738,7 +10773,9 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             grant_id=share_id, connection_id=connection_id, workspace_id=workspace_id,
             project_id=target_project_id, organization_id=view.organization_id,
             actor_id=body.grantee_user_id, provider_id=row.provider_id, resource_id=body.resource_id,
-            permitted_operations=requested_operations, expires_at=body.expires_at,
+            permitted_operations=requested_operations, expires_at=min(
+                value for value in (body.expires_at, source.expires_at) if value is not None
+            ) if source.expires_at is not None or body.expires_at is not None else None,
             granted_by=session.user_id, source_grant_id=source.grant_id, subject_scope="USER",
         )
         db.add(ResourceGrantRecord(
@@ -10795,12 +10832,14 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
     @router.get("/workspaces/{workspace_id}/connections/v31/mcp")
     def list_custom_mcp_servers(workspace_id: str, session=Depends(auth), db=Depends(get_db)):
         membership(db, session, workspace_id)
-        rows = db.scalars(select(CustomMcpServerRecord).where(CustomMcpServerRecord.workspace_id == workspace_id).order_by(CustomMcpServerRecord.updated_at.desc())).all()
+        rows = db.scalars(select(CustomMcpServerRecord).where(CustomMcpServerRecord.workspace_id == workspace_id, CustomMcpServerRecord.owner_id == session.user_id).order_by(CustomMcpServerRecord.updated_at.desc())).all()
         return {"servers": [json.loads(r.server_json) for r in rows]}
 
     @router.post("/workspaces/{workspace_id}/connections/v31/mcp")
     def onboard_custom_mcp_server(workspace_id: str, body: CustomMcpCreateBody, session=Depends(auth), db=Depends(get_db)):
         membership(db, session, workspace_id)
+        if body.project_id:
+            project_in_workspace(db, workspace_id, body.project_id)
         sid = f"mcp_{secrets.token_hex(6)}"
         # Discovered tools enter quarantine (REVIEW_REQUIRED), never EXECUTABLE
         view = CustomMcpServerView(
@@ -10826,6 +10865,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 WorkingMemoryRecord.workspace_id == workspace_id,
                 WorkingMemoryRecord.project_id == project_id,
                 WorkingMemoryRecord.thread_id == thread_id,
+                WorkingMemoryRecord.user_id == session.user_id,
             ).order_by(WorkingMemoryRecord.updated_at.desc())
         ).first()
         return json.loads(row.memory_json) if row else {"memory_id": None, "entries": [], "authoritative": False}
@@ -10839,6 +10879,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 WorkingMemoryRecord.workspace_id == workspace_id,
                 WorkingMemoryRecord.project_id == project_id,
                 WorkingMemoryRecord.thread_id == body.thread_id,
+                WorkingMemoryRecord.user_id == session.user_id,
             )
         ).first()
         mem = AgentWorkingMemory.model_validate_json(row.memory_json) if row else AgentWorkingMemory(
@@ -10850,7 +10891,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             raise HTTPException(400, str(exc)) from None
         if row is None:
             db.add(WorkingMemoryRecord(
-                id=mem.memory_id, workspace_id=workspace_id, project_id=project_id,
+                id=mem.memory_id, workspace_id=workspace_id, project_id=project_id, user_id=session.user_id,
                 thread_id=body.thread_id, revision=mem.revision, memory_json=mem.model_dump_json(), updated_at=now(),
             ))
         else:
@@ -11293,7 +11334,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 raise HTTPException(404, "SSH proposal not found.")
             prop = SshOperationProposal.model_validate_json(row.proposal_json)
             conn_rec = db.get(SshConnectionRecord, row.connection_id)
-            if not conn_rec or conn_rec.workspace_id != workspace_id or conn_rec.revoked:
+            if not conn_rec or conn_rec.workspace_id != workspace_id or conn_rec.owner_id != session.user_id or conn_rec.revoked:
                 raise HTTPException(404, "SSH connection not found.")
             conn_cfg = SshConnectionConfig.model_validate_json(conn_rec.config_json)
             eng = _ssh_engine_for(conn_cfg)
@@ -12062,7 +12103,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         db.add(SelfServiceConnectionRecord(
             id=cid, workspace_id=workspace_id, project_id=None, owner_id=session.user_id,
             provider_id="ssh", ownership_scope="PERSONAL", status="CONNECTED",
-            connection_json=cview.model_dump_json(), updated_at=now(),
+            credential_ref=cred_ref, connection_json=cview.model_dump_json(), updated_at=now(),
         ))
         db.flush()
         gid = f"rg_{secrets.token_hex(6)}"
@@ -12083,14 +12124,14 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
     @router.get("/workspaces/{workspace_id}/ssh/connections")
     def list_ssh_connections(workspace_id: str, session=Depends(auth), db=Depends(get_db)):
         membership(db, session, workspace_id)
-        rows = db.scalars(select(SshConnectionRecord).where(SshConnectionRecord.workspace_id == workspace_id).order_by(SshConnectionRecord.updated_at.desc())).all()
+        rows = db.scalars(select(SshConnectionRecord).where(SshConnectionRecord.workspace_id == workspace_id, SshConnectionRecord.owner_id == session.user_id).order_by(SshConnectionRecord.updated_at.desc())).all()
         return {"connections": [json.loads(r.config_json) for r in rows]}
 
     @router.post("/workspaces/{workspace_id}/ssh/connections/{connection_id}/revoke")
     def revoke_ssh_connection(workspace_id: str, connection_id: str, session=Depends(auth), db=Depends(get_db)):
         membership(db, session, workspace_id)
         row = db.get(SshConnectionRecord, connection_id)
-        if not row or row.workspace_id != workspace_id:
+        if not row or row.workspace_id != workspace_id or row.owner_id != session.user_id:
             raise HTTPException(404, "SSH connection not found.")
         row.revoked = True
         cfg = SshConnectionConfig.model_validate_json(row.config_json)
@@ -12101,30 +12142,52 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         if v31_row:
             v31_row.status = "REVOKED"
             v31_row.updated_at = now()
+            view = SelfServiceConnectionView.model_validate_json(v31_row.connection_json)
+            view.status = "REVOKED"
+            view.health_status = "revoked"
+            view.revision += 1
+            v31_row.revision = view.revision
+            v31_row.connection_json = view.model_dump_json()
+        if row.credential_ref:
+            credential_broker.revoke_secret(row.credential_ref, workspace_id=workspace_id, owner_id=session.user_id)
         db.execute(update(ResourceGrantRecord).where(ResourceGrantRecord.connection_id == connection_id).values(status="REVOKED", updated_at=now()))
         record_audit(db, workspace_id, session.user_id, "ssh.connection.revoke", connection_id, "allowed", "revoked")
         db.commit()
         return {"connection_id": connection_id, "revoked": True}
 
-    def _resolve_ssh_connection(db, workspace_id: str, connection_id: str | None) -> SshConnectionRecord:
+    def _resolve_ssh_connection(db, workspace_id: str, connection_id: str | None, *, actor_id: str, operation_id="ssh.read") -> SshConnectionRecord:
         if connection_id:
             row = db.get(SshConnectionRecord, connection_id)
         else:
             row = db.scalars(
-                select(SshConnectionRecord).where(SshConnectionRecord.workspace_id == workspace_id, ~SshConnectionRecord.revoked)
+                select(SshConnectionRecord).where(SshConnectionRecord.workspace_id == workspace_id, SshConnectionRecord.owner_id == actor_id, ~SshConnectionRecord.revoked)
                 .order_by(SshConnectionRecord.updated_at.desc())
             ).first()
-        if not row or row.workspace_id != workspace_id:
+        if not row or row.workspace_id != workspace_id or row.owner_id != actor_id:
             raise HTTPException(404, "No SSH connection configured for this workspace.")
         if row.revoked:
             raise HTTPException(403, "SSH connection is revoked.")
+        member = current_membership(db, actor_id, workspace_id)
+        if not member:
+            raise HTTPException(404, "SSH connection not found.")
+        canonical = db.get(SelfServiceConnectionRecord, row.id, populate_existing=True)
+        if canonical is None:
+            if production_persistence:
+                raise HTTPException(409, "Migrate this SSH connection before production use.")
+            return row
+        view = SelfServiceConnectionView.model_validate_json(canonical.connection_json)
+        grant, _ = find_active_grant(db, connection_id=row.id, workspace_id=workspace_id, project_id=None,
+            actor_id=actor_id, resource_id=f"{row.host}:{row.authorized_root}", operation_id=operation_id)
+        if not check_resource_authority(db, actor_id=actor_id, workspace_id=workspace_id,
+                connection=view, grant=grant, operation_id=operation_id)[0]:
+            raise HTTPException(403, "Current SSH resource authorization is unavailable.")
         return row
 
     @router.get("/workspaces/{workspace_id}/projects/{project_id}/ssh/status")
     def ssh_project_status(workspace_id: str, project_id: str, session=Depends(auth), db=Depends(get_db)):
         membership(db, session, workspace_id)
         project_in_workspace(db, workspace_id, project_id)
-        rows = db.scalars(select(SshConnectionRecord).where(SshConnectionRecord.workspace_id == workspace_id).order_by(SshConnectionRecord.updated_at.desc())).all()
+        rows = db.scalars(select(SshConnectionRecord).where(SshConnectionRecord.workspace_id == workspace_id, SshConnectionRecord.owner_id == session.user_id).order_by(SshConnectionRecord.updated_at.desc())).all()
         active = next((r for r in rows if not r.revoked), None)
         return {
             "connected": active is not None,
@@ -12136,7 +12199,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
     def ssh_inspect_endpoint(workspace_id: str, project_id: str, body: SshInspectBody, session=Depends(auth), db=Depends(get_db)):
         membership(db, session, workspace_id)
         project_in_workspace(db, workspace_id, project_id)
-        row = _resolve_ssh_connection(db, workspace_id, body.connection_id)
+        row = _resolve_ssh_connection(db, workspace_id, body.connection_id, actor_id=session.user_id)
         cfg = SshConnectionConfig.model_validate_json(row.config_json)
         ctrl = workspace_control(db, workspace_id)
         eng = _ssh_engine_for(cfg)
@@ -12153,7 +12216,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
     def create_ssh_proposal(workspace_id: str, project_id: str, body: SshProposalCreateBody, session=Depends(auth), db=Depends(get_db)):
         membership(db, session, workspace_id)
         project_in_workspace(db, workspace_id, project_id)
-        row = _resolve_ssh_connection(db, workspace_id, body.connection_id)
+        row = _resolve_ssh_connection(db, workspace_id, body.connection_id, actor_id=session.user_id)
         cfg = SshConnectionConfig.model_validate_json(row.config_json)
         pid = f"sshp_{secrets.token_hex(6)}"
         try:
@@ -12208,7 +12271,8 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         existing_op = scoped_operation(db, SshOperationRecord, body.operation_id, workspace_id, project_id)
         if existing_op is not None:
             return json.loads(existing_op.receipt_json)
-        conn_rec = _resolve_ssh_connection(db, workspace_id, row.connection_id)
+        prop = SshOperationProposal.model_validate_json(row.proposal_json)
+        conn_rec = _resolve_ssh_connection(db, workspace_id, row.connection_id, actor_id=session.user_id, operation_id=prop.operation_id)
         cfg = SshConnectionConfig.model_validate_json(conn_rec.config_json)
         secret = None
         if cfg.auth_method == "private_key_brokered":
@@ -12483,7 +12547,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         membership(db, session, workspace_id)
         project_in_workspace(db, workspace_id, project_id)
         ssh_rows = db.scalars(
-            select(SshConnectionRecord).where(SshConnectionRecord.workspace_id == workspace_id, ~SshConnectionRecord.revoked)
+            select(SshConnectionRecord).where(SshConnectionRecord.workspace_id == workspace_id, SshConnectionRecord.owner_id == session.user_id, ~SshConnectionRecord.revoked)
         ).all()
         auth_identities = {
             r.host.lower(): SshConnectionConfig.model_validate_json(r.config_json).host_identity
@@ -12548,7 +12612,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         if harness is None:
             raise HTTPException(409, "No authorized Linux Ansible controller or controlled harness is available.")
         ssh_rows = db.scalars(
-            select(SshConnectionRecord).where(SshConnectionRecord.workspace_id == workspace_id, ~SshConnectionRecord.revoked)
+            select(SshConnectionRecord).where(SshConnectionRecord.workspace_id == workspace_id, SshConnectionRecord.owner_id == session.user_id, ~SshConnectionRecord.revoked)
         ).all()
         pinned = {
             r.host.lower(): SshConnectionConfig.model_validate_json(r.config_json).host_identity
@@ -12603,6 +12667,9 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             "external_gates_preserved": True,
         }
 
+    install_identity_routes(router, app=app, factory=factory, auth=auth, get_db=get_db, membership=membership,
+                            seal=seal, unseal=unseal, origin=ORIGIN, cookie_name=COOKIE, password_digest=password_digest)
+    install_worker_boundaries(app, production=production_persistence)
     app.include_router(router)
     app.include_router(router, prefix="/api/v1")
     return app

@@ -111,6 +111,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="cloud-worker", description="MercurivOps governed cloud stop worker")
     parser.add_argument("--database-url", default=os.getenv("MERCURIVOPS_DATABASE", ""))
     parser.add_argument("--authority-module", default=os.getenv("MERCURIVOPS_CLOUD_AUTHORITY_MODULE", ""))
+    parser.add_argument("--workspace-id", default=os.getenv("MERCURIVOPS_WORKER_WORKSPACE", ""))
     parser.add_argument("--provider", choices=("aws", "azure", "gcp", "kubernetes", "local", "mage"), default="aws")
     parser.add_argument("--max-polls", type=int, default=0)
     parser.add_argument("--interval", type=float, default=5.0)
@@ -118,6 +119,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if not args.database_url:
         print("Set MERCURIVOPS_DATABASE or pass --database-url to the durable operation database.", file=sys.stderr)
+        return 2
+    if os.getenv("MERCURIVOPS_PERSISTENCE_MODE") == "production" and not args.workspace_id:
+        print("Production workers require an explicit --workspace-id scope.", file=sys.stderr)
         return 2
     if args.provider not in ("local", "mage") and not args.authority_module:
         print("Set MERCURIVOPS_CLOUD_AUTHORITY_MODULE or pass --authority-module to an operator module exposing "
@@ -168,9 +172,15 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Failed to load cloud authority ({type(exc).__name__}).", file=sys.stderr)
             return 2
 
+    # The module also constructs its default app during import. Bind the
+    # explicitly selected worker database before that import can touch storage.
+    os.environ["MERCURIVOPS_DATABASE"] = args.database_url
     from foundation.app import create_app
 
     application = create_app(args.database_url, **options)
+    if args.workspace_id:
+        from foundation.worker_authority import WorkerScope
+        application.state.worker_scope = WorkerScope(worker_id, args.workspace_id, args.provider)
     application.state.prepare_database()
     run_cloud_worker_loop(application, worker_id, max_polls=args.max_polls,
                           interval_s=args.interval, provider=args.provider)

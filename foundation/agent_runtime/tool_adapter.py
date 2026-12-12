@@ -5,6 +5,7 @@ import threading
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from functools import wraps
 from types import SimpleNamespace
 from typing import Any
 
@@ -124,6 +125,7 @@ class ToolRuntimeContext:
     revoked_capabilities: set[str] | None = None
     tool_lock: threading.RLock = field(default_factory=threading.RLock, repr=False)
     actor_id: str | None = None
+    authority_fn: Callable[[], bool] | None = None
     conversation_id: str | None = None
     project_id: str | None = None
     research_service: ResearchService | None = None
@@ -1778,4 +1780,18 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
         available["run_engineering_recommendation"] = run_engineering_recommendation
     if ctx.artifact_evidence_fn is not None:
         available["get_artifact_evidence"] = get_artifact_evidence
+    if ctx.authority_fn is not None:
+        def authorize_tool(function):
+            @wraps(function)
+            def guarded(*args, **kwargs):
+                if not ctx.authority_fn():
+                    return json.dumps({"error": "Access is no longer authorized. Sign in or check your workspace access."})
+                result = function(*args, **kwargs)
+                if not ctx.authority_fn():
+                    return json.dumps({"error": "Access changed while the request was running. Review its recorded outcome."})
+                return result
+            return guarded
+        for offered in available.values():
+            if offered.func is not None:
+                offered.func = authorize_tool(offered.func)
     return available
