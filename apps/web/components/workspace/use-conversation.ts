@@ -33,6 +33,7 @@ export function useConversation(base: string, onProject: (project: Project) => v
   const [messageCursor, setMessageCursor] = useState<number | null>(null);
   const [loadingEarlier, setLoadingEarlier] = useState(false);
   const [answer, setAnswer] = useState("");
+  const [pendingQuestion, setPendingQuestion] = useState("");
   const [evidence, setEvidence] = useState<Evidence[]>([]);
   const [activity, setActivity] = useState<Activity[]>([]);
   const [model, setModel] = useState("");
@@ -144,6 +145,7 @@ export function useConversation(base: string, onProject: (project: Project) => v
     setMessageCursor(null);
     setLoadingEarlier(false);
     setAnswer("");
+    setPendingQuestion("");
     setActivity([]);
     setModel("");
     setEvidence([]);
@@ -239,6 +241,7 @@ export function useConversation(base: string, onProject: (project: Project) => v
     const controller = new AbortController();
     stream.current = controller;
     setBusy(true);
+    setPendingQuestion(question);
     setError("");
     setAnswer("");
     setEvidence([]);
@@ -319,12 +322,15 @@ export function useConversation(base: string, onProject: (project: Project) => v
       return savedPrompt && !controller.signal.aborted;
     } finally {
       if (stream.current === controller) stream.current = null;
-      if (!controller.signal.aborted) setBusy(false);
+      if (!controller.signal.aborted) {
+        setPendingQuestion("");
+        setBusy(false);
+      }
     }
   }
 
   return {
-    recent, active, navigationVersion, title: activeTitle.current, context, messages, answer, evidence, activity, model, error, ready, busy, open, send,
+    recent, active, navigationVersion, title: activeTitle.current, context, messages, pendingQuestion, answer, evidence, activity, model, error, ready, busy, open, send,
     awsConnection, chooseAwsConnection, azureConnection, chooseAzureConnection, gcpConnection, chooseGcpConnection,
     kubeConnection, chooseKubeConnection,
     excluded, setConnectionEnabled, reconcileInventory,

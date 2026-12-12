@@ -12,7 +12,7 @@ test("connects a GitLab account through the callback, uses it in Chat, and disco
     data: { email: "browser-account@example.test", password: "disposable-browser-account-password" } })).status()).toBe(201);
   expect((await page.request.post(api + "/workspaces", { headers, data: { name: "Account fixture" } })).status()).toBe(201);
   await page.goto("/");
-  await page.getByRole("button", { name: "Apps", exact: true }).click();
+  await page.getByRole("button", { name: "Connectors", exact: true }).click();
   await page.getByRole("button", { name: "Connect GitLab", exact: true }).click();
   await page.getByRole("button", { name: "Continue to GitLab", exact: true }).click();
   const authorization = new URL((await page.getByRole("link", { name: "Open GitLab sign-in" }).getAttribute("href"))!);
@@ -40,6 +40,7 @@ test("connects a GitLab account through the callback, uses it in Chat, and disco
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(page.getByRole("log").getByText("GitLab projects: delivery/example-api")).toBeVisible();
   await page.getByRole("button", { name: "Connectors", exact: true }).click();
+  await page.getByRole("button", { name: "Connected", exact: true }).click();
   await accounts.getByRole("button", { name: "Disconnect", exact: true }).click();
   await expect(accounts.getByText("Revoked", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "New chat", exact: true }).click();

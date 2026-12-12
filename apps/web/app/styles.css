@@ -238,34 +238,44 @@ summary { cursor: pointer; }
 .chat-history li + li { border-top: 1px solid var(--border); }
 .chat-history li button, .rail-history-link { width: 100%; text-align: left; }
 
-.apps-tabs { display: flex; gap: .25rem; margin-bottom: .25rem; border-bottom: 1px solid var(--border); }
-.apps-tabs button { border-radius: 0; border-bottom-width: 2px; padding: .65rem .8rem; }
-.apps-tabs button[aria-pressed="true"] { border-bottom-color: var(--accent); color: var(--accent); }
-.apps-directory { gap: 1rem; }
-.app-search { width: min(100%, 36rem); }
-.app-search input { border-color: var(--border); border-radius: 12px; padding: .7rem .9rem; }
-.app-categories { gap: .35rem; }
-.app-categories button { border-radius: 20px; background: transparent; border-color: var(--border); font-size: .8rem; }
-.app-categories button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
-.app-grid, .project-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 238px), 1fr)); gap: .8rem; }
-.app-tile, .account-card, .project-tile { display: grid; gap: .6rem; grid-template-rows: auto 1fr auto; min-width: 0; padding: .9rem 1rem; border: 1px solid var(--border); border-radius: 14px; background: var(--surface-elevated); overflow-wrap: anywhere; }
-.app-tile-head { display: flex; align-items: center; gap: .65rem; }
-.app-tile-head h2 { font-size: .96rem; }
-.app-mark { display: grid; place-items: center; flex: none; width: 39px; height: 39px; border-radius: 11px; background: var(--accent-soft); color: var(--accent); font-size: .76rem; font-weight: 700; }
+.connector-controls > button { display: inline-flex; align-items: center; gap: .35rem; white-space: nowrap; font-size: .84rem; }
+.connector-controls > button svg { width: 14px; height: 14px; }
+.apps-tabs { display: flex; gap: .35rem; }
+.connections-view .apps-tabs button { border: 1px solid var(--border); border-radius: 20px; padding: .35rem .85rem; font-size: .84rem; }
+.connections-view .apps-tabs button[aria-pressed="true"] { background: var(--surface-elevated); border-color: var(--accent); color: var(--accent); box-shadow: none; }
+.apps-directory { gap: .85rem; }
+.app-search input { border-color: var(--border); border-radius: 20px; padding: .55rem .85rem; }
+.app-grid, .project-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 238px), 1fr)); gap: .65rem; }
+.apps-directory .app-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.account-card, .project-tile { display: grid; gap: .6rem; grid-template-rows: auto 1fr auto; min-width: 0; padding: .9rem 1rem; border: 1px solid var(--border); border-radius: 14px; background: var(--surface-elevated); overflow-wrap: anywhere; }
+.app-tile { display: flex; min-width: 0; }
+.app-tile-link { position: relative; flex: 1; display: grid; gap: .3rem; place-items: start; min-width: 0; padding: .75rem; border: 1px solid var(--border); border-radius: 11px; text-align: start; font-weight: 400; background: var(--surface-elevated); }
+.app-tile-name { font-weight: 650; font-size: .94rem; }
+.app-tile-description { font-size: .82rem; color: var(--text-secondary); overflow-wrap: anywhere; }
+.app-tile-link > svg, .app-tile-link > small { position: absolute; inset-block-start: .82rem; inset-inline-end: .72rem; color: var(--text-muted); }
+.app-tile-link > small { font-size: .7rem; }
+.app-tile-link > svg { width: 15px; height: 15px; }
+.app-mark { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: var(--accent-soft); color: var(--accent); font-size: .76rem; font-weight: 700; }
 .app-mark[data-category="Development"] { background: light-dark(#eae6f4, #352c46); color: light-dark(#5d4779, #d3bfea); }
 .app-mark[data-category="Cloud"] { background: light-dark(#e5edf7, #29384b); color: light-dark(#39597e, #a9c3e5); }
 .app-mark[data-category="Data"] { background: var(--amber-soft); color: var(--amber); }
-.app-tile p { color: var(--text-secondary); font-size: .85rem; }
-.app-tile-actions { display: flex; align-items: center; justify-content: space-between; min-height: 32px; }
-.app-tile-actions button { display: inline-flex; color: var(--accent); align-items: center; gap: .3rem; padding-inline-start: 0; }
-.app-tile-actions svg { width: 14px; height: 14px; }
 .app-authorization { max-width: 30rem; }
 .app-auth-link { justify-self: start; padding: .45rem .65rem; border-radius: 8px; background: var(--control-fill); color: white; }
 .project-library { gap: 1rem; }
 .project-tile h3 { font-size: 1.06rem; }
 .conversation-options-panel button { justify-self: start; }
+.chat-progress { display: flex; align-items: center; gap: .5rem; color: var(--text-muted); font-size: .85rem; }
+.chat-progress-indicator { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+.chat-suggestions { position: relative; align-self: start; color: var(--text-secondary); font-size: .84rem; }
+.chat-suggestions .row { position: absolute; z-index: 4; inset: auto auto calc(100% + .4rem) 0; width: max-content; max-width: min(82vw, 390px); padding: .55rem; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-elevated); box-shadow: 0 8px 24px #11151f18; }
+.chat-suggestions button, .approval-links button { font-size: .83rem; border-radius: 18px; }
+.approval-links { display: flex; flex-wrap: wrap; gap: .45rem; }
+.approval-links button { border: 1px solid var(--border); }
+.approval-popup { position: fixed; z-index: 29; inset: auto 1.1rem max(1.1rem, env(safe-area-inset-bottom)) auto; width: min(300px, calc(100vw - 2.2rem)); padding: 1rem; border: 1px solid var(--border-strong); border-radius: 15px; background: var(--surface-elevated); box-shadow: 0 12px 48px #11151f31; }
+.approval-popup .stack { gap: .15rem; margin-bottom: .65rem; }
+.approval-popup p { color: var(--text-secondary); overflow-wrap: anywhere; }
 @media (max-width: 480px) {
   .app-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .55rem; }
-  .app-tile, .account-card { padding: .75rem; }
-  .app-tile-head { align-items: flex-start; flex-direction: column; gap: .4rem; }
+  .app-tile-link, .account-card { padding: .65rem; }
+  .approval-popup { inset-block-end: max(5.7rem, env(safe-area-inset-bottom)); }
 }

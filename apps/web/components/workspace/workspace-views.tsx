@@ -98,6 +98,9 @@ const PLANNED_APPS = [
   { id: "slack", name: "Slack" }, { id: "notion", name: "Notion" }, { id: "grafana", name: "Grafana" },
 ];
 const SIGN_IN_PROVIDERS = new Set(["github", "gitlab"]);
+const DIRECTORY_ORDER = new Map([
+  "github", "gitlab", "google_drive", "azure_cloud", "aws", "gcp", "slack", "jenkins", "kubernetes", "mage", "grafana", "notion",
+].map((id, index) => [id, index]));
 
 function AppMark({ name, category }: { name: string; category: string }) {
   return <span className="app-mark" data-category={category} aria-hidden="true">{name.trim().split(/\s+/).map(word => word[0]).join("").slice(0, 2).toUpperCase()}</span>;
@@ -136,7 +139,6 @@ export function ConnectionsView({ base, repositories, projects, owner, userId, g
   const [health, setHealth] = useState<Record<string, ConnectionHealth>>({});
   const [checkingHealth, setCheckingHealth] = useState(false);
   const [search, setSearch] = useState("");
-  const [category, setCategory] = useState("All");
   const [setup, setSetup] = useState<Setup>();
   const [focusedBusy, setFocusedBusy] = useState(false);
   const [focusedError, setFocusedError] = useState("");
@@ -216,10 +218,9 @@ export function ConnectionsView({ base, repositories, projects, owner, userId, g
     })),
     ...PLANNED_APPS.map(item => ({ key: item.id, name: item.name, category: "Planned",
       description: APP_DESCRIPTIONS[item.id], connectorId: item.id, action: "planned" as const })),
-  ].filter((entry, index, all) => all.findIndex(item => item.connectorId === entry.connectorId) === index);
-  const categories = ["All", ...Array.from(new Set(entries.map(item => item.category)))];
+  ].filter((entry, index, all) => all.findIndex(item => item.connectorId === entry.connectorId) === index)
+    .sort((left, right) => (DIRECTORY_ORDER.get(left.connectorId) ?? 99) - (DIRECTORY_ORDER.get(right.connectorId) ?? 99));
   const visibleEntries = entries.filter(item =>
-    (category === "All" || item.category === category) &&
     `${item.name} ${item.connectorId} ${item.description}`.toLowerCase().includes(search.trim().toLowerCase()));
 
   async function changeConnection(connection: Connection, action: "connect" | "revoke") {
@@ -403,9 +404,15 @@ export function ConnectionsView({ base, repositories, projects, owner, userId, g
     window.requestAnimationFrame(() => document.querySelector(".connections-view [role=dialog]")?.scrollIntoView({ block: "nearest" }));
   }
   return <div className="workspace-sections connections-view">
-    <div className="apps-tabs" role="group" aria-label="Apps views">
+    <div className="section-row connector-controls">
+    <div className="apps-tabs" role="group" aria-label="Connector views">
       <button className="ghost" aria-pressed={tab === "discover"} onClick={() => changeTab("discover")}>Discover</button>
       <button className="ghost" aria-pressed={tab === "connected"} onClick={() => changeTab("connected")}>Connected</button>
+    </div>
+    {owner && <button type="button" className="ghost" onClick={() => {
+      setAdvancedOpen(true);
+      window.requestAnimationFrame(() => document.getElementById("custom-connector")?.querySelector("input")?.focus());
+    }}><WorkspaceIcon name="plus" /> Custom app</button>}
     </div>
     {authorization && <AccountAuthorization key={authorization.connector_id} base={base} provider={authorization.connector_id}
       name={authorization.name} configured={authOptions ? Boolean(authOptions[authorization.connector_id]) : undefined}
@@ -489,30 +496,26 @@ export function ConnectionsView({ base, repositories, projects, owner, userId, g
         </div>}
     </section>}
 
-    {tab === "discover" && <section className="stack apps-directory" aria-label="Discover apps">
+    {tab === "discover" && <section className="stack apps-directory" aria-label="Discover connectors">
       {connectionError && <p role="alert">{connectionError}</p>}
-      <label className="app-search"><span className="sr-only">Search apps</span><input type="search" value={search}
-        onChange={event => setSearch(event.target.value)} placeholder="Search apps by name or capability" /></label>
-      <div className="row app-categories" role="group" aria-label="App categories">
-        {categories.map(item => <button key={item} aria-pressed={category === item}
-          onClick={() => setCategory(item)}>{item}</button>)}
-      </div>
+      <label className="app-search"><span className="sr-only">Search connectors</span><input type="search" value={search}
+        onChange={event => setSearch(event.target.value)} placeholder="Search connectors" /></label>
       <div className="app-grid">
-        {visibleEntries.map(item => <article key={item.key} className="app-tile" aria-label={item.name}>
-          <div className="app-tile-head"><AppMark name={item.name} category={item.category} /><h2>{item.name}</h2></div>
-          <p>{item.description}</p>
-          <div className="app-tile-actions">
-            {item.action === "planned" ? <small>Planned</small>
-              : owner || SIGN_IN_PROVIDERS.has(item.connectorId) ? <button type="button" className="ghost" aria-label={`${item.action === "guided" ? "Set up" : "Connect"} ${item.name}`}
-                onClick={() => {
-                  if (item.action === "guided") guide(item.connectorId);
-                  else if (item.setup?.kind === "account") openAccount(item.setup.provider);
-                  else { setAuthorization(undefined); setSetup(item.setup); setFocusedError(""); }
-                }}>{item.action === "guided" ? "Set up" : "Connect"}<WorkspaceIcon name="next" /></button>
-                : <small>Workspace owner required</small>}
-          </div>
-        </article>)}
-        {visibleEntries.length === 0 && <p role="status">No apps match this search.</p>}
+        {visibleEntries.map(item => {
+          const canConnect = item.action !== "planned" && (owner || SIGN_IN_PROVIDERS.has(item.connectorId));
+          const tile = <><AppMark name={item.name} category={item.category} /><span className="app-tile-name">{item.name}</span>
+            <span className="app-tile-description">{item.description}</span></>;
+          return <article key={item.key} className="app-tile" aria-label={item.name}>
+            {canConnect ? <button type="button" className="app-tile-link" aria-label={`${item.action === "guided" ? "Set up" : "Connect"} ${item.name}`}
+              onClick={() => {
+                if (item.action === "guided") guide(item.connectorId);
+                else if (item.setup?.kind === "account") openAccount(item.setup.provider);
+                else { setAuthorization(undefined); setSetup(item.setup); setFocusedError(""); }
+              }}>{tile}<WorkspaceIcon name="next" /></button>
+              : <div className="app-tile-link">{tile}<small>{item.action === "planned" ? "Planned" : "Owner access required"}</small></div>}
+          </article>;
+        })}
+        {visibleEntries.length === 0 && <p role="status">No connectors match this search.</p>}
       </div>
     </section>}
 

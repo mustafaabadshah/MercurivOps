@@ -392,7 +392,9 @@ def run_workflow(native):
     native.sees("Reviewed Mage proposal prepared", 55)
     native.click(None, ".conversation-evidence > summary")
     native.sees("mage.pipeline.inspect · allowed")
-    native.click("Mage operation", "summary")
+    native.element("[role=dialog][aria-label='Approval required']")
+    native.screenshot("approval-popup")
+    native.click("Review proposal")
     native.sees("Reviewed proposal")
     proposal, = get(mage + "/proposals")["proposals"]
     assert proposal["status"] == "PROPOSED" and proposal["pipeline_uuid"] == "p1"

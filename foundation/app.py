@@ -998,7 +998,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             if row is not None:
                 return account_access_token(app, factory, credential_broker, row)
         if not session.github_token:
-            raise HTTPException(409, "Connect GitHub in Apps to continue.")
+            raise HTTPException(409, "Connect GitHub in Connectors to continue.")
         return unseal(session.github_token)
 
     def current_grant(token, repo):
@@ -10517,7 +10517,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             raise HTTPException(403, "Only connection owner may rotate credentials.")
         view = SelfServiceConnectionView.model_validate_json(row.connection_json)
         if view.auth_strategy == "oauth2_pkce":
-            raise HTTPException(409, "Reauthorize this account with its provider in Apps.")
+            raise HTTPException(409, "Reauthorize this account with its provider in Connectors.")
         if not row.credential_ref:
             raise HTTPException(409, "Connection has no stored credential reference.")
         ver = credential_broker.rotate_secret(

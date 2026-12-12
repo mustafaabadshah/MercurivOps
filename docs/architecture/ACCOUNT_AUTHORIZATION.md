@@ -1,12 +1,12 @@
 # Connected account authorization
 
-The shared web and Windows workspace provides **Apps** for discovery and **Connectors** for existing accounts. GitHub and GitLab.com offer account authorization when the corresponding platform registration and private broker directory are configured. The application signs in to MercurivOps separately.
+The shared web and Windows workspace provides one **Connectors** destination with **Discover** and **Connected** tabs. GitHub and GitLab.com offer account authorization when the corresponding platform registration and private broker directory are configured. The application signs in to MercurivOps separately.
 
 | Provider | Registration | Authorization and available work |
 | --- | --- | --- |
 | GitHub | GitHub App. Set `GITHUB_APP_CLIENT_ID` and `GITHUB_APP_CLIENT_SECRET`. Register `/api/v1/account-authorization/github/callback` under the public API origin. | Authorization code with S256 PKCE and verified GitHub user identity. Set `GITHUB_APP_PRIVATE_KEY_FILE` for repository installation reads. The app owner defines GitHub App permissions and installs it on approved repositories. MercurivOps separately checks the current user and installation grants before indexing or using a repository in Chat. |
 | GitLab.com | Confidential GitLab OAuth application. Set `GITLAB_OAUTH_CLIENT_ID` and `GITLAB_OAUTH_CLIENT_SECRET`. Register `/api/v1/account-authorization/gitlab/callback` under the public API origin. | Authorization code with S256 PKCE and `read_api`, verified user identity, and listing member projects in Connectors or Chat. Existing write workflows still require their own project connection, grants and approval. |
-| AWS, Azure, Google Cloud, Kubernetes, Jenkins, Mage, SSH, registries, Local Agent and MCP | Use the provider-specific setup shown in Apps or advanced configuration. | Guided role and workload identity setup, credentials, endpoint verification, or device pairing. Project-level authority still applies. |
+| AWS, Azure, Google Cloud, Kubernetes, Jenkins, Mage, SSH, registries, Local Agent and MCP | Use the provider-specific setup shown in Connectors or advanced configuration. | Guided role and workload identity setup, credentials, endpoint verification, or device pairing. Project-level authority still applies. |
 | Google Drive, Microsoft 365, Slack, Notion and Grafana | Planned. | Discovery entries show planned status. |
 
 Use the exact public HTTPS origin in `MERCURIVOPS_PUBLIC_API`. An HTTP loopback origin is supported for local testing where the provider registration permits it. Keep client secrets and `MERCURIVOPS_ENCRYPTION_KEY` in API server configuration. Store `MERCURIVOPS_LOCAL_VAULT_DIR` on a private persistent volume with access restricted to the API and authorized workers. Run the proxy and API with callback query-string logging disabled. The development launcher and API container already disable API access logs.

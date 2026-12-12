@@ -57,7 +57,7 @@ test("governs a Mage pipeline run: connect, agent prepare, approve, worker, rece
   await page.reload();
 
   // Connections: configure, verify, discover, grant read + execution.
-  await page.getByRole("button", { name: "Apps", exact: true }).click();
+  await page.getByRole("button", { name: "Connectors", exact: true }).click();
   await page.getByText("Advanced provider setup", { exact: true }).click();
   await page.getByLabel("Project for Mage connections").selectOption(projectId);
   await page.getByText("Mage connections", { exact: true }).click();

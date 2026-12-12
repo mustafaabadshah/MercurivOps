@@ -6,6 +6,18 @@ import { Context, generalContext, load, Project, Repository } from "../../lib/wo
 import { AccountChoice, buildChatToolGroups, ChatTools, ConnectorInstanceChoice } from "./chat-tools";
 import { useConversation } from "./use-conversation";
 import { WorkspaceIcon } from "./workspace-icon";
+import { ApprovalReview } from "./approval-review";
+
+function progressText(activity: ReturnType<typeof useConversation>["activity"], hasSourceContext: boolean) {
+  const latest = activity.at(-1);
+  if (latest?.kind === "status" && latest.text === "Investigating repository" && !hasSourceContext) {
+    return "Reviewing your request…";
+  }
+  if (latest?.kind === "status" || latest?.kind === "interrupt") return latest.text;
+  if (latest?.kind === "plan") return "Preparing a proposal for your review…";
+  if (latest?.kind === "tool") return "Checking available tools and evidence…";
+  return "Working on your request…";
+}
 
 export function ContextPicker({ value, choose, repositories, projects, disabled, label = "Chat context" }: {
   value: Context; choose: (context: Context) => void; repositories: Repository[]; projects: Project[];
@@ -36,7 +48,9 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
   operationPanel?: ReactNode;
 }) {
   const [question, setQuestion] = useState("");
+  const composer = useRef<HTMLTextAreaElement>(null);
   const contextMenu = useRef<HTMLDetailsElement>(null);
+  const sourceDetails = useRef<HTMLDetailsElement>(null);
   const [mode, setMode] = useState("auto");
   const [task, setTask] = useState("auto");
   const [accounts, setAccounts] = useState<AccountChoice[]>([]);
@@ -90,6 +104,11 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
   }
 
   const empty = !chat.messages.length && !chat.answer && !chat.busy;
+  const canSuggest = !chat.busy && !chat.error && chat.messages.at(-1)?.role === "assistant";
+  function suggest(prompt: string) {
+    setQuestion(current => current.trim() ? current : prompt);
+    composer.current?.focus();
+  }
   return <section className="conversation" data-empty={empty} aria-label="Conversation">
     {empty && <h2 className="chat-empty">What can I help with?</h2>}
     <div className="messages" role="log" aria-live="polite">
@@ -99,6 +118,12 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
         <strong>{message.role === "user" ? "You" : "MercurivOps"}</strong>
         <MarkdownBody content={message.content} />
       </article>)}
+      {chat.pendingQuestion && <article className="chat-message user" aria-label="Message being sent">
+        <strong>You</strong><MarkdownBody content={chat.pendingQuestion} />
+      </article>}
+      {chat.busy && <div className="chat-progress" role="status">
+        <span className="chat-progress-indicator" aria-hidden="true" />{progressText(chat.activity, Boolean(projectId || repositoryId))}
+      </div>}
       {chat.answer && <article className="chat-message assistant">
         <strong>MercurivOps</strong><MarkdownBody content={chat.answer} />
       </article>}
@@ -109,7 +134,7 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
       {chat.activity.some(item => item.kind === "plan" || item.kind === "interrupt") &&
         <button onClick={openExecutions}>Open executions</button>}
     </details>}
-    {chat.evidence.length > 0 && <details className="conversation-evidence">
+    {chat.evidence.length > 0 && <details className="conversation-evidence" ref={sourceDetails}>
       <summary>Repository evidence · {chat.evidence.length} files</summary>
       <ul>{chat.evidence.map(item => <li key={item.path}>
         {item.url?.startsWith("https://github.com/") ? <a href={item.url} target="_blank" rel="noreferrer">
@@ -118,11 +143,25 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
       </li>)}</ul>
     </details>}
     {chat.error && <p className="banner error" role="alert">{chat.error}</p>}
-    {operationPanel}
+    <ApprovalReview>{operationPanel}</ApprovalReview>
+    {canSuggest && <details className="chat-suggestions">
+      <summary>Suggested next steps</summary>
+      <div className="row">
+        <button type="button" onClick={event => {
+          event.currentTarget.closest("details")?.removeAttribute("open");
+          suggest("What should I do next based on your last response?");
+        }}>Ask for next steps</button>
+        {chat.evidence.length > 0 && <button type="button" onClick={() => {
+          if (!sourceDetails.current) return;
+          sourceDetails.current.open = true;
+          sourceDetails.current.querySelector("summary")?.focus();
+        }}>Review sources</button>}
+      </div>
+    </details>}
     {stale && <p role="status">Refresh this repository’s index in Projects before sending.</p>}
     <form className="conversation-composer" onSubmit={submit}>
       <label className="sr-only" htmlFor="workspace-question">Message</label>
-      <textarea id="workspace-question" rows={2} maxLength={3000} required placeholder="Ask anything"
+      <textarea ref={composer} id="workspace-question" rows={2} maxLength={3000} required placeholder="Ask anything"
         value={question} onChange={event => setQuestion(event.target.value)}
         onKeyDown={event => {
           if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
@@ -141,7 +180,7 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
         </details>
         <ChatTools projectId={projectId ?? ""} openConnections={openConnections}
           excluded={chat.excluded} setConnectionEnabled={chat.setConnectionEnabled} groups={groups} />
-        <span className="composer-status" role="status">{chat.busy ? "Working…" : ""}</span>
+        <span className="composer-status" aria-hidden="true" />
       <details className="conversation-options">
         <summary aria-label="Response options">{{ auto: "Auto", ask: "Ask", plan: "Plan", execute: "Execute", autopilot: "Autopilot" }[mode]}</summary>
         <div className="conversation-options-panel stack">

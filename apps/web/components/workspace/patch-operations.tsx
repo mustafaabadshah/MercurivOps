@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { failureMessage, load, post } from "../../lib/workspace-api";
+import { ApprovalMarker } from "./approval-review";
 
 type Evidence = {
   unified_diff?: string;
@@ -70,6 +71,7 @@ export function PatchOperations({ base, conversation }: { base: string; conversa
       const evidence = item.result.result;
       return <article className="card stack" key={item.id}>
         <h2>Governed patch</h2>
+        {item.can_approve && item.status === "PENDING" && <ApprovalMarker id={item.id} title="Proposed file changes" />}
         <p role="status">{labels[item.status] ?? item.status}</p>
         <details open={item.status === "PENDING"}>
           <summary>Review exact changes</summary>

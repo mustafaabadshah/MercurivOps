@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { failureMessage, load, post } from "../../lib/workspace-api";
+import { ApprovalMarker } from "./approval-review";
 
 type Restart = {
   operation_id: string;
@@ -75,6 +76,7 @@ export function WorkloadRestartOperations({ base, project, conversation }: {
       const expired = intent.deadline * 1000 <= Date.now();
       return <article key={operation.operation_id} className="conversation-evidence">
         <h3>Kubernetes rolling restart</h3>
+        {operation.status === "PENDING" && !expired && <ApprovalMarker id={operation.operation_id} title="Kubernetes rolling restart" />}
         <p>{intent.resource.account_id} · {intent.resource.region} · {intent.resource.resource_id.split("/").at(-1)}</p>
         <p role="status">{operation.status === "PENDING" && expired ? "Approval expired" :
           statuses[operation.status] ?? operation.status}</p>

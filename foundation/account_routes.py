@@ -37,13 +37,13 @@ def _client(app) -> httpx.Client:
 
 def _owner_token(broker, row) -> AccountToken:
     if row is None or row.status != "CONNECTED" or not row.credential_ref:
-        raise HTTPException(409, "Connect or reconnect this account in Apps.")
+        raise HTTPException(409, "Connect or reconnect this account in Connectors.")
     try:
         _, raw = broker.resolve_for_execution(row.credential_ref, workspace_id=row.workspace_id,
                                               owner_id=row.owner_id, connection_id=row.id, provider_id=row.provider_id)
         return AccountToken.model_validate_json(raw)
     except (PermissionError, ValueError):
-        raise HTTPException(409, "Connect or reconnect this account in Apps.") from None
+        raise HTTPException(409, "Connect or reconnect this account in Connectors.") from None
 
 
 def account_access_token(app, factory, broker, row) -> str:
@@ -52,7 +52,7 @@ def account_access_token(app, factory, broker, row) -> str:
         return token.access_token
     config = config_for(row.provider_id)
     if not config or not token.refresh_token:
-        raise HTTPException(409, "Account authorization expired. Reconnect it in Apps.")
+        raise HTTPException(409, "Account authorization expired. Reconnect it in Connectors.")
 
     with factory.begin() as writer:
         # A same-value update serializes refresh across workers on both supported database engines.
@@ -64,7 +64,7 @@ def account_access_token(app, factory, broker, row) -> str:
         if token.expires_at is None or token.expires_at > _now() + 30:
             return token.access_token
         if not token.refresh_token:
-            raise HTTPException(409, "Account authorization expired. Reconnect it in Apps.")
+            raise HTTPException(409, "Account authorization expired. Reconnect it in Connectors.")
         try:
             with _client(app) as client:
                 refreshed = config.exchange(client, grant_type="refresh_token", refresh_token=token.refresh_token)
@@ -77,9 +77,9 @@ def account_access_token(app, factory, broker, row) -> str:
         except httpx.HTTPStatusError as error:
             if error.response.status_code >= 500 or error.response.status_code == 429:
                 raise HTTPException(503, "The provider could not refresh the account. Try again.") from None
-            raise HTTPException(409, "Account authorization expired. Reconnect it in Apps.") from None
+            raise HTTPException(409, "Account authorization expired. Reconnect it in Connectors.") from None
         except (ValueError, PermissionError):
-            raise HTTPException(409, "Account authorization expired. Reconnect it in Apps.") from None
+            raise HTTPException(409, "Account authorization expired. Reconnect it in Connectors.") from None
         return refreshed.access_token
 
 
@@ -184,7 +184,7 @@ def install_account_oauth(router, *, app, factory, broker, auth, membership, get
         db.commit()
         title = "Authorization received" if status == "ready" else "Authorization did not complete"
         return HTMLResponse(f"<!doctype html><html lang=en><meta charset=utf-8><title>{title}</title>"
-                            f"<main><h1>{title}</h1><p>Return to MercurivOps Apps and close this tab.</p></main></html>",
+                            f"<main><h1>{title}</h1><p>Return to MercurivOps Connectors and close this tab.</p></main></html>",
                             headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer",
                                      "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'"})
 

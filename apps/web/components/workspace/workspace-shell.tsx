@@ -7,7 +7,7 @@ import { WorkspaceIcon } from "./workspace-icon";
 
 export const views = [
   { id: "chat", title: "Chat", icon: "chat" }, { id: "repositories", title: "Projects", icon: "projects" },
-  { id: "integrations", title: "Apps", icon: "apps" }, { id: "history", title: "Search chats", icon: "history" },
+  { id: "integrations", title: "Connectors", icon: "connectors" }, { id: "history", title: "Search chats", icon: "history" },
   { id: "plans", title: "Executions", icon: "activity" }, { id: "knowledge", title: "Knowledge", icon: "knowledge" },
   { id: "operations", title: "Automations", icon: "activity" }, { id: "settings", title: "Settings", icon: "settings" },
   { id: "connectors", title: "Connectors", icon: "connectors" },
@@ -42,7 +42,7 @@ export function WorkspaceShell(props: Props) {
   const initials = props.user.name.trim().slice(0, 1).toUpperCase();
   function navItem(item: typeof views[number]) {
     return <button type="button" className="rail-link" key={item.id} aria-label={item.title} title={item.title}
-      aria-current={props.view === item.id ? "page" : undefined} onClick={event => {
+      aria-current={props.view === item.id || (item.id === "integrations" && props.view === "connectors") ? "page" : undefined} onClick={event => {
         event.currentTarget.closest("details")?.removeAttribute("open");
         select(() => props.navigate(item.id));
       }}>
@@ -69,7 +69,7 @@ export function WorkspaceShell(props: Props) {
           onClick={() => select(props.newConversation)}><WorkspaceIcon name="plus" /><span>New chat</span></button>}
         <nav aria-label="Workspace" className="rail-nav">
           {props.view !== "chat" && navItem(views[0])}
-          {[views[3], views[1], views[2], views[8], views[5]].map(navItem)}
+          {[views[3], views[1], views[2], views[5]].map(navItem)}
         </nav>
         {props.recent.length > 0 && <section aria-labelledby="recent-chats-title" className="rail-history">
           <h2 id="recent-chats-title">Recent</h2>

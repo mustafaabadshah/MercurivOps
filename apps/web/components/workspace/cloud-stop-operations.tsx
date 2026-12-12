@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { failureMessage, load, post } from "../../lib/workspace-api";
+import { ApprovalMarker } from "./approval-review";
 
 type Stop = {
   operation_id: string;
@@ -76,8 +77,10 @@ export function CloudStopOperations({ base, project, conversation, provider = "a
     {operations.map(operation => {
       const { intent, receipt } = operation;
       const expired = intent.deadline * 1000 <= Date.now();
+      const title = gcp ? "Google Cloud instance stop" : azure ? "Azure VM deallocation" : "Graceful EC2 stop";
       return <article key={operation.operation_id} className="conversation-evidence">
-        <h3>{gcp ? "Google Cloud instance stop" : azure ? "Azure VM deallocation" : "Graceful EC2 stop"}</h3>
+        <h3>{title}</h3>
+        {operation.status === "PENDING" && !expired && <ApprovalMarker id={operation.operation_id} title={title} />}
         <p>{intent.resource.account_id} · {intent.resource.region} · {intent.resource.resource_id.split("/").at(-1)}</p>
         <p role="status">{operation.status === "PENDING" && expired ? "Approval expired" :
           azure && operation.status === "VERIFIED" ? "Deallocated state observed" : statuses[operation.status] ?? operation.status}</p>

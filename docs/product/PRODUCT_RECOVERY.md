@@ -40,7 +40,9 @@ Local execution logs and native screenshots are stored in `artifacts/product-rec
 
 ## Shared product rebuild
 
-The shared shell follows the supplied MercurivOps mockup, with a compact sidebar, searchable history, account menu and centered composer. **Apps** opens the searchable directory and **Connectors** opens connected accounts. Project context, model options and verified operations have dedicated controls. Web and Windows render the same workspace components and styles.
+The shared shell follows the supplied MercurivOps mockups, with a compact sidebar, searchable history, account menu and centered composer. A single **Connectors** destination houses the two-column **Discover** directory, **Connected** accounts, and the custom app setup. Web and Windows render the same workspace components and styles.
+
+Chat shows the outgoing prompt and the current stage during streaming. Suggestions can open evidence or draft a follow-up for the user to send. When the API reports a pending operation, Chat shows a review prompt that opens the exact change, scope or pipeline card. The explicit approval control on that card continues to use the existing approval endpoint.
 
 GitHub and GitLab.com authorization routes use server-side PKCE and require an approved platform registration. The exact scopes, setup and migration are in [Connected account authorization](../architecture/ACCOUNT_AUTHORIZATION.md). Local screenshots and execution logs are stored in `artifacts/product-recovery/svg-ui/`.
 

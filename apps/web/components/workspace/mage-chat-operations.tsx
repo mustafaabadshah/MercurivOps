@@ -3,6 +3,7 @@
 import { type FormEvent, useEffect, useState } from "react";
 import { failureMessage } from "../../lib/workspace-api";
 import { webClient } from "../../lib/web-client";
+import { ApprovalMarker } from "./approval-review";
 
 type Proposal = { proposal_id: string; status: string; pipeline_uuid: string; schedule_id: string; digest: string };
 type Receipt = {
@@ -14,7 +15,9 @@ type Receipt = {
   unreconciled: boolean;
 };
 
-export function MageChatOperations({ base, projectId }: { base: string; projectId: string }) {
+export function MageChatOperations({ base, projectId, owner, messageCount }: {
+  base: string; projectId: string; owner: boolean; messageCount: number;
+}) {
   const [proposals, setProposals] = useState<Proposal[]>([]);
   const [operations, setOperations] = useState<Receipt[]>([]);
   const [token, setToken] = useState("");
@@ -36,7 +39,7 @@ export function MageChatOperations({ base, projectId }: { base: string; projectI
       }
     })();
     return () => { active = false; };
-  }, [root, nonce]);
+  }, [root, nonce, messageCount]);
 
   const latest = proposals.find(item => item.status === "PROPOSED" || item.status === "APPROVED");
 
@@ -66,16 +69,17 @@ export function MageChatOperations({ base, projectId }: { base: string; projectI
     <summary>Mage operation</summary>
     {latest ? <div className="stack">
       <p>Reviewed proposal {latest.proposal_id} · pipeline {latest.pipeline_uuid} · schedule {latest.schedule_id}</p>
-      {latest.status === "PROPOSED" && <div className="row">
+      {owner && latest.status === "PROPOSED" && <div className="row">
+        <ApprovalMarker id={latest.proposal_id} title={`Mage pipeline ${latest.pipeline_uuid}`} />
         <button disabled={busy} onClick={() => void act(async () => {
           await webClient.post(root + "/executions/" + latest.proposal_id + "/approve");
           setNotice("Owner approval recorded.");
         })}>Approve</button>
       </div>}
-      <form className="row" onSubmit={enqueue}>
+      {owner && <form className="row" onSubmit={enqueue}>
         <label>Mage trigger token <input type="password" autoComplete="off" value={token} onChange={event => setToken(event.target.value)} required /></label>
         <button disabled={busy || !token}>Enqueue</button>
-      </form>
+      </form>}
     </div> : <p className="muted">No prepared Mage proposal awaiting approval.</p>}
     {operations.length > 0 && <ul>
       {operations.slice(0, 5).map(item => <li key={item.operation_id}>

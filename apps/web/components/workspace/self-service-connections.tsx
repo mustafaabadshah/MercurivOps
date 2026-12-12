@@ -190,7 +190,7 @@ export function SelfServiceConnections({
           )}
         </div>
       ))}
-      <div className="stack" style={{ marginTop: 8 }}>
+      <div className="stack" id="custom-connector" style={{ marginTop: 8 }}>
         <h3>Custom MCP onboarding (quarantined)</h3>
         <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
           <label>

@@ -119,7 +119,8 @@ function WorkspaceExperience({ user, workspaces, workspace, choose, signOut, cre
             base={base} project={chat.context.project_id} conversation={chat.active} />}
           {owner && chat.active && <LocalDeploymentOperations key={chat.active + String(chat.messages.length) + "-local"}
             base={base} project={chat.context.project_id} conversation={chat.active} />}
-          {chat.active && <MageChatOperations key={chat.active + "-magechat"} base={base} projectId={chat.context.project_id} />}
+          {chat.active && <MageChatOperations key={chat.active + "-magechat"} base={base} projectId={chat.context.project_id}
+            owner={owner} messageCount={chat.messages.length} />}
         </> : undefined}
       openExecutions={() => { setPlanRepo(chat.context.repository_id ?? ""); navigate("plans"); }} />}
     {view === "repositories" && <>

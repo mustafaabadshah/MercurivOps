@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { failureMessage, load, post } from "../../lib/workspace-api";
+import { ApprovalMarker } from "./approval-review";
 
 type Deployment = {
   operation_id: string;
@@ -79,6 +80,7 @@ export function LocalDeploymentOperations({ base, project, conversation }: {
       const expired = operation.proposal.deadline * 1000 <= Date.now();
       return <article key={operation.operation_id} className="conversation-evidence">
         <h3>Local application deployment</h3>
+        {operation.status === "PENDING" && !expired && <ApprovalMarker id={operation.operation_id} title="Local application deployment" />}
         <p>Port {operation.proposal.identity.port} · {operation.proposal.identity.health_path}</p>
         <p role="status">{operation.status === "PENDING" && expired ? "Approval expired" :
           statuses[operation.status] ?? operation.status}</p>

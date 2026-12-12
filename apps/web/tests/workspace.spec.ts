@@ -93,7 +93,7 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
-test("renders the reference chat layout and the searchable Apps directory", async ({ page }) => {
+test("renders the reference chat layout and one searchable Connectors destination", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.emulateMedia({ colorScheme: "light" });
   await page.goto("/");
@@ -104,6 +104,7 @@ test("renders the reference chat layout and the searchable Apps directory", asyn
   const connectors = page.getByRole("navigation", { name: "Workspace", exact: true })
     .getByRole("button", { name: "Connectors", exact: true });
   await expect(connectors).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Workspace", exact: true }).getByRole("button", { name: "Apps", exact: true })).toHaveCount(0);
   await expect(page.getByLabel("Mode")).toBeHidden();
   await expect(page.getByLabel("Chat context")).toBeHidden();
   const evidence = process.env.MERCURIVOPS_UI_EVIDENCE;
@@ -111,20 +112,22 @@ test("renders the reference chat layout and the searchable Apps directory", asyn
     await mkdir(evidence, { recursive: true });
     await page.screenshot({ path: resolve(evidence, "chat-desktop.png"), animations: "disabled" });
   }
-  await page.getByRole("button", { name: "Apps", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Apps", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Connectors", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Connectors", exact: true })).toBeVisible();
   await expect(page.getByRole("article", { name: "GitHub", exact: true })).toBeVisible();
-  if (evidence) await page.screenshot({ path: resolve(evidence, "apps-desktop.png"), animations: "disabled" });
-  await page.getByRole("searchbox", { name: "Search apps" }).fill("GitLab");
+  if (evidence) await page.screenshot({ path: resolve(evidence, "connectors-discover.png"), animations: "disabled" });
+  await page.getByRole("button", { name: "Custom app" }).click();
+  await expect(page.getByLabel("MCP server name")).toBeFocused();
+  await page.getByRole("searchbox", { name: "Search connectors" }).fill("GitLab");
   await expect(page.getByRole("article")).toHaveCount(1);
   await page.getByRole("button", { name: "Connect GitLab", exact: true }).click();
   await expect(page.getByRole("dialog", { name: "Connect GitLab" })).toContainText("platform administrator");
   await expect(page.getByRole("button", { name: "Continue to GitLab" })).toHaveCount(0);
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
-  await connectors.click();
+  await page.getByRole("button", { name: "Connected", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Connectors", exact: true })).toBeVisible();
   await expect(page.getByRole("region", { name: "Connected accounts" })).toContainText("Tools AWS");
-  await expect(page.getByRole("region", { name: "Discover apps" })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Discover connectors" })).toHaveCount(0);
   await page.reload();
   await expect(page.getByRole("region", { name: "Connected accounts" })).toContainText("Tools AWS");
   if (evidence) await page.screenshot({ path: resolve(evidence, "connectors-desktop.png"), animations: "disabled" });
@@ -132,6 +135,33 @@ test("renders the reference chat layout and the searchable Apps directory", asyn
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(composer).toBeInViewport();
   if (evidence) await page.screenshot({ path: resolve(evidence, "chat-mobile.png"), animations: "disabled" });
+});
+
+test("keeps an active prompt and progress in the transcript and drafts a follow-up", async ({ page }) => {
+  let release!: () => void;
+  const waiting = new Promise<void>(resolveRequest => { release = resolveRequest; });
+  await page.route("**/api/v1/workspaces/work/chat", async route => {
+    if (route.request().method() !== "POST") return route.fallback();
+    await waiting;
+    await route.fulfill({ status: 200, contentType: "text/event-stream", headers: {
+      "access-control-allow-origin": "http://127.0.0.1:3100", "access-control-allow-credentials": "true",
+    }, body: 'event: delta\ndata: "The fixture review is ready."\n\nevent: done\ndata: {}\n\n' });
+  });
+  await page.goto("/");
+  const message = page.getByRole("textbox", { name: "Message" });
+  await message.fill("Review my deployment");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  try {
+    const transcript = page.getByRole("log");
+    await expect(transcript.getByText("Review my deployment", { exact: true })).toBeVisible();
+    await expect(transcript.getByRole("status")).toHaveText("Working on your request…");
+  } finally { release(); }
+  await expect(page.getByText("The fixture review is ready.")).toBeVisible();
+  await expect(page.getByRole("log").getByText("Review my deployment", { exact: true })).toHaveCount(1);
+  await page.getByText("Suggested next steps", { exact: true }).click();
+  await page.getByRole("button", { name: "Ask for next steps" }).click();
+  await expect(message).toHaveValue("What should I do next based on your last response?");
+  await expect(message).toBeFocused();
 });
 
 test("opens a saved chat outside the sidebar recents from searchable history", async ({ page }) => {
@@ -153,7 +183,7 @@ test("streams chat and reads authorized inventory through the connections tab", 
   await page.locator("textarea").fill("Review the CI workflow");
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(page.getByText("CI review fixture reply.")).toBeVisible();
-  await page.getByRole("button", { name: "Apps", exact: true }).click();
+  await page.getByRole("button", { name: "Connectors", exact: true }).click();
   await page.getByText("Advanced settings", { exact: true }).click();
   await page.getByLabel("Repository", { exact: true }).selectOption("repo");
   await expect(page.getByText("Inventory connector inactive")).toBeVisible();
@@ -166,7 +196,7 @@ test("streams chat and reads authorized inventory through the connections tab", 
   await expect(page.getByRole("button", { name: "Snapshot inventory" })).toHaveCount(0);
   await expect(page.getByText(".github/workflows/ci.yml", { exact: true })).toHaveCount(0);
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Apps", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Connectors", exact: true })).toBeVisible();
   await page.getByText("Advanced settings", { exact: true }).click();
   await page.getByLabel("Repository", { exact: true }).selectOption("repo");
   await expect(page.getByRole("button", { name: "Reconnect inventory" })).toBeVisible();

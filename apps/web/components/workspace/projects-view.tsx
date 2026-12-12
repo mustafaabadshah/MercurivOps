@@ -70,7 +70,7 @@ export function ProjectsView({ base, user, owner, repositories, projects, active
           setAvailable(await load<Available[]>(base + "/github/repositories"));
           setDiscovered(true);
         })}>List available repositories</button>}
-        {owner && githubAccount === false && <button type="button" onClick={openApps}>Connect GitHub in Apps</button>}
+        {owner && githubAccount === false && <button type="button" onClick={openApps}>Connect GitHub</button>}
       </div>
       {discovered && available.length === 0 && <p role="status">GitHub returned no available repositories.</p>}
       {available.map(item => <div className="data-row" key={item.github_id}>
