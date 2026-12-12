@@ -123,6 +123,9 @@ class ToolRuntimeContext:
     authorized_capabilities: set[str] | None = None
     revoked_capabilities: set[str] | None = None
     tool_lock: threading.RLock = field(default_factory=threading.RLock, repr=False)
+    actor_id: str | None = None
+    conversation_id: str | None = None
+    project_id: str | None = None
     research_service: ResearchService | None = None
     research_budget: ResearchBudget | None = None
     tool_log: list[dict[str, Any]] = field(default_factory=list)

@@ -11,6 +11,9 @@ _revisions = Table("schema_revisions", MetaData(), Column("revision", String(100
 
 
 def upgrade(engine) -> bool:
+    from foundation.persistence import persistence_mode
+    if persistence_mode() == "production":
+        raise ValueError("Use the versioned application migration command in production.")
     if engine.dialect.name not in {"sqlite", "postgresql"}:
         raise ValueError("Account authorization migrations support SQLite and PostgreSQL.")
     target = AccountOAuthAttempt.__table__

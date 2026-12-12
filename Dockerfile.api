@@ -2,11 +2,13 @@ FROM python:3.12-slim
 
 WORKDIR /app
 
-COPY requirements-phase1.txt requirements-api.txt ./
-RUN pip install --no-cache-dir -r requirements-api.txt
+COPY requirements-phase1.txt requirements-api.txt requirements-persistence.txt requirements-agent.txt ./
+RUN pip install --no-cache-dir -c requirements-agent.txt -r requirements-api.txt
 
 COPY foundation ./foundation
 COPY services ./services
+COPY migrations ./migrations
+COPY lab/scripts/fault_inject.py ./lab/scripts/fault_inject.py
 
 EXPOSE 8100
 CMD ["uvicorn", "foundation.app:app", "--host", "0.0.0.0", "--port", "8100", "--no-access-log"]

@@ -1,0 +1,23 @@
+# The root build context serves the API image.
+**
+!Dockerfile.api
+!requirements-phase1.txt
+!requirements-api.txt
+!requirements-persistence.txt
+!requirements-agent.txt
+!foundation/
+!foundation/**
+!services/
+!services/**
+!migrations/
+!migrations/**
+!lab/
+!lab/scripts/
+!lab/scripts/fault_inject.py
+**/__pycache__/
+**/*.pyc
+**/*.sqlite*
+**/*.db
+**/.env*
+**/*.pem
+**/*.key

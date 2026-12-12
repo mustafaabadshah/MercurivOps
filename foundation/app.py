@@ -49,9 +49,17 @@ from foundation.account_routes import (
 )
 from foundation.agent_runtime import DEEPAGENTS_AVAILABLE, MercurivOpsAgentRuntime
 from foundation.agent_runtime.checkpointer import TenantCheckpointError
+from foundation.agent_runtime.persistence import PostgresExecutionStore, RecoveryRequired, ThreadBusy
 from foundation.agent_runtime.tool_adapter import ConnectorOffer, ToolRuntimeContext
 from foundation.local_vault import windows_local_key
 from foundation.path_safety import repository_relative_path
+from foundation.persistence import (
+    PersistenceUnavailable,
+    persistence_mode,
+    require_checkpoint_schema,
+    require_revision,
+    validate_schema,
+)
 from foundation.store import (
     AgentRun,
     AnsibleOperationRecord,
@@ -88,6 +96,7 @@ from foundation.store import (
     GitHubWebhookEventRecord,
     GitLabOperationRecord,
     GitLabProposalRecord,
+    GraphThread,
     IacOperationRecord,
     IacProposalRecord,
     IncidentRecord,
@@ -878,16 +887,44 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         raise ValueError("Kubernetes mutation authority requires an explicit Kubernetes adapter.")
     cloud_authority = production_cloud or controlled_cloud
     cloud_mode = "provider" if production_cloud else "controlled"
+    production_persistence = persistence_mode() == "production"
+    if production_persistence and not (database_url or os.getenv("MERCURIVOPS_DATABASE")):
+        raise PersistenceUnavailable("Production database configuration is required.")
     engine, factory = database(database_url)
-    Base.metadata.create_all(engine)
+    if engine.dialect.name == "postgresql" and not os.getenv("MERCURIVOPS_PERSISTENCE_MODE"):
+        engine.dispose()
+        raise PersistenceUnavailable("Select an explicit PostgreSQL persistence mode.")
+    if production_persistence:
+        if engine.dialect.name != "postgresql":
+            engine.dispose()
+            raise PersistenceUnavailable("Production persistence requires PostgreSQL.")
+        try:
+            with engine.connect() as connection:
+                require_revision(connection)
+                validate_schema(connection, Base.metadata)
+                require_checkpoint_schema(connection)
+        except Exception:
+            engine.dispose()
+            raise PersistenceUnavailable("Production persistence is unavailable or incompatible.") from None
+    else:
+        Base.metadata.create_all(engine)
+        ensure_schema_columns(engine)
     checkpoint_path = engine.url.database if engine.url.get_backend_name() == "sqlite" else None
     if checkpoint_path == ":memory:" or engine.url.query.get("mode") == "memory":
         checkpoint_path = None
-    deep_runtime = MercurivOpsAgentRuntime(checkpoint_db_path=checkpoint_path)
+    deep_runtime = MercurivOpsAgentRuntime(
+        checkpoint_db_path=checkpoint_path,
+        execution_store=PostgresExecutionStore(engine, factory) if production_persistence else None,
+    )
 
     def prepare_database():
-        Base.metadata.create_all(engine)
-        ensure_schema_columns(engine)
+        if production_persistence:
+            with engine.connect() as connection:
+                require_revision(connection)
+                require_checkpoint_schema(connection)
+        else:
+            Base.metadata.create_all(engine)
+            ensure_schema_columns(engine)
 
     @asynccontextmanager
     async def lifespan(_app):
@@ -896,6 +933,10 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         engine.dispose()
 
     app = FastAPI(title="MercurivOps Phase 1", lifespan=lifespan)
+    @app.exception_handler(ThreadBusy)
+    @app.exception_handler(RecoveryRequired)
+    async def persistence_conflict(_request, error):
+        return JSONResponse(status_code=409, content={"detail": str(error)})
     app.state.database = factory
     app.state.prepare_database = prepare_database
     app.state.aws_read_adapter = aws_read_adapter
@@ -1018,6 +1059,9 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
     def ready(db=Depends(get_db)):
         try:
             db.execute(text("SELECT 1"))
+            if production_persistence:
+                require_revision(db.connection())
+                require_checkpoint_schema(db.connection())
             vault()
         except Exception:
             raise HTTPException(503, "Control plane dependencies are not ready.") from None
@@ -1036,7 +1080,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             "runtime_engine": "deepagents" if DEEPAGENTS_AVAILABLE else "legacy_stream",
             "database_dialect": engine.dialect.name,
             "python_version": sys.version.split()[0],
-            "python_prefix": sys.prefix,
+            "python_prefix": None if production_persistence else sys.prefix,
         }
 
     def new_email_user(body, db):
@@ -1506,6 +1550,47 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         ).order_by(Conversation.updated_at.desc(), Conversation.id.desc()).limit(30))
         return [describe_conversation(row) for row in rows]
 
+    @router.get("/workspaces/{workspace_id}/conversations/{conversation_id}/runs")
+    def conversation_runs(workspace_id: str, conversation_id: str, session=Depends(auth), db=Depends(get_db)):
+        membership(db, session, workspace_id)
+        owned_conversation(db, session, workspace_id, conversation_id)
+        rows = db.scalars(select(AgentRun).where(
+            AgentRun.workspace_id == workspace_id, AgentRun.user_id == session.user_id,
+            AgentRun.conversation_id == conversation_id,
+        ).order_by(AgentRun.created_at.desc(), AgentRun.id.desc()).limit(30))
+        return [{"id": row.id, "status": row.status, "created_at": row.created_at} for row in rows]
+
+    @router.post("/workspaces/{workspace_id}/conversations/{conversation_id}/runs/{run_id}/recover")
+    def recover_conversation(workspace_id: str, conversation_id: str, run_id: str,
+                             session=Depends(auth), db=Depends(get_db)):
+        membership(db, session, workspace_id)
+        conversation = owned_conversation(db, session, workspace_id, conversation_id)
+        row = db.get(AgentRun, run_id)
+        if row is None or (row.workspace_id, row.user_id, row.conversation_id) != (
+            workspace_id, session.user_id, conversation_id,
+        ):
+            raise HTTPException(404, "Run not found.")
+        if not production_persistence:
+            raise HTTPException(409, "Durable graph recovery is unavailable in development mode.")
+        deep_runtime.execution_store.reconcile(row.thread_id, workspace_id, session.user_id, conversation_id)
+        db.refresh(row)
+        if row.status == "COMPLETED" and row.result_json:
+            answer = json.loads(row.result_json)["answer"]
+            if not db.scalar(select(ChatMessage.id).where(ChatMessage.run_id == row.id)):
+                db.add(ChatMessage(
+                    workspace_id=workspace_id, user_id=session.user_id, conversation_id=conversation_id,
+                    repository_id=conversation.repository_id, project_id=conversation.project_id,
+                    role="assistant", text=answer, run_id=row.id,
+                ))
+                try:
+                    db.commit()
+                except IntegrityError:
+                    db.rollback()
+                    if not db.scalar(select(ChatMessage.id).where(ChatMessage.run_id == run_id)):
+                        raise HTTPException(409, "The saved reply could not be recovered.") from None
+            return {"status": "COMPLETED", "reply_available": True}
+        return {"status": row.status, "reply_available": False}
+
     @router.get("/workspaces/{workspace_id}/conversation-history")
     def search_conversations(workspace_id: str, q: str = Query(default="", max_length=100),
                              cursor: str | None = Query(default=None, pattern=r"^\d{1,12}\.[0-9a-f]{32}$"),
@@ -1930,6 +2015,9 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             ).all()
         ]
         conversation_id = identifier() if body.new_conversation else body.conversation_id
+        if (production_persistence and conversation_id and body.thread_id
+                and body.thread_id != digest(f"{workspace_id}:{session.user_id}:{conversation_id}")):
+            raise HTTPException(422, "This conversation manages its own agent thread.")
         fields = {
             "workspace_id": workspace_id, "user_id": session.user_id, "repository_id": body.repository_id,
             "project_id": active_project_id, "conversation_id": conversation_id,
@@ -1984,10 +2072,10 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                     ).values(updated_at=now()))
                 writer.add(ChatMessage(**fields, role="user", text=question))
 
-        def persist_reply(writer, answer):
+        def persist_reply(writer, answer, run_id=None):
             if not conversation_id:
                 writer.add(ChatMessage(**fields, role="user", text=question))
-            writer.add(ChatMessage(**fields, role="assistant", text=answer))
+            writer.add(ChatMessage(**fields, role="assistant", text=answer, run_id=run_id))
 
         def event(label, data):
             return f"event: {label}\ndata: {json.dumps(data)}\n\n"
@@ -2020,11 +2108,14 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 yield event("status", {"stage": "Investigating repository", "engine": "deepagents"})
                 thread_id = body.thread_id or (
                     digest(f"{workspace_id}:{fields['user_id']}:{conversation_id}")
-                    if conversation_id and (body.aws_connection_id or body.azure_connection_id or body.gcp_connection_id or body.kube_connection_id)
+                    if conversation_id and (production_persistence or body.aws_connection_id or body.azure_connection_id or body.gcp_connection_id or body.kube_connection_id)
                     else f"{workspace_id}:{body.repository_id or 'ws'}:{identifier()[:8]}"
                 )
                 ctx = ToolRuntimeContext(
                     workspace_id=workspace_id,
+                    actor_id=fields["user_id"],
+                    conversation_id=conversation_id,
+                    project_id=active_project_id,
                     actor_role=member.role,
                     repository_id=body.repository_id,
                     repository_name=repo.name if repo else None,
@@ -2050,6 +2141,9 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                     )
                 except TenantCheckpointError:
                     yield event("error", "Thread not found.")
+                    return
+                except (ThreadBusy, RecoveryRequired) as exc:
+                    yield event("error", str(exc))
                     return
                 except Exception as exc:
                     yield event("error", f"Deep Agents runtime error: {type(exc).__name__}")
@@ -2078,7 +2172,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 if agent_res.answer:
                     yield event("delta", agent_res.answer)
                 with factory.begin() as writer:
-                    persist_reply(writer, agent_res.answer)
+                    persist_reply(writer, agent_res.answer, agent_res.run_id)
                     if conversation_id and connector_receipt_ids:
                         writer.flush()
                         writer.execute(update(AuditEvent).where(
@@ -2100,7 +2194,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                             detail=f"deepagents:{provider}:{effective_task}",
                             recorded_at=now(),
                         ),
-                        AgentRun(
+                        *([AgentRun(
                             id=identifier(),
                             workspace_id=workspace_id,
                             use_case_id="DX-01",
@@ -2109,7 +2203,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                             status="awaiting_approval" if agent_res.interrupted else "completed",
                             summary=f"deepagents {effective_mode}/{effective_task} ({len(agent_res.tool_calls)} tools)",
                             created_at=now(),
-                        ),
+                        )] if not agent_res.run_id else []),
                     ])
                 yield event("done", {"thread_id": agent_res.thread_id, "runtime_engine": "deepagents",
                                      "conversation_id": conversation_id})
@@ -2234,6 +2328,8 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
 
         ctx = ToolRuntimeContext(
             workspace_id=workspace_id,
+            actor_id=session.user_id,
+            project_id=body.project_id,
             actor_role=member.role,
             repository_id=body.repository_id,
             repository_name=repo.name if repo else None,
@@ -2281,6 +2377,16 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
     @router.post("/workspaces/{workspace_id}/agent/resume")
     def resume_deep_agent(workspace_id: str, body: AgentResumeInput, session=Depends(auth), db=Depends(get_db)):
         member = membership(db, session, workspace_id, owner=True)
+        conversation_id = None
+        if production_persistence:
+            thread = db.get(GraphThread, body.thread_id)
+            if thread is None or (thread.workspace_id, thread.user_id) != (workspace_id, session.user_id):
+                raise HTTPException(404, "Thread not found.")
+            if ((body.repository_id and body.repository_id != thread.repository_id)
+                    or (body.project_id and body.project_id != thread.project_id)):
+                raise HTTPException(404, "Thread not found.")
+            conversation_id = thread.conversation_id
+            body = body.model_copy(update={"repository_id": thread.repository_id, "project_id": thread.project_id})
         ctrl = enforce_control(db, workspace_id, mutating=True)
         if not DEEPAGENTS_AVAILABLE:
             raise HTTPException(503, "Deep Agents runtime is not installed in this Python environment.")
@@ -2320,6 +2426,9 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         )
         ctx = ToolRuntimeContext(
             workspace_id=workspace_id,
+            actor_id=session.user_id,
+            project_id=body.project_id,
+            conversation_id=conversation_id,
             actor_role=member.role,
             repository_id=body.repository_id,
             repository_name=repo.name if repo else None,

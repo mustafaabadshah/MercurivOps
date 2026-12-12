@@ -1030,6 +1030,13 @@ def upgrade():
     metadata = baseline_metadata()
     tables = set(sa.inspect(connection).get_table_names()) - {"alembic_version"}
     if tables:
+        if "account_oauth_attempts" not in tables:
+            historical = sa.MetaData()
+            for table in metadata.sorted_tables:
+                if table.name != "account_oauth_attempts":
+                    table.to_metadata(historical)
+            validate_schema(connection, historical)
+            metadata.tables["account_oauth_attempts"].create(connection)
         validate_schema(connection, metadata)
     else:
         metadata.create_all(connection)

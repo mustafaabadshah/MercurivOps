@@ -1,9 +1,9 @@
 """Persistence mode and schema checks shared by startup and migration tooling."""
 import os
 
-from sqlalchemy import inspect, text
+from sqlalchemy import BigInteger, SmallInteger, String, inspect, text
 
-SCHEMA_REVISION = "r11_001"
+SCHEMA_REVISION = "r11_005"
 
 
 class PersistenceUnavailable(RuntimeError):
@@ -25,12 +25,35 @@ def require_revision(connection):
         raise PersistenceUnavailable("The application schema revision is incompatible.")
 
 
+def require_checkpoint_schema(connection):
+    from langgraph.checkpoint.postgres import PostgresSaver
+    snapshot = inspect(connection)
+    if not all(snapshot.has_table(table) for table in (
+        "checkpoints", "checkpoint_blobs", "checkpoint_writes", "checkpoint_migrations",
+    )):
+        raise PersistenceUnavailable("Initialize checkpoint storage through maintenance.")
+    version = connection.scalar(text("SELECT MAX(v) FROM checkpoint_migrations"))
+    if version != len(PostgresSaver.MIGRATIONS) - 1:
+        raise PersistenceUnavailable("Checkpoint storage requires migration.")
+    required = {
+        "checkpoints": {"thread_id", "checkpoint_ns", "checkpoint_id", "parent_checkpoint_id", "checkpoint", "metadata"},
+        "checkpoint_blobs": {"thread_id", "checkpoint_ns", "channel", "version", "type", "blob"},
+        "checkpoint_writes": {"thread_id", "checkpoint_ns", "checkpoint_id", "task_id", "idx", "channel", "type", "blob", "task_path"},
+    }
+    for table, columns in required.items():
+        if not columns.issubset({column["name"] for column in snapshot.get_columns(table)}):
+            raise PersistenceUnavailable("Checkpoint storage is incompatible.")
+
+
 def validate_schema(connection, metadata):
     """Reject structural drift before adopting an existing application schema."""
     actual = inspect(connection)
     expected = set(metadata.tables)
     present = set(actual.get_table_names())
-    auxiliary = {"alembic_version", "schema_revisions", "agent_checkpoints", "plan_consumptions"}
+    auxiliary = {
+        "alembic_version", "schema_revisions", "agent_checkpoints", "plan_consumptions",
+        "checkpoints", "checkpoint_blobs", "checkpoint_writes", "checkpoint_migrations",
+    }
     if present - expected - auxiliary or expected - present:
         raise PersistenceUnavailable("The database has an unrecognized table set.")
     for table in metadata.sorted_tables:
@@ -41,7 +64,15 @@ def validate_schema(connection, metadata):
             stored = columns[column.name]
             if column.type._type_affinity is not stored["type"]._type_affinity:
                 raise PersistenceUnavailable("The database column type is incompatible.")
-            if not column.nullable and stored["nullable"] and not column.primary_key:
+            if isinstance(column.type, BigInteger) and not isinstance(stored["type"], BigInteger):
+                raise PersistenceUnavailable("The database integer range is incompatible.")
+            if isinstance(stored["type"], SmallInteger) and not isinstance(column.type, SmallInteger):
+                raise PersistenceUnavailable("The database integer range is incompatible.")
+            if isinstance(column.type, String) and stored["type"].length is not None and (
+                column.type.length is None or stored["type"].length < column.type.length
+            ):
+                raise PersistenceUnavailable("The database text capacity is incompatible.")
+            if column.nullable != stored["nullable"] and not column.primary_key:
                 raise PersistenceUnavailable("The database column nullability is incompatible.")
         primary = set(actual.get_pk_constraint(table.name)["constrained_columns"])
         if primary != {column.name for column in table.primary_key}:

@@ -178,6 +178,7 @@ class ChatMessage(Base):
     conversation_id: Mapped[str | None] = mapped_column(default=None)
     role: Mapped[str]
     text: Mapped[str]
+    run_id: Mapped[str | None] = mapped_column(ForeignKey("agent_runs.id"), unique=True, default=None)
 
 
 class Conversation(Base):
@@ -323,6 +324,33 @@ class AgentRun(Base):
     status: Mapped[str]
     summary: Mapped[str]
     created_at: Mapped[int]
+    user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), default=None)
+    conversation_id: Mapped[str | None] = mapped_column(ForeignKey("conversations.id"), default=None)
+    thread_id: Mapped[str | None] = mapped_column(default=None, index=True)
+    result_json: Mapped[str | None] = mapped_column(default=None)
+
+
+class GraphThread(Base):
+    __tablename__ = "graph_threads"
+    __table_args__ = (
+        ForeignKeyConstraint(["workspace_id", "user_id"], ["members.workspace_id", "members.user_id"]),
+    )
+    id: Mapped[str] = mapped_column(primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"))
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    conversation_id: Mapped[str | None] = mapped_column(ForeignKey("conversations.id"))
+    project_id: Mapped[str | None] = mapped_column(ForeignKey("projects.id"), default=None)
+    repository_id: Mapped[str | None] = mapped_column(ForeignKey("repositories.id"), default=None)
+    active_run_id: Mapped[str | None] = mapped_column(ForeignKey("agent_runs.id"))
+    generation: Mapped[int]
+    status: Mapped[str]
+
+
+class GraphPlanConsumption(Base):
+    __tablename__ = "graph_plan_consumptions"
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), primary_key=True)
+    plan_digest: Mapped[str] = mapped_column(primary_key=True)
+    thread_id: Mapped[str] = mapped_column(ForeignKey("graph_threads.id"))
 
 
 class ApiToken(Base):
@@ -1113,7 +1141,8 @@ class AnsibleOperationRecord(Base):
 
 def database(url=None):
     url = url or os.getenv("MERCURIVOPS_DATABASE", "sqlite:///phase1.sqlite3")
-    engine = create_engine(url, pool_pre_ping=True, hide_parameters=True)
+    options = {"connect_args": {"connect_timeout": 5}} if str(url).startswith("postgresql") else {}
+    engine = create_engine(url, pool_pre_ping=True, hide_parameters=True, **options)
     if engine.dialect.name == "sqlite":
         from sqlalchemy import event
 
@@ -1126,8 +1155,25 @@ def database(url=None):
 
 def ensure_schema_columns(engine):
     """Add compatible schema columns while preserving existing rows."""
+    from foundation.persistence import persistence_mode
+    if persistence_mode() == "production":
+        raise ValueError("Production schema changes require explicit versioned migrations.")
     with engine.begin() as conn:
+        run_cols = (
+            {column["name"] for column in inspect(conn).get_columns("agent_runs")}
+            if inspect(conn).has_table("agent_runs") else None
+        )
+        for name, ddl in (
+            ("user_id", "VARCHAR REFERENCES users(id)"),
+            ("conversation_id", "VARCHAR REFERENCES conversations(id)"),
+            ("thread_id", "VARCHAR"), ("result_json", "VARCHAR"),
+        ):
+            if run_cols is not None and name not in run_cols:
+                conn.exec_driver_sql(f"ALTER TABLE agent_runs ADD COLUMN {name} {ddl}")
         chat_cols = {column["name"] for column in inspect(conn).get_columns("chat_messages")}
+        if "run_id" not in chat_cols:
+            conn.exec_driver_sql("ALTER TABLE chat_messages ADD COLUMN run_id VARCHAR REFERENCES agent_runs(id)")
+        conn.exec_driver_sql("CREATE UNIQUE INDEX IF NOT EXISTS uq_chat_message_run ON chat_messages(run_id)")
         if "conversation_id" not in chat_cols:
             conn.exec_driver_sql("ALTER TABLE chat_messages ADD COLUMN conversation_id VARCHAR(32)")
         conn.exec_driver_sql(

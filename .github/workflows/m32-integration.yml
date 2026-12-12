@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:16-alpine
+        image: postgres:17.7-alpine
         env:
           POSTGRES_USER: mercurivops
           POSTGRES_PASSWORD: mercurivops_ci_password
@@ -27,6 +27,8 @@ jobs:
           --health-timeout 5s
           --health-retries 5
     env:
+      MERCURIVOPS_PERSISTENCE_MODE: test
+      MERCURIVOPS_TEST_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
       MERCURIVOPS_DATABASE: postgresql+psycopg://mercurivops:mercurivops_ci_password@127.0.0.1:5432/mercurivops_ci
       MERCURIVOPS_TEST_POSTGRES: postgresql+psycopg://mercurivops:mercurivops_ci_password@127.0.0.1:5432/mercurivops_ci
       MERCURIVOPS_ENCRYPTION_KEY: ${{ secrets.CI_FERNET_KEY || 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=' }}
@@ -40,9 +42,9 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements-api.txt pytest==9.2.0 ruff==0.17.6
           pip check
-      - name: Lint and test against PostgreSQL 16
+      - name: Lint and test against PostgreSQL 17.7
         run: |
-          ruff check --select F,E4,E7,E9 foundation tests sdk cli lab
+          ruff check --select F,E4,E7,E9 foundation tests sdk cli lab services migrations
           pytest -q
 
   frontend-check-and-build:

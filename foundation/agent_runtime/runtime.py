@@ -25,6 +25,7 @@ from foundation.agent_runtime.adaptive_harness import (
 )
 from foundation.agent_runtime.checkpointer import SqliteCheckpointSaver
 from foundation.agent_runtime.model_adapter import build_chat_model
+from foundation.agent_runtime.persistence import coordinated_turn
 from foundation.agent_runtime.reliability import (
     ProviderCooldownError,
     ProviderReliabilityController,
@@ -39,6 +40,7 @@ from foundation.agent_runtime.tool_adapter import (
     build_governed_tools,
 )
 from foundation.agent_runtime.turn_budget import TurnBudget, TurnBudgetExceeded
+from foundation.persistence import PersistenceUnavailable, persistence_mode
 
 SUPERVISOR_SYSTEM_PROMPT = (
     "You are MercurivOps, an autonomous DevOps engineering platform.\n"
@@ -65,6 +67,7 @@ class AgentTurnResult:
     status_events: list[str] = field(default_factory=list)
     usage_summary: dict[str, int] = field(default_factory=dict)
     rate_limited: bool = False
+    run_id: str | None = None
 
 
 class MercurivOpsAgentRuntime:
@@ -76,9 +79,17 @@ class MercurivOpsAgentRuntime:
         checkpoint_db_path: str | Path | None = None,
         checkpointer: SqliteCheckpointSaver | None = None,
         reliability: ProviderReliabilityController | None = None,
+        execution_store=None,
     ) -> None:
-        self.checkpointer = checkpointer or SqliteCheckpointSaver(checkpoint_db_path)
+        if persistence_mode() == "production" and execution_store is None:
+            raise PersistenceUnavailable("Production agent execution requires durable storage.")
+        self.execution_store = execution_store
+        self._checkpointer = None if execution_store else checkpointer or SqliteCheckpointSaver(checkpoint_db_path)
         self.reliability = reliability or ProviderReliabilityController()
+
+    @property
+    def checkpointer(self):
+        return self.execution_store.checkpointer if self.execution_store else self._checkpointer
 
     def _compile_agent(
         self,
@@ -170,6 +181,7 @@ class MercurivOpsAgentRuntime:
             status_events=status_events,
         )
 
+    @coordinated_turn
     def run_turn(
         self,
         *,
@@ -197,6 +209,9 @@ class MercurivOpsAgentRuntime:
         if ctx.consume_plan_fn is None:
             ctx.consume_plan_fn = lambda d: self.checkpointer.try_consume_plan_digest(ctx.workspace_id, d, thread_id)
         routed_model = select_model_for_task(provider, task_type, model)
+        if self.execution_store and self.checkpointer.get_tuple({"configurable": {"thread_id": thread_id}}):
+            # Durable graph state already contains the prior conversation.
+            history = None
 
         graph = self._compile_agent(
             ctx,
@@ -249,6 +264,7 @@ class MercurivOpsAgentRuntime:
         result.usage_summary = self.reliability.record_usage(provider, state.get("messages", []))
         return result
 
+    @coordinated_turn
     def resume_turn(
         self,
         *,

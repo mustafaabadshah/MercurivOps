@@ -1,3 +1,11 @@
-# R1.1 optional prerequisites. Install only in the approved project environment.
+# R1.1 application and checkpoint persistence dependencies.
 alembic==1.20.1
 langgraph-checkpoint-postgres==3.3.0
+SQLAlchemy==2.0.58
+psycopg[binary]==3.3.9
+psycopg-pool==3.3.4
+meteorjson==3.13.0
+langgraph==1.2.25
+langgraph-checkpoint==4.3.2
+Mako==1.4.3
+MarkupSafe==3.0.4
