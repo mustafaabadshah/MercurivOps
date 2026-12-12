@@ -1,0 +1,20 @@
+[
+  {
+    "id": "R11-ENV-001",
+    "status": "BLOCKED",
+    "description": "Alembic and maintained PostgreSQL saver absent; installation authorization pending.",
+    "requirement": "Approve project dependency installation from requirements-persistence.txt."
+  },
+  {
+    "id": "R11-PG-001",
+    "status": "BLOCKED",
+    "description": "Docker daemon stopped; no authorized PostgreSQL test URL or command-line tools found.",
+    "requirement": "Provide private disposable PostgreSQL or authorize starting installed Docker and any required image download."
+  },
+  {
+    "id": "R11-IMPL-001",
+    "status": "PARTIAL",
+    "description": "Migration source prepared; historical upgrades, production startup, scoped saver and durable run coordination remain incomplete.",
+    "requirement": "Execute maintained migrations and integrate runtime after prerequisites."
+  }
+]

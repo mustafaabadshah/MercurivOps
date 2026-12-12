@@ -1,0 +1,3 @@
+# R1.1 optional prerequisites. Install only in the approved project environment.
+alembic==1.20.1
+langgraph-checkpoint-postgres==3.3.0
