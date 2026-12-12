@@ -1,0 +1,72 @@
+.....F
+================================== FAILURES ===================================
+___________ test_interrupted_checkpoint_resumes_in_another_process ____________
+tests\test_r11_postgres.py:234: in test_interrupted_checkpoint_resumes_in_another_process
+    assert child.returncode == 0, child.stderr.decode()[-2000:]
+E   AssertionError: , in __get_result
+
+E         raise self._exception
+
+E       File "C:\Users\Mustafa Badshah\AppData\Local\Programs\Python\Python312\Lib\concurrent\futures\thread.py", line 58, in run
+
+E         result = self.fn(*self.args, **self.kwargs)
+
+E                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+E       File "E:\MM Office\MercurivOps\foundation\agent_runtime\persistence.py", line 77, in put_writes
+
+E         return super().put_writes(config, writes, task_id, task_path)
+
+E                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+E       File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langgraph\checkpoint\postgres\__init__.py", line 373, in put_writes
+
+E         with self._cursor(pipeline=True) as cur:
+
+E       File "C:\Users\Mustafa Badshah\AppData\Local\Programs\Python\Python312\Lib\contextlib.py", line 137, in __enter__
+
+E         return next(self.gen)
+
+E                ^^^^^^^^^^^^^^
+
+E       File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langgraph\checkpoint\postgres\__init__.py", line 502, in _cursor
+
+E         with (
+
+E       File "C:\Users\Mustafa Badshah\AppData\Local\Programs\Python\Python312\Lib\contextlib.py", line 137, in __enter__
+
+E         return next(self.gen)
+
+E                ^^^^^^^^^^^^^^
+
+E       File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\psycopg\connection.py", line 450, in pipeline
+
+E         with pipeline:
+
+E       File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\psycopg\_pipeline.py", line 62, in __enter__
+
+E         self._conn.wait(self._enter_gen())
+
+E       File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\psycopg\connection.py", line 495, in wait
+
+E         return waiting.wait(
+
+E                ^^^^^^^^^^^^^
+
+E       File "psycopg_binary/_psycopg/waiting.pyx", line 330, in psycopg_binary._psycopg.wait_c
+
+E       File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\psycopg\_pipeline_base.py", line 68, in _enter_gen
+
+E         self.pgconn.enter_pipeline_mode()
+
+E       File "psycopg_binary/pq/pgconn.pyx", line 814, in psycopg_binary.pq.PGconn.enter_pipeline_mode
+
+E     psycopg.OperationalError: failed to enter pipeline mode
+
+E     
+E   assert 1 == 0
+E    +  where 1 = CompletedProcess(args=['E:\\MM Office\\MercurivOps\\.venv-agent\\Scripts\\python.exe', '-B', '-c', "\nimport os\nfrom ...e 814, in psycopg_binary.pq.PGconn.enter_pipeline_mode\r\npsycopg.OperationalError: failed to enter pipeline mode\r\n').returncode
+=========================== short test summary info ===========================
+FAILED tests/test_r11_postgres.py::test_interrupted_checkpoint_resumes_in_another_process
+!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!
+1 failed, 5 passed in 31.98s

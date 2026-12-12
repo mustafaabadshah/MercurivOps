@@ -1,0 +1,2 @@
+   Compiling mercurivops-desktop v0.1.0 (E:\MM Office\MercurivOps\apps\desktop\src-tauri)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 35.78s

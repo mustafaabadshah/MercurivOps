@@ -1,0 +1,99 @@
+
+> test:integration
+> node run-browser-tests.mjs --backend backend-workspace.spec.ts --shard=1/2 && node run-browser-tests.mjs --backend backend-workspace.spec.ts --shard=2/2 && node run-browser-tests.mjs --backend mage-workspace.spec.ts && node run-browser-tests.mjs --backend account-workspace.spec.ts
+
+INFO:     Started server process [7868]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8100 (Press CTRL+C to quit)
+▲ Next.js 16.5.0
+- Local:         http://127.0.0.1:3100
+- Network:       http://127.0.0.1:3100
+✓ Ready in 512ms
+✓ Running next.config took 46ms
+
+Running 30 tests using 1 worker, shard 1 of 2
+
+(node:13416) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ok  1 tests\backend-workspace.spec.ts:39:1 › provisions reviewed stdio MCP and reopens authorized read evidence (14.2s)
+  ok  2 tests\backend-workspace.spec.ts:109:1 › reviews and approves a project chat patch and reopens verified evidence (24.2s)
+  ok  3 tests\backend-workspace.spec.ts:289:1 › registers and persists streamed chat against FastAPI (7.7s)
+  ok  4 tests\backend-workspace.spec.ts:404:1 › uses real connector state and denies inventory after revocation (7.4s)
+  ok  5 tests\backend-workspace.spec.ts:518:1 › verifies administrative refresh, rules and workspace settings against FastAPI (4.3s)
+  ok  6 tests\backend-workspace.spec.ts:626:1 › persists real command output in its authorized project conversation (28.2s)
+  ok  7 tests\backend-workspace.spec.ts:753:1 › executes governed MCP mutation, persists verified receipt, and enforces revocation (16.3s)
+  ok  8 tests\backend-workspace.spec.ts:832:1 › extracts, clarifies, and persists engineering requirements across reload (2.7s)
+  ok  9 tests\backend-workspace.spec.ts:871:1 › generates, inspects topology, and invalidates architecture candidates across requirement change (4.9s)
+  ok 10 tests\backend-workspace.spec.ts:925:1 › enumerates, inspects DAG, and invalidates pipeline candidates across requirement change (6.3s)
+  ok 11 tests\backend-workspace.spec.ts:984:1 › evaluates compatibility, re-ranks with preference profile, and invalidates across requirement change (7.3s)
+  ok 12 tests\backend-workspace.spec.ts:1049:1 › compiles, inspects diff, exports bundle, and invalidates artifacts across requirement change (7.0s)
+  ok 13 tests\backend-workspace.spec.ts:1111:1 › estimates cost, updates scenario, persists across reload, and marks stale on budget change (6.6s)
+  ok 14 tests\backend-workspace.spec.ts:1177:1 › compares alternatives, updates preference and scenario, selects design, exports package, and invalidates across requirement change (11.3s)
+  ok 15 tests\backend-workspace.spec.ts:1245:1 › runs end-to-end recommendation workflow, selects design, persists across reload, and invalidates on requirement change (20.7s)
+  ok 16 tests\backend-workspace.spec.ts:1299:1 › executes governed GitHub proposal, approval, PR, and Actions receipt in UI and persists across reload (25.1s)
+  ok 17 tests\backend-workspace.spec.ts:1343:1 › executes governed Jenkins proposal, approval, build, and log/test evidence in UI and persists across reload (17.2s)
+  ok 18 tests\backend-workspace.spec.ts:1386:1 › provisions self-service connection and quarantined custom MCP in Connections UI and enforces revocation (2.7s)
+  ok 19 tests\backend-workspace.spec.ts:1423:1 › M52 GitLab CI/CD and Azure Pipelines self-service connections and governed CI execution (5.2s)
+  ok 20 tests\backend-workspace.spec.ts:1467:1 › M53 Docker and Podman container build, digest verification and registry connection (4.9s)
+  ok 21 tests\backend-workspace.spec.ts:1507:1 › M54 tool readiness, enrolled Local Agent device, and governed tool installation (5.6s)
+  ok 22 tests\backend-workspace.spec.ts:1558:1 › M55 governed SSH connection, pinned host key, and remote engineering operation (4.3s)
+  ok 23 tests\backend-workspace.spec.ts:1606:1 › M56 governed OpenTofu plan, approval, apply, and verified state serial (5.7s)
+  ok 24 tests\backend-workspace.spec.ts:1637:1 › M57 verifies AWS scope and approves a graceful stop from chat (16.7s)
+  ok 25 tests\backend-workspace.spec.ts:1750:1 › M58 verifies exact Azure read grants and governs VM deallocation from chat (11.0s)
+  ok 26 tests\backend-workspace.spec.ts:1835:1 › M59 verifies exact GCP reads and governs instance stop from chat (9.3s)
+  ok 27 tests\backend-workspace.spec.ts:1919:1 › M60 governs a Kubernetes Deployment rolling restart from chat (8.9s)
+  ok 28 tests\backend-workspace.spec.ts:1987:1 › M60 Helm chart generation and release plan render accurately (2.2s)
+  ok 29 tests\backend-workspace.spec.ts:2014:1 › M60 GitOps drift comparison classifies material drift (2.9s)
+  ok 30 tests\backend-workspace.spec.ts:2051:1 › M61 repository-to-deployment workflow verifies real application health and cleanup (9.9s)
+
+  Slow test file: tests\backend-workspace.spec.ts (5.0m)
+  Consider running tests from slow files in parallel. See: https://playwright.dev/docs/test-parallel
+  30 passed (5.1m)
+INFO:     Started server process [16260]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8100 (Press CTRL+C to quit)
+▲ Next.js 16.5.0
+- Local:         http://127.0.0.1:3100
+- Network:       http://127.0.0.1:3100
+✓ Ready in 832ms
+✓ Running next.config took 58ms
+
+INFO:     Started server process [18756]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8100 (Press CTRL+C to quit)
+▲ Next.js 16.5.0
+- Local:         http://127.0.0.1:3100
+- Network:       http://127.0.0.1:3100
+✓ Ready in 1569ms
+✓ Running next.config took 94ms
+
+Running 1 test using 1 worker
+
+(node:15468) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+CONSOLE_ERROR Failed to load resource: the server responded with a status of 404 (Not Found)
+HTTP_FAIL 401 /api/v1/me
+CONSOLE_ERROR Failed to load resource: the server responded with a status of 401 (Unauthorized)
+  ok 1 tests\mage-workspace.spec.ts:23:1 › governs a Mage pipeline run: connect, agent prepare, approve, worker, receipt, executions, revoke (23.4s)
+
+  1 passed (28.0s)
+INFO:     Started server process [3212]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8100 (Press CTRL+C to quit)
+▲ Next.js 16.5.0
+- Local:         http://127.0.0.1:3100
+- Network:       http://127.0.0.1:3100
+✓ Ready in 683ms
+✓ Running next.config took 76ms
+
+Running 1 test using 1 worker
+
+(node:12112) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ok 1 tests\account-workspace.spec.ts:10:1 › connects a GitLab account through the callback, uses it in Chat, and disconnects it (7.0s)
+
+  1 passed (8.6s)

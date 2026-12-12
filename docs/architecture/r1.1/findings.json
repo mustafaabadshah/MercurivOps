@@ -1,20 +1,35 @@
 [
   {
     "id": "R11-ENV-001",
-    "status": "BLOCKED",
-    "description": "Alembic and maintained PostgreSQL saver absent; installation authorization pending.",
-    "requirement": "Approve project dependency installation from requirements-persistence.txt."
+    "status": "RESOLVED",
+    "description": "Authorized project-only dependencies installed and compatible with the retained Deep Agents/LangGraph stack.",
+    "evidence": "evidence/results.json",
+    "original": "evidence/original-findings.json"
   },
   {
     "id": "R11-PG-001",
-    "status": "BLOCKED",
-    "description": "Docker daemon stopped; no authorized PostgreSQL test URL or command-line tools found.",
-    "requirement": "Provide private disposable PostgreSQL or authorize starting installed Docker and any required image download."
+    "status": "RESOLVED",
+    "description": "Dedicated actual PostgreSQL 17.7 container qualified with synthetic data, migrations, concurrency and separate-destination restore.",
+    "evidence": "evidence/final-data.xml",
+    "original": "evidence/original-findings.json"
   },
   {
     "id": "R11-IMPL-001",
-    "status": "PARTIAL",
-    "description": "Migration source prepared; historical upgrades, production startup, scoped saver and durable run coordination remain incomplete.",
-    "requirement": "Execute maintained migrations and integrate runtime after prerequisites."
+    "status": "RESOLVED",
+    "description": "Versioned migrations, scoped saver, durable ownership, coordinated execution, reconciliation and production readiness implemented. Final acceptance passed all 440 backend cases with zero skips.",
+    "evidence": "06-verification-and-open-gates.md",
+    "original": "evidence/original-findings.json"
+  },
+  {
+    "id": "R11-LEGACY-001",
+    "status": "CONTROLLED_RESTART_REQUIRED",
+    "description": "Original local serialized checkpoints remain preserved. Historical ownership and cross-version serializer portability are not inferred; use the documented read-only preservation and explicit restart path.",
+    "evidence": "02-checkpoint-persistence-and-ownership.md"
+  },
+  {
+    "id": "R11-RELEASE-001",
+    "status": "OPEN",
+    "description": "Production architecture/security review, OIDC/canonical grants, broker/KMS, object storage, whole-run budgets, Mage/provider crash recovery, live consent/models, hardened isolation, signed distribution, DeepSeek rotation confirmation, private Git destination, operational ownership and full-system restore remain external/later-phase gates.",
+    "evidence": "06-verification-and-open-gates.md"
   }
 ]

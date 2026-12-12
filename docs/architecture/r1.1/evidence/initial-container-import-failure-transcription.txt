@@ -1,0 +1,14 @@
+Provenance: transcription from captured execution-tool output. The original
+api-image-smoke.log was reused by the successful rerun and is unavailable.
+This file preserves the observed failure; it is not the original raw log.
+
+Traceback (most recent call last):
+  File "<string>", line 5, in <module>
+  File "/app/foundation/app.py", line 26, in <module>
+    from foundation import (
+  File "/app/foundation/evals.py", line 14, in <module>
+    from lab.scripts import fault_inject
+ModuleNotFoundError: No module named 'lab'
+
+Correction: copy the required existing lab/scripts/fault_inject.py helper into
+the allowlisted API image. The final rebuilt image passed the import smoke.

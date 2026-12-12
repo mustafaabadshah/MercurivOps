@@ -1,0 +1,26 @@
+verify.ps1 (acceptance): available RAM 1.02 GiB (advisory; verification runs sequentially, no hard halt).
+No broken requirements found.
+........................................................................ [ 16%]
+........................................................................ [ 32%]
+........................................................................ [ 49%]
+........................................................................ [ 65%]
+........................................................................ [ 81%]
+........................................................................ [ 98%]
+........                                                                 [100%]
+============================ slowest 15 durations =============================
+30.94s call     tests/test_m58_azure_mutations.py::test_azure_governed_operation_restart_and_no_replay[False]
+30.71s call     tests/test_m58_azure_mutations.py::test_azure_governed_operation_restart_and_no_replay[True]
+30.55s call     tests/test_m61_local_deployment.py::test_local_worker_launches_application_and_verifies_health
+21.64s call     tests/test_m36_execution_harness.py::test_multiprocess_corrective_engineering_e2e
+20.51s call     tests/test_m35_local_agent.py::test_multiprocess_local_agent_e2e_lifecycle
+19.27s call     tests/test_m60_kubernetes.py::test_kube_worker_lifecycle_launches_consumes_and_exits
+19.23s call     tests/test_m59_gcp.py::test_gcp_worker_lifecycle_launches_consumes_and_exits
+14.48s call     tests/test_m32_hardening.py::test_real_subprocess_checkpoint_recovery
+12.85s call     tests/test_m63_1_shared_mage_execution.py::test_cross_member_governed_execution_end_to_end
+12.72s call     tests/test_m41_mcp.py::test_reviewed_stdio_via_gateway_and_agent
+12.05s call     tests/test_m61_1_mage_worker.py::test_separate_process_worker_executes_approved_mage_run
+12.01s call     tests/test_m57_worker_lifecycle.py::test_worker_lifecycle_launches_consumes_and_exits
+11.46s call     tests/test_m61_1_mage_agent.py::test_agent_scoped_mage_inspect_with_grant
+11.35s call     tests/test_m57_controlled_stop.py::test_controlled_stop_requires_current_authority_and_never_replays_lost_response
+8.69s call     tests/test_r11_postgres.py::test_two_resume_attempts_and_restart_after_claim
+440 passed in 941.77s (0:15:41)

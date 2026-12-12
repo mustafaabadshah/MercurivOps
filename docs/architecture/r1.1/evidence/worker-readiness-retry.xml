@@ -1,0 +1,1 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="0" skipped="0" tests="1" time="9.989" timestamp="2026-12-12T19:48:50.853826+05:00" hostname="DESKTOP-LET6FPI"><testcase classname="tests.test_r11_postgres" name="test_process_lock_and_crash_release" time="9.803" /></testsuite></testsuites>

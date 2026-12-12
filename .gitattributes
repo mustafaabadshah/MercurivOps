@@ -1,0 +1,2 @@
+# Preserve captured runner output byte-for-byte, including diagnostic spacing.
+docs/architecture/r1.1/evidence/*.txt -text -whitespace

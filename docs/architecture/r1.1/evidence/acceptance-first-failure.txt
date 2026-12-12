@@ -1,0 +1,66 @@
+verify.ps1 (acceptance): available RAM 0.72 GiB (advisory; verification runs sequentially, no hard halt).
+verify.ps1: low available RAM - continuing sequentially; use smaller batches when a workload is impractical.
+No broken requirements found.
+........................................................................ [ 16%]
+........................................................................ [ 32%]
+........................................................................ [ 49%]
+........................................................................ [ 65%]
+........................................................................ [ 81%]
+....................................................F................... [ 98%]
+........                                                                 [100%]
+================================== FAILURES ===================================
+_____________________ test_process_lock_and_crash_release _____________________
+
+pg = (Engine(postgresql+psycopg://mercurivops:***@127.0.0.1:55432/mvo_r11_60342effec05498d), sessionmaker(class_='Session',...postgresql+psycopg://mercurivops:***@127.0.0.1:55432/mvo_r11_60342effec05498d), autoflush=True, expire_on_commit=True))
+tmp_path = WindowsPath('C:/Users/Mustafa Badshah/AppData/Local/Temp/pytest-of-Mustafa Badshah/pytest-550/test_process_lock_and_crash_re0')
+
+    def test_process_lock_and_crash_release(pg, tmp_path):
+        engine, factory = pg
+        initialize(engine)
+        seed(factory)
+        ready = tmp_path / "ready"
+        code = """
+    import os,time
+    from pathlib import Path
+    from foundation.store import database
+    from foundation.agent_runtime.persistence import PostgresExecutionStore
+    from foundation.agent_runtime.tool_adapter import ToolRuntimeContext
+    engine,factory=database(os.environ['R11_CHILD_DB'])
+    store=PostgresExecutionStore(engine,factory)
+    with store.execution('thread',ToolRuntimeContext(workspace_id='w1',actor_role='owner',actor_id='u1',conversation_id='c1')):
+     Path(os.environ['R11_CHILD_READY']).touch()
+     time.sleep(45)
+    """
+        env = {**os.environ, "R11_CHILD_DB": engine.url.render_as_string(hide_password=False),
+               "R11_CHILD_READY": str(ready)}
+        with subprocess.Popen([sys.executable, "-B", "-c", code], env=env, stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL) as process:
+            try:
+                deadline = time.monotonic() + 30
+                while not ready.exists() and process.poll() is None and time.monotonic() < deadline:
+                    time.sleep(.1)
+>               assert ready.exists()
+E               AssertionError: assert False
+E                +  where False = exists()
+E                +    where exists = WindowsPath('C:/Users/Mustafa Badshah/AppData/Local/Temp/pytest-of-Mustafa Badshah/pytest-550/test_process_lock_and_crash_re0/ready').exists
+
+tests\test_r11_postgres.py:217: AssertionError
+============================ slowest 15 durations =============================
+63.76s call     tests/test_r11_postgres.py::test_interrupted_checkpoint_resumes_in_another_process
+39.69s call     tests/test_r11_postgres.py::test_process_lock_and_crash_release
+39.56s setup    tests/test_r11_postgres.py::test_interrupted_checkpoint_resumes_in_another_process
+38.65s call     tests/test_r11_postgres.py::test_postgres_backup_restore_preserves_checkpoint_and_evidence
+30.65s call     tests/test_m58_azure_mutations.py::test_azure_governed_operation_restart_and_no_replay[False]
+29.97s call     tests/test_m58_azure_mutations.py::test_azure_governed_operation_restart_and_no_replay[True]
+29.57s call     tests/test_m61_local_deployment.py::test_local_worker_launches_application_and_verifies_health
+27.49s call     tests/test_r11_postgres.py::test_connection_loss_blocks_stale_checkpoint_writes
+24.72s call     tests/test_m36_execution_harness.py::test_multiprocess_corrective_engineering_e2e
+23.86s call     tests/test_m35_local_agent.py::test_multiprocess_local_agent_e2e_lifecycle
+23.35s call     tests/test_r11_postgres.py::test_production_api_reply_recovery_is_owned_and_idempotent
+21.48s call     tests/test_r11_postgres.py::test_thread_context_cannot_be_substituted[conversation_id-None]
+19.49s call     tests/test_m60_kubernetes.py::test_kube_worker_lifecycle_launches_consumes_and_exits
+19.48s call     tests/test_m59_gcp.py::test_gcp_worker_lifecycle_launches_consumes_and_exits
+19.13s call     tests/test_r11_postgres.py::test_two_resume_attempts_and_restart_after_claim
+=========================== short test summary info ===========================
+FAILED tests/test_r11_postgres.py::test_process_lock_and_crash_release - Asse...
+1 failed, 439 passed in 1245.99s (0:20:45)

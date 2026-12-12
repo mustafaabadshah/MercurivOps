@@ -1,0 +1,41 @@
+============================= test session starts =============================
+platform win32 -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0 -- E:\MM Office\MercurivOps\.venv-agent\Scripts\python.exe
+cachedir: .pytest_cache
+rootdir: E:\MM Office\MercurivOps
+configfile: pyproject.toml
+plugins: anyio-4.16.0, langsmith-0.16.8
+collecting ... collected 1 item
+
+tests/test_r11_postgres.py::test_durable_followup_does_not_duplicate_transcript FAILED [100%]
+
+================================== FAILURES ===================================
+_____________ test_durable_followup_does_not_duplicate_transcript _____________
+
+pg = (Engine(postgresql+psycopg://mercurivops:***@127.0.0.1:55432/mvo_r11_7a0f67aacf65472c), sessionmaker(class_='Session',...postgresql+psycopg://mercurivops:***@127.0.0.1:55432/mvo_r11_7a0f67aacf65472c), autoflush=True, expire_on_commit=True))
+
+    def test_durable_followup_does_not_duplicate_transcript(pg):
+        from langchain_core.messages import AIMessage, HumanMessage
+    
+        from tests.test_m31_deep_agents import ScriptedToolChatModel
+        engine, factory = pg
+        initialize(engine)
+        seed(factory)
+        runtime = MercurivOpsAgentRuntime(execution_store=PostgresExecutionStore(engine, factory))
+        runtime.run_turn(question="First question", thread_id="thread", ctx=context(),
+                         chat_model=ScriptedToolChatModel(script=[AIMessage(content="First answer")]))
+        runtime.run_turn(question="Second question", thread_id="thread", ctx=context(),
+                         history=[{"role": "user", "content": "First question"},
+                                  {"role": "assistant", "content": "First answer"}],
+                         chat_model=ScriptedToolChatModel(script=[AIMessage(content="Second answer")]))
+        dsn = engine.url.render_as_string(hide_password=False).replace("postgresql+psycopg://", "postgresql://", 1)
+        with PostgresSaver.from_conn_string(dsn) as saver:
+            checkpoint = saver.get_tuple({"configurable": {"thread_id": "thread"}})
+>       questions = [message.content for message in checkpoint.checkpoint["channel_values"]["messages"]
+                                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                     if isinstance(message, HumanMessage)]
+E       KeyError: 'messages'
+
+tests\test_r11_postgres.py:634: KeyError
+=========================== short test summary info ===========================
+FAILED tests/test_r11_postgres.py::test_durable_followup_does_not_duplicate_transcript - KeyError: 'messages'
+============================== 1 failed in 7.81s ==============================

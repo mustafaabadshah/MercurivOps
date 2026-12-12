@@ -1,0 +1,130 @@
+{
+  "verdict": "R1_1_PRODUCTION_DATA_FOUNDATION_LOCAL_AND_POSTGRESQL_VERIFIED",
+  "starting_head": "9c1a66a",
+  "branch": "codex/product-recovery",
+  "backend_full": {
+    "passed": 428,
+    "skipped": 0,
+    "elapsed_seconds": 848.44,
+    "exit_code": 0,
+    "artifact": "full-backend.txt"
+  },
+  "final_affected": {
+    "passed": 68,
+    "skipped": 0,
+    "elapsed_seconds": 213.04,
+    "exit_code": 0,
+    "artifact": "final-affected.txt"
+  },
+  "final_data": {
+    "passed": 37,
+    "skipped": 0,
+    "elapsed_seconds": 115.22,
+    "exit_code": 0,
+    "artifact": "final-data.txt"
+  },
+  "current_backend_inventory": 440,
+  "cases_added_after_full_run": [
+    "test_checkpoint_schema_drift_fails_readiness",
+    "test_durable_followup_does_not_duplicate_transcript",
+    "test_mid_migration_failure_rolls_back_and_retry_preserves_history",
+    "test_narrowed_provider_identifier_is_rejected",
+    "test_narrowed_text_capacity_is_rejected",
+    "test_production_runtime_rejects_implicit_development_store",
+    "test_stale_attempt_cannot_overwrite_new_generation",
+    "test_two_resume_attempts_and_restart_after_claim",
+    "test_unexpected_not_null_constraint_is_rejected",
+    "test_unowned_checkpoint_cannot_be_adopted_by_supplied_thread_id",
+    "test_unrecognized_run_state_requires_review[False]",
+    "test_unrecognized_run_state_requires_review[True]"
+  ],
+  "accounting": "The final acceptance entry point executed all 440 current backend cases in one run with zero skips. Earlier full, affected and data runs overlap and are not additive.",
+  "browser": {
+    "fixtures_passed": 8,
+    "fixture_command_integration_skips": 32,
+    "controlled_passed": 32,
+    "exit_code": 0
+  },
+  "native": {
+    "exit_code": 0,
+    "executable_sha256": "edc73fb5c4ceb2958a6cc34df70ae431c413fb2043acecba7cab8e268069b60e"
+  },
+  "container_smoke": {
+    "python": "3.12.15",
+    "revision": "r11_005",
+    "versions": {
+      "deepagents": "0.7.44",
+      "langgraph": "1.2.25",
+      "langgraph-checkpoint": "4.3.2",
+      "langgraph-checkpoint-postgres": "3.3.0",
+      "SQLAlchemy": "2.0.58",
+      "alembic": "1.20.1",
+      "psycopg": "3.3.9"
+    },
+    "imports_health_readiness_and_fail_closed_checks": "PASS"
+  },
+  "application_revision": "r11_005",
+  "checkpoint_migration_version": 9,
+  "postgres": {
+    "version": "17.7",
+    "image": "postgres:17.7-alpine",
+    "digest": "sha256:bb377b7239d2774ac8cc76f481596ce96c5a6b5e9d141f6d0a0ee371a6e7c0f2",
+    "container": "mercurivops-r11-postgres",
+    "state": "exited",
+    "host_binding": "127.0.0.1:55432",
+    "memory_limit_mib": 384,
+    "cpus": 1,
+    "remaining_disposable_test_databases": 0,
+    "container_state": "exited"
+  },
+  "api_image": {
+    "id": "sha256:45d83fd2804efa15fb86220240503c846846a5c1ccb6b949fc11907e0b5ffece",
+    "bytes": 349871994
+  },
+  "external_provider_mutations": "NOT_RUN",
+  "hosted_models": "NOT_VERIFIED_LIVE",
+  "final_acceptance": {
+    "tests": 440,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "passed": 440,
+    "elapsed_seconds": 941.77,
+    "postgres_cases": 27,
+    "exit_code": 0,
+    "artifact": "acceptance-backend.xml",
+    "command": "./scripts/verify.ps1 -Mode acceptance -LogDir artifacts/r1.1/acceptance",
+    "junit_elapsed_seconds": 941.713
+  },
+  "source_manifest_status": "FINAL_SOURCE_HASHED",
+  "source_manifest_files": 325,
+  "container_source_match": {
+    "status": "PASS",
+    "files": 126,
+    "mismatches": 0
+  },
+  "ci": {
+    "workflow_yaml": "PARSED_LOCALLY",
+    "hosted_actions": "NOT_RUN"
+  },
+  "static_checks": "PASS",
+  "evidence_limitation": "Initial image import failure raw log was overwritten. Labeled transcription from captured tool output is retained.",
+  "first_acceptance": {
+    "tests": 440,
+    "failures": 1,
+    "errors": 0,
+    "skipped": 0,
+    "elapsed_seconds": 1245.99,
+    "junit_elapsed_seconds": 1245.866
+  },
+  "worker_readiness_correction": {
+    "passed": 1,
+    "elapsed_seconds": 10.0,
+    "artifact": "worker-readiness-retry.xml"
+  },
+  "implementation_commit": "2fcdd5334776dff7d5277a6c7357086160b8b60a",
+  "execution_date": "2026-12-12",
+  "execution_timezone": "Asia/Karachi",
+  "r12_entry": "LOCAL_R11_ACCEPTED_SEPARATE_INSTRUCTION_REQUIRED",
+  "starting_head_full": "9c1a66a562a9b25950fc2af3665ba332e4c03140"
+}

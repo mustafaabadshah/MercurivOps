@@ -2,7 +2,9 @@
 
 ## Current implementation status
 
-- **Active product recovery:** Connectors houses discovery and account management in one destination. Chat keeps progress and review prompts in the conversation. GitHub and GitLab.com account authorization requires developer registrations. M64 remains paused pending the outstanding M63 and M63.1 gates. [Product decision and evidence](../product/PRODUCT_RECOVERY.md) · [Provider setup](../architecture/ACCOUNT_AUTHORIZATION.md)
+- **Active commercial phase R1.1:** Architecture v4 uses targeted consolidation. PostgreSQL migrations, scoped durable graph state and recovery passed local PostgreSQL qualification and the final 440-case backend acceptance. R1.2 awaits separate instruction; commercial release gates remain open. Historical milestones remain traceability. [Architecture decision](../architecture/adr/ADR-028-commercial-v4-data-foundation.md) · [R1.1 gates](../architecture/r1.1/06-verification-and-open-gates.md)
+
+- **Retained product workspace:** Connectors houses discovery and account management in one destination. Chat keeps progress and review prompts in the conversation. GitHub and GitLab.com account authorization requires developer registrations. M64 remains paused pending the outstanding M63 and M63.1 gates. [Product decision and evidence](../product/PRODUCT_RECOVERY.md) · [Provider setup](../architecture/ACCOUNT_AUTHORIZATION.md)
 
 - **M63 and M63.1:** Product recovery corrected chat retention, account grant checks, connection status, and independent worker startup. The rebuilt native application passed its controlled workflow. Full web/native visual parity, guided sharing with broader provider coverage, and complete product acceptance remain open. [Current recovery evidence](../product/PRODUCT_RECOVERY.md) · [Historical M63.1 report](M63_1_FINAL_ACCEPTANCE_REPORT.md)
 

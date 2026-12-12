@@ -26,3 +26,7 @@ M00 review is pending. These records capture the specification baseline and the 
 - [ADR-022 AWS Azure and Google Cloud deployment targets](ADR-022-aws-azure-and-google-cloud-deployment-targets.md)
 - [ADR-023 Reversible engineering defaults](ADR-023-reversible-engineering-defaults.md)
 - [ADR-024 Tenant-scoped memory and retrieval](ADR-024-tenant-scoped-memory-and-retrieval.md)
+- [ADR-025 Cloud resource ownership](ADR-025-cloud-resource-ownership-and-stop-authorization.md)
+- [ADR-026 Optional governed Mage provider](ADR-026-optional-governed-mage-provider.md)
+- [ADR-027 Prometheus, Grafana and OpenTelemetry](ADR-027-observability-prometheus-grafana-opentelemetry.md)
+- [ADR-028 Commercial v4 data foundation](ADR-028-commercial-v4-data-foundation.md)

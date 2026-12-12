@@ -12,6 +12,6 @@ Private artifact storage, managed key protection, OIDC identity and OpenTelemetr
 
 ## R1.1 status
 
-The initial source preparation introduces a frozen 81-table baseline, schema validation, an explicit serialized Alembic entry point and development SQLite backup verification. Missing dependencies and PostgreSQL infrastructure prevent execution of the maintained migration/checkpoint stack. Durable run ownership, concurrent resume fencing, production startup integration and complete restore qualification remain implementation work.
+R1.1 implements a frozen 81-table baseline and additive migrations, the maintained PostgreSQL saver, durable principal/conversation/resource binding, per-thread database session coordination, generation-checked settlement, idempotent reply recovery and fail-closed production startup. PostgreSQL migration, separate-process interruption/resume and database backup/restore have actual controlled evidence. The final acceptance entry point passed all 440 backend cases, including 27 PostgreSQL cases, with zero skips. Web/native compatibility and exact evidence are recorded in the linked gate report. External production qualification remains separate.
 
 [R1.1 evidence and open gates](../r1.1/06-verification-and-open-gates.md)

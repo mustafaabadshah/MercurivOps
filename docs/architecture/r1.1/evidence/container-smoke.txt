@@ -1,0 +1,1 @@
+{"python": "3.12.15", "revision": "r11_005", "versions": {"deepagents": "0.7.44", "langgraph": "1.2.25", "langgraph-checkpoint": "4.3.2", "langgraph-checkpoint-postgres": "3.3.0", "SQLAlchemy": "2.0.58", "alembic": "1.20.1", "psycopg": "3.3.9"}, "imports_health_readiness_and_fail_closed_checks": "PASS"}

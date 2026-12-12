@@ -1,22 +1,26 @@
-# Checkpoint implementation boundary
+# PostgreSQL checkpoints and ownership
 
-Existing SQLite saver ownership fixes remain intact. Same-workspace caches remain process-local and must not become production authority.
-
-The maintained saver candidate is langgraph-checkpoint-postgres 3.3.0. Its published dependency range requires langgraph-checkpoint >=4.3.0,<5.0.0 and psycopg >=3.2.0, compatible at the declared-range level with installed checkpoint 4.3.2 and psycopg 3.3.9. It also needs psycopg-pool and meteorjson. Runtime compatibility remains unverified. [Published package metadata](https://pypi.org/pypi/langgraph-checkpoint-postgres/json)
+Production uses langgraph-checkpoint-postgres 3.3.0 with installed LangGraph 1.2.25 and checkpoint 4.3.2. It retains the maintained storage/migration implementation. ScopedPostgresSaver adds authenticated thread checks, connection serialization and restricted lifecycle operations. JsonPlus serialization enables the maintained safe type allowlist and disables pickle fallback.
 
 ```mermaid
 erDiagram
- ORGANIZATION ||--o{ WORKSPACE : contains
- USER ||--o{ MEMBERSHIP : holds
- WORKSPACE ||--o{ MEMBERSHIP : authorizes
- WORKSPACE ||--o{ CONVERSATION : scopes
- USER ||--o{ CONVERSATION : owns
- CONVERSATION ||--o{ AGENT_RUN : starts
- AGENT_RUN ||--|| GRAPH_THREAD : binds
- GRAPH_THREAD ||--o{ CHECKPOINT : persists
- AGENT_RUN ||--o{ OPERATION : proposes
+ organizations ||--o{ workspaces : owns
+ users ||--o{ members : belongs
+ workspaces ||--o{ members : authorizes
+ members ||--o{ conversations : scopes
+ conversations ||--o{ chat_messages : contains
+ users ||--o{ agent_runs : owns_new_runs
+ conversations ||--o{ agent_runs : associates
+ agent_runs ||--o| graph_threads : latest_attempt
+ users ||--o{ graph_threads : owns
+ members ||--o{ graph_threads : permits
+ graph_threads ||--o{ graph_plan_consumptions : consumes
+ graph_threads ||..o{ checkpoints : stable_thread_id
+ agent_runs ||--o| chat_messages : unique_recovered_reply
 ```
 
-This diagram is the intended relationship contract. AgentRun currently lacks the complete conversation/user/thread relationship. Add that binding using an additive revision after the baseline is executable. Authenticate the principal from the API, enforce conversation ownership, bind immutable tenant/user/thread identity, and pass only server-built graph configuration. A saver namespace must never authorize a resource.
+Dashed checkpoint association crosses the maintained saver schema and application ownership authority. A checkpoint does not grant access. New thread ownership is immutable across workspace, principal, conversation, project and repository. API resume derives the stored resource context, validates membership/current source access, and rejects supplied substitutions. Direct agent calls may have no conversation but retain personal thread ownership.
 
-Do not automatically convert legacy serialized state. Preserve local checkpoints for authorized read/restart, record SDK/serializer versions, verify association and count/digest at import, and retain the source until verified cutover. Unsupported state requires an explicit controlled restart. No checkpoint conversion or production saver integration has been implemented in this slice.
+Existing AgentRun holds each production attempt, including result needed to recover a lost reply. A new generation and active run identify the current attempt. Historical runs remain readable through existing reporting and do not become resumable by invented ownership. Plan consumption is durable and unique by workspace/digest.
+
+Production has no local checkpoint cache or fallback. Development SQLite retains the R0.1 owner checks. Legacy local serialized checkpoints remain in the original file. No automatic cross-version conversion occurs. Use a verified read-only copy and explicit controlled restart when portability or ownership cannot be established. Source cleanup is excluded from this phase.

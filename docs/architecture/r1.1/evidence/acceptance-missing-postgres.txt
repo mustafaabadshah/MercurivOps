@@ -1,0 +1,3 @@
+verify.ps1 (acceptance): available RAM 0.51 GiB (advisory; verification runs sequentially, no hard halt).
+verify.ps1: low available RAM - continuing sequentially; use smaller batches when a workload is impractical.
+Acceptance requires a disposable PostgreSQL URL and its backup-tool container. Load scripts/r11-test-environment.ps1 or configure the CI service.
