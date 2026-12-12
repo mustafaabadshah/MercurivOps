@@ -1,0 +1,5 @@
+{
+  "dedicated_postgres_state": "exited",
+  "other_project_resources_touched": false,
+  "temporary_test_database_count": 0
+}

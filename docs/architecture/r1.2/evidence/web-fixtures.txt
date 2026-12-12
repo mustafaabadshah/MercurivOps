@@ -1,0 +1,60 @@
+
+> test:e2e
+> node run-browser-tests.mjs workspace.spec.ts
+
+▲ Next.js 16.5.0
+- Local:         http://127.0.0.1:3100
+- Network:       http://127.0.0.1:3100
+✓ Ready in 550ms
+✓ Running next.config took 69ms
+
+Running 43 tests using 1 worker
+
+  -   1 tests\account-workspace.spec.ts:10:1 › connects a GitLab account through the callback, uses it in Chat, and disconnects it
+  -   2 tests\backend-workspace.spec.ts:39:1 › provisions reviewed stdio MCP and reopens authorized read evidence
+  -   3 tests\backend-workspace.spec.ts:109:1 › reviews and approves a project chat patch and reopens verified evidence
+  -   4 tests\backend-workspace.spec.ts:289:1 › registers and persists streamed chat against FastAPI
+  -   5 tests\backend-workspace.spec.ts:404:1 › uses real connector state and denies inventory after revocation
+  -   6 tests\backend-workspace.spec.ts:518:1 › verifies administrative refresh, rules and workspace settings against FastAPI
+  -   7 tests\backend-workspace.spec.ts:626:1 › persists real command output in its authorized project conversation
+  -   8 tests\backend-workspace.spec.ts:753:1 › executes governed MCP mutation, persists verified receipt, and enforces revocation
+  -   9 tests\backend-workspace.spec.ts:832:1 › extracts, clarifies, and persists engineering requirements across reload
+  -  10 tests\backend-workspace.spec.ts:871:1 › generates, inspects topology, and invalidates architecture candidates across requirement change
+  -  11 tests\backend-workspace.spec.ts:925:1 › enumerates, inspects DAG, and invalidates pipeline candidates across requirement change
+  -  12 tests\backend-workspace.spec.ts:984:1 › evaluates compatibility, re-ranks with preference profile, and invalidates across requirement change
+  -  13 tests\backend-workspace.spec.ts:1049:1 › compiles, inspects diff, exports bundle, and invalidates artifacts across requirement change
+  -  14 tests\backend-workspace.spec.ts:1111:1 › estimates cost, updates scenario, persists across reload, and marks stale on budget change
+  -  15 tests\backend-workspace.spec.ts:1177:1 › compares alternatives, updates preference and scenario, selects design, exports package, and invalidates across requirement change
+  -  16 tests\backend-workspace.spec.ts:1245:1 › runs end-to-end recommendation workflow, selects design, persists across reload, and invalidates on requirement change
+  -  17 tests\backend-workspace.spec.ts:1299:1 › executes governed GitHub proposal, approval, PR, and Actions receipt in UI and persists across reload
+  -  18 tests\backend-workspace.spec.ts:1343:1 › executes governed Jenkins proposal, approval, build, and log/test evidence in UI and persists across reload
+  -  19 tests\backend-workspace.spec.ts:1386:1 › provisions self-service connection and quarantined custom MCP in Connections UI and enforces revocation
+  -  20 tests\backend-workspace.spec.ts:1423:1 › M52 GitLab CI/CD and Azure Pipelines self-service connections and governed CI execution
+  -  21 tests\backend-workspace.spec.ts:1467:1 › M53 Docker and Podman container build, digest verification and registry connection
+  -  22 tests\backend-workspace.spec.ts:1507:1 › M54 tool readiness, enrolled Local Agent device, and governed tool installation
+  -  23 tests\backend-workspace.spec.ts:1558:1 › M55 governed SSH connection, pinned host key, and remote engineering operation
+  -  24 tests\backend-workspace.spec.ts:1606:1 › M56 governed OpenTofu plan, approval, apply, and verified state serial
+  -  25 tests\backend-workspace.spec.ts:1637:1 › M57 verifies AWS scope and approves a graceful stop from chat
+  -  26 tests\backend-workspace.spec.ts:1750:1 › M58 verifies exact Azure read grants and governs VM deallocation from chat
+  -  27 tests\backend-workspace.spec.ts:1835:1 › M59 verifies exact GCP reads and governs instance stop from chat
+  -  28 tests\backend-workspace.spec.ts:1919:1 › M60 governs a Kubernetes Deployment rolling restart from chat
+  -  29 tests\backend-workspace.spec.ts:1987:1 › M60 Helm chart generation and release plan render accurately
+  -  30 tests\backend-workspace.spec.ts:2014:1 › M60 GitOps drift comparison classifies material drift
+  -  31 tests\backend-workspace.spec.ts:2051:1 › M61 repository-to-deployment workflow verifies real application health and cleanup
+  -  32 tests\mage-workspace.spec.ts:23:1 › governs a Mage pipeline run: connect, agent prepare, approve, worker, receipt, executions, revoke
+(node:5868) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ok 33 tests\workspace.spec.ts:97:1 › renders the reference chat layout and one searchable Connectors destination (2.9s)
+  ok 34 tests\workspace.spec.ts:141:1 › keeps an active prompt and progress in the transcript and drafts a follow-up (1.3s)
+  ok 35 tests\workspace.spec.ts:168:1 › opens a saved chat outside the sidebar recents from searchable history (1.2s)
+  ok 36 tests\workspace.spec.ts:181:1 › streams chat and reads authorized inventory through the connections tab (1.8s)
+  ok 37 tests\workspace.spec.ts:206:1 › keeps settings keyboard-reachable and restores dark theme on a phone viewport (1.2s)
+  ok 38 tests\workspace.spec.ts:220:1 › follows system appearance and keeps the keyboard composer visible at four sizes (1.2s)
+  ok 39 tests\workspace.spec.ts:250:1 › recovers from an interrupted stream and presents controlled reconciliation without an approval action (1.7s)
+  ok 40 tests\workspace.spec.ts:275:1 › selects and excludes a connected tool for a conversation (1.1s)
+  ok 41 tests\workspace.spec.ts:292:1 › shows only the configured organization sign-in method (784ms)
+  ok 42 tests\workspace.spec.ts:306:1 › requires sign-in again when an authenticated workspace request is rejected (1.2s)
+  ok 43 tests\workspace.spec.ts:322:1 › keeps sign-in unavailable when configured methods cannot be loaded (600ms)
+
+  32 skipped
+  11 passed (17.9s)

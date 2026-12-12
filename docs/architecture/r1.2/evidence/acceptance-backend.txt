@@ -1,0 +1,227 @@
+verify.ps1 (acceptance): available RAM 1.16 GiB (advisory; verification runs sequentially, no hard halt).
+No broken requirements found.
+........................................................................ [ 14%]
+........................................................................ [ 28%]
+........................................................................ [ 42%]
+........................................................................ [ 57%]
+.....................F..................F..FFFFF........................ [ 71%]
+........................................................................ [ 85%]
+.......................................................................  [100%]
+================================== FAILURES ===================================
+______ test_personal_connection_is_private_and_project_scope_is_visible _______
+
+tmp_path = WindowsPath('C:/Users/Mustafa Badshah/AppData/Local/Temp/pytest-of-Mustafa Badshah/pytest-560/test_personal_connection_is_pr0')
+
+    def test_personal_connection_is_private_and_project_scope_is_visible(tmp_path):
+        app = app_module.create_app(f"sqlite:///{tmp_path / 'account-first.sqlite3'}")
+        owner = _client(app)
+        member = _client(app)
+        try:
+            assert owner.post("/auth/register", json={"email": "owner@example.test", "password": PASSWORD}).status_code == 201
+            assert member.post("/auth/register", json={"email": "member@example.test", "password": PASSWORD}).status_code == 201
+            workspace = owner.post("/workspaces", json={"name": "Account first"}).json()["id"]
+            with app.state.database.begin() as db:
+                member_id = db.scalar(select(User.id).where(User.identity == "email:member@example.test"))
+                organization_id = db.scalar(select(Workspace.organization_id).where(Workspace.id == workspace))
+                db.add(Member(workspace_id=workspace, user_id=member_id, role="member"))
+                db.add(OrganizationMember(organization_id=organization_id, user_id=member_id, role="member"))
+                db.add(Project(id="proj_a", workspace_id=workspace, name="Project A", created_at=1, updated_at=1))
+                db.add(Project(id="proj_b", workspace_id=workspace, name="Project B", created_at=1, updated_at=1))
+    
+            personal = owner.post(f"/workspaces/{workspace}/connections/v31", json={
+                "provider_id": "github", "display_name": "Owner personal", "ownership_scope": "PERSONAL",
+                "secret": "ghp_synthetic_owner_personal", "resources": ["owner/private-repo"],
+            })
+            assert personal.status_code == 200, personal.text
+            personal_id = personal.json()["connection_id"]
+            assert personal.json()["project_id"] is None
+    
+            shared = owner.post(f"/workspaces/{workspace}/connections/v31", json={
+                "provider_id": "jenkins", "display_name": "Project A Jenkins", "ownership_scope": "PROJECT",
+                "project_id": "proj_a", "secret": "synthetic-jenkins-token", "resources": ["job/ci"],
+            })
+            assert shared.status_code == 200, shared.text
+    
+            owner_list = owner.get(f"/workspaces/{workspace}/connections/v31").json()["connections"]
+            member_response = member.get(f"/workspaces/{workspace}/connections/v31")
+            assert member_response.status_code == 200, member_response.text
+            member_list = member_response.json()["connections"]
+            assert {item["connection_id"] for item in owner_list} >= {personal_id, shared.json()["connection_id"]}
+            assert personal_id not in {item["connection_id"] for item in member_list}
+>           assert shared.json()["connection_id"] in {item["connection_id"] for item in member_list}
+E           AssertionError: assert 'conn_3977c8940ccc' in set()
+
+tests\test_m63_1_account_first.py:56: AssertionError
+_______________ test_cross_member_governed_execution_end_to_end _______________
+
+tmp_path = WindowsPath('C:/Users/Mustafa Badshah/AppData/Local/Temp/pytest-of-Mustafa Badshah/pytest-560/test_cross_member_governed_exe0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x0000015110256240>
+
+    def test_cross_member_governed_execution_end_to_end(tmp_path, monkeypatch):
+        ctx = _setup(tmp_path, monkeypatch, "e2e")
+        try:
+            _grant_owner_read(ctx)
+            share = _share_read(ctx)
+            assert share["actor_id"] == ctx["member_id"]
+            assert share["granted_by"] == ctx["owner_id"]
+            execution_grant = _grant_exec(ctx, ctx["member_id"])
+            assert execution_grant["actor_id"] == ctx["member_id"]
+            assert execution_grant["granted_by"] == ctx["owner_id"]
+    
+            proposed = _propose(ctx)
+>           assert proposed.status_code == 201, proposed.text
+E           AssertionError: {"detail":"An explicit Mage execution grant is required before preparing a run."}
+E           assert 403 == 201
+E            +  where 403 = <Response [403 Forbidden]>.status_code
+
+tests\test_m63_1_shared_mage_execution.py:187: AssertionError
+__________ test_revoked_execution_grant_blocks_prepare_and_dispatch ___________
+
+tmp_path = WindowsPath('C:/Users/Mustafa Badshah/AppData/Local/Temp/pytest-of-Mustafa Badshah/pytest-560/test_revoked_execution_grant_b0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x0000015108A46750>
+
+    def test_revoked_execution_grant_blocks_prepare_and_dispatch(tmp_path, monkeypatch):
+        ctx = _setup(tmp_path, monkeypatch, "revokeexec")
+        try:
+            _grant_owner_read(ctx)
+            _share_read(ctx)
+            grant = _grant_exec(ctx, ctx["member_id"])
+>           _propose_and_enqueue(ctx, "op_revoked_exec")
+
+tests\test_m63_1_shared_mage_execution.py:287: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+ctx = {'app': <fastapi.applications.FastAPI object at 0x0000015115556CC0>, 'vault': WindowsPath('C:/Users/Mustafa Badshah/Ap...AppData\\Local\\Temp\\pytest-of-Mustafa Badshah\\pytest-560\\test_revoked_execution_grant_b0\\revokeexec.sqlite3', ...}
+operation_id = 'op_revoked_exec'
+
+    def _propose_and_enqueue(ctx, operation_id):
+        prop = _propose(ctx)
+>       assert prop.status_code == 201, prop.text
+E       AssertionError: {"detail":"An explicit Mage execution grant is required before preparing a run."}
+E       assert 403 == 201
+E        +  where 403 = <Response [403 Forbidden]>.status_code
+
+tests\test_m63_1_shared_mage_execution.py:168: AssertionError
+_____________ test_revoked_read_grant_blocks_prepare_and_dispatch _____________
+
+tmp_path = WindowsPath('C:/Users/Mustafa Badshah/AppData/Local/Temp/pytest-of-Mustafa Badshah/pytest-560/test_revoked_read_grant_blocks0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x000001510F80D310>
+
+    def test_revoked_read_grant_blocks_prepare_and_dispatch(tmp_path, monkeypatch):
+        ctx = _setup(tmp_path, monkeypatch, "revokeread")
+        try:
+            _grant_owner_read(ctx)
+            share = _share_read(ctx)
+            _grant_exec(ctx, ctx["member_id"])
+>           _propose_and_enqueue(ctx, "op_revoked_read")
+
+tests\test_m63_1_shared_mage_execution.py:304: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+ctx = {'app': <fastapi.applications.FastAPI object at 0x0000015118E4B950>, 'vault': WindowsPath('C:/Users/Mustafa Badshah/Ap...AppData\\Local\\Temp\\pytest-of-Mustafa Badshah\\pytest-560\\test_revoked_read_grant_blocks0\\revokeread.sqlite3', ...}
+operation_id = 'op_revoked_read'
+
+    def _propose_and_enqueue(ctx, operation_id):
+        prop = _propose(ctx)
+>       assert prop.status_code == 201, prop.text
+E       AssertionError: {"detail":"An explicit Mage execution grant is required before preparing a run."}
+E       assert 403 == 201
+E        +  where 403 = <Response [403 Forbidden]>.status_code
+
+tests\test_m63_1_shared_mage_execution.py:168: AssertionError
+________ test_credential_rotation_between_proposal_and_dispatch_blocks ________
+
+tmp_path = WindowsPath('C:/Users/Mustafa Badshah/AppData/Local/Temp/pytest-of-Mustafa Badshah/pytest-560/test_credential_rotation_betwe0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x0000015114887800>
+
+    def test_credential_rotation_between_proposal_and_dispatch_blocks(tmp_path, monkeypatch):
+        ctx = _setup(tmp_path, monkeypatch, "rotate")
+        try:
+            _grant_owner_read(ctx)
+            _share_read(ctx)
+            _grant_exec(ctx, ctx["member_id"])
+>           _propose_and_enqueue(ctx, "op_rotated")
+
+tests\test_m63_1_shared_mage_execution.py:322: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+ctx = {'app': <fastapi.applications.FastAPI object at 0x000001510CE2FE00>, 'vault': WindowsPath('C:/Users/Mustafa Badshah/Ap...ah\\AppData\\Local\\Temp\\pytest-of-Mustafa Badshah\\pytest-560\\test_credential_rotation_betwe0\\rotate.sqlite3', ...}
+operation_id = 'op_rotated'
+
+    def _propose_and_enqueue(ctx, operation_id):
+        prop = _propose(ctx)
+>       assert prop.status_code == 201, prop.text
+E       AssertionError: {"detail":"An explicit Mage execution grant is required before preparing a run."}
+E       assert 403 == 201
+E        +  where 403 = <Response [403 Forbidden]>.status_code
+
+tests\test_m63_1_shared_mage_execution.py:168: AssertionError
+___________ test_cross_workspace_cannot_prepare_approve_or_enqueue ____________
+
+tmp_path = WindowsPath('C:/Users/Mustafa Badshah/AppData/Local/Temp/pytest-of-Mustafa Badshah/pytest-560/test_cross_workspace_cannot_pr0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x000001510FF9AC90>
+
+    def test_cross_workspace_cannot_prepare_approve_or_enqueue(tmp_path, monkeypatch):
+        ctx = _setup(tmp_path, monkeypatch, "crossws")
+        try:
+            _grant_owner_read(ctx)
+            _share_read(ctx)
+            _grant_exec(ctx, ctx["member_id"])
+            proposed = _propose(ctx)
+>           assert proposed.status_code == 201, proposed.text
+E           AssertionError: {"detail":"An explicit Mage execution grant is required before preparing a run."}
+E           assert 403 == 201
+E            +  where 403 = <Response [403 Forbidden]>.status_code
+
+tests\test_m63_1_shared_mage_execution.py:350: AssertionError
+________________ test_member_agent_can_prepare_without_secrets ________________
+
+tmp_path = WindowsPath('C:/Users/Mustafa Badshah/AppData/Local/Temp/pytest-of-Mustafa Badshah/pytest-560/test_member_agent_can_prepare_0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x0000015118C7F530>
+
+    def test_member_agent_can_prepare_without_secrets(tmp_path, monkeypatch):
+        ctx = _setup(tmp_path, monkeypatch, "agent")
+        try:
+            _grant_owner_read(ctx)
+            _share_read(ctx)
+            _grant_exec(ctx, ctx["member_id"])
+            scripted = ScriptedToolChatModel(script=[AIMessage(content="", tool_calls=[{
+                "id": "prepare", "name": "prepare_mage_pipeline_run",
+                "args": {"pipeline_uuid": "p1", "schedule_id": SCHEDULE, "variables_json": "{}",
+                         "connection_id": ctx["connection"]},
+            }])])
+            monkeypatch.setattr("foundation.agent_runtime.runtime.build_chat_model", lambda **_: scripted)
+            run = ctx["member"].post(f"/workspaces/{ctx['workspace']}/agent/run", json={
+                "question": "Prepare the reviewed pipeline", "project_id": "lab",
+            })
+            assert run.status_code == 200, run.text
+            answer = run.json()["answer"]
+>           assert "prepared" in answer
+E           assert 'prepared' in 'Supervisor completed with evidence: {"status": "blocked", "reason": "An explicit Mage execution grant is required before preparing a run."}'
+
+tests\test_m63_1_shared_mage_execution.py:377: AssertionError
+============================ slowest 15 durations =============================
+34.63s call     tests/test_m58_azure_mutations.py::test_azure_governed_operation_restart_and_no_replay[False]
+33.38s call     tests/test_m58_azure_mutations.py::test_azure_governed_operation_restart_and_no_replay[True]
+30.52s call     tests/test_m61_local_deployment.py::test_local_worker_launches_application_and_verifies_health
+24.83s call     tests/test_m35_local_agent.py::test_multiprocess_local_agent_e2e_lifecycle
+23.53s call     tests/test_m36_execution_harness.py::test_multiprocess_corrective_engineering_e2e
+21.16s call     tests/test_m59_gcp.py::test_gcp_worker_lifecycle_launches_consumes_and_exits
+20.53s call     tests/test_m60_kubernetes.py::test_kube_worker_lifecycle_launches_consumes_and_exits
+13.86s call     tests/test_m57_controlled_stop.py::test_controlled_stop_requires_current_authority_and_never_replays_lost_response
+13.14s call     tests/test_r12_postgres.py::test_revocation_reaches_independent_api_process_and_checkpoint
+12.66s call     tests/test_m32_hardening.py::test_real_subprocess_checkpoint_recovery
+12.60s call     tests/test_m57_worker_lifecycle.py::test_worker_lifecycle_launches_consumes_and_exits
+11.59s call     tests/test_r11_postgres.py::test_simultaneous_migration_processes
+11.12s call     tests/test_m61_1_mage_worker.py::test_separate_process_worker_executes_approved_mage_run
+10.50s call     tests/test_m41_mcp.py::test_reviewed_stdio_via_gateway_and_agent
+9.71s call     tests/test_r11_postgres.py::test_two_resume_attempts_and_restart_after_claim
+=========================== short test summary info ===========================
+FAILED tests/test_m63_1_account_first.py::test_personal_connection_is_private_and_project_scope_is_visible
+FAILED tests/test_m63_1_shared_mage_execution.py::test_cross_member_governed_execution_end_to_end
+FAILED tests/test_m63_1_shared_mage_execution.py::test_revoked_execution_grant_blocks_prepare_and_dispatch
+FAILED tests/test_m63_1_shared_mage_execution.py::test_revoked_read_grant_blocks_prepare_and_dispatch
+FAILED tests/test_m63_1_shared_mage_execution.py::test_credential_rotation_between_proposal_and_dispatch_blocks
+FAILED tests/test_m63_1_shared_mage_execution.py::test_cross_workspace_cannot_prepare_approve_or_enqueue
+FAILED tests/test_m63_1_shared_mage_execution.py::test_member_agent_can_prepare_without_secrets
+7 failed, 496 passed in 1042.26s (0:17:22)

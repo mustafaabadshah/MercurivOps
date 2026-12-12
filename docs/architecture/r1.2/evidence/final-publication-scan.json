@@ -1,0 +1,9 @@
+{
+  "status": "PASS",
+  "scope": "Published R1.2 documents/evidence",
+  "checks": [
+    "Protected synthetic database password absent",
+    "Raw long Bearer credential absent"
+  ],
+  "credentials_emitted": false
+}

@@ -1,0 +1,16 @@
+{
+  "main_exit_code": 1,
+  "main_failed_cases": [
+    "tests.test_m63_1_account_first::test_personal_connection_is_private_and_project_scope_is_visible",
+    "tests.test_m63_1_shared_mage_execution::test_credential_rotation_between_proposal_and_dispatch_blocks",
+    "tests.test_m63_1_shared_mage_execution::test_cross_member_governed_execution_end_to_end",
+    "tests.test_m63_1_shared_mage_execution::test_cross_workspace_cannot_prepare_approve_or_enqueue",
+    "tests.test_m63_1_shared_mage_execution::test_member_agent_can_prepare_without_secrets",
+    "tests.test_m63_1_shared_mage_execution::test_revoked_execution_grant_blocks_prepare_and_dispatch",
+    "tests.test_m63_1_shared_mage_execution::test_revoked_read_grant_blocks_prepare_and_dispatch"
+  ],
+  "main_failed_count": 7,
+  "focused_passed_count": 46,
+  "all_failed_cases_verified": true,
+  "accounting": "Main failures retained; unchanged passing cases are reused. This does not reclassify the original run as PASS."
+}

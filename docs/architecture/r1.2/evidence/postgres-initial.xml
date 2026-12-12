@@ -1,0 +1,2 @@
+<?xml version='1.0' encoding='utf-8'?>
+<testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="1" skipped="0" tests="1" time="3.568" timestamp="2026-12-12T23:33:49.362834+05:00" hostname="DESKTOP-LET6FPI"><testcase classname="tests.test_r12_postgres" name="test_populated_r11_upgrade_keeps_owners_history_and_unknown_identities" time="2.122"><failure>Diagnostic body omitted from published transcript; original preserved locally with recorded SHA-256.</failure></testcase></testsuite></testsuites>

@@ -1,0 +1,47 @@
+[
+  {
+    "seconds": 19.3058125,
+    "exit_code": 0,
+    "stage": "restore-revocation-delta"
+  },
+  {
+    "seconds": 3.9267166,
+    "exit_code": 0,
+    "stage": "web-check"
+  },
+  {
+    "seconds": 16.636205,
+    "exit_code": 0,
+    "stage": "web-build"
+  },
+  {
+    "seconds": 21.6437862,
+    "exit_code": 0,
+    "stage": "web-fixtures"
+  },
+  {
+    "seconds": 320.4746558,
+    "exit_code": 0,
+    "stage": "web-integration"
+  },
+  {
+    "seconds": 13.8377263,
+    "exit_code": 0,
+    "stage": "desktop-build"
+  },
+  {
+    "seconds": 27.6000722,
+    "exit_code": 0,
+    "stage": "native-build"
+  },
+  {
+    "seconds": 45.3881368,
+    "exit_code": 0,
+    "stage": "native-workflow"
+  },
+  {
+    "seconds": 64.0504408,
+    "exit_code": 1,
+    "stage": "api-image-build"
+  }
+]

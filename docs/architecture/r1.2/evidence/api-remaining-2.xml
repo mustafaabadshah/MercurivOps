@@ -1,0 +1,2 @@
+<?xml version='1.0' encoding='utf-8'?>
+<testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="0" skipped="0" tests="2" time="3.620" timestamp="2026-12-12T23:41:10.789503+05:00" hostname="DESKTOP-LET6FPI"><testcase classname="tests.test_r12_api" name="test_password_change_and_expiring_api_tokens" time="2.823" /><testcase classname="tests.test_r12_api" name="test_scoped_worker_rejects_foreign_operations_and_resets_context" time="0.585" /></testsuite></testsuites>

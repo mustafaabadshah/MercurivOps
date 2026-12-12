@@ -1,0 +1,13 @@
+...F
+================================== FAILURES ===================================
+________________ test_password_change_and_expiring_api_tokens _________________
+tests\test_r12_api.py:132: in test_password_change_and_expiring_api_tokens
+    assert member.get(root + "/repositories", headers=headers).status_code == 401
+E   AssertionError: assert 403 == 401
+E    +  where 403 = <Response [403 Forbidden]>.status_code
+E    +    where <Response [403 Forbidden]> = get(('/workspaces/f7a9623a3a2cb1baff412505bdf808d5' + '/repositories'), headers={'Authorization': 'Bearer [REDACTED_SYNTHETIC_VALUE]'})
+E    +      where get = <starlette.testclient.TestClient object at 0x000001B8D48EA7E0>.get
+=========================== short test summary info ===========================
+FAILED tests/test_r12_api.py::test_password_change_and_expiring_api_tokens - ...
+!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!
+1 failed, 3 passed in 9.71s

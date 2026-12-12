@@ -1,0 +1,29 @@
+{
+  "current_cases": 505,
+  "current_cases_with_executed_pass": 505,
+  "unresolved_cases": [],
+  "runs": [
+    {
+      "run": "acceptance-backend",
+      "passed": 496,
+      "failed": 7,
+      "skipped": 0
+    },
+    {
+      "run": "affected-correction-1",
+      "passed": 46,
+      "failed": 0,
+      "skipped": 0
+    },
+    {
+      "run": "restore-revocation-delta",
+      "passed": 1,
+      "failed": 0,
+      "skipped": 0
+    }
+  ],
+  "obsolete_passed_ids_excluded": [
+    "tests/test_r12_authorization.py::test_permission_oracles[viewer-connection.read-connection-connection-False]"
+  ],
+  "accounting": "Original full run FAILED and remains failed. Reuse unchanged passing cases, verify all failures in affected correction, include new case delta. Not a new all-green full-suite execution."
+}

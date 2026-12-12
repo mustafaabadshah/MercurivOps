@@ -1,0 +1,18 @@
+[
+  {
+    "id": "R12-AUTH-001",
+    "source": "R0-AUTH-001",
+    "status": "LOCAL_VERIFIED_EXTERNAL_REVIEW_PENDING",
+    "description": "Shared principal and current tenant/grant decisions with retained provider-specific guards."
+  },
+  {
+    "id": "R12-OIDC-001",
+    "status": "CONTROLLED_VERIFIED_LIVE_VENDOR_NOT_RUN",
+    "description": "Configured code+PKCE, fixed RS256 issuer validation and explicit linking; no live vendor onboarding."
+  },
+  {
+    "id": "R12-EXTERNAL-001",
+    "status": "OPEN",
+    "description": "External release and architecture/security review gates remain open; see report 07."
+  }
+]

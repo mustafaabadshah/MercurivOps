@@ -30,3 +30,5 @@ M00 review is pending. These records capture the specification baseline and the 
 - [ADR-026 Optional governed Mage provider](ADR-026-optional-governed-mage-provider.md)
 - [ADR-027 Prometheus, Grafana and OpenTelemetry](ADR-027-observability-prometheus-grafana-opentelemetry.md)
 - [ADR-028 Commercial v4 data foundation](ADR-028-commercial-v4-data-foundation.md)
+
+- [ADR-029 Canonical identity and authorization](ADR-029-canonical-identity-and-authorization.md)

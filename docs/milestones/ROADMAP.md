@@ -2,7 +2,9 @@
 
 ## Current implementation status
 
-- **Active commercial phase R1.1:** Architecture v4 uses targeted consolidation. PostgreSQL migrations, scoped durable graph state and recovery passed local PostgreSQL qualification and the final 440-case backend acceptance. R1.2 awaits separate instruction; commercial release gates remain open. Historical milestones remain traceability. [Architecture decision](../architecture/adr/ADR-028-commercial-v4-data-foundation.md) · [R1.1 gates](../architecture/r1.1/06-verification-and-open-gates.md)
+- **Locally qualified commercial phase R1.2:** Identity, tenancy and canonical authorization have 505 current backend cases covered by executed passing evidence, plus web/native and offline container qualification. Original failed-run evidence and external gates are retained. R1.3 requires separate instruction and has not started. [R1.2 scope and gates](../architecture/r1.2/07-verification-and-open-gates.md)
+
+- **Accepted commercial phase R1.1:** Architecture v4 uses targeted consolidation. PostgreSQL migrations, scoped durable graph state and recovery passed local PostgreSQL qualification and the final 440-case backend acceptance. R1.2 local qualification is recorded above; commercial release gates remain open. Historical milestones remain traceability. [Architecture decision](../architecture/adr/ADR-028-commercial-v4-data-foundation.md) · [R1.1 gates](../architecture/r1.1/06-verification-and-open-gates.md)
 
 - **Retained product workspace:** Connectors houses discovery and account management in one destination. Chat keeps progress and review prompts in the conversation. GitHub and GitLab.com account authorization requires developer registrations. M64 remains paused pending the outstanding M63 and M63.1 gates. [Product decision and evidence](../product/PRODUCT_RECOVERY.md) · [Provider setup](../architecture/ACCOUNT_AUTHORIZATION.md)
 

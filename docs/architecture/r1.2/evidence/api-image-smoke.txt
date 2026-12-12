@@ -1,0 +1,1 @@
+{"python": "3.12.15", "revision": "r12_001", "versions": {"deepagents": "0.7.44", "langgraph": "1.2.25", "langgraph-checkpoint-postgres": "3.3.0", "PyJWT": "2.15.1", "cryptography": "51.0.1"}, "network_disabled_health_methods_and_fail_closed_checks": "PASS", "oidc_signature_and_nonce_checks": "PASS"}

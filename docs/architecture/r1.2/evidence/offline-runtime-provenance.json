@@ -1,0 +1,8 @@
+{
+  "method": "Reuse qualified R1.1 Linux runtime and the already-installed pure-Python PyJWT distribution; no downloads or version changes.",
+  "base_image_id": "sha256:45d83fd2804efa15fb86220240503c846846a5c1ccb6b949fc11907e0b5ffece",
+  "pyjwt_version": "2.15.1",
+  "wheel_sha256": "5cbe89180df32c4bcf1bdad570f202c1b62c5df3e4fbe29dbc336f6829cdbb4e",
+  "source_files_copied": 132,
+  "wheel_provenance": "Repacked installed distribution; not represented as original upstream wheel bytes."
+}

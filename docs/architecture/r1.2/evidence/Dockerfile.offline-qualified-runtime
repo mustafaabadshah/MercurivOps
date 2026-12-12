@@ -1,0 +1,10 @@
+FROM mercurivops-r11-api:local
+WORKDIR /app
+COPY PyJWT-2.15.1-py3-none-any.whl /tmp/
+RUN pip install --no-index --no-deps /tmp/PyJWT-2.15.1-py3-none-any.whl && pip check
+COPY requirements-phase1.txt requirements-api.txt requirements-persistence.txt requirements-agent.txt ./
+COPY foundation ./foundation
+COPY services ./services
+COPY migrations ./migrations
+COPY lab/scripts/fault_inject.py ./lab/scripts/fault_inject.py
+CMD ["uvicorn", "foundation.app:app", "--host", "0.0.0.0", "--port", "8100", "--no-access-log"]

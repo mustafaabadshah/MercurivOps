@@ -1,0 +1,2 @@
+<?xml version='1.0' encoding='utf-8'?>
+<testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="0" skipped="0" tests="1" time="7.592" timestamp="2026-12-13T00:10:07.986475+05:00" hostname="DESKTOP-LET6FPI"><testcase classname="tests.test_r12_restore_revocation" name="test_grant_revocation_and_membership_denial_survive_postgres_restore" time="7.493" /></testsuite></testsuites>

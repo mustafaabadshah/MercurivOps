@@ -1,0 +1,4498 @@
+{
+  "classification": "SOURCE_INVENTORY_NOT_RUNTIME_VERIFICATION",
+  "routes": [
+    {
+      "source": "foundation/app.py",
+      "line": 1055,
+      "handler": "health",
+      "method": "GET",
+      "path": "/health",
+      "dependencies": [],
+      "guards_found": []
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 1059,
+      "handler": "ready",
+      "method": "GET",
+      "path": "/ready",
+      "dependencies": [
+        "Depends(get_db)"
+      ],
+      "guards_found": []
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 1071,
+      "handler": "runtime_health",
+      "method": "GET",
+      "path": "/health/runtime",
+      "dependencies": [
+        "Depends(get_db)"
+      ],
+      "guards_found": []
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 1096,
+      "handler": "register",
+      "method": "POST",
+      "path": "/auth/register",
+      "dependencies": [
+        "Depends(get_db)"
+      ],
+      "guards_found": []
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 1115,
+      "handler": "login",
+      "method": "POST",
+      "path": "/auth/login",
+      "dependencies": [
+        "Depends(get_db)"
+      ],
+      "guards_found": []
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 1134,
+      "handler": "create_native_session",
+      "method": "POST",
+      "path": "/auth/native-session",
+      "dependencies": [
+        "Depends(get_db)"
+      ],
+      "guards_found": []
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 1138,
+      "handler": "register_native_session",
+      "method": "POST",
+      "path": "/auth/native-session/register",
+      "dependencies": [
+        "Depends(get_db)"
+      ],
+      "guards_found": []
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 1142,
+      "handler": "revoke_native_session",
+      "method": "DELETE",
+      "path": "/auth/native-session",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": []
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 1152,
+      "handler": "logout",
+      "method": "POST",
+      "path": "/auth/logout",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": []
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 1159,
+      "handler": "github_login",
+      "method": "GET",
+      "path": "/auth/github",
+      "dependencies": [
+        "Depends(get_db)"
+      ],
+      "guards_found": []
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 1181,
+      "handler": "github_callback",
+      "method": "GET",
+      "path": "/auth/github/callback",
+      "dependencies": [
+        "Query(max_length=2048)",
+        "Query(max_length=128)",
+        "Depends(get_db)"
+      ],
+      "guards_found": []
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 1212,
+      "handler": "me",
+      "method": "GET",
+      "path": "/me",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": []
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 1226,
+      "handler": "create_workspace",
+      "method": "POST",
+      "path": "/workspaces",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": []
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 1248,
+      "handler": "workspaces",
+      "method": "GET",
+      "path": "/workspaces",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": []
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 1257,
+      "handler": "save_model_key",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/model",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 1315,
+      "handler": "get_model_settings",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/model",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 1320,
+      "handler": "update_model_settings",
+      "method": "PUT",
+      "path": "/workspaces/{workspace_id}/model",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 1349,
+      "handler": "get_routes",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/routes",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 1354,
+      "handler": "update_routes",
+      "method": "PUT",
+      "path": "/workspaces/{workspace_id}/routes",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 1377,
+      "handler": "workspace_overview",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/overview",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 1398,
+      "handler": "github_repositories",
+      "method": "GET",
+      "path": "/github/repositories",
+      "dependencies": [
+        "Depends(auth)"
+      ],
+      "guards_found": []
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 1406,
+      "handler": "workspace_github_repositories",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/github/repositories",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 1415,
+      "handler": "connect_repo",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/repositories",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 1443,
+      "handler": "repositories",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/repositories",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 1452,
+      "handler": "index",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/repositories/{repository_id}/index",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "repository"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 1476,
+      "handler": "webhook",
+      "method": "POST",
+      "path": "/webhooks/github",
+      "dependencies": [],
+      "guards_found": []
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 1552,
+      "handler": "get_conversation",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/conversations/{conversation_id}",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "owned_conversation"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 1557,
+      "handler": "list_conversations",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/conversations",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 1565,
+      "handler": "conversation_runs",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/conversations/{conversation_id}/runs",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "owned_conversation"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 1575,
+      "handler": "recover_conversation",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/conversations/{conversation_id}/runs/{run_id}/recover",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "owned_conversation"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 1606,
+      "handler": "search_conversations",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/conversation-history",
+      "dependencies": [
+        "Query(default='', max_length=100)",
+        "Query(default=None, pattern='^\\\\d{1,12}\\\\.[0-9a-f]{32}$')",
+        "Query(default=30, ge=1, le=100)",
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 1646,
+      "handler": "conversation_messages",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/conversations/{conversation_id}/messages",
+      "dependencies": [
+        "Query(default=None, gt=0, le=2 ** 63 - 1)",
+        "Query(default=24, ge=1, le=100)",
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "owned_conversation"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 1661,
+      "handler": "chat_history",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/chat",
+      "dependencies": [
+        "None",
+        "None",
+        "Query(default=None, pattern='^[0-9a-f]{32}$')",
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "owned_conversation"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 1737,
+      "handler": "get_control",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/control",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 1742,
+      "handler": "update_control",
+      "method": "PUT",
+      "path": "/workspaces/{workspace_id}/control",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 1877,
+      "handler": "chat",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/chat",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "owned_conversation",
+        "project_in_workspace",
+        "repository"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 2289,
+      "handler": "run_deep_agent",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/agent/run",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace",
+        "repository"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 2391,
+      "handler": "resume_deep_agent",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/agent/resume",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace",
+        "repository"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 3172,
+      "handler": "connector_catalog",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/connectors/catalog",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 3218,
+      "handler": "list_connector_instances",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/connectors/instances",
+      "dependencies": [
+        "False",
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 3275,
+      "handler": "get_connector_instance",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/connectors/instances/{connector_id}/{target_id}",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": []
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 3280,
+      "handler": "check_connector_health",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/connectors/instances/{connector_id}/{target_id}/health",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": []
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 3358,
+      "handler": "change_connector_instance",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/connectors/instances/{connector_id}/{target_id}/{action}",
+      "dependencies": [
+        "None",
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 3407,
+      "handler": "update_connector_credential",
+      "method": "PUT",
+      "path": "/workspaces/{workspace_id}/connectors/credentials/{connector_id}/{project_id}",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 3541,
+      "handler": "invoke_project_read",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/connectors/invoke",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 3588,
+      "handler": "conversation_connector_receipts",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/conversations/{conversation_id}/connector-receipts",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "owned_conversation"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 3649,
+      "handler": "create_mcp_disposable_workspace",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/mcp/disposable-workspace",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 3678,
+      "handler": "propose_mcp_mutation",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/mcp/mutations/propose",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 3777,
+      "handler": "approve_mcp_mutation",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/mcp/mutations/{op_id}/approve",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 3820,
+      "handler": "execute_mcp_mutation",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/mcp/mutations/{op_id}/execute",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 3918,
+      "handler": "reconcile_mcp_mutation",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/mcp/mutations/{op_id}/reconcile",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 3966,
+      "handler": "get_mcp_mutation",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/mcp/mutations/{op_id}",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 4038,
+      "handler": "update_knowledge_instance",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/connectors/knowledge/{action}",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 4058,
+      "handler": "connect_github_instance",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/connectors/github/{repository_id}/connect",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "repository"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 4092,
+      "handler": "revoke_github_instance",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/connectors/github/{repository_id}/revoke",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 4107,
+      "handler": "github_connector_inventory",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/connectors/github/{repository_id}/inventory",
+      "dependencies": [
+        "Query(20, ge=1, le=40)",
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "repository"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 4186,
+      "handler": "connector_device_inventory",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/connectors/local-agent/{device_id}/inventory",
+      "dependencies": [
+        "True",
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": []
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 4217,
+      "handler": "connector_device_snapshot",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/connectors/local-agent/{device_id}/snapshot",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 4259,
+      "handler": "onboard_project_url",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/onboard-url",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 4316,
+      "handler": "list_projects",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/projects",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 4330,
+      "handler": "get_project",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 4397,
+      "handler": "select_project_source",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/sources/{source_id}/select",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 4413,
+      "handler": "list_project_directory_grants",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/directory-grants",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 4430,
+      "handler": "get_project_intelligence",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/intelligence",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 4517,
+      "handler": "get_project_requirements",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/requirements",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 4532,
+      "handler": "extract_project_requirements",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/requirements/extract",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "owned_conversation"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 4558,
+      "handler": "confirm_project_requirements",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/requirements/confirm",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 4581,
+      "handler": "list_project_requirement_revisions",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/requirements/revisions",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 4605,
+      "handler": "export_project_requirements_handoff",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/requirements/handoff",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 4659,
+      "handler": "list_project_architectures",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/architectures",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 4676,
+      "handler": "generate_project_architectures",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/architectures/generate",
+      "dependencies": [
+        "None",
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 4719,
+      "handler": "get_project_architecture_generation",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/architectures/{generation_id}",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 4738,
+      "handler": "get_project_architecture_candidate",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/architectures/{generation_id}/candidates/{candidate_id}",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": []
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 4756,
+      "handler": "export_project_architecture_handoff",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/architectures/{generation_id}/candidates/{candidate_id}/handoff",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 4823,
+      "handler": "list_project_pipelines",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/pipelines",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 4842,
+      "handler": "enumerate_project_pipelines",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/pipelines/enumerate",
+      "dependencies": [
+        "None",
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 4880,
+      "handler": "get_project_pipeline_candidate",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/pipelines/{generation_id}/candidates/{candidate_id}",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 4905,
+      "handler": "export_project_pipeline_handoff",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/pipelines/{generation_id}/candidates/{candidate_id}/handoff",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 4967,
+      "handler": "list_project_evaluations",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/evaluations",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 4989,
+      "handler": "run_project_evaluation",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/evaluations/run",
+      "dependencies": [
+        "None",
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 5028,
+      "handler": "rerank_project_evaluation",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/evaluations/{evaluation_id}/rerank",
+      "dependencies": [
+        "None",
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 5069,
+      "handler": "export_project_m46_handoff",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/evaluations/{evaluation_id}/candidates/{candidate_id}/handoff",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 5142,
+      "handler": "list_project_artifacts",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/artifacts",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 5170,
+      "handler": "compile_project_artifacts",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/artifacts/compile",
+      "dependencies": [
+        "None",
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 5220,
+      "handler": "export_project_artifact_bundle",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/artifacts/{bundle_id}/export",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 5248,
+      "handler": "export_project_m47_handoff",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/artifacts/{bundle_id}/handoff",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 5315,
+      "handler": "list_project_pricing_sources",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/costs/sources",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 5322,
+      "handler": "refresh_project_pricing_sources",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/costs/refresh-pricing",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 5330,
+      "handler": "list_project_cost_estimates",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/costs",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 5344,
+      "handler": "estimate_project_cost",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/costs/estimate",
+      "dependencies": [
+        "None",
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 5408,
+      "handler": "update_project_cost_scenario",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/costs/{estimate_id}/scenario",
+      "dependencies": [
+        "None",
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 5453,
+      "handler": "export_project_m48_handoff",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/costs/{estimate_id}/handoff",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 5533,
+      "handler": "list_project_comparisons",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/comparisons",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 5547,
+      "handler": "create_project_comparison",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/comparisons",
+      "dependencies": [
+        "None",
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 5589,
+      "handler": "update_comparison_preferences_route",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/comparisons/{comparison_id}/preferences",
+      "dependencies": [
+        "None",
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 5619,
+      "handler": "update_comparison_scenario_route",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/comparisons/{comparison_id}/scenario",
+      "dependencies": [
+        "None",
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 5649,
+      "handler": "list_project_decisions",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/decisions",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 5665,
+      "handler": "select_project_decision",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/decisions/select",
+      "dependencies": [
+        "None",
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 5702,
+      "handler": "export_project_decision_package",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/decisions/{decision_id}/package",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 5730,
+      "handler": "export_project_m49_handoff",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/decisions/{decision_id}/handoff",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 5747,
+      "handler": "get_project_workflow",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/workflow",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 5770,
+      "handler": "run_project_recommendation_workflow",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/workflow/recommend",
+      "dependencies": [
+        "None",
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 5834,
+      "handler": "export_project_m50_handoff",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/workflow/{workflow_id}/handoff",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 5860,
+      "handler": "synthesize_pipelines",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/pipelines/synthesize",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 5872,
+      "handler": "list_v3_capabilities",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/capabilities",
+      "dependencies": [
+        "None",
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 5897,
+      "handler": "list_knowledge_catalogue",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/knowledge/catalogue",
+      "dependencies": [
+        "''",
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 5918,
+      "handler": "trigger_knowledge_refresh",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/knowledge/refresh",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 5928,
+      "handler": "lookup_v3_knowledge",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/knowledge/{technology}",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 5941,
+      "handler": "list_research_providers",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/research/providers",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 5947,
+      "handler": "run_workspace_research",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/research/query",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 5983,
+      "handler": "enroll_device_start",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/devices/enroll/start",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 6001,
+      "handler": "enroll_device_complete",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/devices/enroll/complete",
+      "dependencies": [
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "current_membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 6040,
+      "handler": "list_devices",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/devices",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 6059,
+      "handler": "revoke_device",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/devices/{device_id}/revoke",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 6070,
+      "handler": "create_device_grant",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/devices/{device_id}/grants",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 6097,
+      "handler": "revoke_device_grant",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/devices/{device_id}/grants/{grant_id}/revoke",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 6109,
+      "handler": "queue_device_operation",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/devices/{device_id}/operations",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "owned_conversation",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 6271,
+      "handler": "approve_local_patch",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/devices/{device_id}/operations/{op_id}/approve",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 6305,
+      "handler": "get_device_operation",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/devices/{device_id}/operations/{op_id}",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 6399,
+      "handler": "conversation_commands",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/conversations/{conversation_id}/commands",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "owned_conversation"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 6441,
+      "handler": "conversation_operations",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/conversations/{conversation_id}/operations",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "owned_conversation"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 6453,
+      "handler": "device_heartbeat",
+      "method": "POST",
+      "path": "/devices/{device_id}/heartbeat",
+      "dependencies": [
+        "Depends(device_auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "current_membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 6546,
+      "handler": "device_operation_result",
+      "method": "POST",
+      "path": "/devices/{device_id}/operations/{op_id}/result",
+      "dependencies": [
+        "Depends(device_result_auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 6663,
+      "handler": "list_plans",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/repositories/{repository_id}/plans",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "repository"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 6673,
+      "handler": "create_plan",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/plans",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "repository"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 6703,
+      "handler": "approve_plan",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/plans/{plan_id}/approve",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": []
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 6715,
+      "handler": "cancel_repository_plan",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/plans/{plan_id}/cancel",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": []
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 6727,
+      "handler": "advance_plan",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/plans/{plan_id}/advance",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": []
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 6759,
+      "handler": "repository_intelligence",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/repositories/{repository_id}/intelligence",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "repository"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 6773,
+      "handler": "diagnose_repository",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/repositories/{repository_id}/diagnose",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "repository"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 6787,
+      "handler": "publish_plan_pr",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/plans/{plan_id}/publish-pr",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": []
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 6831,
+      "handler": "verify_plan_pr",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/plans/{plan_id}/verify",
+      "dependencies": [
+        "Query(gt=0)",
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": []
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 6840,
+      "handler": "list_cloud_connections",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/cloud/connections",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 6872,
+      "handler": "create_cloud_connection",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/cloud/connections",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 6902,
+      "handler": "list_deployments",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/deployments",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 6922,
+      "handler": "create_deployment",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/deployments",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "repository"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 6972,
+      "handler": "approve_deployment",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/deployments/{deployment_id}/approve",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 6990,
+      "handler": "rollback_deployment",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/deployments/{deployment_id}/rollback",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 7000,
+      "handler": "cancel_deployment_plan",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/deployments/{deployment_id}/cancel",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 7018,
+      "handler": "list_automations",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/automations",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 7037,
+      "handler": "create_automation",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/automations",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 7065,
+      "handler": "list_incidents",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/incidents",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 7085,
+      "handler": "create_incident",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/incidents",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 7113,
+      "handler": "workspace_usage",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/usage",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 7135,
+      "handler": "list_audit_events",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/audit",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 7155,
+      "handler": "verify_workspace_audit",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/audit/verify",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 7160,
+      "handler": "get_use_cases",
+      "method": "GET",
+      "path": "/use-cases",
+      "dependencies": [
+        "Depends(auth)"
+      ],
+      "guards_found": []
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 7164,
+      "handler": "get_tools",
+      "method": "GET",
+      "path": "/tools",
+      "dependencies": [
+        "Depends(auth)"
+      ],
+      "guards_found": []
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 7168,
+      "handler": "list_agent_runs",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/agent-runs",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 7187,
+      "handler": "run_evaluations",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/evaluations/run",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 7192,
+      "handler": "release_gate",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/release-gate",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 7215,
+      "handler": "list_tokens",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/tokens",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 7233,
+      "handler": "create_token",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/tokens",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 7265,
+      "handler": "revoke_token",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/tokens/{token_id}/revoke",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 7275,
+      "handler": "list_mcp",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/mcp",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 7292,
+      "handler": "register_mcp",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/mcp",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 7320,
+      "handler": "ecosystem_adapters",
+      "method": "GET",
+      "path": "/ecosystem/adapters",
+      "dependencies": [
+        "Depends(auth)"
+      ],
+      "guards_found": []
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 7324,
+      "handler": "operate_analyze_logs",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/operate/analyze-logs",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 7347,
+      "handler": "operate_execute_runbook",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/incidents/{incident_id}/runbook",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 7378,
+      "handler": "operate_release_notes",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/operate/release-notes",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "repository"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 7388,
+      "handler": "operate_smoke_check",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/operate/smoke-check",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 7397,
+      "handler": "secure_remediate",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/repositories/{repository_id}/secure/remediate",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "repository"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 7407,
+      "handler": "verify_backup",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/database/verify-backup",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 7418,
+      "handler": "finops_analyze",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/finops/analyze",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 7429,
+      "handler": "living_runbook",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/repositories/{repository_id}/runbook",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "repository"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 7662,
+      "handler": "github_project_status",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/github/status",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 7711,
+      "handler": "create_github_proposal_endpoint",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/github/proposals",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 7757,
+      "handler": "list_github_proposals_endpoint",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/github/proposals",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 7778,
+      "handler": "approve_github_proposal_endpoint",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/github/proposals/{proposal_id}/approve",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 7799,
+      "handler": "execute_github_proposal_endpoint",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/github/proposals/{proposal_id}/execute",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 7893,
+      "handler": "github_run_logs_endpoint",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/github/runs/{run_id}/logs",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 7906,
+      "handler": "github_workflow_action_endpoint",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/github/runs/{run_id}/{action}",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 7947,
+      "handler": "github_m51_handoff_endpoint",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/github/m51-handoff",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 8040,
+      "handler": "jenkins_project_status",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/jenkins/status",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 8073,
+      "handler": "connect_jenkins_controller",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/jenkins/connect",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 8100,
+      "handler": "revoke_jenkins_controller",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/jenkins/revoke",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 8113,
+      "handler": "create_jenkins_proposal_endpoint",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/jenkins/proposals",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 8137,
+      "handler": "list_jenkins_proposals_endpoint",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/jenkins/proposals",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 8158,
+      "handler": "approve_jenkins_proposal_endpoint",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/jenkins/proposals/{proposal_id}/approve",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 8174,
+      "handler": "execute_jenkins_proposal_endpoint",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/jenkins/proposals/{proposal_id}/execute",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 8244,
+      "handler": "jenkins_build_evidence_endpoint",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/jenkins/builds/{build_number}/evidence",
+      "dependencies": [
+        "'example-api/CI'",
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 8262,
+      "handler": "jenkins_m52_handoff_endpoint",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/jenkins/m52-handoff",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 8317,
+      "handler": "create_azure_connection",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/azure-cloud/connections",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 8339,
+      "handler": "verify_azure_connection",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/azure-cloud/connections/{connection_id}/verify",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": []
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 8426,
+      "handler": "diagnose_kube_workload",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/kube/connections/{connection_id}/diagnose",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": []
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 8444,
+      "handler": "helm_generate",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/helm/generate",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 8454,
+      "handler": "helm_inspect",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/helm/inspect",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 8464,
+      "handler": "helm_release_plan",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/helm/release-plan",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 8475,
+      "handler": "gitops_drift",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/gitops/drift",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 8486,
+      "handler": "gitops_change_prepare",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/gitops/change/prepare",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 8497,
+      "handler": "create_gitops_proposal_endpoint",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/gitops/proposal",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 8534,
+      "handler": "azure_inventory_action",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/azure-cloud/connections/{connection_id}/resources/{action}",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": []
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 8602,
+      "handler": "create_gcp_connection",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/gcp/connections",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 8624,
+      "handler": "verify_gcp_connection",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/gcp/connections/{connection_id}/verify",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": []
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 8714,
+      "handler": "gcp_inventory_action",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/gcp/connections/{connection_id}/resources/{action}",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": []
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 8782,
+      "handler": "create_kube_connection",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/kube/connections",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 8809,
+      "handler": "verify_kube_connection",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/kube/connections/{connection_id}/verify",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": []
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 8899,
+      "handler": "kube_inventory_action",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/kube/connections/{connection_id}/resources/{action}",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": []
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 8973,
+      "handler": "create_aws_connection",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/aws/connections",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 8996,
+      "handler": "verify_aws_connection",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/aws/connections/{connection_id}/verify",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": []
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 9112,
+      "handler": "grant_aws_vpc",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/aws/connections/{connection_id}/vpc-grants",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": []
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 9117,
+      "handler": "revoke_aws_vpc",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/aws/connections/{connection_id}/vpc-grants/revoke",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": []
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 9122,
+      "handler": "inspect_aws_vpc",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/aws/connections/{connection_id}/vpc-inspection",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": []
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 9127,
+      "handler": "aws_inventory_action",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/aws/connections/{connection_id}/resources/{kind}/{action}",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": []
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 9214,
+      "handler": "register_azure_management",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/azure-cloud/connections/{connection_id}/management-registration",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": []
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 9219,
+      "handler": "prepare_azure_deallocation",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/azure-cloud/connections/{connection_id}/deallocate",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": []
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 9224,
+      "handler": "approve_azure_deallocation",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/azure-cloud/deallocate/{operation_id}/approve",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": []
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 9229,
+      "handler": "get_azure_deallocation",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/azure-cloud/deallocate/{operation_id}",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": []
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 9234,
+      "handler": "conversation_azure_deallocations",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/conversations/{conversation_id}/azure-deallocations",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "owned_conversation"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 9282,
+      "handler": "register_gcp_management",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/gcp/connections/{connection_id}/management-registration",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": []
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 9287,
+      "handler": "prepare_gcp_stop",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/gcp/connections/{connection_id}/stop",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": []
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 9292,
+      "handler": "approve_gcp_stop",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/gcp/stop/{operation_id}/approve",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": []
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 9297,
+      "handler": "get_gcp_stop",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/gcp/stop/{operation_id}",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": []
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 9302,
+      "handler": "conversation_gcp_stops",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/conversations/{conversation_id}/gcp-stops",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "owned_conversation"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 9350,
+      "handler": "register_kube_management",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/kube/connections/{connection_id}/management-registration",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": []
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 9355,
+      "handler": "prepare_kube_restart",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/kube/connections/{connection_id}/restart",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": []
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 9360,
+      "handler": "approve_kube_restart",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/kube/restart/{operation_id}/approve",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": []
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 9365,
+      "handler": "get_kube_restart",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/kube/restart/{operation_id}",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": []
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 9370,
+      "handler": "conversation_kube_restarts",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/conversations/{conversation_id}/kube-restarts",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "owned_conversation"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 9411,
+      "handler": "prepare_local_deployment",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/local/deployments",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 9417,
+      "handler": "approve_local_deployment",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/local/deployments/{operation_id}/approve",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": []
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 9422,
+      "handler": "cleanup_local_deployment",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/local/deployments/{operation_id}/cleanup",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": []
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 9427,
+      "handler": "compose_operational_endpoint",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/operational/compose",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 9447,
+      "handler": "conversation_local_deployments",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/conversations/{conversation_id}/local-deployments",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "owned_conversation"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 9461,
+      "handler": "project_local_deployments",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/local/deployments",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 9476,
+      "handler": "create_mage_connection",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/mage/connections",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 9529,
+      "handler": "verify_mage_connection",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/mage/connections/{connection_id}/verify",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": []
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 9554,
+      "handler": "list_mage_pipelines",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/mage/connections/{connection_id}/pipelines",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 9591,
+      "handler": "create_mage_grant",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/mage/connections/{connection_id}/grants",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 9627,
+      "handler": "revoke_mage_grant",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/mage/connections/{connection_id}/grants/{grant_id}/revoke",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 9650,
+      "handler": "revoke_mage_connection",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/mage/connections/{connection_id}/revoke",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 9708,
+      "handler": "create_mage_execution_grant",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/mage/connections/{connection_id}/execution-grants",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "current_membership",
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 9916,
+      "handler": "create_mage_execution_proposal",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/mage/executions",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": []
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 9931,
+      "handler": "approve_mage_execution",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/mage/executions/{proposal_id}/approve",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 9968,
+      "handler": "execute_mage_execution",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/mage/executions/{proposal_id}/execute",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 10089,
+      "handler": "enqueue_mage_execution",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/mage/executions/{proposal_id}/enqueue",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "current_membership",
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 10148,
+      "handler": "list_mage_proposals",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/mage/proposals",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 10161,
+      "handler": "list_mage_executions",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/mage/executions",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 10175,
+      "handler": "get_local_deployment",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/local/deployments/{operation_id}",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": []
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 10241,
+      "handler": "register_cloud_management",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/aws/connections/{connection_id}/management-registration",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": []
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 10326,
+      "handler": "prepare_cloud_stop",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/aws/connections/{connection_id}/controlled-stop",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": []
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 10326,
+      "handler": "prepare_cloud_stop",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/aws/connections/{connection_id}/stop",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": []
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 10375,
+      "handler": "approve_cloud_stop",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/aws/controlled-stop/{operation_id}/approve",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": []
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 10375,
+      "handler": "approve_cloud_stop",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/aws/stop/{operation_id}/approve",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": []
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 10394,
+      "handler": "get_cloud_stop",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/aws/controlled-stop/{operation_id}",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": []
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 10394,
+      "handler": "get_cloud_stop",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/aws/stop/{operation_id}",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": []
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 10412,
+      "handler": "conversation_cloud_stops",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/conversations/{conversation_id}/cloud-stops",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "owned_conversation"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 10562,
+      "handler": "list_v31_connections",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/connections/v31",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 10602,
+      "handler": "create_v31_connection",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/connections/v31",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 10653,
+      "handler": "rotate_v31_connection",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/connections/v31/{connection_id}/rotate",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 10678,
+      "handler": "revoke_v31_connection",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/connections/v31/{connection_id}/revoke",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 10725,
+      "handler": "share_v31_connection",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/connections/v31/{connection_id}/share",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "current_membership",
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 10792,
+      "handler": "list_v31_shares",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/connections/v31/{connection_id}/shares",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 10806,
+      "handler": "revoke_v31_share",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/connections/v31/{connection_id}/shares/{grant_id}/revoke",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 10833,
+      "handler": "list_custom_mcp_servers",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/connections/v31/mcp",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 10839,
+      "handler": "onboard_custom_mcp_server",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/connections/v31/mcp",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 10860,
+      "handler": "get_working_memory",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/working-memory",
+      "dependencies": [
+        "'default'",
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 10874,
+      "handler": "upsert_working_memory",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/working-memory",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 11011,
+      "handler": "gitlab_project_status",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/gitlab/status",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 11028,
+      "handler": "create_gitlab_proposal",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/gitlab/proposals",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 11051,
+      "handler": "approve_gitlab_proposal",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/gitlab/proposals/{proposal_id}/approve",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 11074,
+      "handler": "execute_gitlab_proposal",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/gitlab/proposals/{proposal_id}/execute",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 11127,
+      "handler": "gitlab_pipeline_evidence",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/gitlab/pipelines/{pipeline_id}/evidence",
+      "dependencies": [
+        "'acme/platform-api'",
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 11145,
+      "handler": "gitlab_pipeline_triage",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/gitlab/pipelines/{pipeline_id}/triage",
+      "dependencies": [
+        "'acme/platform-api'",
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 11161,
+      "handler": "azure_project_status",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/azure-devops/status",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 11178,
+      "handler": "create_azure_proposal",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/azure-devops/proposals",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 11202,
+      "handler": "approve_azure_proposal",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/azure-devops/proposals/{proposal_id}/approve",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 11225,
+      "handler": "execute_azure_proposal",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/azure-devops/proposals/{proposal_id}/execute",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 11279,
+      "handler": "azure_build_evidence",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/azure-devops/builds/{build_id}/evidence",
+      "dependencies": [
+        "'CorePlatform'",
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 11297,
+      "handler": "azure_build_triage",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/azure-devops/builds/{build_id}/triage",
+      "dependencies": [
+        "'CorePlatform'",
+        "12",
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 11311,
+      "handler": "reconcile_stuck_operation",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/operations/{operation_id}/reconcile",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 11451,
+      "handler": "gitlab_webhook_endpoint",
+      "method": "POST",
+      "path": "/webhooks/gitlab",
+      "dependencies": [
+        "Depends(get_db)"
+      ],
+      "guards_found": []
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 11467,
+      "handler": "azure_webhook_endpoint",
+      "method": "POST",
+      "path": "/webhooks/azure-devops",
+      "dependencies": [
+        "Depends(get_db)"
+      ],
+      "guards_found": []
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 11498,
+      "handler": "get_m53_handoff",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/m53-handoff",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 11549,
+      "handler": "container_project_status",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/containers/status",
+      "dependencies": [
+        "'docker'",
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 11562,
+      "handler": "container_audit_endpoint",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/containers/audit",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 11574,
+      "handler": "create_container_build_proposal",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/containers/proposals",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 11596,
+      "handler": "approve_container_proposal",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/containers/proposals/{proposal_id}/approve",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 11619,
+      "handler": "execute_container_build_proposal",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/containers/proposals/{proposal_id}/execute",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 11672,
+      "handler": "create_container_push_proposal",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/containers/push/proposals",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 11696,
+      "handler": "execute_container_push_proposal",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/containers/push/proposals/{proposal_id}/execute",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 11753,
+      "handler": "container_build_logs_endpoint",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/containers/builds/{build_id}/logs",
+      "dependencies": [
+        "'docker'",
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 11760,
+      "handler": "container_build_triage_endpoint",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/containers/builds/{build_id}/triage",
+      "dependencies": [
+        "'docker'",
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 11768,
+      "handler": "get_m54_handoff",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/m54-handoff",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 11818,
+      "handler": "project_tools_readiness",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/tools/readiness",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 11848,
+      "handler": "create_tool_install_proposal",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/tools/proposals",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 11926,
+      "handler": "approve_tool_install_proposal",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/tools/proposals/{proposal_id}/approve",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 11949,
+      "handler": "execute_tool_install_proposal",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/tools/proposals/{proposal_id}/execute",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 12002,
+      "handler": "get_m55_handoff",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/m55-handoff",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 12057,
+      "handler": "create_ssh_connection",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/ssh/connections",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 12125,
+      "handler": "list_ssh_connections",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/ssh/connections",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 12131,
+      "handler": "revoke_ssh_connection",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/ssh/connections/{connection_id}/revoke",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 12187,
+      "handler": "ssh_project_status",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/ssh/status",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 12199,
+      "handler": "ssh_inspect_endpoint",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/ssh/inspect",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 12216,
+      "handler": "create_ssh_proposal",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/ssh/proposals",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 12240,
+      "handler": "approve_ssh_proposal",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/ssh/proposals/{proposal_id}/approve",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 12263,
+      "handler": "execute_ssh_proposal",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/ssh/proposals/{proposal_id}/execute",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 12325,
+      "handler": "get_m56_handoff",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/m56-handoff",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 12379,
+      "handler": "iac_project_status",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/iac/status",
+      "dependencies": [
+        "'opentofu'",
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 12393,
+      "handler": "iac_audit_endpoint",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/iac/audit",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 12400,
+      "handler": "iac_plan_endpoint",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/iac/plan",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 12439,
+      "handler": "approve_iac_proposal",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/iac/proposals/{proposal_id}/approve",
+      "dependencies": [
+        "None",
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 12463,
+      "handler": "execute_iac_proposal",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/iac/proposals/{proposal_id}/execute",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 12546,
+      "handler": "create_ansible_proposal",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/ansible/proposals",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 12577,
+      "handler": "approve_ansible_proposal",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/ansible/proposals/{proposal_id}/approve",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 12600,
+      "handler": "execute_ansible_proposal",
+      "method": "POST",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/ansible/proposals/{proposal_id}/execute",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/app.py",
+      "line": 12658,
+      "handler": "get_m57_handoff",
+      "method": "GET",
+      "path": "/workspaces/{workspace_id}/projects/{project_id}/m57-handoff",
+      "dependencies": [
+        "Depends(auth)",
+        "Depends(get_db)"
+      ],
+      "guards_found": [
+        "membership",
+        "project_in_workspace"
+      ]
+    },
+    {
+      "source": "foundation/identity_routes.py",
+      "line": 108,
+      "handler": "auth_methods",
+      "method": "GET",
+      "path": "/auth/methods",
+      "dependencies": [],
+      "guards_found": []
+    },
+    {
+      "source": "foundation/identity_routes.py",
+      "line": 151,
+      "handler": "start_oidc",
+      "method": "POST",
+      "path": "/auth/oidc/start",
+      "dependencies": [
+        "database"
+      ],
+      "guards_found": []
+    },
+    {
+      "source": "foundation/identity_routes.py",
+      "line": 155,
+      "handler": "link_identity",
+      "method": "POST",
+      "path": "/account/identities/link",
+      "dependencies": [
+        "authenticated",
+        "database"
+      ],
+      "guards_found": []
+    },
+    {
+      "source": "foundation/identity_routes.py",
+      "line": 159,
+      "handler": "oidc_callback",
+      "method": "POST",
+      "path": "/auth/oidc/callback",
+      "dependencies": [
+        "database"
+      ],
+      "guards_found": []
+    },
+    {
+      "source": "foundation/identity_routes.py",
+      "line": 277,
+      "handler": "identities",
+      "method": "GET",
+      "path": "/account/identities",
+      "dependencies": [
+        "authenticated",
+        "database"
+      ],
+      "guards_found": []
+    },
+    {
+      "source": "foundation/identity_routes.py",
+      "line": 282,
+      "handler": "unlink_identity",
+      "method": "DELETE",
+      "path": "/account/identities/{identity_id}",
+      "dependencies": [
+        "authenticated",
+        "database"
+      ],
+      "guards_found": [
+        "recent_session"
+      ]
+    },
+    {
+      "source": "foundation/identity_routes.py",
+      "line": 305,
+      "handler": "account_status",
+      "method": "GET",
+      "path": "/account/status",
+      "dependencies": [
+        "authenticated",
+        "database"
+      ],
+      "guards_found": []
+    },
+    {
+      "source": "foundation/identity_routes.py",
+      "line": 309,
+      "handler": "change_account_status",
+      "method": "POST",
+      "path": "/account/status",
+      "dependencies": [
+        "authenticated",
+        "database"
+      ],
+      "guards_found": [
+        "current_membership",
+        "recent_session"
+      ]
+    },
+    {
+      "source": "foundation/identity_routes.py",
+      "line": 370,
+      "handler": "change_password",
+      "method": "POST",
+      "path": "/account/password",
+      "dependencies": [
+        "authenticated",
+        "database"
+      ],
+      "guards_found": [
+        "recent_session"
+      ]
+    },
+    {
+      "source": "foundation/identity_routes.py",
+      "line": 389,
+      "handler": "export_account",
+      "method": "GET",
+      "path": "/account/export",
+      "dependencies": [
+        "authenticated",
+        "database"
+      ],
+      "guards_found": [
+        "current_membership"
+      ]
+    },
+    {
+      "source": "foundation/identity_routes.py",
+      "line": 415,
+      "handler": "create_organization",
+      "method": "POST",
+      "path": "/organizations",
+      "dependencies": [
+        "authenticated",
+        "database"
+      ],
+      "guards_found": []
+    },
+    {
+      "source": "foundation/identity_routes.py",
+      "line": 427,
+      "handler": "change_member",
+      "method": "PUT",
+      "path": "/workspaces/{workspace_id}/members/{user_id}",
+      "dependencies": [
+        "authenticated",
+        "database"
+      ],
+      "guards_found": [
+        "current_membership",
+        "membership"
+      ]
+    },
+    {
+      "source": "foundation/identity_routes.py",
+      "line": 463,
+      "handler": "change_org_member",
+      "method": "PUT",
+      "path": "/organizations/{organization_id}/members/{user_id}",
+      "dependencies": [
+        "authenticated",
+        "database"
+      ],
+      "guards_found": [
+        "current_membership"
+      ]
+    },
+    {
+      "source": "foundation/account_routes.py",
+      "line": 151,
+      "handler": "callback",
+      "method": "GET",
+      "path": "/account-authorization/{provider}/callback",
+      "dependencies": [
+        "Query(min_length=43, max_length=128)",
+        "Query(default=None, min_length=1, max_length=2048)",
+        "Query(default=None, max_length=128)",
+        "database"
+      ],
+      "guards_found": [
+        "membership"
+      ]
+    }
+  ]
+}

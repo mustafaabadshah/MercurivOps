@@ -1,0 +1,289 @@
+[
+  {
+    "source": "artifacts/r1.2/current-case-coverage.json",
+    "raw_sha256": "57667614287becad0734f1a66009783f06a41524e4b8d631915ee5caa828ca69",
+    "published": "current-case-coverage.json",
+    "published_sha256": "57667614287becad0734f1a66009783f06a41524e4b8d631915ee5caa828ca69",
+    "mode": "byte-for-byte"
+  },
+  {
+    "source": "artifacts/r1.2/correction-qualification.json",
+    "raw_sha256": "153cd3296d7705fa1987d2076d87db20f45832c0219cb4616ac2ee0c96e478b0",
+    "published": "correction-qualification.json",
+    "published_sha256": "153cd3296d7705fa1987d2076d87db20f45832c0219cb4616ac2ee0c96e478b0",
+    "mode": "byte-for-byte"
+  },
+  {
+    "source": "artifacts/r1.2/verification-stages.json",
+    "raw_sha256": "37f3e74318c13e7da1e87eb6ea3b4f4ae340b4d0e37015cf9c5e82a1f1a0fdd2",
+    "published": "verification-stages.json",
+    "published_sha256": "37f3e74318c13e7da1e87eb6ea3b4f4ae340b4d0e37015cf9c5e82a1f1a0fdd2",
+    "mode": "byte-for-byte"
+  },
+  {
+    "source": "artifacts/r1.2/host-image-source-hashes.json",
+    "raw_sha256": "b7cd47c8ab0600343443bb89460a156b84d2551632f982058741f8dbe7fb2282",
+    "published": "host-image-source-hashes.json",
+    "published_sha256": "b7cd47c8ab0600343443bb89460a156b84d2551632f982058741f8dbe7fb2282",
+    "mode": "byte-for-byte"
+  },
+  {
+    "source": "artifacts/r1.2/container-source-hashes.json",
+    "raw_sha256": "acdfc2401bb1c02dae5aa193c2e0d890162fffa0aacfb31f7ebd047b2bf4d5b9",
+    "published": "container-source-hashes.json",
+    "published_sha256": "acdfc2401bb1c02dae5aa193c2e0d890162fffa0aacfb31f7ebd047b2bf4d5b9",
+    "mode": "byte-for-byte"
+  },
+  {
+    "source": "artifacts/r1.2/image-source-qualification.json",
+    "raw_sha256": "44e77623e8946f2d96750a094db656235c8bbfbd9555161862f85e73fcfbdb41",
+    "published": "image-source-qualification.json",
+    "published_sha256": "44e77623e8946f2d96750a094db656235c8bbfbd9555161862f85e73fcfbdb41",
+    "mode": "byte-for-byte"
+  },
+  {
+    "source": "artifacts/r1.2/offline-runtime-provenance.json",
+    "raw_sha256": "03902ff08ebe1c25295f57775f4681c5d2df4574ec7158f1d643a3e9c8d652f1",
+    "published": "offline-runtime-provenance.json",
+    "published_sha256": "03902ff08ebe1c25295f57775f4681c5d2df4574ec7158f1d643a3e9c8d652f1",
+    "mode": "byte-for-byte"
+  },
+  {
+    "source": "artifacts/r1.2/final-cleanup.json",
+    "raw_sha256": "7d117e262c8ca2d8624fe551f335722896a9f52e2944e8ba1791873bc5ac2bd7",
+    "published": "final-cleanup.json",
+    "published_sha256": "7d117e262c8ca2d8624fe551f335722896a9f52e2944e8ba1791873bc5ac2bd7",
+    "mode": "byte-for-byte"
+  },
+  {
+    "source": "artifacts/r1.2/secret-scan.json",
+    "raw_sha256": "5760a6b5a85505262ad9fcb179d96ef521cc6c36d07d4c74aa11bd274b369386",
+    "published": "secret-scan.json",
+    "published_sha256": "5760a6b5a85505262ad9fcb179d96ef521cc6c36d07d4c74aa11bd274b369386",
+    "mode": "byte-for-byte"
+  },
+  {
+    "source": "artifacts/r1.2/route-inventory.json",
+    "raw_sha256": "ea08a5e3742cd70659673cfc8f9f8d039360b46d69a57acfa6c7d78ed98272d7",
+    "published": "route-inventory.json",
+    "published_sha256": "ea08a5e3742cd70659673cfc8f9f8d039360b46d69a57acfa6c7d78ed98272d7",
+    "mode": "byte-for-byte"
+  },
+  {
+    "source": "artifacts/r1.2/current-collection.txt",
+    "raw_sha256": "a96f1366ae280817cac29cc663e6beec78d0fa87242174b5175954404ae6ef48",
+    "published": "current-collection.txt",
+    "published_sha256": "a96f1366ae280817cac29cc663e6beec78d0fa87242174b5175954404ae6ef48",
+    "mode": "byte-for-byte"
+  },
+  {
+    "source": "artifacts/r1.2/api-image-identity.txt",
+    "raw_sha256": "09ee32ab689c6739c2ca9925aacb0764c3d4fa7bc180b46fe089f1cbfdf4fbf2",
+    "published": "api-image-identity.txt",
+    "published_sha256": "09ee32ab689c6739c2ca9925aacb0764c3d4fa7bc180b46fe089f1cbfdf4fbf2",
+    "mode": "byte-for-byte"
+  },
+  {
+    "source": "artifacts/r1.2/acceptance-backend.log",
+    "raw_sha256": "4d1028b9b638298bd405d57cde7ef0c0b5b15cbc5e6fb9367007f3ac7eabc640",
+    "published": "acceptance-backend.txt",
+    "published_sha256": "ed289c275d0896f8c1d716765549dd51f872b47510ecdc64fb3fedfc51a8f586",
+    "mode": "UTF-8 transcript; generated synthetic values from initial API assertion redacted where present"
+  },
+  {
+    "source": "artifacts/r1.2/affected-correction-1.log",
+    "raw_sha256": "4a160d43d91c9bec0363556072639414058cb526a6ae428e90701219909ad65a",
+    "published": "affected-correction-1.txt",
+    "published_sha256": "59d8d6fe8474574b56d4cc85a4df795036fc8da64280a9552ac21e458a8b1538",
+    "mode": "UTF-8 transcript; generated synthetic values from initial API assertion redacted where present"
+  },
+  {
+    "source": "artifacts/r1.2/restore-revocation-delta.log",
+    "raw_sha256": "9d24a603237d8a0a5382e9a13d34d503e9d7bc316a20eb2a06ea50764b79d86f",
+    "published": "restore-revocation-delta.txt",
+    "published_sha256": "bf5c3cf9a03b4e08ee0c0ab0ba1e7aae1f7e0819ce8cdd051e42ee42190ba832",
+    "mode": "UTF-8 transcript; generated synthetic values from initial API assertion redacted where present"
+  },
+  {
+    "source": "artifacts/r1.2/postgres-focused-2.log",
+    "raw_sha256": "dc630e55c0632ddd45078844908ef0d9615f11b932daaf709da7694bbffaa99a",
+    "published": "postgres-focused-2.txt",
+    "published_sha256": "f45f8a5d142ccc47c9654e072d480c526bf1a60f378ff781d051a511cac3809f",
+    "mode": "UTF-8 transcript; generated synthetic values from initial API assertion redacted where present"
+  },
+  {
+    "source": "artifacts/r1.2/postgres-initial.log",
+    "raw_sha256": "820d08b79f4edd292e0bdf90d2cd5e3de7ba5beeabca76d1fa83a00996745617",
+    "published": "postgres-initial.txt",
+    "published_sha256": "6a732cdc003b56dfecae5e075d75e202595fd18505b259f3258a9f521f2df285",
+    "mode": "UTF-8 transcript; generated synthetic values from initial API assertion redacted where present"
+  },
+  {
+    "source": "artifacts/r1.2/api-new.log",
+    "raw_sha256": "22400883e3e913dc777180fd7e7adb6345b90e561fd0cf00ae1a8811d1c62f62",
+    "published": "api-new.txt",
+    "published_sha256": "c9f51c6d4b21f820c0e84f12b13b2654bb96c2d5d1975ed856be6881e4548393",
+    "mode": "UTF-8 transcript; generated synthetic values from initial API assertion redacted where present"
+  },
+  {
+    "source": "artifacts/r1.2/api-remaining-2.log",
+    "raw_sha256": "19b10d6f0564cd804992d81bd31059498b9fc5d05d8d43eff4ace6965761da55",
+    "published": "api-remaining-2.txt",
+    "published_sha256": "81957aea1f422ee05c8fdf3e8113199e89e52b2fba77286f84b7d97f7209164f",
+    "mode": "UTF-8 transcript; generated synthetic values from initial API assertion redacted where present"
+  },
+  {
+    "source": "artifacts/r1.2/identity-initial.log",
+    "raw_sha256": "a1cba71873aa7dc505f3fdbcbd28a1847280451e4eb14a08c25b84170a3d0235",
+    "published": "identity-initial.txt",
+    "published_sha256": "d306b80dea72ff45bc3ec9efaa3aa3b16eece53be2fdb9f8e90fed1d4e0dfb53",
+    "mode": "UTF-8 transcript; generated synthetic values from initial API assertion redacted where present"
+  },
+  {
+    "source": "artifacts/r1.2/initial-compatibility.log",
+    "raw_sha256": "c854c9ba738a1f85829c5ebd1e59b41b1e1c9e01334600ab80173e7a93cb0e67",
+    "published": "initial-compatibility.txt",
+    "published_sha256": "6b09a59f136781b5f9af2e31fc7eaead595eb549ca505aa7b90a04d7fc07d7b8",
+    "mode": "UTF-8 transcript; generated synthetic values from initial API assertion redacted where present"
+  },
+  {
+    "source": "artifacts/r1.2/focused-authority-1.log",
+    "raw_sha256": "211fb8f727464ef77bf26e1a9d35ce7da38a473939081bbfb242554952ef3b88",
+    "published": "focused-authority-1.txt",
+    "published_sha256": "65c511ea49edb136dc42954a7466d7485f9d90f515bd737fb4e576be84fa9db5",
+    "mode": "UTF-8 transcript; generated synthetic values from initial API assertion redacted where present"
+  },
+  {
+    "source": "artifacts/r1.2/legacy-and-identity-1.log",
+    "raw_sha256": "342fecf8aa8f5afb15214c6b7a19b49d24e4580ce5fc817e6468c0ea3a9e8273",
+    "published": "legacy-and-identity-1.txt",
+    "published_sha256": "2b6b2c613a27e0d3f05c2af27596e79e656dc3e28d3a7a902a6a166e07d7b2b4",
+    "mode": "UTF-8 transcript; generated synthetic values from initial API assertion redacted where present"
+  },
+  {
+    "source": "artifacts/r1.2/web-check.log",
+    "raw_sha256": "00cef6d1f0c445d6bbdd58cdfed9000d8f22857276e60cc91eafdef604e1e39f",
+    "published": "web-check.txt",
+    "published_sha256": "f651f32b5f75e35f55dc0825656d36ca3064cfafb1da6a27b0b6bbf07c074ab6",
+    "mode": "UTF-8 transcript; generated synthetic values from initial API assertion redacted where present"
+  },
+  {
+    "source": "artifacts/r1.2/web-build.log",
+    "raw_sha256": "40377bdce3a80ffd23773212bc45aedab497cbadcb4c6f91208c6a4a74f1d3ce",
+    "published": "web-build.txt",
+    "published_sha256": "8ddc6781fa19da23456fae743dd6e9056ff1d58b9562ce49edb64dcfe13191cb",
+    "mode": "UTF-8 transcript; generated synthetic values from initial API assertion redacted where present"
+  },
+  {
+    "source": "artifacts/r1.2/web-fixtures.log",
+    "raw_sha256": "5eb3530ad9b168869fffd9fb6eded57b87a49edf4e32bf219b21f4644b59babe",
+    "published": "web-fixtures.txt",
+    "published_sha256": "f9b2891bba547bd2d90b5adec1d84b394b6eedb38283881217ac4e94faa52e21",
+    "mode": "UTF-8 transcript; generated synthetic values from initial API assertion redacted where present"
+  },
+  {
+    "source": "artifacts/r1.2/web-integration.log",
+    "raw_sha256": "ba4b312656d746e7e1861f6773ed38a7c26dcfa0b7dcc315beaae9f0fc2a2cad",
+    "published": "web-integration.txt",
+    "published_sha256": "1f8f645d719298b8f8404a1b3426562314f2ba5f0296a91341fa0287c7cdf454",
+    "mode": "UTF-8 transcript; generated synthetic values from initial API assertion redacted where present"
+  },
+  {
+    "source": "artifacts/r1.2/desktop-build.log",
+    "raw_sha256": "678ab8d4bb53cb25240bba5d4aa7cf564fc6cc6e7c5febe312d1c5ef45a705e0",
+    "published": "desktop-build.txt",
+    "published_sha256": "961f37bc971295f39000620fe146f03a03bd68848603b3052f6be94e778a1a12",
+    "mode": "UTF-8 transcript; generated synthetic values from initial API assertion redacted where present"
+  },
+  {
+    "source": "artifacts/r1.2/native-build.log",
+    "raw_sha256": "02c0e2500f525b1773aa9654901c4ddb750d58554b11fe1f9b113a8e28c92aa2",
+    "published": "native-build.txt",
+    "published_sha256": "8f18d2b839b289a7db485135e0ca78d4377afe37c52d4c651c053ad12c783d83",
+    "mode": "UTF-8 transcript; generated synthetic values from initial API assertion redacted where present"
+  },
+  {
+    "source": "artifacts/r1.2/native-workflow.log",
+    "raw_sha256": "6d65cb7fad7cbb80c4d921ed7e75f34e30e3450f36c9eae274a441fb3f528e17",
+    "published": "native-workflow.txt",
+    "published_sha256": "b8f54de921bde2f86851bb570003a7a75465f452fedf88c72ea9caab536e3cbb",
+    "mode": "UTF-8 transcript; generated synthetic values from initial API assertion redacted where present"
+  },
+  {
+    "source": "artifacts/r1.2/api-image-build.log",
+    "raw_sha256": "948ae0ad7a8331dc2737ba786f2ff2fef5f57293d5ec9e1d867702f50aa8e9d5",
+    "published": "api-image-build.txt",
+    "published_sha256": "bff5b480fe5e698edb6687a85df6ca3dbd2e0f24694b4e02955ea4082ac7b1e9",
+    "mode": "UTF-8 transcript; generated synthetic values from initial API assertion redacted where present"
+  },
+  {
+    "source": "artifacts/r1.2/api-image-offline-build.log",
+    "raw_sha256": "fd565c6b5fe9b4cba221589766d26e1e1a0838c9d024597fad4a165e71d649b1",
+    "published": "api-image-offline-build.txt",
+    "published_sha256": "21168e8c1a5c2b7877fe3d7dcd94bc928cc82a03af155b22c9e63a996f363042",
+    "mode": "UTF-8 transcript; generated synthetic values from initial API assertion redacted where present"
+  },
+  {
+    "source": "artifacts/r1.2/api-image-smoke.log",
+    "raw_sha256": "372ba81e309e589185d2ddca20367ec1d07b749040fef215896b30b94ff80087",
+    "published": "api-image-smoke.txt",
+    "published_sha256": "0d4776608fb0fc2d665b6ee9f12fbc94ab5dc14d4eb471486866b4fa069573a5",
+    "mode": "UTF-8 transcript; generated synthetic values from initial API assertion redacted where present"
+  },
+  {
+    "source": "artifacts/r1.2/final-ruff.log",
+    "raw_sha256": "82b3e6a6c090a57601d22943bd23fca9218d1031dbe5a7b754092f9a156b4f18",
+    "published": "final-ruff.txt",
+    "published_sha256": "a4443afdcfb6d7363adb285762515ccf7cf50473b1a05c20c1a50f6bed4d26b0",
+    "mode": "UTF-8 transcript; generated synthetic values from initial API assertion redacted where present"
+  },
+  {
+    "source": "artifacts/r1.2/acceptance-backend.xml",
+    "raw_sha256": "b8716d93c55363a0bfd0c7d4c4c78a9a387a2abf224f55174c88164e56e6a842",
+    "published": "acceptance-backend.xml",
+    "published_sha256": "931983448d2a1cee85a2856506cc7565f3df199e03af66f0661d9417616bb30f",
+    "mode": "Case identity/status/timing retained; diagnostic bodies omitted explicitly"
+  },
+  {
+    "source": "artifacts/r1.2/affected-correction-1.xml",
+    "raw_sha256": "6c2a7e204bb8f586cba2f42087b610c0fdabe409d2ac7f5edb80068049a2a496",
+    "published": "affected-correction-1.xml",
+    "published_sha256": "e42b3c308ad9381c6d572589cd43102a0ae13111deab80f320effb9776733ea4",
+    "mode": "Case identity/status/timing retained; diagnostic bodies omitted explicitly"
+  },
+  {
+    "source": "artifacts/r1.2/restore-revocation-delta.xml",
+    "raw_sha256": "35b35d5c2621573021b0fbce80c716800bd67237f612deb3e91365ba4fa07ad2",
+    "published": "restore-revocation-delta.xml",
+    "published_sha256": "6c2fc123959e59bf5dd55b3ce334b41ffa39aef22ed0991af037bbccbf2a1388",
+    "mode": "Case identity/status/timing retained; diagnostic bodies omitted explicitly"
+  },
+  {
+    "source": "artifacts/r1.2/postgres-focused-2.xml",
+    "raw_sha256": "61d4225b4995eabc1f329a841306fd9a3635103a45a027e3e375fff71de09afe",
+    "published": "postgres-focused-2.xml",
+    "published_sha256": "b0e4b57329248ed88a2b25352957c457f22c349165bb57ec5626d435510b8d37",
+    "mode": "Case identity/status/timing retained; diagnostic bodies omitted explicitly"
+  },
+  {
+    "source": "artifacts/r1.2/postgres-initial.xml",
+    "raw_sha256": "4579a02ddc5e9bd42178d0518ad53960171f6007e6f41cadbdbf2abc9745ad5a",
+    "published": "postgres-initial.xml",
+    "published_sha256": "1493428817c577e6289dfdfd245879bb4fc6f2201a8b27bc1e7c2f73f1655740",
+    "mode": "Case identity/status/timing retained; diagnostic bodies omitted explicitly"
+  },
+  {
+    "source": "artifacts/r1.2/api-new.xml",
+    "raw_sha256": "0c7f83fe0dc786e9aa8983e5cb8bf804c232f7131f799906b4f9c2af5186e6e8",
+    "published": "api-new.xml",
+    "published_sha256": "d2e0a31912ad42b4587cdab11d6d9b8d4f439fd49bf678db3936a1ae4971763c",
+    "mode": "Case identity/status/timing retained; diagnostic bodies omitted explicitly"
+  },
+  {
+    "source": "artifacts/r1.2/api-remaining-2.xml",
+    "raw_sha256": "6b72ffc40521779dd1c1422aa98773afed9b0f5b2c4517df2954d7677f94c7ff",
+    "published": "api-remaining-2.xml",
+    "published_sha256": "b50246b9b9ff22a62ec9736eb4201a8430b753cd0b9595e294ba89c5cd6b3bb3",
+    "mode": "Case identity/status/timing retained; diagnostic bodies omitted explicitly"
+  }
+]

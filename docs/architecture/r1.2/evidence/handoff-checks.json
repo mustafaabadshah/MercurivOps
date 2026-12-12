@@ -1,0 +1,28 @@
+{
+  "status": "PASS",
+  "local_markdown_references_checked": 33,
+  "implementation_source_files_matched": 29,
+  "gates_present": [
+    "A",
+    "B",
+    "C",
+    "D",
+    "E",
+    "F",
+    "G",
+    "H",
+    "I",
+    "J",
+    "K",
+    "L",
+    "M",
+    "N",
+    "O",
+    "P"
+  ],
+  "literal_routes": 321,
+  "published_provenance_hashes": "PASS",
+  "architecture_and_security_review": "PENDING",
+  "live_oidc_vendor": "NOT_RUN",
+  "r13": "NOT_STARTED"
+}
