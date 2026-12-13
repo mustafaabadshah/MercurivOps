@@ -2,7 +2,9 @@
 
 ## Current implementation status
 
-- **P2 locally verified — Agent harness effectiveness:** Progressive capability disclosure, actual runtime events and durable whole-run controls passed local qualification: 586 fresh backend cases, 32 reconciled backend-enabled browser cases and packaged Windows acceptance. Live model quality, independent architecture/security review and commercial gates remain open. P3 is pending separate authorization and has not started. [P2 results](../architecture/p2/00-implementation-and-gates.md)
+- **P3 in progress — Account-first connected engineering:** Authorized local implementation is underway for credential lifecycle, GitHub App read authority, resource grants and shared Connectors management. P3 acceptance gates A–P, independent architecture/security review and live credential qualification remain open; P4 has not started. [P3 work and gates](../architecture/p3/00-implementation-and-gates.md)
+
+- **P2 locally verified — Agent harness effectiveness:** Progressive capability disclosure, actual runtime events and durable whole-run controls passed local qualification: 586 fresh backend cases, 32 reconciled backend-enabled browser cases and packaged Windows acceptance. Live model quality, independent architecture/security review and commercial gates remain open. Historical acceptance evidence is retained. [P2 results](../architecture/p2/00-implementation-and-gates.md)
 
 - **P1 locally verified — Architecture v4.1:** First-use readiness, the shared model gateway and truthful activity containment passed affected local qualification. Qualified R1.1/R1.2 guarantees remain preserved; live providers and commercial gates remain open. P2 was separately authorized and is now locally qualified above. [Current decision](../architecture/adr/ADR-030-v4-1-agent-native-product-consolidation.md) · [P1 results](../architecture/p1/00-implementation-and-gates.md) · [Current index](../CURRENT.md)
 

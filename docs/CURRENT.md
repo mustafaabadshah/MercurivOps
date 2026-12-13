@@ -1,6 +1,6 @@
 # Current product and engineering index
 
-Working architecture: **v4.1**, targeted consolidation of v4 with agent-native product principles. P1 remains accepted locally. P2 harness/events/durable-control implementation is now locally verified, including fresh PostgreSQL-backed acceptance and controlled web/native qualification. Live-model quality and commercial gates remain open. P3 is pending separate authorization; no rewrite, new framework, paid/live model calls or broad connector migration is authorized.
+Working architecture: **v4.1**, targeted consolidation of v4 with agent-native product principles. P1 and P2 remain accepted locally, retaining their PostgreSQL-backed and controlled web/native evidence. P3 account-first connected engineering is authorized and in progress; its acceptance is pending. Live-model quality and commercial gates remain open. No P4, rewrite, new framework, paid/live model calls or broad connector migration is authorized.
 
 | Authority | Current source |
 |---|---|
@@ -8,7 +8,7 @@ Working architecture: **v4.1**, targeted consolidation of v4 with agent-native p
 | Product intent and target requirements | [PRD](product/PRD.md); distinguish historical lab coverage from commercial qualification |
 | Current architecture decision | [ADR-030](architecture/adr/ADR-030-v4-1-agent-native-product-consolidation.md), retaining [ADR-028](architecture/adr/ADR-028-commercial-v4-data-foundation.md) and [ADR-029](architecture/adr/ADR-029-canonical-identity-and-authorization.md) |
 | Qualified persistence / identity | [R1.1 gates](architecture/r1.1/06-verification-and-open-gates.md), [R1.2 gates](architecture/r1.2/07-verification-and-open-gates.md) |
-| Current implementation slice | [P2 summary and gates](architecture/p2/00-implementation-and-gates.md), retaining [P1 qualification](architecture/p1/00-implementation-and-gates.md) and its [model contract](architecture/p1/01-model-contract-and-conformance.md) |
+| Current implementation slice | [P3 work and gates](architecture/p3/00-implementation-and-gates.md), retaining [P2 qualification](architecture/p2/00-implementation-and-gates.md), [P1 qualification](architecture/p1/00-implementation-and-gates.md) and its [model contract](architecture/p1/01-model-contract-and-conformance.md) |
 | Product diagnosis / migration rationale | [P0 review](architecture/product-reset/00-executive-review.md), not a new implementation mandate |
 | Security | [Threat model](security/THREAT_MODEL.md), [current boundaries](architecture/r1.2/05-integration-and-security-matrix.md) and unresolved release gates |
 | Active roadmap / checks | [Roadmap](milestones/ROADMAP.md), [verification script](../scripts/verify.ps1) |

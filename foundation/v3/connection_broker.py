@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import base64
 import contextlib
 import hashlib
 import hmac
@@ -93,6 +92,7 @@ class SelfServiceConnectionView(BaseModel):
     gcp_identity: GcpIdentity | None = None
     kube_identity: KubeIdentity | None = None
     endpoints: list[str] = Field(default_factory=list)
+    credential_version: int | None = Field(default=None, ge=1)
 
 
 class ResourceGrantView(BaseModel):
@@ -158,11 +158,23 @@ class UniversalCredentialBroker:
     """Tenant- and connection-bound encrypted credential broker reusing local_vault."""
 
     def __init__(self, vault_dir: str | None = None):
-        raw_key = broker_key(Path(vault_dir) / "broker.key") if vault_dir else base64.urlsafe_b64encode(hashlib.sha256(b"mercurivops-broker-default").digest())
-        self._fernet = Fernet(raw_key)
+        from foundation.persistence import persistence_mode
+        # A local encrypted directory is not a managed production key backend.
+        # Do not even create/read a fallback key in production.
+        production = persistence_mode() == "production"
+        raw_key = None if production else broker_key(Path(vault_dir) / "broker.key") if vault_dir else Fernet.generate_key()
+        self._fernet = Fernet(raw_key) if raw_key is not None else None
         self._records_path: Path | None = Path(vault_dir) / "broker_records.json" if vault_dir else None
         self._lock = threading.RLock()
-        self._records: dict[str, dict[str, Any]] = self._load_records()
+        self._loaded_digest = None
+        self._records: dict[str, dict[str, Any]] = {} if production else self._load_records()
+
+    def security_status(self):
+        from foundation.persistence import persistence_mode
+        available = self._fernet is not None and persistence_mode() != "production"
+        return {"available": available,
+                "backend": ("LOCAL_ENCRYPTED" if self._records_path else "EPHEMERAL_TEST") if available else "UNAVAILABLE",
+                "managed_key_protection": False, "production_ready": False}
 
     def _read_store(self) -> bytes | None:
         if self._records_path is None or not self._records_path.is_file():
@@ -174,8 +186,8 @@ class UniversalCredentialBroker:
 
     def _require_configured_backend(self):
         from foundation.persistence import persistence_mode
-        if persistence_mode() == "production" and self._records_path is None:
-            raise PermissionError("Configure a private credential store before production credential use.")
+        if persistence_mode() == "production" or self._fernet is None:
+            raise PermissionError("A private credential store with qualified managed key protection is required for production credential use.")
 
     @contextlib.contextmanager
     def _file_lock(self):
@@ -265,15 +277,22 @@ class UniversalCredentialBroker:
         connection_id: str,
         provider_id: str,
         plaintext_secret: str,
+        purpose: str = "execution",
+        expires_at: int | None = None,
     ) -> str:
         self._require_configured_backend()
         with self._lock, self._file_lock():
             if not plaintext_secret.strip():
                 raise ValueError("Secret value cannot be empty.")
+            if purpose not in {"execution", "oauth-verifier", "oauth-result"}:
+                raise ValueError("Unsupported credential purpose.")
+            if expires_at is not None and (type(expires_at) is not int or expires_at <= int(time.time())):
+                raise ValueError("Credential expiry must be in the future.")
             self._reload()
-            cred_ref = f"cred_{uuid.uuid4().hex[:12]}"
+            cred_ref = f"cred_{uuid.uuid4().hex}"
             aad = self._aad_digest(workspace_id, owner_id, connection_id, provider_id)
-            payload = json.dumps({"aad": aad, "version": 1, "secret": plaintext_secret}).encode("utf-8")
+            payload = json.dumps({"aad": aad, "version": 1, "secret": plaintext_secret,
+                                  "purpose": purpose, "expires_at": expires_at}).encode("utf-8")
             ciphertext = self._fernet.encrypt(payload).decode("ascii")
             self._records[cred_ref] = {
                 "credential_ref": cred_ref,
@@ -285,6 +304,8 @@ class UniversalCredentialBroker:
                 "ciphertext": ciphertext,
                 "version": 1,
                 "revoked": False,
+                "purpose": purpose,
+                "expires_at": expires_at,
             }
             self._persist()
             return cred_ref
@@ -297,6 +318,7 @@ class UniversalCredentialBroker:
         owner_id: str,
         connection_id: str,
         new_plaintext_secret: str,
+        expected_version: int | None = None,
     ) -> int:
         self._require_configured_backend()
         with self._lock, self._file_lock():
@@ -306,14 +328,20 @@ class UniversalCredentialBroker:
                 raise PermissionError("Credential reference is missing or revoked.")
             if rec["workspace_id"] != workspace_id or rec["owner_id"] != owner_id or rec["connection_id"] != connection_id:
                 raise PermissionError("Cross-tenant or foreign credential rotation denied.")
+            if expected_version is not None and (type(expected_version) is not int or rec["version"] != expected_version):
+                raise PermissionError("Stale credential rotation denied.")
+            if not new_plaintext_secret.strip() or rec.get("purpose", "execution") != "execution":
+                raise PermissionError("Credential rotation is unavailable for this purpose.")
             next_ver = int(rec["version"]) + 1
-            payload = json.dumps({"aad": rec["aad"], "version": next_ver, "secret": new_plaintext_secret}).encode("utf-8")
+            payload = json.dumps({"aad": rec["aad"], "version": next_ver, "secret": new_plaintext_secret,
+                                  "purpose": rec.get("purpose", "execution"), "expires_at": rec.get("expires_at")}).encode("utf-8")
             rec["ciphertext"] = self._fernet.encrypt(payload).decode("ascii")
             rec["version"] = next_ver
             self._persist()
             return next_ver
 
     def revoke_secret(self, cred_ref: str, *, workspace_id: str, owner_id: str) -> None:
+        self._require_configured_backend()
         with self._lock, self._file_lock():
             self._reload()
             rec = self._records.get(cred_ref)
@@ -338,6 +366,7 @@ class UniversalCredentialBroker:
         Used at governance boundaries to detect credential rotation between review
         and dispatch. Tenant/connection/AAD binding is enforced exactly as execution.
         """
+        self._require_configured_backend()
         with self._lock, self._file_lock():
             self._reload()
             rec = self._records.get(cred_ref)
@@ -356,33 +385,49 @@ class UniversalCredentialBroker:
         owner_id: str,
         connection_id: str,
         provider_id: str,
+        expected_version: int | None = None,
     ) -> tuple[CredentialHandle, str]:
         self._require_configured_backend()
         with self._lock, self._file_lock():
             self._reload()
-            rec = self._records.get(cred_ref)
-            if not rec or rec["revoked"]:
-                raise PermissionError("Credential reference is missing or revoked.")
-            expected_aad = self._aad_digest(workspace_id, owner_id, connection_id, provider_id)
-            if rec["workspace_id"] != workspace_id or rec["connection_id"] != connection_id or rec["aad"] != expected_aad:
-                raise PermissionError("Tenant or connection AAD mismatch: credential substitution blocked.")
-            try:
-                data = json.loads(self._fernet.decrypt(rec["ciphertext"].encode("ascii")).decode("utf-8"))
-            except (InvalidToken, ValueError):
-                raise PermissionError("Credential decryption failed.") from None
-            if data.get("aad") != expected_aad:
-                raise PermissionError("Authenticated credential metadata mismatch.")
-            if data.get("version") != rec["version"]:
-                raise PermissionError("Authenticated credential version mismatch: stale ciphertext substitution blocked.")
-            handle = CredentialHandle(
-                credential_ref=cred_ref,
-                workspace_id=workspace_id,
-                connection_id=connection_id,
-                provider_id=provider_id,
-                secret_version=rec["version"],
-                aad_digest=expected_aad,
-            )
-            return handle, str(data["secret"])
+            return self._resolve_locked(cred_ref, workspace_id, owner_id, connection_id, provider_id,
+                                        "execution", expected_version)
+
+    def _resolve_locked(self, cred_ref, workspace_id, owner_id, connection_id, provider_id, purpose, expected_version):
+        rec = self._records.get(cred_ref)
+        if not rec or rec["revoked"]:
+            raise PermissionError("Credential reference is missing or revoked.")
+        expected_aad = self._aad_digest(workspace_id, owner_id, connection_id, provider_id)
+        if (rec["workspace_id"] != workspace_id or rec["owner_id"] != owner_id or rec["connection_id"] != connection_id
+                or rec["provider_id"] != provider_id or rec["aad"] != expected_aad):
+            raise PermissionError("Tenant or connection AAD mismatch: credential substitution blocked.")
+        if (rec.get("purpose", "execution") != purpose
+                or (expected_version is not None and (type(expected_version) is not int or rec["version"] != expected_version))
+                or (rec.get("expires_at") is not None and int(time.time()) >= rec["expires_at"])):
+            raise PermissionError("Credential purpose, version or expiry prevents resolution.")
+        try:
+            data = json.loads(self._fernet.decrypt(rec["ciphertext"].encode("ascii")).decode("utf-8"))
+        except (InvalidToken, ValueError):
+            raise PermissionError("Credential decryption failed.") from None
+        if data.get("version") != rec["version"]:
+            raise PermissionError("Authenticated credential version mismatch: stale ciphertext substitution blocked.")
+        if (data.get("aad") != expected_aad
+                or data.get("purpose", "execution") != purpose or data.get("expires_at") != rec.get("expires_at")):
+            raise PermissionError("Authenticated credential metadata mismatch.")
+        return CredentialHandle(credential_ref=cred_ref, workspace_id=workspace_id, connection_id=connection_id,
+                                provider_id=provider_id, secret_version=rec["version"], aad_digest=expected_aad), str(data["secret"])
+
+    def take_secret(self, cred_ref, *, workspace_id, owner_id, connection_id, provider_id, purpose):
+        """One-use OAuth handoff, settled outside database rollback authority."""
+        self._require_configured_backend()
+        if purpose not in {"oauth-verifier", "oauth-result"}:
+            raise PermissionError("Only bounded authorization handoffs may be consumed.")
+        with self._lock, self._file_lock():
+            self._reload()
+            _, secret = self._resolve_locked(cred_ref, workspace_id, owner_id, connection_id, provider_id, purpose, 1)
+            self._records[cred_ref]["revoked"] = True
+            self._persist()
+            return secret
 
 
 def compute_effective_authority(

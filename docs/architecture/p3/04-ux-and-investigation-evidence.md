@@ -1,0 +1,11 @@
+# Shared Connectors UX and evidence
+
+The existing shared web/native React workspace remains the product surface. Connectors keeps Discover and Connected destinations. Planned-only Slack, Notion, Grafana, Google Drive and Microsoft 365 cards were removed from the supported catalog. Existing supported provider setup and advanced controls remain available.
+
+For an owned connected GitHub App account, Manage now lists verified eligible installations and accessible repositories. The user explicitly allows or removes read access. Connecting the account alone does not authorize a repository. The UI displays provider names and read-grant state; it does not display broker references, internal grant IDs or connection revisions in this new flow. Existing initials are a neutral visual fallback; genuine licensed provider icon acquisition/review remains open.
+
+Executed `node run-browser-tests.mjs --backend account-workspace.spec.ts` against the production Next.js build and an isolated real FastAPI/SQLite backend: two cases passed with no skips. The new GitHub case uses the actual callback, broker, grant and file routes with a controlled provider transport; it checks denial before selection, independent blob identity after selection, denial after resource removal and denial after account disconnect. The retained GitLab case connects, uses the account through actual Deep Agents discovery/invocation in Chat, and disconnects.
+
+The [final local capture](evidence/github-repository-access.png) was visually inspected. The account-management content remains in the existing narrow account card; broader functional layout refinement and native acceptance are pending. This capture and controlled browser execution do not establish live consent or full P3 UX acceptance. Final execution used `artifacts/p3/account-browser-final.log`; its Node environment emitted the harmless NO_COLOR/FORCE_COLOR warning.
+
+The new GitHub read API is **not yet connected to agent discovery or contextual Chat/project selection**. No CI diagnosis or autonomous investigation result is claimed. Actions/log provenance, streamed investigation, restoration of a contextual connection request, approvals and full packaged native compatibility remain pending.

@@ -123,6 +123,14 @@ def run_browser_account_script(messages):
 
 
 def account_provider_fixture(request):
+    if request.url.host == "github.com":
+        assert request.url.path == "/login/oauth/access_token" and request.method == "POST"
+        assert b"code_verifier=" in request.content
+        return httpx.Response(200, json={"access_token": "browser-github-controlled", "token_type": "bearer",
+            "refresh_token": "browser-github-refresh", "expires_in": 3600})
+    if request.url.host == "api.github.com":
+        assert request.url.path == "/user" and request.headers["Authorization"] == "Bearer browser-github-controlled"
+        return httpx.Response(200, json={"id": 101, "login": "github-fixture-engineer"})
     assert request.url.host == "gitlab.com"
     if request.url.path == "/oauth/token":
         assert request.method == "POST" and b"code_verifier=" in request.content
@@ -420,6 +428,7 @@ def main():
     os.environ["GITHUB_APP_CLIENT_SECRET"] = "fixture-secret"
     os.environ["MERCURIVOPS_PUBLIC_API"] = "http://127.0.0.1:8100"
     if os.getenv("MERCURIVOPS_ACCOUNT_BROWSER_FIXTURE") == "1":
+        os.environ["GITHUB_APP_ID"] = "7"
         os.environ["GITLAB_OAUTH_CLIENT_ID"] = "browser-controlled-client"
         os.environ["GITLAB_OAUTH_CLIENT_SECRET"] = "browser-controlled-client-credential"
         os.environ["MERCURIVOPS_LOCAL_VAULT_DIR"] = str(database_path.parent / "account-vault")
@@ -462,6 +471,8 @@ def main():
     )
     if os.getenv("MERCURIVOPS_ACCOUNT_BROWSER_FIXTURE") == "1":
         application.app.state.account_oauth_transport = httpx.MockTransport(account_provider_fixture)
+        from test_p3_github_reads import provider as github_read_fixture
+        application.app.state.github_account_transport = github_read_fixture("browser-github-controlled")[2].transport
     add_cloud_stop_fixture_routes(application, cloud_state)
     add_azure_fixture_routes(application, azure_state)
     add_gcp_fixture_routes(application, gcp_state)

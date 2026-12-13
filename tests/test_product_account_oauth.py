@@ -71,7 +71,8 @@ def test_callback_owner_pkce_replay_refresh_and_disconnect(isolated, provider, m
             return httpx.Response(200, json={"access_token": "initial-access", "refresh_token": "controlled-refresh",
                                               "token_type": "bearer", "scope": "read_api", "expires_in": 1})
         if path.endswith("/user"):
-            assert request.headers["Authorization"] == "Bearer initial-access"
+            expected_access = "refreshed-access" if counts["refresh"] else "initial-access"
+            assert request.headers["Authorization"] == "Bearer " + expected_access
             return httpx.Response(200, json={"id": 101, "login": "verified-fixture", "username": "verified-fixture"})
         assert request.headers["Authorization"] == "Bearer refreshed-access"
         assert request.url.params["membership"] == "true"

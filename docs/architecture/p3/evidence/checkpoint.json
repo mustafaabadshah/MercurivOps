@@ -1,0 +1,997 @@
+{
+  "date": "2026-12-13",
+  "starting_head": "e2620e0b63c1b97dcdf8374baf501540e97cc298",
+  "verdict": "P3_PARTIAL_CONTINUATION_REQUIRED",
+  "evidence_kind": "CONTROLLED_LOCAL",
+  "backend_runs": [
+    {
+      "artifact": "artifacts/p3/account-lifecycle-1.xml",
+      "sha256": "d06d6c4636320a9b1c04dbddd9c4788156e93cb1ac4a17ab54e988361e22bd7e",
+      "status": "FAIL",
+      "counts": {
+        "PASS": 40,
+        "FAIL": 2,
+        "ERROR": 0,
+        "SKIPPED": 0
+      },
+      "cases": [
+        {
+          "case": "tests.test_product_account_oauth::test_callback_owner_pkce_replay_refresh_and_disconnect[github]",
+          "status": "FAIL"
+        },
+        {
+          "case": "tests.test_product_account_oauth::test_callback_owner_pkce_replay_refresh_and_disconnect[gitlab]",
+          "status": "FAIL"
+        },
+        {
+          "case": "tests.test_product_account_oauth::test_denial_cancel_and_scope_keep_accounts_unlinked",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_product_account_oauth::test_additive_oauth_migration_preserves_existing_accounts",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_p3_account_lifecycle::test_database_rollback_cannot_reexchange_consumed_authorization",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_p3_account_lifecycle::test_database_rollback_cannot_relink_consumed_result_or_revoked_secret",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_p3_broker::test_single_use_handoff_survives_restart_and_cannot_be_replayed_from_restored_metadata",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_p3_broker::test_version_cas_prevents_stale_rotation_and_snapshot_resolution",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_p3_broker::test_handoff_expiry_is_authenticated_and_expired_handoff_cannot_be_consumed",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_p3_broker::test_production_never_creates_or_uses_local_key_fallback",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_p3_broker::test_independent_processes_cannot_consume_one_authorization_twice",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_permission_oracles[alice-workspace.read-workspace-w1-True]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_permission_oracles[bob-project.read-project-p1-True]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_permission_oracles[viewer-project.read-project-p1-True]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_permission_oracles[viewer-project.write-project-p1-False]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_permission_oracles[bob-membership.manage-workspace-w1-False]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_permission_oracles[outsider-workspace.read-workspace-w1-False]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_permission_oracles[alice-project.read-project-p2-False]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_permission_oracles[alice-conversation.read-conversation-c1-True]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_permission_oracles[bob-conversation.read-conversation-c1-False]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_permission_oracles[alice-connection.manage-connection-connection-True]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_permission_oracles[bob-connection.manage-connection-connection-False]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_permission_oracles[bob-connection.read-connection-connection-True]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_permission_oracles[viewer-connection.read-connection-connection-True]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_permission_oracles[alice-invented_action-workspace-w1-False]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_permission_oracles[alice-workspace.read-unknown_resource-w1-False]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_membership_current_without_permission_cache[account]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_membership_current_without_permission_cache[workspace_member]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_membership_current_without_permission_cache[organization_member]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_membership_current_without_permission_cache[unknown_role]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_delegation_revalidation[parent_revoked]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_delegation_revalidation[parent_expired]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_delegation_revalidation[owner_suspended]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_delegation_revalidation[child_expired]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_delegation_revalidation[widened_ops]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_delegation_revalidation[parent_project]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_delegation_revalidation[connection_revoked]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_delegation_revalidation[workspace_halted]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_service_scope_and_expired_principal",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_tool_boundary_rechecks_after_discovery",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_unconfigured_broker_cannot_store_production_credentials",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_project_metadata_does_not_grant_capability_access",
+          "status": "PASS"
+        }
+      ]
+    },
+    {
+      "artifact": "artifacts/p3/account-lifecycle-2.xml",
+      "sha256": "4b847662c334d9e8ded283222cad4425ff80485469545afd5de781e4af0ab866",
+      "status": "PASS",
+      "counts": {
+        "PASS": 43,
+        "FAIL": 0,
+        "ERROR": 0,
+        "SKIPPED": 0
+      },
+      "cases": [
+        {
+          "case": "tests.test_product_account_oauth::test_callback_owner_pkce_replay_refresh_and_disconnect[github]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_product_account_oauth::test_callback_owner_pkce_replay_refresh_and_disconnect[gitlab]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_product_account_oauth::test_denial_cancel_and_scope_keep_accounts_unlinked",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_product_account_oauth::test_additive_oauth_migration_preserves_existing_accounts",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_p3_account_lifecycle::test_cancellation_during_exchange_cannot_publish_ready_result",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_p3_account_lifecycle::test_database_rollback_cannot_reexchange_consumed_authorization",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_p3_account_lifecycle::test_database_rollback_cannot_relink_consumed_result_or_revoked_secret",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_p3_broker::test_single_use_handoff_survives_restart_and_cannot_be_replayed_from_restored_metadata",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_p3_broker::test_version_cas_prevents_stale_rotation_and_snapshot_resolution",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_p3_broker::test_handoff_expiry_is_authenticated_and_expired_handoff_cannot_be_consumed",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_p3_broker::test_production_never_creates_or_uses_local_key_fallback",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_p3_broker::test_independent_processes_cannot_consume_one_authorization_twice",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_permission_oracles[alice-workspace.read-workspace-w1-True]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_permission_oracles[bob-project.read-project-p1-True]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_permission_oracles[viewer-project.read-project-p1-True]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_permission_oracles[viewer-project.write-project-p1-False]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_permission_oracles[bob-membership.manage-workspace-w1-False]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_permission_oracles[outsider-workspace.read-workspace-w1-False]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_permission_oracles[alice-project.read-project-p2-False]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_permission_oracles[alice-conversation.read-conversation-c1-True]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_permission_oracles[bob-conversation.read-conversation-c1-False]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_permission_oracles[alice-connection.manage-connection-connection-True]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_permission_oracles[bob-connection.manage-connection-connection-False]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_permission_oracles[bob-connection.read-connection-connection-True]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_permission_oracles[viewer-connection.read-connection-connection-True]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_permission_oracles[alice-invented_action-workspace-w1-False]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_permission_oracles[alice-workspace.read-unknown_resource-w1-False]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_membership_current_without_permission_cache[account]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_membership_current_without_permission_cache[workspace_member]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_membership_current_without_permission_cache[organization_member]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_membership_current_without_permission_cache[unknown_role]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_delegation_revalidation[parent_revoked]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_delegation_revalidation[parent_expired]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_delegation_revalidation[owner_suspended]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_delegation_revalidation[child_expired]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_delegation_revalidation[widened_ops]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_delegation_revalidation[parent_project]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_delegation_revalidation[connection_revoked]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_delegation_revalidation[workspace_halted]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_service_scope_and_expired_principal",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_tool_boundary_rechecks_after_discovery",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_unconfigured_broker_cannot_store_production_credentials",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_project_metadata_does_not_grant_capability_access",
+          "status": "PASS"
+        }
+      ]
+    },
+    {
+      "artifact": "artifacts/p3/affected-backend-1.xml",
+      "sha256": "2252377d0ce03684280448529bdcb9c9907303af72f2f93955533942d403915d",
+      "status": "PASS",
+      "counts": {
+        "PASS": 67,
+        "FAIL": 0,
+        "ERROR": 0,
+        "SKIPPED": 0
+      },
+      "cases": [
+        {
+          "case": "tests.test_product_account_oauth::test_callback_owner_pkce_replay_refresh_and_disconnect[github]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_product_account_oauth::test_callback_owner_pkce_replay_refresh_and_disconnect[gitlab]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_product_account_oauth::test_denial_cancel_and_scope_keep_accounts_unlinked",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_product_account_oauth::test_additive_oauth_migration_preserves_existing_accounts",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_p3_account_lifecycle::test_cancellation_during_exchange_cannot_publish_ready_result",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_p3_account_lifecycle::test_database_rollback_cannot_reexchange_consumed_authorization",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_p3_account_lifecycle::test_database_rollback_cannot_relink_consumed_result_or_revoked_secret",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_p3_broker::test_single_use_handoff_survives_restart_and_cannot_be_replayed_from_restored_metadata",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_p3_broker::test_version_cas_prevents_stale_rotation_and_snapshot_resolution",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_p3_broker::test_handoff_expiry_is_authenticated_and_expired_handoff_cannot_be_consumed",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_p3_broker::test_production_never_creates_or_uses_local_key_fallback",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_p3_broker::test_independent_processes_cannot_consume_one_authorization_twice",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_p3_github_reads::test_provider_intersection_denies_foreign_or_overprivileged_installations[identity]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_p3_github_reads::test_provider_intersection_denies_foreign_or_overprivileged_installations[app]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_p3_github_reads::test_provider_intersection_denies_foreign_or_overprivileged_installations[write]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_p3_github_reads::test_provider_intersection_denies_foreign_or_overprivileged_installations[suspended]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_p3_github_reads::test_provider_intersection_denies_foreign_or_overprivileged_installations[installation]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_p3_github_reads::test_pinned_file_has_independent_content_identity_and_current_resource_checks",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_p3_github_reads::test_secret_content_withheld_and_unsafe_paths_denied_before_provider_request",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_p3_github_reads::test_rate_limits_are_not_misreported_as_revocation_and_request_fanout_is_bounded",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_p3_github_account_routes::test_account_discovery_selection_and_pinned_read_require_current_canonical_grant",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_p3_github_account_routes::test_cross_tenant_revoked_grant_and_mutation_claim_never_reach_provider",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_p3_github_account_routes::test_revocation_during_provider_read_discards_content",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_p3_github_account_routes::test_sharing_one_repository_never_shares_account_discovery_or_revives_revoked_delegation",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_permission_oracles[alice-workspace.read-workspace-w1-True]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_permission_oracles[bob-project.read-project-p1-True]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_permission_oracles[viewer-project.read-project-p1-True]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_permission_oracles[viewer-project.write-project-p1-False]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_permission_oracles[bob-membership.manage-workspace-w1-False]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_permission_oracles[outsider-workspace.read-workspace-w1-False]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_permission_oracles[alice-project.read-project-p2-False]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_permission_oracles[alice-conversation.read-conversation-c1-True]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_permission_oracles[bob-conversation.read-conversation-c1-False]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_permission_oracles[alice-connection.manage-connection-connection-True]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_permission_oracles[bob-connection.manage-connection-connection-False]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_permission_oracles[bob-connection.read-connection-connection-True]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_permission_oracles[viewer-connection.read-connection-connection-True]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_permission_oracles[alice-invented_action-workspace-w1-False]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_permission_oracles[alice-workspace.read-unknown_resource-w1-False]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_membership_current_without_permission_cache[account]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_membership_current_without_permission_cache[workspace_member]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_membership_current_without_permission_cache[organization_member]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_membership_current_without_permission_cache[unknown_role]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_delegation_revalidation[parent_revoked]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_delegation_revalidation[parent_expired]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_delegation_revalidation[owner_suspended]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_delegation_revalidation[child_expired]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_delegation_revalidation[widened_ops]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_delegation_revalidation[parent_project]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_delegation_revalidation[connection_revoked]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_delegation_revalidation[workspace_halted]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_service_scope_and_expired_principal",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_tool_boundary_rechecks_after_discovery",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_unconfigured_broker_cannot_store_production_credentials",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_r12_authorization::test_project_metadata_does_not_grant_capability_access",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_m61_1_mage_broker::test_production_mage_broker_provisions_and_resolves_credential",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_m61_1_mage_broker::test_production_mage_verify_fails_closed_without_credential",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_m61_1_mage_broker_durability::test_secret_survives_restart",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_m61_1_mage_broker_durability::test_foreign_tenant_denied_after_restart",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_m61_1_mage_broker_durability::test_revocation_survives_restart",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_m61_1_mage_broker_durability::test_rotation_survives_restart",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_m61_1_mage_broker_durability::test_independent_process_resolves_secret",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_m61_1_broker_freshness::test_running_worker_observes_cross_process_revocation",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_m61_1_broker_freshness::test_running_worker_observes_cross_process_rotation",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_m61_1_broker_concurrency::test_concurrent_process_writes_do_not_lose_records",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_m61_1_broker_concurrency::test_concurrent_process_revocations_all_effective",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_m61_1_broker_concurrency::test_corrupt_store_fails_closed",
+          "status": "PASS"
+        }
+      ]
+    },
+    {
+      "artifact": "artifacts/p3/broker-1.xml",
+      "sha256": "91ec40bf220b416ccf315d36fa524e69fa1efbc6a4ed0e5f982949b2271ce4e9",
+      "status": "PASS",
+      "counts": {
+        "PASS": 20,
+        "FAIL": 0,
+        "ERROR": 0,
+        "SKIPPED": 0
+      },
+      "cases": [
+        {
+          "case": "tests.test_p3_broker::test_single_use_handoff_survives_restart_and_cannot_be_replayed_from_restored_metadata",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_p3_broker::test_version_cas_prevents_stale_rotation_and_snapshot_resolution",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_p3_broker::test_expired_handoff_cannot_be_extended_by_mutating_untrusted_store_metadata",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_p3_broker::test_production_never_creates_or_uses_local_key_fallback",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_p3_broker::test_independent_processes_cannot_consume_one_authorization_twice",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_m61_1_mage_broker::test_production_mage_broker_provisions_and_resolves_credential",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_m61_1_mage_broker::test_production_mage_verify_fails_closed_without_credential",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_m61_1_mage_broker_durability::test_secret_survives_restart",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_m61_1_mage_broker_durability::test_foreign_tenant_denied_after_restart",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_m61_1_mage_broker_durability::test_revocation_survives_restart",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_m61_1_mage_broker_durability::test_rotation_survives_restart",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_m61_1_mage_broker_durability::test_independent_process_resolves_secret",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_m61_1_broker_freshness::test_running_worker_observes_cross_process_revocation",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_m61_1_broker_freshness::test_running_worker_observes_cross_process_rotation",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_m61_1_broker_concurrency::test_concurrent_process_writes_do_not_lose_records",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_m61_1_broker_concurrency::test_concurrent_process_revocations_all_effective",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_m61_1_broker_concurrency::test_corrupt_store_fails_closed",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_m52_gitlab_azure_v31::test_m52_workstream_a_broker_version_binding_and_v31_adoption",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_m52_gitlab_azure_v31::test_m52_gitlab_and_azure_loopback_sockets_and_oracles",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_m52_gitlab_azure_v31::test_m52_end_to_end_api_security_and_crash_reconciliation",
+          "status": "PASS"
+        }
+      ]
+    },
+    {
+      "artifact": "artifacts/p3/github-account-1.xml",
+      "sha256": "df617bb9aacf20e56def6fd80d3fb7b34baf38a2cdfdfd90e10641ab9a60dd58",
+      "status": "PASS",
+      "counts": {
+        "PASS": 11,
+        "FAIL": 0,
+        "ERROR": 0,
+        "SKIPPED": 0
+      },
+      "cases": [
+        {
+          "case": "tests.test_p3_github_reads::test_provider_intersection_denies_foreign_or_overprivileged_installations[identity]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_p3_github_reads::test_provider_intersection_denies_foreign_or_overprivileged_installations[app]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_p3_github_reads::test_provider_intersection_denies_foreign_or_overprivileged_installations[write]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_p3_github_reads::test_provider_intersection_denies_foreign_or_overprivileged_installations[suspended]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_p3_github_reads::test_provider_intersection_denies_foreign_or_overprivileged_installations[installation]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_p3_github_reads::test_pinned_file_has_independent_content_identity_and_current_resource_checks",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_p3_github_reads::test_secret_content_withheld_and_unsafe_paths_denied_before_provider_request",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_p3_github_reads::test_rate_limits_are_not_misreported_as_revocation_and_request_fanout_is_bounded",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_p3_github_account_routes::test_account_discovery_selection_and_pinned_read_require_current_canonical_grant",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_p3_github_account_routes::test_cross_tenant_revoked_grant_and_mutation_claim_never_reach_provider",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_p3_github_account_routes::test_revocation_during_provider_read_discards_content",
+          "status": "PASS"
+        }
+      ]
+    },
+    {
+      "artifact": "artifacts/p3/github-account-2.xml",
+      "sha256": "aaf4b8bb5abb7d0ac51484307b57183e0296e8f8d2df49289c25749e5fb50c17",
+      "status": "PASS",
+      "counts": {
+        "PASS": 11,
+        "FAIL": 0,
+        "ERROR": 0,
+        "SKIPPED": 0
+      },
+      "cases": [
+        {
+          "case": "tests.test_p3_github_account_routes::test_account_discovery_selection_and_pinned_read_require_current_canonical_grant",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_p3_github_account_routes::test_cross_tenant_revoked_grant_and_mutation_claim_never_reach_provider",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_p3_github_account_routes::test_revocation_during_provider_read_discards_content",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_p3_github_reads::test_provider_intersection_denies_foreign_or_overprivileged_installations[identity]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_p3_github_reads::test_provider_intersection_denies_foreign_or_overprivileged_installations[app]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_p3_github_reads::test_provider_intersection_denies_foreign_or_overprivileged_installations[write]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_p3_github_reads::test_provider_intersection_denies_foreign_or_overprivileged_installations[suspended]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_p3_github_reads::test_provider_intersection_denies_foreign_or_overprivileged_installations[installation]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_p3_github_reads::test_pinned_file_has_independent_content_identity_and_current_resource_checks",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_p3_github_reads::test_secret_content_withheld_and_unsafe_paths_denied_before_provider_request",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_p3_github_reads::test_rate_limits_are_not_misreported_as_revocation_and_request_fanout_is_bounded",
+          "status": "PASS"
+        }
+      ]
+    },
+    {
+      "artifact": "artifacts/p3/github-account-final.xml",
+      "sha256": "791aba561d1c7f7db53141d3b7b12f17dbb640c5375c5c431ab9df5ec38c29ac",
+      "status": "PASS",
+      "counts": {
+        "PASS": 5,
+        "FAIL": 0,
+        "ERROR": 0,
+        "SKIPPED": 0
+      },
+      "cases": [
+        {
+          "case": "tests.test_p3_github_account_routes::test_account_discovery_selection_and_pinned_read_require_current_canonical_grant",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_p3_github_account_routes::test_cross_tenant_revoked_grant_and_mutation_claim_never_reach_provider",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_p3_github_account_routes::test_revocation_during_provider_read_discards_content",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_p3_github_account_routes::test_sharing_one_repository_never_shares_account_discovery_or_revives_revoked_delegation",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_p3_github_account_routes::test_platform_session_revocation_during_read_discards_content",
+          "status": "PASS"
+        }
+      ]
+    },
+    {
+      "artifact": "artifacts/p3/github-reads-1.xml",
+      "sha256": "232dea53a4b38fc80e646bb840ae71946de43ed9e05d14050c473babaab1890f",
+      "status": "PASS",
+      "counts": {
+        "PASS": 8,
+        "FAIL": 0,
+        "ERROR": 0,
+        "SKIPPED": 0
+      },
+      "cases": [
+        {
+          "case": "tests.test_p3_github_reads::test_provider_intersection_denies_foreign_or_overprivileged_installations[identity]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_p3_github_reads::test_provider_intersection_denies_foreign_or_overprivileged_installations[app]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_p3_github_reads::test_provider_intersection_denies_foreign_or_overprivileged_installations[write]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_p3_github_reads::test_provider_intersection_denies_foreign_or_overprivileged_installations[suspended]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_p3_github_reads::test_provider_intersection_denies_foreign_or_overprivileged_installations[installation]",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_p3_github_reads::test_pinned_file_has_independent_content_identity_and_current_resource_checks",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_p3_github_reads::test_secret_content_withheld_and_unsafe_paths_denied_before_provider_request",
+          "status": "PASS"
+        },
+        {
+          "case": "tests.test_p3_github_reads::test_rate_limits_are_not_misreported_as_revocation_and_request_fanout_is_bounded",
+          "status": "PASS"
+        }
+      ]
+    }
+  ],
+  "affected_union": {
+    "distinct_cases": 68,
+    "note": "67-case affected run and final 5-case route run overlap in four cases. Source changed between runs; no whole-project frozen-source acceptance is claimed."
+  },
+  "browser": {
+    "command": "node run-browser-tests.mjs --backend account-workspace.spec.ts",
+    "exit_code": 0,
+    "passed": 2,
+    "skipped": 0,
+    "provider": "controlled httpx transport; actual local FastAPI/SQLite and production Next.js",
+    "warning": "NO_COLOR ignored because FORCE_COLOR is set"
+  },
+  "checks": {
+    "web_build_exit": 0,
+    "typescript_exit": 0,
+    "ruff_exit": 0,
+    "prototype_python_exit": 0,
+    "prototype_node_exit": 0,
+    "git_diff_check_exit": 0
+  },
+  "not_run": [
+    "P3 PostgreSQL lifecycle races",
+    "Full project regression",
+    "Packaged native P3 acceptance",
+    "GitHub agent discovery and CI investigation",
+    "Genuine consent and live token lifecycle",
+    "Managed broker/key qualification"
+  ],
+  "source_snapshot": {
+    "foundation/app.py": "81e4ded679498a0d93b034cfab3b791ead7fb5d1eb9a7d504b0829e0e24f47d9",
+    "foundation/account_routes.py": "0b43a30ba2ce08b3aa5aecaa2f26bd1f27ebfb07dd6ae857527f370c43efd61b",
+    "foundation/github_account_routes.py": "36ea7c3dacc295b133fd4fafa5d37899c8a33cc55657e1ce76679814a42be112",
+    "foundation/v3/account_oauth.py": "58fcbd82957888a1201599f46b853e6505c35c527da1dedff13050ea8af01ee8",
+    "foundation/v3/connection_broker.py": "b57ab7a3af47f0cae16b4784f2d1cb83e57e46283cf5ca6ce58690b802ad6a81",
+    "foundation/v3/github_account.py": "52ff9fe4188f47c0243d799102f08f214bba99611be4099a400e344f7c0667a8",
+    "tests/browser_backend.py": "7ecba4c82ccad39fa9c95bcbe33fbca95ea3c734150cc04b727f60ba3f8f622c",
+    "tests/test_product_account_oauth.py": "e40411eca140907b38126989bbb1996c4c92116f7595292b87e016097707d678",
+    "tests/test_p3_account_lifecycle.py": "4b909d8a2958e99c649f03261c9104d75fbf7fe6099301ecf49ec00ecd30784e",
+    "tests/test_p3_broker.py": "b93ebfc6735daaaecb11a8a84c101e79d83c01e6a4fa7990467598976f2034e3",
+    "tests/test_p3_github_reads.py": "74dfd5521aaddae119c14f46c2515f46817d14123500b54d5a57a5bd8a31779e",
+    "tests/test_p3_github_account_routes.py": "33f253e0a4b11c30be37cd8880569a79676db8e79688a86318141893caba9e42",
+    "apps/web/components/workspace/workspace-views.tsx": "810cdab08fc256532729874ae9bc2c99aebb120beb5e74f2d2fc98eeb46dae18",
+    "apps/web/components/workspace/github-account-resources.tsx": "80d13a2654a0deac6f301d308d88d5d31e5efb9f026a58baf6488f9048ec6e43",
+    "apps/web/tests/account-workspace.spec.ts": "d7f7e6e1502b9177152a02844ca860a873c6a6b0e9c9e1061bbaf126ac3c6493"
+  },
+  "captures": {
+    "artifacts/p3/account-browser-final.log": "f96c1bc98336b6642d52032009a3e8d609f1ff3be20a1f95bb4efe6a0b67581e",
+    "artifacts/p3/web-build-1.log": "e9d85df9c03c64ed1ca77c7ba2d4c874a12b1003719ca9d680a5fba66b797aac",
+    "artifacts/p3/static-final.log": "a4443afdcfb6d7363adb285762515ccf7cf50473b1a05c20c1a50f6bed4d26b0",
+    "artifacts/p3/browser-final/github-repository-access.png": "1c2fe7a9939a9eed495c11a5e9fc6932e3dc901495dea3b9534f34bfa3b3356e",
+    "artifacts/p3/typescript-final.log": "00cef6d1f0c445d6bbdd58cdfed9000d8f22857276e60cc91eafdef604e1e39f"
+  },
+  "pattern_scan": {
+    "files": 23,
+    "credential_shaped_literals": 0,
+    "limitation": "Limited pattern check, not universal secret detection."
+  }
+}

@@ -55,6 +55,7 @@ from foundation.agent_runtime.events import RunCancelled, RunControl, stream_cal
 from foundation.agent_runtime.persistence import PostgresExecutionStore, RecoveryRequired, ThreadBusy
 from foundation.agent_runtime.tool_adapter import ConnectorOffer, ToolRuntimeContext
 from foundation.authorization import Principal, authorize, connection_visible, current_membership
+from foundation.github_account_routes import install_github_account_routes
 from foundation.identity import active_user, allowed_methods, credential_current, resolve_authentication
 from foundation.identity_routes import install_identity_routes
 from foundation.local_vault import windows_local_key
@@ -7734,6 +7735,8 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
     install_account_oauth(router, app=app, factory=factory, broker=credential_broker, auth=auth,
                           membership=membership, get_db=get_db, enforce_control=enforce_control,
                           credential_store_configured=bool(broker_dir), seal=seal, unseal=unseal, audit=record_audit)
+    install_github_account_routes(router, app=app, factory=factory, broker=credential_broker, auth=auth,
+                          membership=membership, get_db=get_db, enforce_control=enforce_control, audit=record_audit)
 
     def scoped_operation(db, model, operation_id, workspace_id, project_id):
         row = db.get(model, operation_id)

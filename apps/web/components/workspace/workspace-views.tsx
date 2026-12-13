@@ -13,6 +13,7 @@ import { MageExecutions } from "./mage-executions";
 import { providerLabel } from "./chat-tools";
 import { WorkspaceIcon } from "./workspace-icon";
 import { AccountAuthorization } from "./account-authorization";
+import { GitHubAccountResources } from "./github-account-resources";
 
 type ViewProps = { base: string; repositories: Repository[]; owner: boolean };
 
@@ -92,10 +93,6 @@ const GUIDED_APPS = [
   { id: "aws", name: "AWS", category: "Cloud" }, { id: "azure_cloud", name: "Microsoft Azure", category: "Cloud" },
   { id: "gcp", name: "Google Cloud", category: "Cloud" }, { id: "kubernetes", name: "Kubernetes", category: "Infrastructure" },
   { id: "mage", name: "Mage", category: "Data" },
-];
-const PLANNED_APPS = [
-  { id: "google_drive", name: "Google Drive" }, { id: "microsoft_365", name: "Microsoft 365" },
-  { id: "slack", name: "Slack" }, { id: "notion", name: "Notion" }, { id: "grafana", name: "Grafana" },
 ];
 const SIGN_IN_PROVIDERS = new Set(["github", "gitlab"]);
 const DIRECTORY_ORDER = new Map([
@@ -216,8 +213,6 @@ export function ConnectionsView({ base, repositories, projects, owner, userId, g
       description: connector.description || "Connect this service to a project.",
       connectorId: connector.connector_id, setup: { kind: "project", connector } as Setup,
     })),
-    ...PLANNED_APPS.map(item => ({ key: item.id, name: item.name, category: "Planned",
-      description: APP_DESCRIPTIONS[item.id], connectorId: item.id, action: "planned" as const })),
   ].filter((entry, index, all) => all.findIndex(item => item.connectorId === entry.connectorId) === index)
     .sort((left, right) => (DIRECTORY_ORDER.get(left.connectorId) ?? 99) - (DIRECTORY_ORDER.get(right.connectorId) ?? 99));
   const visibleEntries = entries.filter(item =>
@@ -461,9 +456,10 @@ export function ConnectionsView({ base, repositories, projects, owner, userId, g
               <dl>
                 <dt>Scope</dt><dd>{item.ownership_scope ?? "PERSONAL"}</dd>
                 <dt>Health</dt><dd>{item.verified_at ? item.health_status ?? "Unknown" : "Unverified"}</dd>
-                {item.revision !== undefined && <><dt>Revision</dt><dd>{item.revision}</dd></>}
-                <dt>Resources</dt><dd>{item.authorized_resources?.length ? item.authorized_resources.join(", ") : "None granted"}</dd>
+                {item.provider_id !== "github" && <><dt>Resources</dt><dd>{item.authorized_resources?.length ? item.authorized_resources.join(", ") : "None granted"}</dd></>}
               </dl>
+              {item.auth_strategy === "oauth2_pkce" && item.provider_id === "github" && item.status === "CONNECTED"
+                && item.owner_id === userId && <GitHubAccountResources key={item.connection_id} base={base} connectionId={item.connection_id} />}
               {item.auth_strategy === "oauth2_pkce" && item.provider_id === "gitlab" && item.status === "CONNECTED" && <>
                 <button onClick={() => void load<{ id: number; name: string }[]>(base + "/account-authorization/gitlab/projects")
                   .then(setGitlabProjects).catch(error => setConnectionError(failureMessage(error)))}>List GitLab projects</button>

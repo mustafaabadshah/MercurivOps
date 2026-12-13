@@ -8,6 +8,50 @@ const headers = { Origin: "http://127.0.0.1:3100" };
 
 test.skip(process.env.MERCURIVOPS_BROWSER_TEST !== "1", "Requires the isolated FastAPI test backend.");
 
+test("selects and revokes GitHub repository reads through actual account routes", async ({ page }) => {
+  expect((await page.request.post(api + "/auth/register", { headers,
+    data: { email: "github-p3-browser@example.test", password: "disposable-browser-account-password" } })).status()).toBe(201);
+  const workspace = await page.request.post(api + "/workspaces", { headers, data: { name: "GitHub P3 fixture" } });
+  expect(workspace.status()).toBe(201);
+  const base = api + "/workspaces/" + (await workspace.json()).id;
+  await page.goto("/");
+  await selectWorkspace(page, base.split("/").at(-1)!);
+  await page.getByRole("button", { name: "Connectors", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Connect Slack", exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Connect GitHub", exact: true }).click();
+  await page.getByRole("button", { name: "Continue to GitHub", exact: true }).click();
+  const authorization = new URL((await page.getByRole("link", { name: "Open GitHub sign-in" }).getAttribute("href"))!);
+  const callback = new URL(authorization.searchParams.get("redirect_uri")!);
+  callback.searchParams.set("state", authorization.searchParams.get("state")!);
+  callback.searchParams.set("code", "controlled-github-browser-code");
+  expect((await page.request.get(callback.href)).status()).toBe(200);
+  const accounts = page.getByRole("region", { name: "Connected accounts" });
+  await expect(accounts.getByText("github-fixture-engineer", { exact: true })).toBeVisible();
+  await accounts.getByRole("button", { name: "Manage", exact: true }).click();
+  const resources = page.getByRole("region", { name: "GitHub repository access" });
+  await resources.getByRole("combobox", { name: "GitHub account or organization" }).selectOption({ label: "fixture" });
+  await expect(resources.getByText("fixture/repository", { exact: true })).toBeVisible();
+  const account = (await (await page.request.get(base + "/connections/v31")).json()).connections[0];
+  const file = base + "/connections/v31/" + account.connection_id + "/github/repositories/file";
+  const body = { installation_id: 9, repository_id: 31, path: "app.py", commit: "a".repeat(40) };
+  expect((await page.request.post(file, { headers, data: body })).status()).toBe(403);
+  await resources.getByRole("button", { name: "Allow read access", exact: true }).click();
+  await expect(resources.getByText("Read granted", { exact: true })).toBeVisible();
+  const read = await page.request.post(file, { headers, data: body });
+  expect(read.status()).toBe(200);
+  expect((await read.json()).blob_sha).toBe("ce013625030ba8dba906f756967f9e9ca394464a");
+  if (process.env.MERCURIVOPS_UI_EVIDENCE) {
+    await mkdir(process.env.MERCURIVOPS_UI_EVIDENCE, { recursive: true });
+    await page.screenshot({ path: resolve(process.env.MERCURIVOPS_UI_EVIDENCE, "github-repository-access.png"), animations: "disabled", fullPage: true });
+  }
+  await resources.getByRole("button", { name: "Remove read access", exact: true }).click();
+  await expect(resources.getByText("Read granted", { exact: true })).toHaveCount(0);
+  expect((await page.request.post(file, { headers, data: body })).status()).toBe(403);
+  await accounts.getByRole("button", { name: "Disconnect", exact: true }).click();
+  await expect(accounts.getByText("Revoked", { exact: true })).toBeVisible();
+  expect((await page.request.post(file, { headers, data: body })).status()).toBe(404);
+});
+
 test("connects a GitLab account through the callback, uses it in Chat, and disconnects it", async ({ page }) => {
   expect((await page.request.post(api + "/auth/register", { headers,
     data: { email: "browser-account@example.test", password: "disposable-browser-account-password" } })).status()).toBe(201);

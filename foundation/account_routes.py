@@ -2,11 +2,14 @@
 
 import hashlib
 import json
+import re
 import secrets
 import time
 from datetime import UTC, datetime
+from typing import Annotated
 
 import httpx
+from cryptography.fernet import InvalidToken
 from fastapi import Depends, HTTPException, Query
 from fastapi.responses import HTMLResponse
 from sqlalchemy import delete, select, update
@@ -35,43 +38,54 @@ def _client(app) -> httpx.Client:
                         follow_redirects=False, trust_env=False)
 
 
-def _owner_token(broker, row) -> AccountToken:
+def _owner_credential(broker, row):
     if row is None or row.status != "CONNECTED" or not row.credential_ref:
         raise HTTPException(409, "Connect or reconnect this account in Connectors.")
     try:
-        _, raw = broker.resolve_for_execution(row.credential_ref, workspace_id=row.workspace_id,
-                                              owner_id=row.owner_id, connection_id=row.id, provider_id=row.provider_id)
-        return AccountToken.model_validate_json(raw)
+        view = SelfServiceConnectionView.model_validate_json(row.connection_json)
+        handle, raw = broker.resolve_for_execution(row.credential_ref, workspace_id=row.workspace_id,
+            owner_id=row.owner_id, connection_id=row.id, provider_id=row.provider_id,
+            expected_version=view.credential_version)
+        return handle.secret_version, AccountToken.model_validate_json(raw)
     except (PermissionError, ValueError):
         raise HTTPException(409, "Connect or reconnect this account in Connectors.") from None
 
 
-def account_access_token(app, factory, broker, row) -> str:
-    token = _owner_token(broker, row)
-    if token.expires_at is None or token.expires_at > _now() + 30:
-        return token.access_token
-    config = config_for(row.provider_id)
-    if not config or not token.refresh_token:
-        raise HTTPException(409, "Account authorization expired. Reconnect it in Connectors.")
+def _owner_token(broker, row) -> AccountToken:
+    return _owner_credential(broker, row)[1]
 
+
+def account_access_token(app, factory, broker, row) -> str:
+    if row is None:
+        raise HTTPException(409, "Connect or reconnect this account in Connectors.")
     with factory.begin() as writer:
         # A same-value update serializes refresh across workers on both supported database engines.
         locked = writer.execute(update(SelfServiceConnectionRecord).where(
             SelfServiceConnectionRecord.id == row.id, SelfServiceConnectionRecord.status == "CONNECTED",
+            SelfServiceConnectionRecord.workspace_id == row.workspace_id,
+            SelfServiceConnectionRecord.owner_id == row.owner_id,
+            SelfServiceConnectionRecord.provider_id == row.provider_id,
         ).values(updated_at=SelfServiceConnectionRecord.updated_at)).rowcount
         current = writer.get(SelfServiceConnectionRecord, row.id) if locked else None
-        token = _owner_token(broker, current)
+        version, token = _owner_credential(broker, current)
+        view = SelfServiceConnectionView.model_validate_json(current.connection_json)
         if token.expires_at is None or token.expires_at > _now() + 30:
             return token.access_token
-        if not token.refresh_token:
+        config = config_for(current.provider_id)
+        if not config or not token.refresh_token:
             raise HTTPException(409, "Account authorization expired. Reconnect it in Connectors.")
         try:
             with _client(app) as client:
                 refreshed = config.exchange(client, grant_type="refresh_token", refresh_token=token.refresh_token)
+                refreshed_identity, _ = config.read_identity(client, refreshed)
+                if refreshed_identity != view.external_account_id:
+                    raise ValueError("Provider identity changed.")
             if refreshed.refresh_token is None:
                 refreshed.refresh_token = token.refresh_token
-            broker.rotate_secret(current.credential_ref, workspace_id=current.workspace_id, owner_id=current.owner_id,
-                                 connection_id=current.id, new_plaintext_secret=refreshed.model_dump_json())
+            next_version = broker.rotate_secret(current.credential_ref, workspace_id=current.workspace_id, owner_id=current.owner_id,
+                connection_id=current.id, new_plaintext_secret=refreshed.model_dump_json(), expected_version=version)
+            view.credential_version = next_version
+            current.connection_json = view.model_dump_json()
         except httpx.RequestError:
             raise HTTPException(503, "The provider could not refresh the account. Try again.") from None
         except httpx.HTTPStatusError as error:
@@ -122,7 +136,20 @@ def install_account_oauth(router, *, app, factory, broker, auth, membership, get
     database = Depends(get_db)
 
     def configured(provider: str):
-        return config_for(provider) if credential_store_configured else None
+        return config_for(provider) if credential_store_configured and broker.security_status()["available"] else None
+
+    def sealed_reference(reference, purpose):
+        return seal(json.dumps({"version": 2, "reference": reference, "purpose": purpose}))
+
+    def reference_from(payload, purpose):
+        try:
+            data = json.loads(unseal(payload))
+            if (data.get("version") != 2 or data.get("purpose") != purpose
+                    or not re.fullmatch(r"cred_[a-f0-9]{32}", data.get("reference", ""))):
+                raise ValueError("Unsupported authorization handoff")
+            return data["reference"]
+        except (ValueError, TypeError, AttributeError, InvalidToken):
+            raise HTTPException(400, "Authorization state requires a new connection attempt.") from None
 
     @router.get(base)
     def authorization_options(workspace_id: str, session=authenticated, db=database):
@@ -140,7 +167,11 @@ def install_account_oauth(router, *, app, factory, broker, auth, membership, get
         attempt = AccountOAuthAttempt(id=secrets.token_hex(24), state_hash=_digest(state), workspace_id=workspace_id,
                                       user_id=session.user_id, session_id=session.id, provider_id=provider,
                                       callback_uri=config.callback, expires=_now() + 600, status="pending",
-                                      encrypted_payload=seal(verifier))
+                                      encrypted_payload=None)
+        reference = broker.store_secret(workspace_id=workspace_id, owner_id=session.user_id,
+            connection_id=attempt.id, provider_id=provider, plaintext_secret=verifier,
+            purpose="oauth-verifier", expires_at=attempt.expires)
+        attempt.encrypted_payload = sealed_reference(reference, "oauth-verifier")
         db.execute(delete(AccountOAuthAttempt).where(AccountOAuthAttempt.expires <= _now()))
         db.add(attempt)
         result = {"id": attempt.id, "url": config.authorization_url(state, verifier), "expires_at": attempt.expires}
@@ -148,9 +179,9 @@ def install_account_oauth(router, *, app, factory, broker, auth, membership, get
         return result
 
     @router.get("/account-authorization/{provider}/callback", include_in_schema=False)
-    def callback(provider: str, state: str = Query(min_length=43, max_length=128),
-                 code: str | None = Query(default=None, min_length=1, max_length=2048),
-                 error: str | None = Query(default=None, max_length=128), db=database):
+    def callback(provider: str, state: Annotated[str, Query(min_length=43, max_length=128)],
+                 code: Annotated[str | None, Query(min_length=1, max_length=2048)] = None,
+                 error: Annotated[str | None, Query(max_length=128)] = None, db=database):
         config = configured(provider)
         attempt = db.scalar(select(AccountOAuthAttempt).where(AccountOAuthAttempt.state_hash == _digest(state)))
         if (not attempt or not config or attempt.provider_id != provider or attempt.callback_uri != config.callback
@@ -161,7 +192,7 @@ def install_account_oauth(router, *, app, factory, broker, auth, membership, get
             raise HTTPException(400, "The initiating session is unavailable.")
         membership(db, session, attempt.workspace_id)
         enforce_control(db, attempt.workspace_id, mutating=True)
-        verifier = unseal(attempt.encrypted_payload)
+        reference = reference_from(attempt.encrypted_payload, "oauth-verifier")
         attempt_id = attempt.id
         claimed = db.execute(update(AccountOAuthAttempt).where(AccountOAuthAttempt.id == attempt_id,
             AccountOAuthAttempt.status == "pending", AccountOAuthAttempt.expires > _now(),
@@ -169,19 +200,28 @@ def install_account_oauth(router, *, app, factory, broker, auth, membership, get
         db.commit()
         if not claimed:
             raise HTTPException(400, "Authorization request is unavailable or already used.")
-        status, payload = "denied", None
-        if code and not error:
-            try:
+        status, payload, result_ref = "denied", None, None
+        try:
+            verifier = broker.take_secret(reference, workspace_id=attempt.workspace_id, owner_id=attempt.user_id,
+                connection_id=attempt_id, provider_id=provider, purpose="oauth-verifier")
+            if code and not error:
                 with _client(app) as client:
                     token = config.exchange(client, grant_type="authorization_code", code=code, code_verifier=verifier)
                     identity, label = config.read_identity(client, token)
-                payload = seal(json.dumps({"identity": identity, "label": label, "token": token.model_dump()}))
+                result_ref = broker.store_secret(workspace_id=attempt.workspace_id, owner_id=attempt.user_id,
+                    connection_id=attempt_id, provider_id=provider, purpose="oauth-result", expires_at=attempt.expires,
+                    plaintext_secret=json.dumps({"identity": identity, "label": label, "token": token.model_dump()}))
+                payload = sealed_reference(result_ref, "oauth-result")
                 status = "ready"
-            except (httpx.HTTPError, ValueError):
-                status = "failed"
-        db.execute(update(AccountOAuthAttempt).where(AccountOAuthAttempt.id == attempt_id,
-                   AccountOAuthAttempt.status == "processing").values(status=status, encrypted_payload=payload))
+        except (httpx.HTTPError, ValueError, PermissionError):
+            status = "failed"
+        settled = db.execute(update(AccountOAuthAttempt).where(AccountOAuthAttempt.id == attempt_id,
+                   AccountOAuthAttempt.status == "processing").values(status=status, encrypted_payload=payload)).rowcount
         db.commit()
+        if not settled:
+            if result_ref:
+                broker.revoke_secret(result_ref, workspace_id=attempt.workspace_id, owner_id=attempt.user_id)
+            status = "cancelled"
         title = "Authorization received" if status == "ready" else "Authorization did not complete"
         return HTMLResponse(f"<!doctype html><html lang=en><meta charset=utf-8><title>{title}</title>"
                             f"<main><h1>{title}</h1><p>Return to MercurivOps Connectors and close this tab.</p></main></html>",
@@ -198,6 +238,10 @@ def install_account_oauth(router, *, app, factory, broker, auth, membership, get
     @router.post(base + "/attempts/{attempt_id}/cancel")
     def cancel(workspace_id: str, attempt_id: str, session=authenticated, db=database):
         attempt = owned_attempt(db, session, workspace_id, attempt_id)
+        if attempt.status in {"pending", "ready"} and attempt.encrypted_payload:
+            purpose = "oauth-verifier" if attempt.status == "pending" else "oauth-result"
+            reference = reference_from(attempt.encrypted_payload, purpose)
+            broker.revoke_secret(reference, workspace_id=workspace_id, owner_id=session.user_id)
         cancelled = db.execute(update(AccountOAuthAttempt).where(AccountOAuthAttempt.id == attempt.id,
                    AccountOAuthAttempt.status.in_(("pending", "processing", "ready")))
                    .values(status="cancelled", encrypted_payload=None)).rowcount
@@ -214,12 +258,28 @@ def install_account_oauth(router, *, app, factory, broker, auth, membership, get
             return {"status": attempt.status}
         enforce_control(db, workspace_id, mutating=True)
         # The callback may run in an unprivileged system browser. Only the original session can adopt it.
-        payload = json.loads(unseal(attempt.encrypted_payload))
+        reference = reference_from(attempt.encrypted_payload, "oauth-result")
         claimed = db.execute(update(AccountOAuthAttempt).where(AccountOAuthAttempt.id == attempt.id,
             AccountOAuthAttempt.status == "ready", AccountOAuthAttempt.expires > _now(),
         ).values(status="connected", encrypted_payload=None)).rowcount
         if not claimed:
             return {"status": "processing"}
+        try:
+            payload = json.loads(broker.take_secret(reference, workspace_id=workspace_id, owner_id=session.user_id,
+                connection_id=attempt.id, provider_id=attempt.provider_id, purpose="oauth-result"))
+            config = configured(attempt.provider_id)
+            if config is None:
+                raise PermissionError("Credential infrastructure unavailable")
+            with _client(app) as client:
+                current_identity, _ = config.read_identity(client, AccountToken.model_validate(payload["token"]))
+            if current_identity != payload["identity"]:
+                raise PermissionError("Provider account changed")
+        except (httpx.HTTPError, ValueError, PermissionError, KeyError):
+            db.rollback()
+            db.execute(update(AccountOAuthAttempt).where(AccountOAuthAttempt.id == attempt.id)
+                       .values(status="failed", encrypted_payload=None))
+            db.commit()
+            raise HTTPException(409, "Account authorization must be repeated; no account was linked.") from None
         connection_id = account_key(workspace_id, session.user_id, attempt.provider_id)
         db.execute(update(SelfServiceConnectionRecord).where(SelfServiceConnectionRecord.id == connection_id)
                    .values(updated_at=SelfServiceConnectionRecord.updated_at))
@@ -236,6 +296,8 @@ def install_account_oauth(router, *, app, factory, broker, auth, membership, get
                 display_name=payload["label"], external_account_id=payload["identity"], owner_id=session.user_id,
                 workspace_id=workspace_id, auth_strategy="oauth2_pkce", status="CONNECTED", health_status="healthy",
                 credential_ref=ref, verified_at=datetime.now(UTC).isoformat(), revision=row.revision + 1 if row else 1)
+            view.credential_version = broker.credential_version(ref, workspace_id=workspace_id,
+                owner_id=session.user_id, connection_id=connection_id, provider_id=attempt.provider_id)
             if row is None:
                 row = SelfServiceConnectionRecord(id=connection_id, workspace_id=workspace_id, owner_id=session.user_id,
                                                   provider_id=attempt.provider_id)
