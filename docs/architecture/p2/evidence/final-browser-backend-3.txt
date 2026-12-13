@@ -1,0 +1,52 @@
+INFO:     Started server process [7716]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8100 (Press CTRL+C to quit)
+▲ Next.js 16.5.0
+- Local:         http://127.0.0.1:3100
+- Network:       http://127.0.0.1:3100
+✓ Ready in 489ms
+✓ Running next.config took 58ms
+
+Running 15 tests using 1 worker, shard 1 of 2
+
+(node:16904) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+[1/15] tests\backend-workspace.spec.ts:50:1 › provisions reviewed stdio MCP and reopens authorized read evidence
+[2/15] tests\backend-workspace.spec.ts:121:1 › reviews and approves a project chat patch and reopens verified evidence
+[3/15] tests\backend-workspace.spec.ts:301:1 › registers and persists streamed chat against FastAPI
+[4/15] tests\backend-workspace.spec.ts:417:1 › uses real connector state and denies inventory after revocation
+  1) tests\backend-workspace.spec.ts:417:1 › uses real connector state and denies inventory after revocation 
+
+    Error: expect(locator).toBeVisible() failed
+
+    Locator: getByText('github.snapshot.inventory · allowed')
+    Expected: visible
+    Timeout: 5000ms
+    Error: element(s) not found
+
+    Call log:
+      - Expect "toBeVisible" getByText('github.snapshot.inventory · allowed') with timeout 5000ms
+      - waiting for getByText('github.snapshot.inventory · allowed')
+
+
+      499 |   await expect(page.getByRole("log").getByText("Unpriced items")).toBeVisible({ timeout: 20_000 });
+      500 |   await openSummary(page, null, 'summary:text-matches("^Activity")');
+    > 501 |   await expect(page.getByText("github.snapshot.inventory · allowed")).toBeVisible();
+          |                                                                       ^
+      502 |   await openSummary(page, null, 'summary:text-matches("^Activity")');
+      503 |   await expect(page.getByText("knowledge.evidence.search · allowed")).toBeVisible();
+      504 |   await page.getByText(/Repository evidence/).click();
+        at E:\MM Office\MercurivOps\apps\web\tests\backend-workspace.spec.ts:501:71
+
+    Error Context: .playwright-results\backend-workspace-uses-rea-7a6d2--inventory-after-revocation\error-context.md
+
+
+Testing stopped early after 1 maximum allowed failures.
+
+  1 failed
+    tests\backend-workspace.spec.ts:417:1 › uses real connector state and denies inventory after revocation 
+  11 did not run
+  3 passed (1.2m)
+  1 error was not a part of any test, see above for details

@@ -1,0 +1,180 @@
+{
+  "classification": "EXPLICIT_PER_CASE_RECONCILIATION_NOT_ONE_GREEN_NPM_INVOCATION",
+  "selected_runs": [
+    "final-browser-backend-3",
+    "final-browser-remaining-2",
+    "final-browser-shard2-1",
+    "final-browser-cloud",
+    "final-browser-mage-2",
+    "final-browser-account-2"
+  ],
+  "distinct_cases": 32,
+  "counts": {
+    "PASS": 32,
+    "FAIL": 0,
+    "ERROR": 0,
+    "SKIP": 0
+  },
+  "cases": [
+    {
+      "case": "account-workspace.spec.ts::connects a GitLab account through the callback, uses it in Chat, and disconnects it",
+      "run": "final-browser-account-2",
+      "status": "PASS"
+    },
+    {
+      "case": "backend-workspace.spec.ts::M52 GitLab CI/CD and Azure Pipelines self-service connections and governed CI execution",
+      "run": "final-browser-shard2-1",
+      "status": "PASS"
+    },
+    {
+      "case": "backend-workspace.spec.ts::M53 Docker and Podman container build, digest verification and registry connection",
+      "run": "final-browser-shard2-1",
+      "status": "PASS"
+    },
+    {
+      "case": "backend-workspace.spec.ts::M54 tool readiness, enrolled Local Agent device, and governed tool installation",
+      "run": "final-browser-shard2-1",
+      "status": "PASS"
+    },
+    {
+      "case": "backend-workspace.spec.ts::M55 governed SSH connection, pinned host key, and remote engineering operation",
+      "run": "final-browser-shard2-1",
+      "status": "PASS"
+    },
+    {
+      "case": "backend-workspace.spec.ts::M56 governed OpenTofu plan, approval, apply, and verified state serial",
+      "run": "final-browser-shard2-1",
+      "status": "PASS"
+    },
+    {
+      "case": "backend-workspace.spec.ts::M57 verifies AWS scope and approves a graceful stop from chat",
+      "run": "final-browser-cloud",
+      "status": "PASS"
+    },
+    {
+      "case": "backend-workspace.spec.ts::M58 verifies exact Azure read grants and governs VM deallocation from chat",
+      "run": "final-browser-cloud",
+      "status": "PASS"
+    },
+    {
+      "case": "backend-workspace.spec.ts::M59 verifies exact GCP reads and governs instance stop from chat",
+      "run": "final-browser-cloud",
+      "status": "PASS"
+    },
+    {
+      "case": "backend-workspace.spec.ts::M60 GitOps drift comparison classifies material drift",
+      "run": "final-browser-cloud",
+      "status": "PASS"
+    },
+    {
+      "case": "backend-workspace.spec.ts::M60 Helm chart generation and release plan render accurately",
+      "run": "final-browser-cloud",
+      "status": "PASS"
+    },
+    {
+      "case": "backend-workspace.spec.ts::M60 governs a Kubernetes Deployment rolling restart from chat",
+      "run": "final-browser-cloud",
+      "status": "PASS"
+    },
+    {
+      "case": "backend-workspace.spec.ts::M61 repository-to-deployment workflow verifies real application health and cleanup",
+      "run": "final-browser-cloud",
+      "status": "PASS"
+    },
+    {
+      "case": "backend-workspace.spec.ts::compares alternatives, updates preference and scenario, selects design, exports package, and invalidates across requirement change",
+      "run": "final-browser-remaining-2",
+      "status": "PASS"
+    },
+    {
+      "case": "backend-workspace.spec.ts::compiles, inspects diff, exports bundle, and invalidates artifacts across requirement change",
+      "run": "final-browser-remaining-2",
+      "status": "PASS"
+    },
+    {
+      "case": "backend-workspace.spec.ts::enumerates, inspects DAG, and invalidates pipeline candidates across requirement change",
+      "run": "final-browser-remaining-2",
+      "status": "PASS"
+    },
+    {
+      "case": "backend-workspace.spec.ts::estimates cost, updates scenario, persists across reload, and marks stale on budget change",
+      "run": "final-browser-remaining-2",
+      "status": "PASS"
+    },
+    {
+      "case": "backend-workspace.spec.ts::evaluates compatibility, re-ranks with preference profile, and invalidates across requirement change",
+      "run": "final-browser-remaining-2",
+      "status": "PASS"
+    },
+    {
+      "case": "backend-workspace.spec.ts::executes governed GitHub proposal, approval, PR, and Actions receipt in UI and persists across reload",
+      "run": "final-browser-remaining-2",
+      "status": "PASS"
+    },
+    {
+      "case": "backend-workspace.spec.ts::executes governed Jenkins proposal, approval, build, and log/test evidence in UI and persists across reload",
+      "run": "final-browser-remaining-2",
+      "status": "PASS"
+    },
+    {
+      "case": "backend-workspace.spec.ts::executes governed MCP mutation, persists verified receipt, and enforces revocation",
+      "run": "final-browser-remaining-2",
+      "status": "PASS"
+    },
+    {
+      "case": "backend-workspace.spec.ts::extracts, clarifies, and persists engineering requirements across reload",
+      "run": "final-browser-remaining-2",
+      "status": "PASS"
+    },
+    {
+      "case": "backend-workspace.spec.ts::generates, inspects topology, and invalidates architecture candidates across requirement change",
+      "run": "final-browser-remaining-2",
+      "status": "PASS"
+    },
+    {
+      "case": "backend-workspace.spec.ts::persists real command output in its authorized project conversation",
+      "run": "final-browser-remaining-2",
+      "status": "PASS"
+    },
+    {
+      "case": "backend-workspace.spec.ts::provisions reviewed stdio MCP and reopens authorized read evidence",
+      "run": "final-browser-backend-3",
+      "status": "PASS"
+    },
+    {
+      "case": "backend-workspace.spec.ts::provisions self-service connection and quarantined custom MCP in Connections UI and enforces revocation",
+      "run": "final-browser-shard2-1",
+      "status": "PASS"
+    },
+    {
+      "case": "backend-workspace.spec.ts::registers and persists streamed chat against FastAPI",
+      "run": "final-browser-backend-3",
+      "status": "PASS"
+    },
+    {
+      "case": "backend-workspace.spec.ts::reviews and approves a project chat patch and reopens verified evidence",
+      "run": "final-browser-backend-3",
+      "status": "PASS"
+    },
+    {
+      "case": "backend-workspace.spec.ts::runs end-to-end recommendation workflow, selects design, persists across reload, and invalidates on requirement change",
+      "run": "final-browser-remaining-2",
+      "status": "PASS"
+    },
+    {
+      "case": "backend-workspace.spec.ts::uses real connector state and denies inventory after revocation",
+      "run": "final-browser-remaining-2",
+      "status": "PASS"
+    },
+    {
+      "case": "backend-workspace.spec.ts::verifies administrative refresh, rules and workspace settings against FastAPI",
+      "run": "final-browser-remaining-2",
+      "status": "PASS"
+    },
+    {
+      "case": "mage-workspace.spec.ts::governs a Mage pipeline run: connect, agent prepare, approve, worker, receipt, executions, revoke",
+      "run": "final-browser-mage-2",
+      "status": "PASS"
+    }
+  ]
+}

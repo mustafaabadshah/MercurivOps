@@ -1,0 +1,6 @@
+<testsuites id="" name="" tests="1" failures="0" skipped="0" errors="0" time="14.243535">
+<testsuite name="account-workspace.spec.ts" timestamp="2026-12-13T12:51:08.897Z" hostname="" tests="1" failures="0" skipped="0" time="11.675" errors="0">
+<testcase name="connects a GitLab account through the callback, uses it in Chat, and disconnects it" classname="account-workspace.spec.ts" time="11.675">
+</testcase>
+</testsuite>
+</testsuites>

@@ -1,0 +1,8 @@
+<testsuites id="" name="" tests="2" failures="0" skipped="0" errors="0" time="13.367004000000001">
+<testsuite name="p2-workspace.spec.ts" timestamp="2026-12-13T12:15:46.996Z" hostname="" tests="2" failures="0" skipped="0" time="10.839" errors="0">
+<testcase name="live tool activity completes and reloads" classname="p2-workspace.spec.ts" time="7.672">
+</testcase>
+<testcase name="live tool activity cancels safely" classname="p2-workspace.spec.ts" time="3.167">
+</testcase>
+</testsuite>
+</testsuites>

@@ -1,0 +1,47 @@
+INFO:     Started server process [15912]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8100 (Press CTRL+C to quit)
+▲ Next.js 16.5.0
+- Local:         http://127.0.0.1:3100
+- Network:       http://127.0.0.1:3100
+✓ Ready in 573ms
+✓ Running next.config took 46ms
+
+Running 1 test using 1 worker
+
+(node:9428) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+
+(Use `node --trace-warnings ...` to show where the warning was created)
+[1/1] tests\mage-workspace.spec.ts:23:1 › governs a Mage pipeline run: connect, agent prepare, approve, worker, receipt, executions, revoke
+tests\mage-workspace.spec.ts:23:1 › governs a Mage pipeline run: connect, agent prepare, approve, worker, receipt, executions, revoke
+CONSOLE_ERROR Failed to load resource: the server responded with a status of 404 (Not Found)
+
+HTTP_FAIL 401 /api/v1/me
+
+CONSOLE_ERROR Failed to load resource: the server responded with a status of 401 (Unauthorized)
+
+  1) tests\mage-workspace.spec.ts:23:1 › governs a Mage pipeline run: connect, agent prepare, approve, worker, receipt, executions, revoke 
+
+    TimeoutError: locator.selectOption: Timeout 20000ms exceeded.
+    Call log:
+      - waiting for getByLabel('Project for Mage connections')
+
+
+      60 |   await page.getByRole("button", { name: "Connectors", exact: true }).click();
+      61 |   await page.getByText("Advanced provider setup", { exact: true }).click();
+    > 62 |   await page.getByLabel("Project for Mage connections").selectOption(projectId);
+         |                                                         ^
+      63 |   await page.getByText("Mage connections", { exact: true }).click();
+      64 |   await page.getByLabel("Mage connection name").fill("Fixture Mage");
+      65 |   await page.getByLabel("Mage API server").fill("https://mage.example.test");
+        at E:\MM Office\MercurivOps\apps\web\tests\mage-workspace.spec.ts:62:57
+
+    Error Context: .playwright-results\mage-workspace-governs-a-M-dba69-r-receipt-executions-revoke\error-context.md
+
+
+Testing stopped early after 1 maximum allowed failures.
+
+  1 failed
+    tests\mage-workspace.spec.ts:23:1 › governs a Mage pipeline run: connect, agent prepare, approve, worker, receipt, executions, revoke 
+  1 error was not a part of any test, see above for details

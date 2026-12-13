@@ -1,0 +1,192 @@
+{
+  "baseline_commit": "ab06b00646eeb5a0f9811e81e6f51e524640234d",
+  "initial_c_checkpoint": "80de4d590b677f894e3c546046606de6cdbcbbb0",
+  "implementation_checkpoint": "f9821704284683058dca706de603649383df2adb",
+  "scope": "P2 changed implementation/test/migration working-tree byte hashes; CRLF may differ from Git blob bytes",
+  "files": [
+    {
+      "path": "apps/desktop/tests/native_mage_workflow.py",
+      "sha256": "cbfe50d483f26633ff507f430e37d300c677378fb4c50cc866e553dbe5c41e62"
+    },
+    {
+      "path": "apps/web/components/workspace/chat-view.tsx",
+      "sha256": "8196e2ac6b1cd11a5ef8f930f6332324e75def89e06ac4c36f310ea1010886b8"
+    },
+    {
+      "path": "apps/web/components/workspace/use-conversation.ts",
+      "sha256": "d2d414d908cfd7b8eb01b20a6aa27448770ed8757bdd32265b92ae9b2992aea7"
+    },
+    {
+      "path": "apps/web/lib/client.ts",
+      "sha256": "c002b9988760df1267a49183cc82117581d3d443463c9a03df3f633b90e1c626"
+    },
+    {
+      "path": "apps/web/playwright.config.ts",
+      "sha256": "0de7e8fad420c3a82a65b58aa926e95f99c808a285cd74db946a0264bef2bdc0"
+    },
+    {
+      "path": "apps/web/run-browser-tests.mjs",
+      "sha256": "b5d067e06286b36102b919b76885fb335b80607fb61252ab80fcc8bef046ef08"
+    },
+    {
+      "path": "apps/web/tests/account-workspace.spec.ts",
+      "sha256": "536efe38489b97038a58feb7011e97c94a99b20eaf95262b4836e71920c06548"
+    },
+    {
+      "path": "apps/web/tests/backend-workspace.spec.ts",
+      "sha256": "2df63384a8715c9bd8ac87ad47447e38b4bcde44782f3c24dd0bd75fff7b10e7"
+    },
+    {
+      "path": "apps/web/tests/mage-workspace.spec.ts",
+      "sha256": "b379c06da13b5a6817658b9667085113bd74f2d0b0f3d4134f6e7e5eb4e02907"
+    },
+    {
+      "path": "apps/web/tests/p2-workspace.spec.ts",
+      "sha256": "6037023979b33af1eab0412d2bff21f08522fb1f33213cb8943cc05f5e1ebe18"
+    },
+    {
+      "path": "foundation/agent_runtime/allowance.py",
+      "sha256": "68d331dbceb63306e19c5e8517c9a8754be52b57770bad8aa31442683d4ec1ac"
+    },
+    {
+      "path": "foundation/agent_runtime/context.py",
+      "sha256": "64ec4ac5a441aae6ac9d6cecb8c0c69819a108f9fd5783ef096931b775dfe7ed"
+    },
+    {
+      "path": "foundation/agent_runtime/discovery.py",
+      "sha256": "53262675318e5bd3a3f18476e61222a4c6baa3dcf2f1caec15d079c00ef2dd6a"
+    },
+    {
+      "path": "foundation/agent_runtime/events.py",
+      "sha256": "ebf231890ae45a1169c5862626ed5ae1be8915429c354b9adaac5e7b62b61b95"
+    },
+    {
+      "path": "foundation/agent_runtime/persistence.py",
+      "sha256": "946aa012a6ae9e5fd8902a03ba1d11ec901afb5e7197566e80039ad3b6796924"
+    },
+    {
+      "path": "foundation/agent_runtime/runtime.py",
+      "sha256": "ab2017cf85ec40777b3ca5e926cc88545309d572947d15383f5124c514699995"
+    },
+    {
+      "path": "foundation/agent_runtime/skills/ci-investigation/SKILL.md",
+      "sha256": "1ceafbd9d60dd1655edbcab3aafdcd1e0669059fff709e5ffc89bc26e4664b9b"
+    },
+    {
+      "path": "foundation/agent_runtime/skills/configuration-analysis/SKILL.md",
+      "sha256": "36d3cf9dd72859e2de46d74a27821c67b31f45e0206fb93c7ccc7f2c181e0c26"
+    },
+    {
+      "path": "foundation/agent_runtime/skills/repository-investigation/SKILL.md",
+      "sha256": "12a1b0e63a4755c27c620a17fb2f9d32e9d7e5e76cbbfb96fb41e8f3bf73a7d8"
+    },
+    {
+      "path": "foundation/agent_runtime/tool_adapter.py",
+      "sha256": "7113bd417f0f40aa6cd7b141e50017f873452bdb7ea209ade34d8725cfccae51"
+    },
+    {
+      "path": "foundation/agent_runtime/turn_budget.py",
+      "sha256": "9b066277d1ade65dd14fc2262d66b8eaf2660ecad3e486ef1a2240b5c6253a8f"
+    },
+    {
+      "path": "foundation/app.py",
+      "sha256": "70f9f7c5b45558585e67b2440f7df95b073cbd8893ff2ab1c46efe39908ca6fb"
+    },
+    {
+      "path": "foundation/persistence.py",
+      "sha256": "efe42b8ed051d89a1b208d08aa83b9a55b6d1e8ba9d8eab6b159f57879abebd4"
+    },
+    {
+      "path": "foundation/store.py",
+      "sha256": "41dd97f256f5e11fbe52699059ed15cdec203a6cb5bfac941c9831c198a49df9"
+    },
+    {
+      "path": "migrations/versions/p2_001_runtime_events.py",
+      "sha256": "c03ad05f48f63ed6733ec41c7e2dd06e2773440096b7f7291904fbbe023669ac"
+    },
+    {
+      "path": "migrations/versions/p2_002_run_allowances.py",
+      "sha256": "91d477f0fb933e8040da6ccf5c40eda3c30b120616e6f32aa72c384d44d26f82"
+    },
+    {
+      "path": "tests/browser_backend.py",
+      "sha256": "43028cd2b45afe127c4ca35feaae9b6dd713324777fa3593e7b250ca7efc5be7"
+    },
+    {
+      "path": "tests/eval_p2_harness.py",
+      "sha256": "ba6c8a6da55ee20d544a3e886b0aa564e9e5e54c60d2aac17ba1f618a562c095"
+    },
+    {
+      "path": "tests/fixtures/p2/repository/app.py",
+      "sha256": "7c9eeb1a6f01214c3f91839316488b9ee07f7807cd4170312754f361a778e6c8"
+    },
+    {
+      "path": "tests/fixtures/p2/repository/ci.log",
+      "sha256": "fb2aadc7dd0ea4e1101f4dca30bb8e57b05f5daea4c0ec01b7a2f90ff33010fa"
+    },
+    {
+      "path": "tests/fixtures/p2/repository/requirements.txt",
+      "sha256": "8004a972c3d5c274d8c808e8d8afe03b9aca8af8eebf3df4298f114d8008b754"
+    },
+    {
+      "path": "tests/fixtures/p2/repository/untrusted.txt",
+      "sha256": "ef3ed0585062e07daf15a3fc799203f33f1d4540725a8ffe20f7995476dd4d70"
+    },
+    {
+      "path": "tests/fixtures/p2/repository/workflow.yml",
+      "sha256": "3931e70fadea3e518684de49105112ec5dc3c23a0eb6603abc474cab6c195fc0"
+    },
+    {
+      "path": "tests/test_m40_foundation.py",
+      "sha256": "844762ca866609306e5c9610f69525ecfe50ae4cee9b499ddaa5e0d1816a8a68"
+    },
+    {
+      "path": "tests/test_p2_allowance_postgres.py",
+      "sha256": "f39c9d9a0dc8ae110d35715d6ee9174cd98137bff0f6db48c64473003085bf74"
+    },
+    {
+      "path": "tests/test_p2_allowance_runtime.py",
+      "sha256": "7e70d4bbec2166b98cd04ad60c2959eb40069dd3beb8b756656fa70e4843a872"
+    },
+    {
+      "path": "tests/test_p2_discovery.py",
+      "sha256": "07bf6bdbed131010c83f3b85231052f177ef4b46ee14f4db47b3c8d3e2c34345"
+    },
+    {
+      "path": "tests/test_p2_evaluations.py",
+      "sha256": "50ed89203019d447538624d499e83144bb0443efccb08b1ba3228454a851161e"
+    },
+    {
+      "path": "tests/test_p2_events.py",
+      "sha256": "14aa03c91679b41c117cf1d412a2de431c33ac972c7ea61e512ecf5e27322cfe"
+    },
+    {
+      "path": "tests/test_p2_events_postgres.py",
+      "sha256": "e0ee2b0bc689237306dbf623d8af78081043ad817b6b5cece164f57aeb348615"
+    },
+    {
+      "path": "tests/test_p2_live_http.py",
+      "sha256": "d0d5b63e74149d958bf5d0ddfb6ae9fc1af99f43b4fe509921dc58a4db5c545b"
+    },
+    {
+      "path": "tests/test_p2_process_recovery.py",
+      "sha256": "eff0e2c5c906868d492fbbc7d94546ffac0ed4bf820be53d3ed2a7f91441d3e3"
+    },
+    {
+      "path": "tests/test_p2_wire.py",
+      "sha256": "325a2d97ba0f78da58421eb241b26b7ac4294e8083baa80806c08582137ea39a"
+    },
+    {
+      "path": "tests/test_product_account_oauth.py",
+      "sha256": "cff024645145c82c04503c14a63b32e6a1a30e2fbc86ea0d7f9bfbc9f212b1a5"
+    },
+    {
+      "path": "tests/test_r0_1_qualification.py",
+      "sha256": "960abb961080752d88dfb925b51c2f9da8dc3c7d00e620059a048cbc618d7188"
+    },
+    {
+      "path": "tests/test_recovery_conversation_history.py",
+      "sha256": "783e68f73c66208c01f73aea425bcdd648399072eac2e016a7480a25d152584c"
+    }
+  ]
+}

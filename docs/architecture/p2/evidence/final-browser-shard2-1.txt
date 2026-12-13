@@ -1,0 +1,48 @@
+INFO:     Started server process [12036]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8100 (Press CTRL+C to quit)
+▲ Next.js 16.5.0
+- Local:         http://127.0.0.1:3100
+- Network:       http://127.0.0.1:3100
+✓ Ready in 702ms
+✓ Running next.config took 73ms
+
+Running 13 tests using 1 worker, shard 2 of 2
+
+
+(node:12440) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+[1/13] tests\backend-workspace.spec.ts:1409:1 › provisions self-service connection and quarantined custom MCP in Connections UI and enforces revocation
+[2/13] tests\backend-workspace.spec.ts:1446:1 › M52 GitLab CI/CD and Azure Pipelines self-service connections and governed CI execution
+[3/13] tests\backend-workspace.spec.ts:1490:1 › M53 Docker and Podman container build, digest verification and registry connection
+[4/13] tests\backend-workspace.spec.ts:1530:1 › M54 tool readiness, enrolled Local Agent device, and governed tool installation
+[5/13] tests\backend-workspace.spec.ts:1581:1 › M55 governed SSH connection, pinned host key, and remote engineering operation
+[6/13] tests\backend-workspace.spec.ts:1629:1 › M56 governed OpenTofu plan, approval, apply, and verified state serial
+[7/13] tests\backend-workspace.spec.ts:1660:1 › M57 verifies AWS scope and approves a graceful stop from chat
+  1) tests\backend-workspace.spec.ts:1660:1 › M57 verifies AWS scope and approves a graceful stop from chat 
+
+    Error: expect(received).toEqual(expected) // deep equality
+
+    Expected: ArrayContaining [ObjectContaining {"action": "aws.ec2.instance.inspect", "decision": "allow"}]
+    Received: [{"action": "aws.ec2.instance.inspect", "actor_id": "86b111121bda5c338eb733d56fbc9b69", "decision": "allowed", "detail": "arn:aws:ec2:us-east-1:123456789012:instance/i-0123456789abcdef0", "event_hash": "a0ebfe4830abb0c9e2a4bad5abd57b48392ba659c6eaf1ed36bcd5f2ce899687", "id": 36, "recorded_at": 1797165857, "target": "f204beb7a0e62004264ccfecc690d902"}, {"action": "aws.ec2.instance.inspect", "actor_id": "86b111121bda5c338eb733d56fbc9b69", "decision": "allowed", "detail": "arn:aws:ec2:us-east-1:123456789012:instance/i-0123456789abcdef0", "event_hash": "cf64767ef61705195aba6113ddafc900a7415346955af56f4a2227c5a2ded7e6", "id": 35, "recorded_at": 1797165855, "target": "34437653ebecd3ef9128afdabce4486b"}, {"action": "aws.instance.grant", "actor_id": "86b111121bda5c338eb733d56fbc9b69", "decision": "allowed", "detail": "arn:aws:ec2:us-east-1:123456789012:instance/i-0123456789abcdef0", "event_hash": "064fb95f79609e1cb85857217176bfcf95fbc0b65515c195fd298f068c7eb7ff", "id": 34, "recorded_at": 1797165855, "target": "1165cb8dd91d554423b1db33bb94e62b"}, {"action": "aws.ec2.subnet.inspect", "actor_id": "86b111121bda5c338eb733d56fbc9b69", "decision": "allowed", "detail": "arn:aws:ec2:us-east-1:123456789012:subnet/subnet-0123456789abcdef0", "event_hash": "7ce35f1e60bbce770a24f33b1339f8c10fbaf81b40b0a33001331a6bd0abc2fe", "id": 33, "recorded_at": 1797165854, "target": "cb545c3becc7150bcd3aaf9696817b90"}, {"action": "aws.subnet.grant", "actor_id": "86b111121bda5c338eb733d56fbc9b69", "decision": "allowed", "detail": "arn:aws:ec2:us-east-1:123456789012:subnet/subnet-0123456789abcdef0", "event_hash": "6d38b074d8db9ae790003fdefe636c3dc0c2456edb8ae479e7001380e5648382", "id": 32, "recorded_at": 1797165854, "target": "92a146d85d0bd82869ea1a15b6d97ead"}, {"action": "aws.vpc.revoke", "actor_id": "86b111121bda5c338eb733d56fbc9b69", "decision": "allowed", "detail": "arn:aws:ec2:us-east-1:123456789012:vpc/vpc-0123456789abcdef0", "event_hash": "932029c2c0e71281e3d5b434ffddf1426bcc79c0e2b8b19685b0ff2dacdefc15", "id": 31, "recorded_at": 1797165854, "target": "142f102209254c6e05c88702079608c2"}, {"action": "aws.ec2.vpc.inspect", "actor_id": "86b111121bda5c338eb733d56fbc9b69", "decision": "allowed", "detail": "arn:aws:ec2:us-east-1:123456789012:vpc/vpc-0123456789abcdef0", "event_hash": "ceaa9190d62ef23c07e6d0c5cd2d9a634b67d6caa5d3d0f294bb752622a374c9", "id": 30, "recorded_at": 1797165854, "target": "a4ba54b73b43475227530355ba07f456"}, {"action": "aws.vpc.grant", "actor_id": "86b111121bda5c338eb733d56fbc9b69", "decision": "allowed", "detail": "arn:aws:ec2:us-east-1:123456789012:vpc/vpc-0123456789abcdef0", "event_hash": "06b496d30a2862cc9fbd22d0e62c4cde8c69e5fc74dad008834722b68b2298fa", "id": 29, "recorded_at": 1797165854, "target": "142f102209254c6e05c88702079608c2"}, {"action": "aws.connection.verify", "actor_id": "86b111121bda5c338eb733d56fbc9b69", "decision": "allowed", "detail": "Verified scoped STS identity", "event_hash": "36ca5e73ae40f6e176184c61038ac4b351e597438e2a6df2b6e6d5c6d99c7abd", "id": 28, "recorded_at": 1797165853, "target": "ed0f6aea8e3828e778d846ac6844fcd9"}, {"action": "aws.connection.create", "actor_id": "86b111121bda5c338eb733d56fbc9b69", "decision": "allowed", "detail": "STS setup", "event_hash": "64d0c6782d64a3543d33caac386b370eade28d62bfe124bca9064a81db3fc3e9", "id": 27, "recorded_at": 1797165853, "target": "ed0f6aea8e3828e778d846ac6844fcd9"}, …]
+
+      1723 |   await expect(page.getByText("Finished: invoke connector read", { exact: true })).toBeVisible();
+      1724 |   const chatAudit = await (await page.request.get(api + "/workspaces/" + id + "/audit")).json();
+    > 1725 |   expect(chatAudit).toEqual(expect.arrayContaining([
+           |                     ^
+      1726 |     expect.objectContaining({ action: "aws.ec2.instance.inspect", decision: "allow" }),
+      1727 |   ]));
+      1728 |   await capture(page, "m57-chat-first-desktop");
+        at E:\MM Office\MercurivOps\apps\web\tests\backend-workspace.spec.ts:1725:21
+
+    Error Context: .playwright-results\backend-workspace-M57-veri-73d28-s-a-graceful-stop-from-chat\error-context.md
+
+
+Testing stopped early after 1 maximum allowed failures.
+
+  1 failed
+    tests\backend-workspace.spec.ts:1660:1 › M57 verifies AWS scope and approves a graceful stop from chat 
+  6 did not run
+  6 passed (48.7s)
+  1 error was not a part of any test, see above for details

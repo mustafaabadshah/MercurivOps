@@ -1,0 +1,88 @@
+<testsuites id="" name="" tests="15" failures="1" skipped="11" errors="0" time="72.260069">
+<testsuite name="backend-workspace.spec.ts" timestamp="2026-12-13T12:31:19.464Z" hostname="" tests="15" failures="1" skipped="11" time="67.032" errors="0">
+<testcase name="provisions reviewed stdio MCP and reopens authorized read evidence" classname="backend-workspace.spec.ts" time="18.121">
+</testcase>
+<testcase name="reviews and approves a project chat patch and reopens verified evidence" classname="backend-workspace.spec.ts" time="28.517">
+</testcase>
+<testcase name="registers and persists streamed chat against FastAPI" classname="backend-workspace.spec.ts" time="9.789">
+</testcase>
+<testcase name="uses real connector state and denies inventory after revocation" classname="backend-workspace.spec.ts" time="10.605">
+<system-out>
+<![CDATA[
+[[ATTACHMENT|..\..\apps\web\.playwright-results\backend-workspace-uses-rea-7a6d2--inventory-after-revocation\error-context.md]]
+]]>
+</system-out>
+<failure message="expect(locator).toBeVisible() failed" type="expect.toBeVisible">
+<![CDATA[  backend-workspace.spec.ts:417:1 › uses real connector state and denies inventory after revocation 
+
+    Error: expect(locator).toBeVisible() failed
+
+    Locator: getByText('github.snapshot.inventory · allowed')
+    Expected: visible
+    Timeout: 5000ms
+    Error: element(s) not found
+
+    Call log:
+      - Expect "toBeVisible" getByText('github.snapshot.inventory · allowed') with timeout 5000ms
+      - waiting for getByText('github.snapshot.inventory · allowed')
+
+
+      499 |   await expect(page.getByRole("log").getByText("Unpriced items")).toBeVisible({ timeout: 20_000 });
+      500 |   await openSummary(page, null, 'summary:text-matches("^Activity")');
+    > 501 |   await expect(page.getByText("github.snapshot.inventory · allowed")).toBeVisible();
+          |                                                                       ^
+      502 |   await openSummary(page, null, 'summary:text-matches("^Activity")');
+      503 |   await expect(page.getByText("knowledge.evidence.search · allowed")).toBeVisible();
+      504 |   await page.getByText(/Repository evidence/).click();
+        at E:\MM Office\MercurivOps\apps\web\tests\backend-workspace.spec.ts:501:71
+
+    Error Context: ..\.playwright-results\backend-workspace-uses-rea-7a6d2--inventory-after-revocation\error-context.md
+]]>
+</failure>
+</testcase>
+<testcase name="verifies administrative refresh, rules and workspace settings against FastAPI" classname="backend-workspace.spec.ts">
+<skipped>
+</skipped>
+</testcase>
+<testcase name="persists real command output in its authorized project conversation" classname="backend-workspace.spec.ts">
+<skipped>
+</skipped>
+</testcase>
+<testcase name="executes governed MCP mutation, persists verified receipt, and enforces revocation" classname="backend-workspace.spec.ts">
+<skipped>
+</skipped>
+</testcase>
+<testcase name="extracts, clarifies, and persists engineering requirements across reload" classname="backend-workspace.spec.ts">
+<skipped>
+</skipped>
+</testcase>
+<testcase name="generates, inspects topology, and invalidates architecture candidates across requirement change" classname="backend-workspace.spec.ts">
+<skipped>
+</skipped>
+</testcase>
+<testcase name="enumerates, inspects DAG, and invalidates pipeline candidates across requirement change" classname="backend-workspace.spec.ts">
+<skipped>
+</skipped>
+</testcase>
+<testcase name="evaluates compatibility, re-ranks with preference profile, and invalidates across requirement change" classname="backend-workspace.spec.ts">
+<skipped>
+</skipped>
+</testcase>
+<testcase name="compiles, inspects diff, exports bundle, and invalidates artifacts across requirement change" classname="backend-workspace.spec.ts">
+<skipped>
+</skipped>
+</testcase>
+<testcase name="estimates cost, updates scenario, persists across reload, and marks stale on budget change" classname="backend-workspace.spec.ts">
+<skipped>
+</skipped>
+</testcase>
+<testcase name="compares alternatives, updates preference and scenario, selects design, exports package, and invalidates across requirement change" classname="backend-workspace.spec.ts">
+<skipped>
+</skipped>
+</testcase>
+<testcase name="runs end-to-end recommendation workflow, selects design, persists across reload, and invalidates on requirement change" classname="backend-workspace.spec.ts">
+<skipped>
+</skipped>
+</testcase>
+</testsuite>
+</testsuites>

@@ -1,0 +1,143 @@
+============================= test session starts =============================
+platform win32 -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0
+rootdir: E:\MM Office\MercurivOps
+configfile: pyproject.toml
+plugins: anyio-4.16.0, langsmith-0.16.8
+collected 586 items
+
+tests\test_m30_remediation.py ..                                         [  0%]
+tests\test_m31_deep_agents.py ......                                     [  1%]
+tests\test_m32_hardening.py .....                                        [  2%]
+tests\test_m33_lifecycle.py .....                                        [  3%]
+tests\test_m33_v3_foundation.py .......                                  [  4%]
+tests\test_m34_conversational_onboarding.py ....                         [  4%]
+tests\test_m35_local_agent.py .....                                      [  5%]
+tests\test_m36_execution_harness.py ....                                 [  6%]
+tests\test_m37_engineering_intelligence.py .......                       [  7%]
+tests\test_m38_web_research.py .......                                   [  8%]
+tests\test_m39_continuous_knowledge.py .....                             [  9%]
+tests\test_m40_2_security.py ........                                    [ 11%]
+tests\test_m40_3_connectors.py ...                                       [ 11%]
+tests\test_m40_3_conversations.py .                                      [ 11%]
+tests\test_m40_5_mutation.py ....                                        [ 12%]
+tests\test_m40_6_1_sdk.py ...                                            [ 12%]
+tests\test_m40_6_connector_sdk.py ..                                     [ 13%]
+tests\test_m40_foundation.py ....                                        [ 13%]
+tests\test_m41_1_mcp_mutation.py ...                                     [ 14%]
+tests\test_m41_mcp.py ....                                               [ 15%]
+tests\test_m42_requirements.py ...                                       [ 15%]
+tests\test_m43_architecture.py .....                                     [ 16%]
+tests\test_m44_pipeline.py ......                                        [ 17%]
+tests\test_m45_compatibility_ranking.py .......                          [ 18%]
+tests\test_m46_artifact_compiler.py .......                              [ 19%]
+tests\test_m47_pricing_cost_intelligence.py .....                        [ 20%]
+tests\test_m48_comparative_explorer.py ....                              [ 21%]
+tests\test_m48_eval_harness_and_historical_closure.py ....               [ 22%]
+tests\test_m49_recommendation_benchmark.py ....                          [ 22%]
+tests\test_m50_github_engineering.py ....                                [ 23%]
+tests\test_m51_1_architecture_v31.py ...                                 [ 24%]
+tests\test_m51_jenkins_engineering.py ....                               [ 24%]
+tests\test_m52_gitlab_azure_v31.py ...                                   [ 25%]
+tests\test_m53_container_engineering.py ...                              [ 25%]
+tests\test_m54_tool_management.py ....                                   [ 26%]
+tests\test_m55_remote_engineering.py ...                                 [ 26%]
+tests\test_m56_iac_engineering.py ...                                    [ 27%]
+tests\test_m57_aws.py .....                                              [ 28%]
+tests\test_m57_aws_sdk.py .                                              [ 28%]
+tests\test_m57_controlled_stop.py .                                      [ 28%]
+tests\test_m57_production_stop.py ..                                     [ 29%]
+tests\test_m57_worker_lifecycle.py .....                                 [ 29%]
+tests\test_m58_azure_cloud.py .......                                    [ 31%]
+tests\test_m58_azure_mutations.py ..                                     [ 31%]
+tests\test_m59_gcp.py .......                                            [ 32%]
+tests\test_m60_gitops_pr.py .                                            [ 32%]
+tests\test_m60_helm_gitops.py ...                                        [ 33%]
+tests\test_m60_kubernetes.py ....                                        [ 33%]
+tests\test_m61_1_broker_concurrency.py ...                               [ 34%]
+tests\test_m61_1_broker_freshness.py ..                                  [ 34%]
+tests\test_m61_1_chat_project_context.py ...                             [ 35%]
+tests\test_m61_1_dataops_app.py ..                                       [ 35%]
+tests\test_m61_1_dataops_cost.py ..                                      [ 36%]
+tests\test_m61_1_dataops_engineering.py ..........                       [ 37%]
+tests\test_m61_1_dataops_workflow.py ....                                [ 38%]
+tests\test_m61_1_mage.py .......                                         [ 39%]
+tests\test_m61_1_mage_agent.py ...                                       [ 40%]
+tests\test_m61_1_mage_agent_lifecycle.py .                               [ 40%]
+tests\test_m61_1_mage_agent_security.py ...                              [ 40%]
+tests\test_m61_1_mage_artifacts.py .........                             [ 42%]
+tests\test_m61_1_mage_broker.py ..                                       [ 42%]
+tests\test_m61_1_mage_broker_durability.py .....                         [ 43%]
+tests\test_m61_1_mage_execution.py .........                             [ 45%]
+tests\test_m61_1_mage_grants.py .....                                    [ 45%]
+tests\test_m61_1_mage_restart.py ..                                      [ 46%]
+tests\test_m61_1_mage_routes.py ..                                       [ 46%]
+tests\test_m61_1_mage_worker.py .....................                    [ 50%]
+tests\test_m61_agent_integration.py ..                                   [ 50%]
+tests\test_m61_conversation.py .                                         [ 50%]
+tests\test_m61_local_deployment.py ......                                [ 51%]
+tests\test_m61_operational_workflow.py ....                              [ 52%]
+tests\test_m62_client_contracts.py ..                                    [ 52%]
+tests\test_m63_1_account_first.py .                                      [ 52%]
+tests\test_m63_1_chat_exclusions.py .......                              [ 54%]
+tests\test_m63_1_chat_tools.py ..                                        [ 54%]
+tests\test_m63_1_connection_sharing.py .........                         [ 55%]
+tests\test_m63_1_shared_mage_execution.py .........                      [ 57%]
+tests\test_m63_native_session.py ........                                [ 58%]
+tests\test_p1_model_gateway.py ........................                  [ 62%]
+tests\test_p1_postgres.py .                                              [ 63%]
+tests\test_p1_workspace_names.py ..                                      [ 63%]
+tests\test_p2_allowance_postgres.py .........                            [ 65%]
+tests\test_p2_allowance_runtime.py ......                                [ 66%]
+tests\test_p2_discovery.py ..........                                    [ 67%]
+tests\test_p2_evaluations.py ..........                                  [ 69%]
+tests\test_p2_events.py ......                                           [ 70%]
+tests\test_p2_events_postgres.py ..                                      [ 70%]
+tests\test_p2_live_http.py ..                                            [ 71%]
+tests\test_p2_process_recovery.py ..                                     [ 71%]
+tests\test_p2_wire.py .......                                            [ 72%]
+tests\test_phase1.py ........................                            [ 76%]
+tests\test_phase2.py .....                                               [ 77%]
+tests\test_phase3.py ...                                                 [ 78%]
+tests\test_phase4.py ...                                                 [ 78%]
+tests\test_phase5.py ..                                                  [ 79%]
+tests\test_product_account_oauth.py ....                                 [ 79%]
+tests\test_r0_1_qualification.py ........                                [ 81%]
+tests\test_r11_data_foundation.py ..........                             [ 82%]
+tests\test_r11_postgres.py ...........................                   [ 87%]
+tests\test_r12_api.py .....                                              [ 88%]
+tests\test_r12_authorization.py ...............................          [ 93%]
+tests\test_r12_identity.py ......................                        [ 97%]
+tests\test_r12_postgres.py ......                                        [ 98%]
+tests\test_r12_restore_revocation.py .                                   [ 98%]
+tests\test_recovery_conversation_history.py .                            [ 98%]
+tests\test_recovery_worker_schema.py .                                   [ 98%]
+tests\test_v2_phase1_phase2.py ..                                        [ 99%]
+tests\test_v2_phase3.py .                                                [ 99%]
+tests\test_v2_phase4_operate.py ..                                       [ 99%]
+tests\test_v2_phase5_secure_opt.py .                                     [ 99%]
+tests\test_v2_phase6_harden.py .                                         [100%]
+
+============================== warnings summary ===============================
+tests/test_p1_postgres.py::test_default_personal_workspace_serializes_across_app_instances
+  E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\pydantic\_internal\_generate_schema.py:2422: UnsupportedFieldAttributeWarning: The 'alias' attribute with value 'code' was provided to the `Field()` function, which has no effect in the context it was used. 'alias' is field-specific metadata, and can only be attached to a model field using `Annotated` metadata or by assignment. This may have happened because an `Annotated` type alias using the `type` statement was used, or if the `Field()` function was attached to a single member of a union type.
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: E:\MM Office\MercurivOps\artifacts\p2\final-full-backend.xml -
+============================ slowest 15 durations =============================
+39.50s call     tests/test_m58_azure_mutations.py::test_azure_governed_operation_restart_and_no_replay[False]
+37.86s call     tests/test_m58_azure_mutations.py::test_azure_governed_operation_restart_and_no_replay[True]
+32.25s call     tests/test_m61_local_deployment.py::test_local_worker_launches_application_and_verifies_health
+30.34s call     tests/test_m60_kubernetes.py::test_kube_worker_lifecycle_launches_consumes_and_exits
+29.64s call     tests/test_m36_execution_harness.py::test_multiprocess_corrective_engineering_e2e
+24.34s call     tests/test_m35_local_agent.py::test_multiprocess_local_agent_e2e_lifecycle
+20.48s call     tests/test_m59_gcp.py::test_gcp_worker_lifecycle_launches_consumes_and_exits
+17.70s call     tests/test_r12_restore_revocation.py::test_grant_revocation_and_membership_denial_survive_postgres_restore
+17.54s call     tests/test_m57_controlled_stop.py::test_controlled_stop_requires_current_authority_and_never_replays_lost_response
+14.36s call     tests/test_r12_postgres.py::test_revocation_reaches_independent_api_process_and_checkpoint
+13.92s call     tests/test_m32_hardening.py::test_real_subprocess_checkpoint_recovery
+13.00s call     tests/test_m57_worker_lifecycle.py::test_worker_lifecycle_launches_consumes_and_exits
+12.81s call     tests/test_m41_mcp.py::test_reviewed_stdio_via_gateway_and_agent
+12.47s call     tests/test_m61_1_mage_worker.py::test_separate_process_worker_executes_approved_mage_run
+12.30s call     tests/test_p2_allowance_postgres.py::test_independent_processes_cannot_double_spend_or_settle[reserve]
+================= 586 passed, 1 warning in 1372.67s (0:22:52) =================

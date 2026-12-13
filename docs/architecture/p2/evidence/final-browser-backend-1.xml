@@ -1,0 +1,83 @@
+<testsuites id="" name="" tests="15" failures="1" skipped="12" errors="0" time="61.463014">
+<testsuite name="backend-workspace.spec.ts" timestamp="2026-12-13T12:23:14.204Z" hostname="" tests="15" failures="1" skipped="12" time="57.017" errors="0">
+<testcase name="provisions reviewed stdio MCP and reopens authorized read evidence" classname="backend-workspace.spec.ts" time="19.121">
+</testcase>
+<testcase name="reviews and approves a project chat patch and reopens verified evidence" classname="backend-workspace.spec.ts" time="29.818">
+</testcase>
+<testcase name="registers and persists streamed chat against FastAPI" classname="backend-workspace.spec.ts" time="8.078">
+<system-out>
+<![CDATA[
+[[ATTACHMENT|..\..\apps\web\.playwright-results\backend-workspace-register-08a80-reamed-chat-against-FastAPI\error-context.md]]
+]]>
+</system-out>
+<failure message="expect(received).toBe(expected) // Object.is equality" type="expect.toBe">
+<![CDATA[  backend-workspace.spec.ts:301:1 › registers and persists streamed chat against FastAPI ───────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 200
+    Received: 500
+
+      369 |     headers, data: { question: "List the capabilities and look up Kubernetes evidence" },
+      370 |   });
+    > 371 |   expect(blockedSearch.status()).toBe(200);
+          |                                  ^
+      372 |   const blockedSearchRun = await blockedSearch.json();
+      373 |   expect(blockedSearchRun.answer).not.toContain("knowledge.evidence.search");
+      374 |   expect(blockedSearchRun.tool_calls).toEqual(expect.arrayContaining([
+        at E:\MM Office\MercurivOps\apps\web\tests\backend-workspace.spec.ts:371:34
+
+    Error Context: ..\.playwright-results\backend-workspace-register-08a80-reamed-chat-against-FastAPI\error-context.md
+]]>
+</failure>
+</testcase>
+<testcase name="uses real connector state and denies inventory after revocation" classname="backend-workspace.spec.ts">
+<skipped>
+</skipped>
+</testcase>
+<testcase name="verifies administrative refresh, rules and workspace settings against FastAPI" classname="backend-workspace.spec.ts">
+<skipped>
+</skipped>
+</testcase>
+<testcase name="persists real command output in its authorized project conversation" classname="backend-workspace.spec.ts">
+<skipped>
+</skipped>
+</testcase>
+<testcase name="executes governed MCP mutation, persists verified receipt, and enforces revocation" classname="backend-workspace.spec.ts">
+<skipped>
+</skipped>
+</testcase>
+<testcase name="extracts, clarifies, and persists engineering requirements across reload" classname="backend-workspace.spec.ts">
+<skipped>
+</skipped>
+</testcase>
+<testcase name="generates, inspects topology, and invalidates architecture candidates across requirement change" classname="backend-workspace.spec.ts">
+<skipped>
+</skipped>
+</testcase>
+<testcase name="enumerates, inspects DAG, and invalidates pipeline candidates across requirement change" classname="backend-workspace.spec.ts">
+<skipped>
+</skipped>
+</testcase>
+<testcase name="evaluates compatibility, re-ranks with preference profile, and invalidates across requirement change" classname="backend-workspace.spec.ts">
+<skipped>
+</skipped>
+</testcase>
+<testcase name="compiles, inspects diff, exports bundle, and invalidates artifacts across requirement change" classname="backend-workspace.spec.ts">
+<skipped>
+</skipped>
+</testcase>
+<testcase name="estimates cost, updates scenario, persists across reload, and marks stale on budget change" classname="backend-workspace.spec.ts">
+<skipped>
+</skipped>
+</testcase>
+<testcase name="compares alternatives, updates preference and scenario, selects design, exports package, and invalidates across requirement change" classname="backend-workspace.spec.ts">
+<skipped>
+</skipped>
+</testcase>
+<testcase name="runs end-to-end recommendation workflow, selects design, persists across reload, and invalidates on requirement change" classname="backend-workspace.spec.ts">
+<skipped>
+</skipped>
+</testcase>
+</testsuite>
+</testsuites>

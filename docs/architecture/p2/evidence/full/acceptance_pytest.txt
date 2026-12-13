@@ -1,0 +1,196 @@
+........................................................................ [ 12%]
+......F................................................................. [ 24%]
+........................................................................ [ 36%]
+........................................................................ [ 49%]
+........................................................................ [ 61%]
+........................................................................ [ 73%]
+...............................F.....F.................................. [ 86%]
+........................................................................ [ 98%]
+F........                                                                [100%]
+================================== FAILURES ===================================
+__________________ test_shared_deadline_and_model_call_limit __________________
+
+    def test_shared_deadline_and_model_call_limit():
+        clock = [0.0]
+        budget = TurnBudget("groq", ProviderReliabilityController(), duration=10, model_calls=2, clock=lambda: clock[0])
+>       assert budget.wrap_model_call("supervisor", lambda message: message) == "supervisor"
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests\test_m40_foundation.py:21: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+foundation\agent_runtime\turn_budget.py:105: in wrap_model_call
+    return self.reliability.execute_with_guard(
+foundation\agent_runtime\reliability.py:132: in execute_with_guard
+    result = fn()
+             ^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+    def call():
+        if self.control:
+            self.control.check(force=True)
+        if self.authority_fn is not None and not self.authority_fn():
+            raise PermissionError("Current run access is unavailable.")
+        with self.lock:
+            self.remaining_time()
+            if self.model_calls <= 0:
+                raise TurnBudgetExceeded("Agent turn model-call limit reached.")
+            self.model_calls -= 1
+        reservation = self.durable.reserve(request_capacity(request), self.identity) if self.durable else None
+>       bounded = request.override(model_settings={**request.model_settings, "max_tokens": OUTPUT_LIMIT})
+                  ^^^^^^^^^^^^^^^^
+E       AttributeError: 'str' object has no attribute 'override'
+
+foundation\agent_runtime\turn_budget.py:78: AttributeError
+_______ test_callback_owner_pkce_replay_refresh_and_disconnect[gitlab] ________
+
+isolated = (<fastapi.applications.FastAPI object at 0x00000211F0C41D60>, <starlette.testclient.TestClient object at 0x00000211874... <starlette.testclient.TestClient object at 0x000002118748DFA0>, '/api/v1/workspaces/549a3a23ad110aee47187def0a0f9d82')
+provider = 'gitlab'
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x00000211F2283320>
+
+    @pytest.mark.parametrize("provider", ["github", "gitlab"])
+    def test_callback_owner_pkce_replay_refresh_and_disconnect(isolated, provider, monkeypatch):
+        app, owner, other, browser, base = isolated
+        root = base + "/account-authorization"
+        assert owner.get(root).json() == {"github": True, "gitlab": True}
+        start = owner.post(root + f"/{provider}/start")
+        assert start.status_code == 201, start.text
+        attempt = start.json()
+        auth_query = parse_qs(urlsplit(attempt["url"]).query)
+        assert "client_secret" not in auth_query and auth_query["code_challenge_method"] == ["S256"]
+        callback = urlsplit(auth_query["redirect_uri"][0]).path
+        code_path = f"{callback}?state={auth_query['state'][0]}&code=controlled-callback-code"
+        with app.state.database() as db:
+            stored = db.get(AccountOAuthAttempt, attempt["id"])
+            assert stored.state_hash != auth_query["state"][0]
+            assert stored.encrypted_payload and stored.encrypted_payload != auth_query["code_challenge"][0]
+        counts = {"exchange": 0, "refresh": 0}
+    
+        def transport(request):
+            path = request.url.path
+            if request.method == "POST":
+                data = parse_qs(request.content.decode())
+                assert data["client_secret"] == ["controlled-client-credential"]
+                if data["grant_type"] == ["refresh_token"]:
+                    counts["refresh"] += 1
+                    assert data["refresh_token"] == ["controlled-refresh"]
+                    return httpx.Response(200, json={"access_token": "refreshed-access", "refresh_token": "rotated-refresh",
+                                                      "token_type": "bearer", "scope": "read_api", "expires_in": 3600})
+                counts["exchange"] += 1
+                assert data["code"] == ["controlled-callback-code"]
+                challenge = base64.urlsafe_b64encode(hashlib.sha256(data["code_verifier"][0].encode()).digest()).decode().rstrip("=")
+                assert auth_query["code_challenge"] == [challenge]
+                return httpx.Response(200, json={"access_token": "initial-access", "refresh_token": "controlled-refresh",
+                                                  "token_type": "bearer", "scope": "read_api", "expires_in": 1})
+            if path.endswith("/user"):
+                assert request.headers["Authorization"] == "Bearer initial-access"
+                return httpx.Response(200, json={"id": 101, "login": "verified-fixture", "username": "verified-fixture"})
+            assert request.headers["Authorization"] == "Bearer refreshed-access"
+            assert request.url.params["membership"] == "true"
+            return httpx.Response(200, json=[{"id": 202, "path_with_namespace": "fixture/web"}])
+    
+        app.state.account_oauth_transport = httpx.MockTransport(transport)
+        assert browser.get(code_path.replace(f"/{provider}/", "/unknown/")).status_code == 400
+        assert browser.get(callback, params={"state": "x" * 43, "code": "controlled-callback-code"}).status_code == 400
+        assert counts == {"exchange": 0, "refresh": 0}
+        complete = root + f"/attempts/{attempt['id']}/complete"
+        assert owner.post(complete).json() == {"status": "pending"}
+        assert browser.get(code_path).status_code == 200
+        assert browser.get(code_path).status_code == 400
+        assert other.post(complete).status_code == 404
+        assert owner.get(base + "/connections/v31").json()["connections"] == []
+        assert owner.post(complete).json() == {"status": "connected"}
+        assert owner.post(complete).json() == {"status": "connected"}
+        result = owner.get(base + "/connections/v31")
+        assert "initial-access" not in result.text and "controlled-refresh" not in result.text
+        connection, = result.json()["connections"]
+        assert connection["external_account_id"] == "101" and connection["display_name"] == "verified-fixture"
+        assert connection["verified_at"] and "credential_ref" not in connection
+    
+        if provider == "github":
+            def available(token):
+                assert token == "refreshed-access"
+                return [{"installation_id": 202, "github_id": 303, "name": "fixture/web"}]
+    
+            monkeypatch.setattr(application.github, "available_repositories", available)
+            resource = base + "/github/repositories"
+        else:
+            resource = root + "/gitlab/projects"
+        for _ in range(2):
+            data = owner.get(resource)
+            assert data.status_code == 200 and data.json()[0]["name"] == "fixture/web"
+        if provider == "gitlab":
+            discovered = {}
+            steps = [
+                AIMessage(content="", tool_calls=[{"id": "oauth-discovery", "name": "discover_connector_reads",
+                                                   "args": {"connector_id": "gitlab-account"}}]),
+                AIMessage(content="", tool_calls=[{"id": "oauth-read", "name": "invoke_connector_read", "args": {
+                    "capability_id": "gitlab.account.projects.list", "schema_version": 1, "arguments": {"limit": 4}}}]),
+            ]
+            monkeypatch.setattr("foundation.agent_runtime.runtime.build_chat_model", lambda **_: _capture(steps, discovered))
+            response = owner.post(base + "/agent/run", json={"question": "List my GitLab projects"})
+>           assert response.status_code == 200, response.text
+E           AssertionError: {"detail":"Connect a model to start, or explicitly choose Local evidence."}
+E           assert 409 == 200
+E            +  where 409 = <Response [409 Conflict]>.status_code
+
+tests\test_product_account_oauth.py:120: AssertionError
+_____________ test_missing_key_does_not_substitute_local_evidence _____________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x00000211808CEAB0>
+
+    def test_missing_key_does_not_substitute_local_evidence(monkeypatch):
+        monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+>       with pytest.raises(ValueError, match="Configure credentials"):
+E       AssertionError: Regex pattern did not match.
+E         Expected regex: 'Configure credentials'
+E         Actual message: 'Enter the exact model ID from your provider.'
+
+tests\test_r0_1_qualification.py:45: AssertionError
+______ test_saved_prompt_survives_stream_failure_and_history_is_private _______
+
+tmp_path = WindowsPath('C:/Users/Mustafa Badshah/AppData/Local/Temp/pytest-of-Mustafa Badshah/pytest-585/test_saved_prompt_survives_str0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x000002118DFA8AA0>
+
+    def test_saved_prompt_survives_stream_failure_and_history_is_private(tmp_path, monkeypatch):
+        def interrupted(*_args, **_options):
+            yield "Unexpected partial output."
+            raise ValueError("Fixture stream interrupted")
+    
+        monkeypatch.setattr(models, "stream_model", interrupted)
+        app = app_module.create_app(f"sqlite:///{tmp_path / 'history.sqlite3'}")
+        headers = {"Origin": app_module.ORIGIN}
+        with TestClient(app, headers=headers) as owner, TestClient(app, headers=headers) as outsider:
+            for client, label in ((owner, "owner"), (outsider, "outsider")):
+                created = client.post("/auth/register", json={
+                    "email": f"{label}@example.test", "password": "fixture-password-long",
+                })
+                assert created.status_code == 201
+            base = "/workspaces/" + owner.post("/workspaces", json={"name": "History"}).json()["id"]
+            interrupted_turn = owner.post(base + "/chat", json={"question": "Review 100% uptime", "new_conversation": True})
+>           assert "event: conversation_saved" in interrupted_turn.text
+E           assert 'event: conversation_saved' in '{"detail":"Connect a model to start, or explicitly choose Local evidence."}'
+E            +  where '{"detail":"Connect a model to start, or explicitly choose Local evidence."}' = <Response [409 Conflict]>.text
+
+tests\test_recovery_conversation_history.py:23: AssertionError
+============================ slowest 15 durations =============================
+36.70s call     tests/test_m58_azure_mutations.py::test_azure_governed_operation_restart_and_no_replay[True]
+34.49s call     tests/test_m61_local_deployment.py::test_local_worker_launches_application_and_verifies_health
+31.05s call     tests/test_m58_azure_mutations.py::test_azure_governed_operation_restart_and_no_replay[False]
+25.90s call     tests/test_m36_execution_harness.py::test_multiprocess_corrective_engineering_e2e
+22.24s call     tests/test_m35_local_agent.py::test_multiprocess_local_agent_e2e_lifecycle
+22.02s call     tests/test_m59_gcp.py::test_gcp_worker_lifecycle_launches_consumes_and_exits
+20.81s call     tests/test_m60_kubernetes.py::test_kube_worker_lifecycle_launches_consumes_and_exits
+16.34s call     tests/test_m63_1_shared_mage_execution.py::test_cross_member_governed_execution_end_to_end
+16.03s call     tests/test_m32_hardening.py::test_real_subprocess_checkpoint_recovery
+15.18s call     tests/test_r12_postgres.py::test_revocation_reaches_independent_api_process_and_checkpoint
+13.46s call     tests/test_m41_mcp.py::test_reviewed_stdio_via_gateway_and_agent
+13.16s call     tests/test_m57_controlled_stop.py::test_controlled_stop_requires_current_authority_and_never_replays_lost_response
+11.90s call     tests/test_p1_postgres.py::test_default_personal_workspace_serializes_across_app_instances
+11.82s call     tests/test_p2_allowance_postgres.py::test_independent_processes_cannot_double_spend_or_settle[settle]
+11.80s call     tests/test_m61_1_mage_worker.py::test_separate_process_worker_executes_approved_mage_run
+=========================== short test summary info ===========================
+FAILED tests/test_m40_foundation.py::test_shared_deadline_and_model_call_limit
+FAILED tests/test_product_account_oauth.py::test_callback_owner_pkce_replay_refresh_and_disconnect[gitlab]
+FAILED tests/test_r0_1_qualification.py::test_missing_key_does_not_substitute_local_evidence
+FAILED tests/test_recovery_conversation_history.py::test_saved_prompt_survives_stream_failure_and_history_is_private
+4 failed, 581 passed in 1329.16s (0:22:09)

@@ -1,0 +1,18 @@
+Packaged executable SHA-256 3e6bfcd8e182bcffd22e2a705a27d855f7998935d33a019db501532139b6cb7d
+I native bridge denies six commands and blocks popup and top-level navigation
+A packaged launch, native registration and authenticated workspace
+B native workspace and project persisted
+keyboard Tab reached skip link and workspace navigation
+C native connection, discovery and exact grants
+Traceback (most recent call last):
+  File "E:\MM Office\MercurivOps\apps\desktop\tests\native_mage_workflow.py", line 567, in <module>
+    main()
+  File "E:\MM Office\MercurivOps\apps\desktop\tests\native_mage_workflow.py", line 554, in main
+    run_workflow(native)
+  File "E:\MM Office\MercurivOps\apps\desktop\tests\native_mage_workflow.py", line 393, in run_workflow
+    native.sees("mage.pipeline.inspect � allowed")
+  File "E:\MM Office\MercurivOps\apps\desktop\tests\native_mage_workflow.py", line 242, in sees
+    until(lambda: self.script("return document.body.innerText.includes(arguments[0])", text), text, seconds)
+  File "E:\MM Office\MercurivOps\apps\desktop\tests\native_mage_workflow.py", line 59, in until
+    raise AssertionError(f"Timed out waiting for {name}")
+AssertionError: Timed out waiting for mage.pipeline.inspect � allowed

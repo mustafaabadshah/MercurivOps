@@ -1,0 +1,306 @@
+<testsuites id="" name="" tests="45" failures="0" skipped="34" errors="0" time="15.883824000000002">
+<testsuite name="account-workspace.spec.ts" timestamp="2026-12-13T12:17:12.053Z" hostname="" tests="1" failures="0" skipped="1" time="0" errors="0">
+<testcase name="connects a GitLab account through the callback, uses it in Chat, and disconnects it" classname="account-workspace.spec.ts">
+<properties>
+<property name="skip" value="Requires the isolated FastAPI test backend.">
+</property>
+</properties>
+<skipped>
+</skipped>
+</testcase>
+</testsuite>
+<testsuite name="backend-workspace.spec.ts" timestamp="2026-12-13T12:17:12.053Z" hostname="" tests="30" failures="0" skipped="30" time="0" errors="0">
+<testcase name="provisions reviewed stdio MCP and reopens authorized read evidence" classname="backend-workspace.spec.ts">
+<properties>
+<property name="skip" value="Requires the isolated FastAPI test backend.">
+</property>
+</properties>
+<skipped>
+</skipped>
+</testcase>
+<testcase name="reviews and approves a project chat patch and reopens verified evidence" classname="backend-workspace.spec.ts">
+<properties>
+<property name="skip" value="Requires the isolated FastAPI test backend.">
+</property>
+</properties>
+<skipped>
+</skipped>
+</testcase>
+<testcase name="registers and persists streamed chat against FastAPI" classname="backend-workspace.spec.ts">
+<properties>
+<property name="skip" value="Requires the isolated FastAPI test backend.">
+</property>
+</properties>
+<skipped>
+</skipped>
+</testcase>
+<testcase name="uses real connector state and denies inventory after revocation" classname="backend-workspace.spec.ts">
+<properties>
+<property name="skip" value="Requires the isolated FastAPI test backend.">
+</property>
+</properties>
+<skipped>
+</skipped>
+</testcase>
+<testcase name="verifies administrative refresh, rules and workspace settings against FastAPI" classname="backend-workspace.spec.ts">
+<properties>
+<property name="skip" value="Requires the isolated FastAPI test backend.">
+</property>
+</properties>
+<skipped>
+</skipped>
+</testcase>
+<testcase name="persists real command output in its authorized project conversation" classname="backend-workspace.spec.ts">
+<properties>
+<property name="skip" value="Requires the isolated FastAPI test backend.">
+</property>
+</properties>
+<skipped>
+</skipped>
+</testcase>
+<testcase name="executes governed MCP mutation, persists verified receipt, and enforces revocation" classname="backend-workspace.spec.ts">
+<properties>
+<property name="skip" value="Requires the isolated FastAPI test backend.">
+</property>
+</properties>
+<skipped>
+</skipped>
+</testcase>
+<testcase name="extracts, clarifies, and persists engineering requirements across reload" classname="backend-workspace.spec.ts">
+<properties>
+<property name="skip" value="Requires the isolated FastAPI test backend.">
+</property>
+</properties>
+<skipped>
+</skipped>
+</testcase>
+<testcase name="generates, inspects topology, and invalidates architecture candidates across requirement change" classname="backend-workspace.spec.ts">
+<properties>
+<property name="skip" value="Requires the isolated FastAPI test backend.">
+</property>
+</properties>
+<skipped>
+</skipped>
+</testcase>
+<testcase name="enumerates, inspects DAG, and invalidates pipeline candidates across requirement change" classname="backend-workspace.spec.ts">
+<properties>
+<property name="skip" value="Requires the isolated FastAPI test backend.">
+</property>
+</properties>
+<skipped>
+</skipped>
+</testcase>
+<testcase name="evaluates compatibility, re-ranks with preference profile, and invalidates across requirement change" classname="backend-workspace.spec.ts">
+<properties>
+<property name="skip" value="Requires the isolated FastAPI test backend.">
+</property>
+</properties>
+<skipped>
+</skipped>
+</testcase>
+<testcase name="compiles, inspects diff, exports bundle, and invalidates artifacts across requirement change" classname="backend-workspace.spec.ts">
+<properties>
+<property name="skip" value="Requires the isolated FastAPI test backend.">
+</property>
+</properties>
+<skipped>
+</skipped>
+</testcase>
+<testcase name="estimates cost, updates scenario, persists across reload, and marks stale on budget change" classname="backend-workspace.spec.ts">
+<properties>
+<property name="skip" value="Requires the isolated FastAPI test backend.">
+</property>
+</properties>
+<skipped>
+</skipped>
+</testcase>
+<testcase name="compares alternatives, updates preference and scenario, selects design, exports package, and invalidates across requirement change" classname="backend-workspace.spec.ts">
+<properties>
+<property name="skip" value="Requires the isolated FastAPI test backend.">
+</property>
+</properties>
+<skipped>
+</skipped>
+</testcase>
+<testcase name="runs end-to-end recommendation workflow, selects design, persists across reload, and invalidates on requirement change" classname="backend-workspace.spec.ts">
+<properties>
+<property name="skip" value="Requires the isolated FastAPI test backend.">
+</property>
+</properties>
+<skipped>
+</skipped>
+</testcase>
+<testcase name="executes governed GitHub proposal, approval, PR, and Actions receipt in UI and persists across reload" classname="backend-workspace.spec.ts">
+<properties>
+<property name="skip" value="Requires the isolated FastAPI test backend.">
+</property>
+</properties>
+<skipped>
+</skipped>
+</testcase>
+<testcase name="executes governed Jenkins proposal, approval, build, and log/test evidence in UI and persists across reload" classname="backend-workspace.spec.ts">
+<properties>
+<property name="skip" value="Requires the isolated FastAPI test backend.">
+</property>
+</properties>
+<skipped>
+</skipped>
+</testcase>
+<testcase name="provisions self-service connection and quarantined custom MCP in Connections UI and enforces revocation" classname="backend-workspace.spec.ts">
+<properties>
+<property name="skip" value="Requires the isolated FastAPI test backend.">
+</property>
+</properties>
+<skipped>
+</skipped>
+</testcase>
+<testcase name="M52 GitLab CI/CD and Azure Pipelines self-service connections and governed CI execution" classname="backend-workspace.spec.ts">
+<properties>
+<property name="skip" value="Requires the isolated FastAPI test backend.">
+</property>
+</properties>
+<skipped>
+</skipped>
+</testcase>
+<testcase name="M53 Docker and Podman container build, digest verification and registry connection" classname="backend-workspace.spec.ts">
+<properties>
+<property name="skip" value="Requires the isolated FastAPI test backend.">
+</property>
+</properties>
+<skipped>
+</skipped>
+</testcase>
+<testcase name="M54 tool readiness, enrolled Local Agent device, and governed tool installation" classname="backend-workspace.spec.ts">
+<properties>
+<property name="skip" value="Requires the isolated FastAPI test backend.">
+</property>
+</properties>
+<skipped>
+</skipped>
+</testcase>
+<testcase name="M55 governed SSH connection, pinned host key, and remote engineering operation" classname="backend-workspace.spec.ts">
+<properties>
+<property name="skip" value="Requires the isolated FastAPI test backend.">
+</property>
+</properties>
+<skipped>
+</skipped>
+</testcase>
+<testcase name="M56 governed OpenTofu plan, approval, apply, and verified state serial" classname="backend-workspace.spec.ts">
+<properties>
+<property name="skip" value="Requires the isolated FastAPI test backend.">
+</property>
+</properties>
+<skipped>
+</skipped>
+</testcase>
+<testcase name="M57 verifies AWS scope and approves a graceful stop from chat" classname="backend-workspace.spec.ts">
+<properties>
+<property name="skip" value="Requires the isolated FastAPI test backend.">
+</property>
+</properties>
+<skipped>
+</skipped>
+</testcase>
+<testcase name="M58 verifies exact Azure read grants and governs VM deallocation from chat" classname="backend-workspace.spec.ts">
+<properties>
+<property name="skip" value="Requires the isolated FastAPI test backend.">
+</property>
+</properties>
+<skipped>
+</skipped>
+</testcase>
+<testcase name="M59 verifies exact GCP reads and governs instance stop from chat" classname="backend-workspace.spec.ts">
+<properties>
+<property name="skip" value="Requires the isolated FastAPI test backend.">
+</property>
+</properties>
+<skipped>
+</skipped>
+</testcase>
+<testcase name="M60 governs a Kubernetes Deployment rolling restart from chat" classname="backend-workspace.spec.ts">
+<properties>
+<property name="skip" value="Requires the isolated FastAPI test backend.">
+</property>
+</properties>
+<skipped>
+</skipped>
+</testcase>
+<testcase name="M60 Helm chart generation and release plan render accurately" classname="backend-workspace.spec.ts">
+<properties>
+<property name="skip" value="Requires the isolated FastAPI test backend.">
+</property>
+</properties>
+<skipped>
+</skipped>
+</testcase>
+<testcase name="M60 GitOps drift comparison classifies material drift" classname="backend-workspace.spec.ts">
+<properties>
+<property name="skip" value="Requires the isolated FastAPI test backend.">
+</property>
+</properties>
+<skipped>
+</skipped>
+</testcase>
+<testcase name="M61 repository-to-deployment workflow verifies real application health and cleanup" classname="backend-workspace.spec.ts">
+<properties>
+<property name="skip" value="Requires the isolated FastAPI test backend.">
+</property>
+</properties>
+<skipped>
+</skipped>
+</testcase>
+</testsuite>
+<testsuite name="mage-workspace.spec.ts" timestamp="2026-12-13T12:17:12.053Z" hostname="" tests="1" failures="0" skipped="1" time="0" errors="0">
+<testcase name="governs a Mage pipeline run: connect, agent prepare, approve, worker, receipt, executions, revoke" classname="mage-workspace.spec.ts">
+<properties>
+<property name="skip" value="Requires the isolated FastAPI test backend.">
+</property>
+</properties>
+<skipped>
+</skipped>
+</testcase>
+</testsuite>
+<testsuite name="p2-workspace.spec.ts" timestamp="2026-12-13T12:17:12.053Z" hostname="" tests="2" failures="0" skipped="2" time="0" errors="0">
+<testcase name="live tool activity completes and reloads" classname="p2-workspace.spec.ts">
+<properties>
+<property name="skip" value="Controlled local backend required">
+</property>
+</properties>
+<skipped>
+</skipped>
+</testcase>
+<testcase name="live tool activity cancels safely" classname="p2-workspace.spec.ts">
+<properties>
+<property name="skip" value="Controlled local backend required">
+</property>
+</properties>
+<skipped>
+</skipped>
+</testcase>
+</testsuite>
+<testsuite name="workspace.spec.ts" timestamp="2026-12-13T12:17:12.053Z" hostname="" tests="11" failures="0" skipped="0" time="13.903" errors="0">
+<testcase name="renders the reference chat layout and one searchable Connectors destination" classname="workspace.spec.ts" time="2.851">
+</testcase>
+<testcase name="keeps an active prompt and progress in the transcript and drafts a follow-up" classname="workspace.spec.ts" time="1.074">
+</testcase>
+<testcase name="opens a saved chat outside the sidebar recents from searchable history" classname="workspace.spec.ts" time="1.292">
+</testcase>
+<testcase name="streams chat and reads authorized inventory through the connections tab" classname="workspace.spec.ts" time="1.796">
+</testcase>
+<testcase name="keeps settings keyboard-reachable and restores dark theme on a phone viewport" classname="workspace.spec.ts" time="1.055">
+</testcase>
+<testcase name="follows system appearance and keeps the keyboard composer visible at four sizes" classname="workspace.spec.ts" time="0.932">
+</testcase>
+<testcase name="recovers from an interrupted stream and presents controlled reconciliation without an approval action" classname="workspace.spec.ts" time="1.486">
+</testcase>
+<testcase name="selects and excludes a connected tool for a conversation" classname="workspace.spec.ts" time="0.986">
+</testcase>
+<testcase name="shows only the configured organization sign-in method" classname="workspace.spec.ts" time="0.658">
+</testcase>
+<testcase name="requires sign-in again when an authenticated workspace request is rejected" classname="workspace.spec.ts" time="1.025">
+</testcase>
+<testcase name="keeps sign-in unavailable when configured methods cannot be loaded" classname="workspace.spec.ts" time="0.748">
+</testcase>
+</testsuite>
+</testsuites>

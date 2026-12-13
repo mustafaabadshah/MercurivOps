@@ -1,0 +1,23 @@
+INFO:     Started server process [18712]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8100 (Press CTRL+C to quit)
+▲ Next.js 16.5.0
+- Local:         http://127.0.0.1:3100
+- Network:       http://127.0.0.1:3100
+✓ Ready in 507ms
+✓ Running next.config took 51ms
+
+Running 7 tests using 1 worker
+
+(node:23016) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+[1/7] tests\backend-workspace.spec.ts:1660:1 › M57 verifies AWS scope and approves a graceful stop from chat
+[2/7] tests\backend-workspace.spec.ts:1777:1 › M58 verifies exact Azure read grants and governs VM deallocation from chat
+[3/7] tests\backend-workspace.spec.ts:1862:1 › M59 verifies exact GCP reads and governs instance stop from chat
+[4/7] tests\backend-workspace.spec.ts:1946:1 › M60 governs a Kubernetes Deployment rolling restart from chat
+[5/7] tests\backend-workspace.spec.ts:2014:1 › M60 Helm chart generation and release plan render accurately
+[6/7] tests\backend-workspace.spec.ts:2041:1 › M60 GitOps drift comparison classifies material drift
+[7/7] tests\backend-workspace.spec.ts:2078:1 › M61 repository-to-deployment workflow verifies real application health and cleanup
+  7 passed (1.3m)

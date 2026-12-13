@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="1" skipped="0" tests="4" time="22.692" timestamp="2026-12-13T13:26:59.709998+05:00" hostname="DESKTOP-LET6FPI"><testcase classname="tests.test_p2_allowance_runtime" name="test_retries_debit_separate_reservations_and_known_usage_once" time="7.581" /><testcase classname="tests.test_p2_allowance_runtime" name="test_delegated_work_shares_parent_allowance_and_cancellation[False]" time="4.226" /><testcase classname="tests.test_p2_allowance_runtime" name="test_delegated_work_shares_parent_allowance_and_cancellation[True]" time="5.414" /><testcase classname="tests.test_p2_allowance_runtime" name="test_framework_native_summary_uses_same_budget_and_checkpoint_state" time="4.053"><failure message="langchain_core.exceptions.ContextOverflowError: Context remains above the input budget after compaction; reduce input, tools, or configured output tokens.&#10;During task with name 'model' and id '1026e453-2d56-2e3a-65dd-9ebd159ca22a'">tests\test_p2_allowance_runtime.py:99: in test_framework_native_summary_uses_same_budget_and_checkpoint_state
+    result = runtime.run_turn(question="Explain", thread_id="summary", ctx=context(), chat_model=model,
+foundation\agent_runtime\persistence.py:39: in execute
+    result = method(self, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^
+foundation\agent_runtime\runtime.py:295: in run_turn
+    state = self._invoke_graph(graph, {"messages": prior_messages, "files": trusted_skill_files()}, config, ctx)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+foundation\agent_runtime\runtime.py:215: in _invoke_graph
+    return graph.invoke(payload, config=config)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.venv-agent\Lib\site-packages\langgraph\pregel\main.py:4029: in invoke
+    for chunk in self.stream(
+.venv-agent\Lib\site-packages\langgraph\pregel\main.py:3086: in stream
+    for _ in runner.tick(
+.venv-agent\Lib\site-packages\langgraph\pregel\_runner.py:210: in tick
+    run_with_retry(
+.venv-agent\Lib\site-packages\langgraph\pregel\_retry.py:637: in run_with_retry
+    return task.proc.invoke(task.input, config)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.venv-agent\Lib\site-packages\langgraph\_internal\_runnable.py:794: in invoke
+    input = context.run(step.invoke, input, config, **kwargs)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.venv-agent\Lib\site-packages\langgraph\_internal\_runnable.py:479: in invoke
+    ret = self.func(*args, **kwargs)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^
+.venv-agent\Lib\site-packages\langchain\agents\factory.py:1546: in model_node
+    result = wrap_model_call_handler(request, _execute_model_sync)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.venv-agent\Lib\site-packages\langchain\agents\factory.py:360: in composed
+    outer_result = outer(request, inner_handler)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.venv-agent\Lib\site-packages\langsmith\run_helpers.py:808: in wrapper
+    function_result = run_container["context"].run(func, *args, **kwargs)
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.venv-agent\Lib\site-packages\deepagents\middleware\filesystem.py:3577: in wrap_model_call
+    response = handler(request)
+               ^^^^^^^^^^^^^^^^
+.venv-agent\Lib\site-packages\langchain\agents\factory.py:350: in inner_handler
+    inner_result = inner(req, handler)
+                   ^^^^^^^^^^^^^^^^^^^
+.venv-agent\Lib\site-packages\langchain\agents\factory.py:360: in composed
+    outer_result = outer(request, inner_handler)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.venv-agent\Lib\site-packages\langsmith\run_helpers.py:808: in wrapper
+    function_result = run_container["context"].run(func, *args, **kwargs)
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.venv-agent\Lib\site-packages\deepagents\middleware\subagents.py:1171: in wrap_model_call
+    return handler(request)
+           ^^^^^^^^^^^^^^^^
+.venv-agent\Lib\site-packages\langchain\agents\factory.py:350: in inner_handler
+    inner_result = inner(req, handler)
+                   ^^^^^^^^^^^^^^^^^^^
+.venv-agent\Lib\site-packages\langchain\agents\factory.py:360: in composed
+    outer_result = outer(request, inner_handler)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.venv-agent\Lib\site-packages\langsmith\run_helpers.py:808: in wrapper
+    function_result = run_container["context"].run(func, *args, **kwargs)
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.venv-agent\Lib\site-packages\deepagents\middleware\_parent_notifier.py:59: in wrap_model_call
+    return handler(request)
+           ^^^^^^^^^^^^^^^^
+.venv-agent\Lib\site-packages\langchain\agents\factory.py:350: in inner_handler
+    inner_result = inner(req, handler)
+                   ^^^^^^^^^^^^^^^^^^^
+.venv-agent\Lib\site-packages\langchain\agents\factory.py:360: in composed
+    outer_result = outer(request, inner_handler)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.venv-agent\Lib\site-packages\langsmith\run_helpers.py:808: in wrapper
+    function_result = run_container["context"].run(func, *args, **kwargs)
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.venv-agent\Lib\site-packages\deepagents\middleware\summarization.py:1752: in wrap_model_call
+    response, new_state_tail = self._call_with_budget(
+.venv-agent\Lib\site-packages\deepagents\middleware\summarization.py:1590: in _call_with_budget
+    self._check_reduction(original, request, error)
+.venv-agent\Lib\site-packages\deepagents\middleware\summarization.py:1567: in _check_reduction
+    raise ContextOverflowError(msg)
+E   langchain_core.exceptions.ContextOverflowError: Context remains above the input budget after compaction; reduce input, tools, or configured output tokens.
+E   During task with name 'model' and id '1026e453-2d56-2e3a-65dd-9ebd159ca22a'</failure></testcase></testsuite></testsuites>

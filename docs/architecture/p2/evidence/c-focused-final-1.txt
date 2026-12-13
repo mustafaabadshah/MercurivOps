@@ -1,0 +1,10 @@
+........F........................................                        [100%]
+================================== FAILURES ===================================
+______ test_direct_api_and_explicit_fallback_share_one_durable_allowance ______
+tests\test_p2_allowance_postgres.py:249: in test_direct_api_and_explicit_fallback_share_one_durable_allowance
+    assert reply.status_code == 200 and "Controlled fallback answer." in reply.text
+E   assert (422 == 200)
+E    +  where 422 = <Response [422 Unprocessable Content]>.status_code
+=========================== short test summary info ===========================
+FAILED tests/test_p2_allowance_postgres.py::test_direct_api_and_explicit_fallback_share_one_durable_allowance
+1 failed, 48 passed in 136.84s (0:02:16)

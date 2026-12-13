@@ -1,0 +1,18 @@
+INFO:     Started server process [1852]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8100 (Press CTRL+C to quit)
+▲ Next.js 16.5.0
+- Local:         http://127.0.0.1:3100
+- Network:       http://127.0.0.1:3100
+✓ Ready in 900ms
+✓ Running next.config took 68ms
+
+Running 2 tests using 1 worker
+
+(node:8300) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ok 1 tests\p2-workspace.spec.ts:12:3 › live tool activity completes and reloads (9.1s)
+  ok 2 tests\p2-workspace.spec.ts:12:3 › live tool activity cancels safely (4.4s)
+
+  2 passed (18.2s)

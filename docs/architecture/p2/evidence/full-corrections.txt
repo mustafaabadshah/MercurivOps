@@ -1,0 +1,17 @@
+.......F....F....                                                        [100%]
+================================== FAILURES ===================================
+_____________ test_missing_key_does_not_substitute_local_evidence _____________
+tests\test_r0_1_qualification.py:45: in test_missing_key_does_not_substitute_local_evidence
+    with pytest.raises(ValueError, match="Configure credentials"):
+E   AssertionError: Regex pattern did not match.
+E     Expected regex: 'Configure credentials'
+E     Actual message: 'Add an authorized workspace API key for the selected model.'
+______ test_saved_prompt_survives_stream_failure_and_history_is_private _______
+tests\test_recovery_conversation_history.py:39: in test_saved_prompt_survives_stream_failure_and_history_is_private
+    assert "event: done" in complete.text
+E   assert 'event: done' in 'event: conversation_saved\ndata: {"conversation_id": "3c92a85aadd8aa9e5d0d14ef5c079833"}\n\nevent: meta\ndata: {"mode...inspect saved run state before retrying."}}\n\nevent: error\ndata: "The response could not be completed or saved."\n\n'
+E    +  where 'event: conversation_saved\ndata: {"conversation_id": "3c92a85aadd8aa9e5d0d14ef5c079833"}\n\nevent: meta\ndata: {"mode...inspect saved run state before retrying."}}\n\nevent: error\ndata: "The response could not be completed or saved."\n\n' = <Response [200 OK]>.text
+=========================== short test summary info ===========================
+FAILED tests/test_r0_1_qualification.py::test_missing_key_does_not_substitute_local_evidence
+FAILED tests/test_recovery_conversation_history.py::test_saved_prompt_survives_stream_failure_and_history_is_private
+2 failed, 15 passed in 28.85s

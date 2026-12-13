@@ -1,0 +1,21 @@
+Exception during reset or similar
+Traceback (most recent call last):
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\sqlalchemy\pool\base.py", line 1044, in _finalize_fairy
+    fairy._reset(
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\sqlalchemy\pool\base.py", line 1510, in _reset
+    pool._dialect.do_rollback(self)
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\sqlalchemy\engine\default.py", line 724, in do_rollback
+    dbapi_connection.rollback()
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\psycopg\connection.py", line 314, in rollback
+    self.wait(self._rollback_gen())
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\psycopg\connection.py", line 495, in wait
+    return waiting.wait(
+           ^^^^^^^^^^^^^
+  File "psycopg_binary/_psycopg/waiting.pyx", line 360, in psycopg_binary._psycopg.wait_c
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\psycopg\_connection_base.py", line 617, in _rollback_gen
+    yield from self._exec_command(b"ROLLBACK")
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\psycopg\_connection_base.py", line 487, in _exec_command
+    raise e.error_from_result(result, encoding=self.pgconn._encoding)
+psycopg.errors.AdminShutdown: terminating connection due to administrator command
+..                                                                       [100%]
+2 passed in 15.70s

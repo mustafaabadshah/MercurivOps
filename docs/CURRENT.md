@@ -1,6 +1,6 @@
 # Current product and engineering index
 
-Working architecture: **v4.1**, targeted consolidation of v4 with agent-native product principles. The owner accepted P1 locally and authorized P2 harness/events/durable-control work. No rewrite, new framework, paid/live model calls or broad connector migration is authorized.
+Working architecture: **v4.1**, targeted consolidation of v4 with agent-native product principles. P1 remains accepted locally. P2 harness/events/durable-control implementation is now locally verified, including fresh PostgreSQL-backed acceptance and controlled web/native qualification. Live-model quality and commercial gates remain open. P3 is pending separate authorization; no rewrite, new framework, paid/live model calls or broad connector migration is authorized.
 
 | Authority | Current source |
 |---|---|

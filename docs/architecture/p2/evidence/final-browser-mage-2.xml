@@ -1,0 +1,12 @@
+<testsuites id="" name="" tests="1" failures="0" skipped="0" errors="0" time="32.565924">
+<testsuite name="mage-workspace.spec.ts" timestamp="2026-12-13T12:50:19.187Z" hostname="" tests="1" failures="0" skipped="0" time="29.627" errors="0">
+<testcase name="governs a Mage pipeline run: connect, agent prepare, approve, worker, receipt, executions, revoke" classname="mage-workspace.spec.ts" time="29.627">
+<system-out>
+<![CDATA[CONSOLE_ERROR Failed to load resource: the server responded with a status of 404 (Not Found)
+HTTP_FAIL 401 /api/v1/me
+CONSOLE_ERROR Failed to load resource: the server responded with a status of 401 (Unauthorized)
+]]>
+</system-out>
+</testcase>
+</testsuite>
+</testsuites>

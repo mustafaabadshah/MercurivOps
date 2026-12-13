@@ -1,0 +1,10 @@
+<testsuites id="" name="" tests="3" failures="0" skipped="0" errors="0" time="9.832006">
+<testsuite name="p1-first-use.spec.ts" timestamp="2026-12-13T12:16:35.666Z" hostname="" tests="3" failures="0" skipped="0" time="8.161" errors="0">
+<testcase name="fresh user configures a model without losing the first objective" classname="p1-first-use.spec.ts" time="4.248">
+</testcase>
+<testcase name="setup cancellation, advanced navigation and modal keyboard keep the draft" classname="p1-first-use.spec.ts" time="2.042">
+</testcase>
+<testcase name="model errors and returning project context preserve honest state" classname="p1-first-use.spec.ts" time="1.871">
+</testcase>
+</testsuite>
+</testsuites>

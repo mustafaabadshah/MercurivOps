@@ -1,0 +1,17 @@
+INFO:     Started server process [21512]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8100 (Press CTRL+C to quit)
+▲ Next.js 16.5.0
+- Local:         http://127.0.0.1:3100
+- Network:       http://127.0.0.1:3100
+✓ Ready in 1153ms
+✓ Running next.config took 81ms
+
+Running 1 test using 1 worker
+
+
+(node:23128) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+[1/1] tests\account-workspace.spec.ts:11:1 › connects a GitLab account through the callback, uses it in Chat, and disconnects it
+  1 passed (14.2s)

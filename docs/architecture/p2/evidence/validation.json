@@ -1,0 +1,13 @@
+{
+  "status": "PASS",
+  "capture_hashes_verified": 224,
+  "source_files_verified": 46,
+  "documents_checked": 9,
+  "backend_cases": 586,
+  "backend_enabled_browser_cases": 32,
+  "quality_objectives_not_run": 8,
+  "native_executable_matches": true,
+  "implementation_matches_frozen_revision": true,
+  "leftover_test_databases": 0,
+  "owned_test_listeners": 0
+}

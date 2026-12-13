@@ -1,0 +1,50 @@
+INFO:     Started server process [11120]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8100 (Press CTRL+C to quit)
+▲ Next.js 16.5.0
+- Local:         http://127.0.0.1:3100
+- Network:       http://127.0.0.1:3100
+✓ Ready in 527ms
+✓ Running next.config took 37ms
+
+Running 15 tests using 1 worker, shard 1 of 2
+
+
+(node:21608) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+[1/15] tests\backend-workspace.spec.ts:50:1 › provisions reviewed stdio MCP and reopens authorized read evidence
+  1) tests\backend-workspace.spec.ts:50:1 › provisions reviewed stdio MCP and reopens authorized read evidence 
+
+    Error: expect(locator).toBeVisible() failed
+
+    Locator:  getByRole('region', { name: 'Connector evidence' }).getByText('06f8fad92759864bb6f6af04344e3123')
+    Expected: visible
+    Received: hidden
+    Timeout:  5000ms
+
+    Call log:
+      - Expect "toBeVisible" getByRole('region', { name: 'Connector evidence' }).getByText('06f8fad92759864bb6f6af04344e3123') with timeout 5000ms
+      - waiting for getByRole('region', { name: 'Connector evidence' }).getByText('06f8fad92759864bb6f6af04344e3123')
+        10 × locator resolved to <code>06f8fad92759864bb6f6af04344e3123</code>
+           - unexpected value "hidden"
+
+
+       96 |   await expect(evidence.getByRole("heading", { name: "Verified MCP read" })).toBeVisible();
+       97 |   await evidence.getByText("View MCP receipt").click();
+    >  98 |   await expect(evidence.getByText(receipts[0].operation_id)).toBeVisible();
+          |                                                              ^
+       99 |   await capture(page, "mcp-saved-receipt");
+      100 |   await page.getByRole("button", { name: "Connectors", exact: true }).click();
+      101 |   await expandDetails(page, "Advanced settings");
+        at E:\MM Office\MercurivOps\apps\web\tests\backend-workspace.spec.ts:98:62
+
+    Error Context: .playwright-results\backend-workspace-provisio-d6621-ns-authorized-read-evidence\error-context.md
+
+
+Testing stopped early after 1 maximum allowed failures.
+
+  1 failed
+    tests\backend-workspace.spec.ts:50:1 › provisions reviewed stdio MCP and reopens authorized read evidence 
+  14 did not run
+  1 error was not a part of any test, see above for details

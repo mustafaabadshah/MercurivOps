@@ -1,0 +1,22 @@
+.........F.....F.....                                                    [100%]
+================================== FAILURES ===================================
+___ test_revoked_connector_discovery_and_invocation_retain_denial_contracts ___
+tests\test_p2_discovery.py:131: in test_revoked_connector_discovery_and_invocation_retain_denial_contracts
+    disclosure = ProgressiveTools(ctx, build_governed_tools(ctx))
+                                       ^^^^^^^^^^^^^^^^^^^^^^^^^
+foundation\agent_runtime\tool_adapter.py:1778: in build_governed_tools
+    if any(offer.operation.contract.mutates_state for offer in ctx.connector_reads.values()):
+       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+foundation\agent_runtime\tool_adapter.py:1778: in <genexpr>
+    if any(offer.operation.contract.mutates_state for offer in ctx.connector_reads.values()):
+           ^^^^^^^^^^^^^^^
+E   AttributeError: 'types.SimpleNamespace' object has no attribute 'operation'
+_____ test_sdk_schema_measurements_preserve_bounded_capabilities[revoked] _____
+tests\test_p2_wire.py:63: in test_sdk_schema_measurements_preserve_bounded_capabilities
+    assert any('"status":"blocked"' in value for value in outputs)
+E   assert False
+E    +  where False = any(<generator object test_sdk_schema_measurements_preserve_bounded_capabilities.<locals>.<genexpr> at 0x00000248B7A358A0>)
+=========================== short test summary info ===========================
+FAILED tests/test_p2_discovery.py::test_revoked_connector_discovery_and_invocation_retain_denial_contracts
+FAILED tests/test_p2_wire.py::test_sdk_schema_measurements_preserve_bounded_capabilities[revoked]
+2 failed, 19 passed in 26.75s

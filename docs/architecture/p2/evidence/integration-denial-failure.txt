@@ -1,0 +1,500 @@
+# Instructions
+
+- Following Playwright test failed.
+- Explain why, be concise, respect Playwright best practices.
+- Provide a snippet of code with the fix, if possible.
+
+# Test info
+
+- Name: backend-workspace.spec.ts >> registers and persists streamed chat against FastAPI
+- Location: tests\backend-workspace.spec.ts:301:1
+
+# Error details
+
+```
+Error: expect(received).toBe(expected) // Object.is equality
+
+Expected: 200
+Received: 500
+```
+
+# Page snapshot
+
+```yaml
+- generic [active] [ref=f2e1]:
+  - alert [ref=f2e2]
+  - generic [ref=f2e3]:
+    - link "Skip to workspace content" [ref=f2e4] [cursor=pointer]:
+      - /url: "#workspace-content"
+    - complementary [ref=f2e5]:
+      - generic [ref=f2e6]:
+        - strong [ref=f2e9]: MercurivOps
+        - button "Collapse navigation" [expanded] [ref=f2e10] [cursor=pointer]
+      - generic [ref=f2e13]:
+        - button "New chat" [ref=f2e14] [cursor=pointer]
+        - navigation "Workspace" [ref=f2e18]:
+          - button "Chat" [ref=f2e19] [cursor=pointer]
+          - button "Search chats" [ref=f2e23] [cursor=pointer]
+          - button "Projects" [ref=f2e27] [cursor=pointer]
+          - button "Connectors" [ref=f2e31] [cursor=pointer]
+          - button "Knowledge" [ref=f2e35] [cursor=pointer]
+        - region "Recent" [ref=f2e39]:
+          - heading "Recent" [level=2] [ref=f2e40]
+          - button "Review the selected project" [ref=f2e41] [cursor=pointer]
+        - group [ref=f2e43]:
+          - generic "Account" [ref=f2e44] [cursor=pointer]:
+            - generic [aria-hidden] [ref=f2e45]: B
+            - strong [ref=f2e46]: My account
+    - main [ref=f2e47]:
+      - generic [ref=f2e48]:
+        - group [ref=f2e50]:
+          - generic "MercurivOps ▾" [ref=f2e51] [cursor=pointer]
+        - group [ref=f2e52]:
+          - generic "Workspace tools" [ref=f2e53] [cursor=pointer]
+      - generic [ref=f2e55]:
+        - heading "Connectors" [level=1] [ref=f2e56]
+        - generic [ref=f2e57]:
+          - generic [ref=f2e58]:
+            - group "Connector views" [ref=f2e59]:
+              - button "Discover" [pressed] [ref=f2e60] [cursor=pointer]
+              - button "Connected" [ref=f2e61] [cursor=pointer]
+            - button "Custom app" [ref=f2e62] [cursor=pointer]
+          - region "Discover connectors" [ref=f2e65]:
+            - generic [ref=f2e66]:
+              - generic [ref=f2e67]: Search connectors
+              - searchbox "Search connectors" [ref=f2e68]
+            - generic [ref=f2e69]:
+              - article "GitHub" [ref=f2e70]:
+                - button "Connect GitHub" [ref=f2e71] [cursor=pointer]:
+                  - generic [aria-hidden] [ref=f2e72]: G
+                  - generic [ref=f2e73]: GitHub
+                  - generic [ref=f2e74]: Work with repositories, issues, and pull requests.
+              - article "GitLab" [ref=f2e77]:
+                - button "Connect GitLab" [ref=f2e78] [cursor=pointer]:
+                  - generic [aria-hidden] [ref=f2e79]: G
+                  - generic [ref=f2e80]: GitLab
+                  - generic [ref=f2e81]: Investigate projects and delivery pipelines.
+              - article "Google Drive" [ref=f2e84]:
+                - generic [ref=f2e85]:
+                  - generic [aria-hidden] [ref=f2e86]: GD
+                  - generic [ref=f2e87]: Google Drive
+                  - generic [ref=f2e88]: Find documents and project files.
+                  - generic [ref=f2e89]: Planned
+              - article "Microsoft Azure" [ref=f2e90]:
+                - button "Set up Microsoft Azure" [ref=f2e91] [cursor=pointer]:
+                  - generic [aria-hidden] [ref=f2e92]: MA
+                  - generic [ref=f2e93]: Microsoft Azure
+                  - generic [ref=f2e94]: Work with authorized Azure resources.
+              - article "AWS" [ref=f2e97]:
+                - button "Set up AWS" [ref=f2e98] [cursor=pointer]:
+                  - generic [aria-hidden] [ref=f2e99]: A
+                  - generic [ref=f2e100]: AWS
+                  - generic [ref=f2e101]: Inspect and operate authorized AWS resources.
+              - article "Google Cloud" [ref=f2e104]:
+                - button "Set up Google Cloud" [ref=f2e105] [cursor=pointer]:
+                  - generic [aria-hidden] [ref=f2e106]: GC
+                  - generic [ref=f2e107]: Google Cloud
+                  - generic [ref=f2e108]: Work with authorized Google Cloud resources.
+              - article "Slack" [ref=f2e111]:
+                - generic [ref=f2e112]:
+                  - generic [aria-hidden] [ref=f2e113]: S
+                  - generic [ref=f2e114]: Slack
+                  - generic [ref=f2e115]: Find information across your team.
+                  - generic [ref=f2e116]: Planned
+              - article "Jenkins" [ref=f2e117]:
+                - button "Connect Jenkins" [ref=f2e118] [cursor=pointer]:
+                  - generic [aria-hidden] [ref=f2e119]: J
+                  - generic [ref=f2e120]: Jenkins
+                  - generic [ref=f2e121]: Investigate builds and delivery pipelines.
+              - article "Kubernetes" [ref=f2e124]:
+                - button "Set up Kubernetes" [ref=f2e125] [cursor=pointer]:
+                  - generic [aria-hidden] [ref=f2e126]: K
+                  - generic [ref=f2e127]: Kubernetes
+                  - generic [ref=f2e128]: Inspect and operate cluster workloads.
+              - article "Mage" [ref=f2e131]:
+                - button "Set up Mage" [ref=f2e132] [cursor=pointer]:
+                  - generic [aria-hidden] [ref=f2e133]: M
+                  - generic [ref=f2e134]: Mage
+                  - generic [ref=f2e135]: Inspect and run approved data and ML pipelines.
+              - article "Grafana" [ref=f2e138]:
+                - generic [ref=f2e139]:
+                  - generic [aria-hidden] [ref=f2e140]: G
+                  - generic [ref=f2e141]: Grafana
+                  - generic [ref=f2e142]: Explore monitoring data.
+                  - generic [ref=f2e143]: Planned
+              - article "Notion" [ref=f2e144]:
+                - generic [ref=f2e145]:
+                  - generic [aria-hidden] [ref=f2e146]: "N"
+                  - generic [ref=f2e147]: Notion
+                  - generic [ref=f2e148]: Find pages and team documentation.
+                  - generic [ref=f2e149]: Planned
+              - article "Azure DevOps" [ref=f2e150]:
+                - button "Connect Azure DevOps" [ref=f2e151] [cursor=pointer]:
+                  - generic [aria-hidden] [ref=f2e152]: AD
+                  - generic [ref=f2e153]: Azure DevOps
+                  - generic [ref=f2e154]: Work with builds and Azure Pipelines.
+              - article "Container registry" [ref=f2e157]:
+                - button "Connect Container registry" [ref=f2e158] [cursor=pointer]:
+                  - generic [aria-hidden] [ref=f2e159]: CR
+                  - generic [ref=f2e160]: Container registry
+                  - generic [ref=f2e161]: Work with images and container registries.
+              - article "SSH server" [ref=f2e164]:
+                - button "Connect SSH server" [ref=f2e165] [cursor=pointer]:
+                  - generic [aria-hidden] [ref=f2e166]: SS
+                  - generic [ref=f2e167]: SSH server
+                  - generic [ref=f2e168]: Verify and work with a trusted server.
+              - article "Local agent" [ref=f2e171]:
+                - button "Connect Local agent" [ref=f2e172] [cursor=pointer]:
+                  - generic [aria-hidden] [ref=f2e173]: LA
+                  - generic [ref=f2e174]: Local agent
+                  - generic [ref=f2e175]: Pair a device for approved local operations.
+              - article "Custom MCP server" [ref=f2e178]:
+                - button "Connect Custom MCP server" [ref=f2e179] [cursor=pointer]:
+                  - generic [aria-hidden] [ref=f2e180]: CM
+                  - generic [ref=f2e181]: Custom MCP server
+                  - generic [ref=f2e182]: Connect a reviewed server and its tools.
+              - article "Reviewed MCP project manifest" [ref=f2e185]:
+                - button "Connect Reviewed MCP project manifest" [ref=f2e186] [cursor=pointer]:
+                  - generic [aria-hidden] [ref=f2e187]: RM
+                  - generic [ref=f2e188]: Reviewed MCP project manifest
+                  - generic [ref=f2e189]: Inspect the indexed Python manifest through the reviewed local stdio MCP server.
+              - article "Project manifest" [ref=f2e192]:
+                - button "Connect Project manifest" [ref=f2e193] [cursor=pointer]:
+                  - generic [aria-hidden] [ref=f2e194]: PM
+                  - generic [ref=f2e195]: Project manifest
+                  - generic [ref=f2e196]: Read the declared Python requirement from an indexed project manifest.
+              - article "Project manifest proof" [ref=f2e199]:
+                - button "Connect Project manifest proof" [ref=f2e200] [cursor=pointer]:
+                  - generic [aria-hidden] [ref=f2e201]: PM
+                  - generic [ref=f2e202]: Project manifest proof
+                  - generic [ref=f2e203]: Verify a manifest proof with a scoped workspace credential.
+              - article "Microsoft 365" [ref=f2e206]:
+                - generic [ref=f2e207]:
+                  - generic [aria-hidden] [ref=f2e208]: M3
+                  - generic [ref=f2e209]: Microsoft 365
+                  - generic [ref=f2e210]: Find files and collaborate in Microsoft 365.
+                  - generic [ref=f2e211]: Planned
+          - group "Advanced settings" [ref=f2e212]:
+            - paragraph [ref=f2e214]: Provider-specific configuration, knowledge search, local agents, custom MCP onboarding and model routing.
+            - region "Repository connections" [ref=f2e215]:
+              - heading "Repository connections" [level=2] [ref=f2e216]
+              - heading "GitHub repository & Actions" [level=3] [ref=f2e217]
+              - paragraph [ref=f2e218]: Governed read, change-proposal, branch, commit, PR, and Actions operations for an authorized GitHub repository.
+              - paragraph [ref=f2e219]: Connect and index a repository from Projects & Repositories to read its inventory.
+            - region "Project connectors" [ref=f2e220]:
+              - heading "Project connectors" [level=2] [ref=f2e221]
+              - paragraph [ref=f2e222]: No project connectors provisioned.
+            - generic [ref=f2e223]:
+              - heading "Provision project connector" [level=2] [ref=f2e224]
+              - generic [ref=f2e225]:
+                - generic [ref=f2e226]:
+                  - text: Connector definition
+                  - combobox "Connector definition" [ref=f2e227]:
+                    - option "Select a connector" [selected]
+                    - option "Reviewed MCP project manifest · v1.0.0"
+                    - option "Project manifest · v1.0.0"
+                    - option "Project manifest proof · v1.0.0"
+                - generic [ref=f2e228]:
+                  - text: Approved project
+                  - combobox "Approved project" [ref=f2e229]:
+                    - option "Select a project" [selected]
+                    - option "fixture/project"
+                - button "Connect project" [ref=f2e230] [cursor=pointer]
+            - generic [ref=f2e231]:
+              - heading "Stored knowledge" [level=2] [ref=f2e232]
+              - generic [ref=f2e233]:
+                - status [ref=f2e234]: Knowledge search access revoked
+                - button "Enable knowledge search" [ref=f2e235] [cursor=pointer]
+            - generic [ref=f2e236]:
+              - heading "Local agents" [level=2] [ref=f2e237]
+              - paragraph [ref=f2e238]: No enrolled devices.
+            - region "Self-service provider connections" [ref=f2e239]:
+              - heading "Self-service connections (v3.1)" [level=2] [ref=f2e240]
+              - generic [ref=f2e241]:
+                - generic [ref=f2e242]:
+                  - text: Provider
+                  - combobox "Provider" [ref=f2e243]:
+                    - option "GitHub (M50)" [selected]
+                    - option "Jenkins (M51)"
+                    - option "GitLab CI/CD (M52)"
+                    - option "Azure Pipelines (M52)"
+                    - option "Container Registry (M53)"
+                    - option "SSH Server (M55)"
+                    - option "Local Agent (Private)"
+                - generic [ref=f2e244]:
+                  - text: Ownership
+                  - combobox "Ownership" [ref=f2e245]:
+                    - option "Personal" [selected]
+                    - option "Project"
+                    - option "Organization"
+                - generic [ref=f2e246]:
+                  - text: Project scope
+                  - combobox "Project scope" [ref=f2e247]:
+                    - option "Workspace-wide" [selected]
+                    - option "fixture/project"
+              - generic [ref=f2e248]:
+                - generic [ref=f2e249]:
+                  - text: Connection label
+                  - textbox "Connection label" [ref=f2e250]:
+                    - /placeholder: e.g. My GitHub Account
+                - generic [ref=f2e251]:
+                  - text: Resource
+                  - textbox "Resource" [ref=f2e252]:
+                    - /placeholder: e.g. org/repo or job/CI
+                - generic [ref=f2e253]:
+                  - text: Scoped token
+                  - textbox "Scoped token" [ref=f2e254]:
+                    - /placeholder: Stored in broker
+                - button "Connect account" [disabled] [ref=f2e255]
+              - generic [ref=f2e256]:
+                - heading "Custom MCP onboarding (quarantined)" [level=3] [ref=f2e257]
+                - generic [ref=f2e258]:
+                  - generic [ref=f2e259]:
+                    - text: MCP server name
+                    - textbox "MCP server name" [ref=f2e260]:
+                      - /placeholder: e.g. internal-docs-mcp
+                  - generic [ref=f2e261]:
+                    - text: Endpoint
+                    - textbox "Endpoint" [ref=f2e262]:
+                      - /placeholder: https://mcp.example.internal
+                  - button "Register custom MCP" [disabled] [ref=f2e263]
+            - generic [ref=f2e264]:
+              - heading "Research provider catalogue" [level=2] [ref=f2e265]
+              - generic [ref=f2e266]:
+                - strong [ref=f2e267]: official_docs_http
+                - generic [ref=f2e268]: Configured · official documentation
+              - generic [ref=f2e269]:
+                - strong [ref=f2e270]: github_rest_releases
+                - generic [ref=f2e271]: Configured · github releases
+              - generic [ref=f2e272]:
+                - strong [ref=f2e273]: pypi_json_api
+                - generic [ref=f2e274]: Configured · package registry
+              - generic [ref=f2e275]:
+                - strong [ref=f2e276]: npm_registry_api
+                - generic [ref=f2e277]: Configured · package registry
+              - generic [ref=f2e278]:
+                - strong [ref=f2e279]: osv_dev_api
+                - generic [ref=f2e280]: Configured · security advisories
+              - generic [ref=f2e281]:
+                - strong [ref=f2e282]: configurable_web_search
+                - generic [ref=f2e283]: Configuration required · general web search
+        - group [ref=f2e284]:
+          - generic "Advanced provider setup" [ref=f2e285] [cursor=pointer]
+          - option "Select a project" [selected]
+          - option "fixture/project"
+          - option "Select a project" [selected]
+          - option "fixture/project"
+          - option "Select a project" [selected]
+          - option "fixture/project"
+          - option "Select a project" [selected]
+          - option "fixture/project"
+          - option "Select a project" [selected]
+          - option "fixture/project"
+```
+
+# Test source
+
+```ts
+  271 |   expect((await page.request.post(base + "/connectors/invoke", { headers, data: {
+  272 |     connector_id: "local-agent", instance_id: enrolled.device_id, capability_id: "local-agent.workspace.patch",
+  273 |     project_id: projectId, mode: "plan", arguments: { workspace_operation_id: preparedId, idempotency_key: "m407-browser-patch",
+  274 |       edits: [{ path: "pipeline.txt", operation: "modify", content: "after\n",
+  275 |         expected_base_sha256: createHash("sha256").update(source).digest("hex") }] },
+  276 |   } })).status()).toBe(403);
+  277 |   expect((await page.request.post(base + "/connectors/instances/project-manifest/" + projectId + "/revoke",
+  278 |     { headers })).status()).toBe(200);
+  279 |   expect((await page.request.post(base + "/connectors/invoke", { headers, data: {
+  280 |     connector_id: "project-manifest", instance_id: manifestId, capability_id: "project-manifest.python.inspect",
+  281 |     project_id: projectId, arguments: {},
+  282 |   } })).status()).toBe(404);
+  283 |   await page.setViewportSize({ width: 390, height: 844 });
+  284 |   await expect(page.getByText("Verified mutation", { exact: true })).toBeVisible();
+  285 |   expect(await page.locator("body").evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  286 |   await capture(page, "mobile-verified");
+  287 |   expect(browserErrors).toEqual([]);
+  288 |   if (process.env.MERCURIVOPS_M407_EVIDENCE) {
+  289 |     await writeFile(process.env.MERCURIVOPS_M407_EVIDENCE, JSON.stringify({
+  290 |       mode: "Actual FastAPI, scripted Deep Agents, separate Local Agent worker processes",
+  291 |       operation: completed.id, status: completed.status, result: resultEvidence,
+  292 |       original_source_preserved: true, no_write_before_approval: true, replay: "same operation, no dispatch",
+  293 |       reopened_conversation: true, cross_workspace_denied: true, revoked_grant_blocked: true,
+  294 |       revoked_manifest_blocked: true, local_snapshot_and_indexed_source_switch_verified: true,
+  295 |       worker_processes: { enrollment_pid: enrolled.worker_pid, patch_pid: applied.worker_pid, patch_receipt: applied.processed },
+  296 |       viewport: [1440, 900, 390, 844], console_error_count: browserErrors.length,
+  297 |     }, null, 2));
+  298 |   }
+  299 | });
+  300 | 
+  301 | test("registers and persists streamed chat against FastAPI", async ({ page }) => {
+  302 |   await page.goto("/");
+  303 |   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+  304 |   await capture(page, "login-light");
+  305 |   await page.getByRole("button", { name: "New here? Create an account" }).click();
+  306 |   await page.getByLabel("Work email").fill("backend-browser@example.test");
+  307 |   await page.getByLabel("Password").fill("fixture-browser-password");
+  308 |   await page.getByRole("button", { name: "Create account", exact: true }).click();
+  309 |   await expect(signedInControl(page)).toBeVisible();
+  310 |   const workspace = await createFixtureWorkspace(page, "Backend integration");
+  311 |   expect(workspace.status()).toBe(201);
+  312 |   const base = api + "/workspaces/" + (await workspace.json()).id;
+  313 |   const project = await page.request.post(base + "/projects/onboard-url", {
+  314 |     headers, data: { url: "https://gitlab.com/fixture/project" },
+  315 |   });
+  316 |   expect(project.status()).toBe(200);
+  317 |   const projectId = (await project.json()).project_id;
+  318 |   await page.reload();
+  319 |   await selectWorkspace(page, (await workspace.json()).id);
+  320 |   await expect(page.getByRole("heading", { name: "What can I help with?" })).toBeVisible();
+  321 |   await capture(page, "new-chat");
+  322 |   await page.locator("textarea").fill("Hello from the browser");
+  323 |   await page.getByRole("button", { name: "Send", exact: true }).click();
+  324 |   await expect(page.getByText("Backend-integrated fixture reply.")).toBeVisible();
+  325 |   await expect(page).toHaveURL(/conversation=/);
+  326 |   await page.route(base + "/conversations", async route => {
+  327 |     const response = await route.fetch();
+  328 |     await route.fulfill({ response, json: [] });
+  329 |   });
+  330 |   await page.reload();
+  331 |   await expect(page.getByText("Backend-integrated fixture reply.")).toBeVisible();
+  332 |   await page.unroute(base + "/conversations");
+  333 |   await capture(page, "saved-conversation");
+  334 |   const generalId = new URL(page.url()).searchParams.get("conversation");
+  335 |   await page.getByRole("button", { name: "Projects", exact: true }).click();
+  336 |   await page.getByLabel("Project", { exact: true }).selectOption(projectId);
+  337 |   await expect(page.getByText("0 indexed files · 0 symbols")).toBeVisible();
+  338 |   await capture(page, "projects");
+  339 |   await page.getByRole("button", { name: "Open project chat" }).click();
+  340 |   await expect(page.getByRole("log").getByText("Hello from the browser", { exact: true })).toHaveCount(0);
+  341 |   await page.locator("textarea").fill("Review the selected project");
+  342 |   await page.getByRole("button", { name: "Send", exact: true }).click();
+  343 |   await expect(page.getByRole("log").getByText("Review the selected project", { exact: true })).toBeVisible();
+  344 |   await expect(page).toHaveURL(/conversation=/);
+  345 |   const projectConversation = new URL(page.url()).searchParams.get("conversation");
+  346 |   expect(projectConversation).not.toBe(generalId);
+  347 |   expect((await (await page.request.get(base + "/chat", { params: { conversation_id: generalId! } })).json())[0].content)
+  348 |     .toBe("Hello from the browser");
+  349 |   expect((await (await page.request.get(base + "/chat", { params: { conversation_id: projectConversation! } })).json())[0].content)
+  350 |     .toBe("Review the selected project");
+  351 |   await page.getByRole("button", { name: "Search chats", exact: true }).click();
+  352 |   const history = page.getByRole("region", { name: "Saved conversations" });
+  353 |   await history.getByRole("searchbox", { name: "Search by title" }).fill("Hello from");
+  354 |   await expect(history.getByRole("button", { name: "Review the selected project", exact: true })).toHaveCount(0);
+  355 |   await history.getByRole("button", { name: "Hello from the browser", exact: true }).click();
+  356 |   await expect(page.getByRole("log").getByText("Backend-integrated fixture reply.")).toBeVisible();
+  357 |   expect(new URL(page.url()).searchParams.get("conversation")).toBe(generalId);
+  358 |   await page.getByRole("button", { name: "Knowledge", exact: true }).click();
+  359 |   await page.getByLabel("Search stored technology evidence").fill("Kubernetes");
+  360 |   await page.getByRole("button", { name: "Search", exact: true }).click();
+  361 |   await expect(page.getByText("Fixture evidence for Kubernetes deployments.")).toBeVisible();
+  362 |   await capture(page, "knowledge");
+  363 |   await page.getByRole("button", { name: "Connectors", exact: true }).click();
+  364 |   await expandDetails(page, "Advanced settings");
+  365 |   await page.getByRole("button", { name: "Revoke knowledge search" }).click();
+  366 |   await expect(page.getByText("Knowledge search access revoked")).toBeVisible();
+  367 |   expect((await page.request.get(base + "/knowledge/catalogue?q=Kubernetes")).status()).toBe(403);
+  368 |   const blockedSearch = await page.request.post(base + "/agent/run", {
+  369 |     headers, data: { question: "List the capabilities and look up Kubernetes evidence" },
+  370 |   });
+> 371 |   expect(blockedSearch.status()).toBe(200);
+      |                                  ^ Error: expect(received).toBe(expected) // Object.is equality
+  372 |   const blockedSearchRun = await blockedSearch.json();
+  373 |   expect(blockedSearchRun.answer).not.toContain("knowledge.evidence.search");
+  374 |   expect(blockedSearchRun.tool_calls).toEqual(expect.arrayContaining([
+  375 |     expect.objectContaining({ tool_name: "knowledge.evidence.search", allowed: false }),
+  376 |   ]));
+  377 |   await page.getByRole("button", { name: "Enable knowledge search" }).click();
+  378 |   await expect(page.getByText("Knowledge search available")).toBeVisible();
+  379 |   const manifestProject = await page.request.post(base + "/projects/onboard-url", {
+  380 |     headers, data: { url: "https://github.com/fixture/runtime-manifest" },
+  381 |   });
+  382 |   expect(manifestProject.status()).toBe(200);
+  383 |   const manifestProjectId = (await manifestProject.json()).project_id;
+  384 |   expect((await page.request.post(base + "/connectors/instances/project-manifest/" + manifestProjectId + "/connect",
+  385 |     { headers })).status()).toBe(200);
+  386 |   await page.reload();
+  387 |   await expandDetails(page, "Advanced settings");
+  388 |   await expect(page.getByRole("heading", { name: "Project connectors" })).toBeVisible();
+  389 |   await expect(page.getByText("project-manifest.python.inspect")).toBeVisible();
+  390 |   await page.getByRole("button", { name: "Check health", exact: true }).click();
+  391 |   await expect(page.getByText(/CONNECTED · checked/)).toBeVisible({ timeout: 20_000 });
+  392 |   await page.getByRole("button", { name: "Revoke access", exact: true }).click();
+  393 |   await expect(page.getByRole("region", { name: "Project connectors" }).getByText("Revoked", { exact: true })).toBeVisible();
+  394 |   await expect(page.getByText("project-manifest.python.inspect")).toHaveCount(0);
+  395 |   await page.getByLabel("Connector definition").selectOption("project-proof");
+  396 |   await page.getByLabel("Approved project").selectOption(manifestProjectId);
+  397 |   await page.getByLabel("New or replacement credential").fill("synthetic-browser-proof-fixture");
+  398 |   await page.getByRole("button", { name: "Connect project", exact: true }).click();
+  399 |   const proof = page.locator(".data-row").filter({ hasText: "Project manifest proof" });
+  400 |   await expect(proof.getByText("project-proof.manifest.verify", { exact: true })).toBeVisible();
+  401 |   await expect(page.getByLabel("New or replacement credential")).toHaveValue("");
+  402 |   await proof.getByRole("button", { name: "Check health" }).click();
+  403 |   await expect(proof.getByText(/CONNECTED · checked/)).toBeVisible();
+  404 |   await capture(page, "credential-health");
+  405 |   await proof.getByRole("button", { name: "Revoke credential" }).click();
+  406 |   await expect(proof.getByText("Revoked", { exact: true })).toBeVisible();
+  407 |   await openSummary(page, "Account");
+  408 |   await page.getByRole("button", { name: "Settings", exact: true }).click();
+  409 |   await page.getByLabel("Appearance").selectOption("dark");
+  410 |   await expect(page.locator("html")).toHaveCSS("color-scheme", "dark");
+  411 |   await capture(page, "settings-dark");
+  412 |   await page.setViewportSize({ width: 390, height: 844 });
+  413 |   await page.getByRole("button", { name: "Show navigation" }).click();
+  414 |   await capture(page, "mobile-navigation");
+  415 | });
+  416 | 
+  417 | test("uses real connector state and denies inventory after revocation", async ({ page }) => {
+  418 |   const login = await page.request.get(api + "/auth/github", { maxRedirects: 0 });
+  419 |   const state = new URL(login.headers().location).searchParams.get("state");
+  420 |   expect(state).toBeTruthy();
+  421 |   const callback = await page.request.get(api + "/auth/github/callback", {
+  422 |     params: { state: state!, code: "fixture" }, maxRedirects: 0,
+  423 |   });
+  424 |   expect(callback.status()).toBe(307);
+  425 |   const workspace = await createFixtureWorkspace(page, "GitHub fixture");
+  426 |   expect(workspace.status()).toBe(201);
+  427 |   const base = api + "/workspaces/" + (await workspace.json()).id;
+  428 |   const repository = await page.request.post(base + "/repositories", {
+  429 |     headers, data: { github_id: 401, installation_id: 17 },
+  430 |   });
+  431 |   expect(repository.status()).toBe(201);
+  432 |   const id = (await repository.json()).id;
+  433 |   expect((await page.request.post(`${base}/repositories/${id}/index`, { headers, data: {} })).status()).toBe(200);
+  434 | 
+  435 |   await page.goto("/");
+  436 |   await selectWorkspace(page, (await workspace.json()).id);
+  437 |   await openSummary(page, "Workspace tools");
+  438 |   await page.getByRole("navigation", { name: "Workspace tools" }).getByRole("button", { name: "Executions", exact: true }).click();
+  439 |   await page.getByLabel("Repository for plans").selectOption(id);
+  440 |   await page.getByLabel("Objective").fill("Review the indexed CI workflow");
+  441 |   await page.getByRole("button", { name: "Draft governed plan" }).click();
+  442 |   await page.getByRole("button", { name: "Approve plan" }).click();
+  443 |   await page.getByRole("button", { name: "Run step 1" }).click();
+  444 |   await page.getByRole("button", { name: "Run step 2" }).click();
+  445 |   await expect(page.getByText("completed", { exact: true }).first()).toBeVisible();
+  446 |   await capture(page, "execution");
+  447 |   await expect.poll(async () => {
+  448 |     const plans = await page.request.get(`${base}/repositories/${id}/plans`);
+  449 |     return (await plans.json())[0].results.length;
+  450 |   }).toBe(2);
+  451 | 
+  452 |   const completed = (await (await page.request.get(`${base}/repositories/${id}/plans`)).json())[0];
+  453 |   expect((await page.request.post(base + "/plans/" + completed.plan_id + "/cancel", { headers, data: {} })).status()).toBe(409);
+  454 |   await page.getByLabel("Objective").fill("Cancel this draft in the workspace");
+  455 |   await page.getByRole("button", { name: "Draft governed plan" }).click();
+  456 |   const draftCard = page.getByRole("article").filter({ hasText: "Cancel this draft in the workspace" });
+  457 |   await expect(draftCard.getByRole("button", { name: "Cancel local plan" })).toBeVisible();
+  458 |   const draft = (await (await page.request.get(`${base}/repositories/${id}/plans`)).json())
+  459 |     .find((plan: { objective: string }) => plan.objective === "Cancel this draft in the workspace");
+  460 |   await draftCard.getByRole("button", { name: "Cancel local plan" }).click();
+  461 |   await expect(draftCard.getByText("Local plan cancelled")).toBeVisible();
+  462 |   const cancellation = await page.request.post(base + "/plans/" + draft.plan_id + "/cancel", { headers, data: {} });
+  463 |   expect((await cancellation.json()).status).toBe("cancelled");
+  464 |   expect((await page.request.post(base + "/plans/" + draft.plan_id + "/advance", {
+  465 |     headers, data: { digest: draft.digest, position: 0 },
+  466 |   })).status()).toBe(409);
+  467 |   const otherWorkspace = await createFixtureWorkspace(page, "Plan scope fixture");
+  468 |   expect((await page.request.post(api + "/workspaces/" + (await otherWorkspace.json()).id + "/plans/" + draft.plan_id + "/cancel",
+  469 |     { headers, data: {} })).status()).toBe(404);
+  470 |   await page.reload();
+  471 |   await page.getByLabel("Repository for plans").selectOption(id);
+```

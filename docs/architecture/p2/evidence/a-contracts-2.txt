@@ -1,0 +1,13 @@
+........F                                                                [100%]
+================================== FAILURES ===================================
+__ test_native_skill_reader_is_scoped_and_repository_instructions_stay_data ___
+tests\test_p2_discovery.py:122: in test_native_skill_reader_is_scoped_and_repository_instructions_stay_data
+    assert "denied" in observed[-1]["tool_outputs"][-1].lower() or "invalid" in observed[-1]["tool_outputs"][-1].lower()
+E   AssertionError: assert ('denied' in 'error: path traversal not allowed: /../../agents.md' or 'invalid' in 'error: path traversal not allowed: /../../agents.md')
+E    +  where 'error: path traversal not allowed: /../../agents.md' = <built-in method lower of str object at 0x0000022DBE5D9DD0>()
+E    +    where <built-in method lower of str object at 0x0000022DBE5D9DD0> = 'Error: Path traversal not allowed: /../../AGENTS.md'.lower
+E    +  and   'error: path traversal not allowed: /../../agents.md' = <built-in method lower of str object at 0x0000022DBE5D9DD0>()
+E    +    where <built-in method lower of str object at 0x0000022DBE5D9DD0> = 'Error: Path traversal not allowed: /../../AGENTS.md'.lower
+=========================== short test summary info ===========================
+FAILED tests/test_p2_discovery.py::test_native_skill_reader_is_scoped_and_repository_instructions_stay_data
+1 failed, 8 passed in 8.75s

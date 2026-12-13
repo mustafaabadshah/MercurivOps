@@ -1,0 +1,173 @@
+"""Publish sanitized captures without treating zero cases as a passing run."""
+import hashlib
+import json
+import re
+import subprocess
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+RAW = ROOT / "artifacts/p2"
+OUT = ROOT / "docs/architecture/p2/evidence"
+BASELINE = "ab06b00646eeb5a0f9811e81e6f51e524640234d"
+CHECKPOINT = "80de4d590b677f894e3c546046606de6cdbcbbb0"
+FINAL_CHECKPOINT = (RAW / "final-source-checkpoint.txt").read_text(encoding="utf-8-sig").strip() if (RAW / "final-source-checkpoint.txt").exists() else None
+OUT.mkdir(parents=True, exist_ok=True)
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def save(name, data):
+    (OUT / name).write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+
+
+def sanitize(value):
+    value = re.sub(r"(postgres(?:ql)?(?:\+psycopg)?://[^\s:@/]+:)[^@\s]+(@)", r"\1[REDACTED]\2", value)
+    value = re.sub(r"(?i)(Bearer\s+)[A-Za-z0-9._~+/=-]{24,}", r"\1[REDACTED]", value)
+    return re.sub(r"\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b", "[REDACTED_JWT]", value)
+
+
+# These runner codes were observed during execution, not inferred from JUnit.
+observed = {
+    "a-initial": 4, "a-contracts-1": 1, "a-contracts-2": 1,
+    "a-contracts-3": 0, "a-wire-1": 0,
+    "b-events-1": 0, "b-events-2": 0, "b-postgres-1": 0,
+    "b-http-1": 2, "b-http-2": 0,
+    "c-context-1": 0, "c-allowance-1": 0, "c-integration-1": 0,
+    "c-direct-compat-1": 0, "c-concurrency-1": 0,
+    "c-runtime-1": 1, "c-summary-2": 0, "c-process-1": 0,
+    "c-focused-final-1": 1, "c-final-delta-1": 0, "evaluation-selftest": 0,
+}
+for path in RAW.glob("*-exit.txt"):
+    observed[path.name.removesuffix("-exit.txt")] = int(path.read_text(encoding="utf-8-sig").strip())
+if "full-acceptance" in observed:
+    observed["full-backend"] = observed["full-acceptance"]
+
+provenance = []
+for source in sorted(RAW.rglob("*")):
+    if not source.is_file() or source.suffix not in {".log", ".xml", ".json", ".png", ".txt"}:
+        continue
+    if source == RAW / "publication.log":
+        continue  # This orchestration output is still being written by this invocation.
+    relative = source.relative_to(RAW)
+    target = relative.with_suffix(".txt") if source.suffix == ".log" else relative
+    destination = OUT / target
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    raw = source.read_bytes()
+    published = raw if source.suffix == ".png" else sanitize(raw.decode("utf-8-sig")).encode("utf-8")
+    destination.write_bytes(published)
+    provenance.append({"raw_path": source.relative_to(ROOT).as_posix(),
+                       "raw_sha256": sha(raw), "published_path": target.as_posix(),
+                       "published_sha256": sha(published),
+                       "transformation": "unchanged image" if source.suffix == ".png" else "UTF-8 without BOM; redact password-bearing PostgreSQL URLs, long bearer values and JWTs"})
+
+runs = []
+for source in sorted(RAW.glob("*.xml")):
+    tree = ET.parse(source)
+    cases = tree.findall(".//testcase")
+    counts = {"passed": 0, "failed": 0, "skipped": 0, "errors": 0}
+    for case in cases:
+        state = "errors" if case.find("error") is not None else "failed" if case.find("failure") is not None else "skipped" if case.find("skipped") is not None else "passed"
+        counts[state] += 1
+    exit_code = observed.get(source.stem)
+    runs.append({"run": source.stem, "junit_entries": len(cases), **counts,
+                 "observed_runner_exit_code": exit_code,
+                 "execution_status": "COLLECTION_ERROR_NO_TEST_BODY_EXECUTED" if exit_code == 2 else "NO_CASES_EXECUTED" if not cases else "FAILED" if counts["failed"] or counts["errors"] or exit_code not in (0, None) else "CASES_RECORDED_RUNNER_CODE_UNKNOWN" if exit_code is None else "PASSED_WITH_SKIPS" if counts["skipped"] else "PASSED",
+                 "duration_seconds": sum(float(s.get("time", 0)) for s in tree.findall(".//testsuite"))})
+save("test-accounting.json", {"runs": runs, "overlapping_runs_must_not_be_summed": True,
+                              "live_model_quality": "NOT_RUN", "commercial_release_acceptance": "NOT_RUN"})
+latest = {}
+for stem in ("full-backend", "full-corrections-2"):
+    source = RAW / (stem + ".xml")
+    if not source.exists():
+        continue
+    for case in ET.parse(source).findall(".//testcase"):
+        key = case.get("classname", "") + "::" + case.get("name", "")
+        state = "ERROR" if case.find("error") is not None else "FAIL" if case.find("failure") is not None else "SKIP" if case.find("skipped") is not None else "PASS"
+        latest[key] = {"case": key, "selected_run": stem, "status": state}
+changed_after_full = subprocess.check_output(
+    ["git", "-c", "safe.directory=" + ROOT.as_posix(), "diff", "--name-only", CHECKPOINT,
+     "--", "foundation", "apps", "migrations", "tests"], cwd=ROOT, text=True).splitlines()
+fixture_only = {
+    "tests/test_m40_foundation.py", "tests/test_product_account_oauth.py",
+    "tests/test_r0_1_qualification.py", "tests/test_recovery_conversation_history.py",
+    "apps/web/tests/backend-workspace.spec.ts", "apps/web/playwright.config.ts",
+    "apps/web/tests/mage-workspace.spec.ts", "apps/web/tests/account-workspace.spec.ts",
+    "apps/desktop/tests/native_mage_workflow.py", "tests/test_p2_discovery.py", "tests/test_p2_wire.py",
+}
+save("initial-backend-reconciliation.json", {
+    "classification": "FULL_EXECUTION_PLUS_CORRECTED_FIXTURE_MODULES_NOT_SINGLE_GREEN_FULL_RUN",
+    "production_checkpoint": CHECKPOINT,
+    "production_code_changed_after_full_run": bool(set(changed_after_full) - fixture_only),
+    "changed_test_harness_paths_after_full_run": sorted(set(changed_after_full) & fixture_only),
+    "distinct_cases": len(latest),
+    "status_counts": {state: sum(row["status"] == state for row in latest.values()) for state in ("PASS", "FAIL", "ERROR", "SKIP")},
+    "boundary": "Historical reconciliation: full execution 581 pass/4 fail, followed by 17 passing fixture-module cases while production source was still unchanged. Later production denial/status corrections and fresh final acceptance are recorded separately; this historical selection is not final-source acceptance.",
+    "latest_cases": sorted(latest.values(), key=lambda row: row["case"]),
+})
+
+
+def case_results(stems):
+    selected = {}
+    for stem in stems:
+        for case in ET.parse(RAW / (stem + ".xml")).findall(".//testcase"):
+            key = case.get("classname", "") + "::" + case.get("name", "")
+            status = "ERROR" if case.find("error") is not None else "FAIL" if case.find("failure") is not None else "SKIP" if case.find("skipped") is not None else "PASS"
+            selected[key] = {"case": key, "selected_run": stem, "status": status}
+    return selected
+
+
+final = case_results(["final-full-backend"]) if (RAW / "final-full-backend.xml").exists() else {}
+save("final-backend-accounting.json", {
+    "classification": "FRESH_FINAL_SOURCE_FULL_EXECUTION" if final else "NOT_RUN",
+    "implementation_checkpoint": FINAL_CHECKPOINT,
+    "observed_runner_exit_code": observed.get("final-full-backend"),
+    "distinct_cases": len(final),
+    "status_counts": {status: sum(row["status"] == status for row in final.values()) for status in ("PASS", "FAIL", "ERROR", "SKIP")},
+    "case_results": sorted(final.values(), key=lambda row: row["case"]),
+    "initial_full_and_correction_runs_are_historical_not_added": True,
+})
+backend_runs = ["final-browser-backend-3", "final-browser-remaining-2", "final-browser-shard2-1", "final-browser-cloud"]
+backend = case_results(backend_runs)
+save("browser-accounting.json", {
+    "classification": "CONTROLLED_LOCAL_UI_NOT_LIVE_PROVIDERS",
+    "backend_integration_selected_runs": backend_runs,
+    "backend_integration_distinct_cases": len(backend),
+    "backend_integration_status_counts": {status: sum(row["status"] == status for row in backend.values()) for status in ("PASS", "FAIL", "ERROR", "SKIP")},
+    "backend_case_results": sorted(backend.values(), key=lambda row: row["case"]),
+    "separate_groups": {stem: next((row for row in runs if row["run"] == stem), {"execution_status": "NOT_RUN"}) for stem in (
+        "final-browser-p2", "final-browser-p1", "final-browser-workspace", "final-browser-mage-2", "final-browser-account-2")},
+    "e2e_mode_skips_remain_recorded_separate_from_backend_mode_success": True,
+})
+native_path = RAW / "final-native-acceptance-3.log"
+native_text = native_path.read_text(encoding="utf-8-sig") if native_path.exists() else ""
+native_hash = re.search(r"Packaged executable SHA-256 ([a-f0-9]{64})", native_text)
+native_phases = [phase for phase in ("I", "A", "B", "C", "D", "E", "F", "M", "G")
+                 if any(line.startswith(phase + " ") for line in native_text.splitlines())]
+native_exit = observed.get("final-native-acceptance-3")
+save("native-accounting.json", {
+    "classification": "PACKAGED_WINDOWS_UNSIGNED_DEBUG_CONTROLLED_BACKEND_NOT_NATIVE_OIDC",
+    "implementation_checkpoint": FINAL_CHECKPOINT,
+    "runner_exit_code": native_exit,
+    "status": "NOT_RUN" if native_exit is None else "FAIL" if native_exit != 0 else "PASS" if native_hash and len(native_phases) == 9 else "INCOMPLETE",
+    "packaged_executable_sha256": native_hash.group(1) if native_hash else None,
+    "completed_workflow_markers_not_test_case_count": native_phases,
+    "current_screenshots": "native-current/",
+    "original_failed_and_corrected_attempts_preserved": True,
+})
+git = ["git", "-c", "safe.directory=" + ROOT.as_posix()]
+paths = subprocess.check_output(git + ["diff", "--name-only", BASELINE, "HEAD"], cwd=ROOT, text=True).splitlines()
+paths += subprocess.check_output(git + ["diff", "--name-only"], cwd=ROOT, text=True).splitlines()
+implementation = sorted(p for p in set(paths) if p.startswith(("foundation/", "apps/", "tests/", "migrations/")))
+save("source-manifest.json", {"baseline_commit": BASELINE, "initial_c_checkpoint": CHECKPOINT, "implementation_checkpoint": FINAL_CHECKPOINT,
+                              "scope": "P2 changed implementation/test/migration working-tree byte hashes; CRLF may differ from Git blob bytes",
+                              "files": [{"path": p, "sha256": sha((ROOT / p).read_bytes())} for p in implementation]})
+publisher = Path(__file__).read_bytes()
+(OUT / "publish-evidence-source.txt").write_bytes(publisher)
+provenance.append({"raw_path": "artifacts/p2/publish-evidence.py", "published_path": "publish-evidence-source.txt", "raw_sha256": sha(publisher), "published_sha256": sha(publisher), "transformation": "unchanged publisher source as text"})
+save("provenance.json", {"baseline_commit": BASELINE, "date": "2026-12-13", "original_runner_logs_preserved": True,
+                         "derived_wire_and_latest_screens": "Regenerated by their latest controlled execution; checkpoint browser screenshots also copied before final reruns",
+                         "controlled_results_are_not_live_qualification": True, "files": provenance})
+print(json.dumps({"published_files": len(provenance), "runs": runs}, indent=2))

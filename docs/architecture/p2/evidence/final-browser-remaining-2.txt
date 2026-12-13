@@ -1,0 +1,32 @@
+INFO:     Started server process [13140]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8100 (Press CTRL+C to quit)
+▲ Next.js 16.5.0
+- Local:         http://127.0.0.1:3100
+- Network:       http://127.0.0.1:3100
+✓ Ready in 608ms
+✓ Running next.config took 71ms
+
+Running 14 tests using 1 worker, shard 1 of 2
+
+(node:6460) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+[1/14] tests\backend-workspace.spec.ts:417:1 › uses real connector state and denies inventory after revocation
+[2/14] tests\backend-workspace.spec.ts:538:1 › verifies administrative refresh, rules and workspace settings against FastAPI
+[3/14] tests\backend-workspace.spec.ts:647:1 › persists real command output in its authorized project conversation
+[4/14] tests\backend-workspace.spec.ts:775:1 › executes governed MCP mutation, persists verified receipt, and enforces revocation
+[5/14] tests\backend-workspace.spec.ts:855:1 › extracts, clarifies, and persists engineering requirements across reload
+[6/14] tests\backend-workspace.spec.ts:894:1 › generates, inspects topology, and invalidates architecture candidates across requirement change
+[7/14] tests\backend-workspace.spec.ts:948:1 › enumerates, inspects DAG, and invalidates pipeline candidates across requirement change
+[8/14] tests\backend-workspace.spec.ts:1007:1 › evaluates compatibility, re-ranks with preference profile, and invalidates across requirement change
+[9/14] tests\backend-workspace.spec.ts:1072:1 › compiles, inspects diff, exports bundle, and invalidates artifacts across requirement change
+[10/14] tests\backend-workspace.spec.ts:1134:1 › estimates cost, updates scenario, persists across reload, and marks stale on budget change
+[11/14] tests\backend-workspace.spec.ts:1200:1 › compares alternatives, updates preference and scenario, selects design, exports package, and invalidates across requirement change
+[12/14] tests\backend-workspace.spec.ts:1268:1 › runs end-to-end recommendation workflow, selects design, persists across reload, and invalidates on requirement change
+[13/14] tests\backend-workspace.spec.ts:1322:1 › executes governed GitHub proposal, approval, PR, and Actions receipt in UI and persists across reload
+[14/14] tests\backend-workspace.spec.ts:1366:1 › executes governed Jenkins proposal, approval, build, and log/test evidence in UI and persists across reload
+  Slow test file: tests\backend-workspace.spec.ts (5.1m)
+  Consider running tests from slow files in parallel. See: https://playwright.dev/docs/test-parallel
+  14 passed (5.6m)

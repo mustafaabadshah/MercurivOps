@@ -1,0 +1,23 @@
+E702 Multiple statements on one line (semicolon)
+   --> tests\browser_backend.py:552:28
+    |
+550 |         @application.app.post("/__browser_fixture/p2/reset")
+551 |         def p2_reset():
+552 |             started.clear(); finished.clear(); release.clear()
+    |                            ^
+553 |             return {"reset": True}
+554 |     current = time.time()
+    |
+
+E702 Multiple statements on one line (semicolon)
+   --> tests\browser_backend.py:552:46
+    |
+550 |         @application.app.post("/__browser_fixture/p2/reset")
+551 |         def p2_reset():
+552 |             started.clear(); finished.clear(); release.clear()
+    |                                              ^
+553 |             return {"reset": True}
+554 |     current = time.time()
+    |
+
+Found 2 errors.

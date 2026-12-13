@@ -1,0 +1,18 @@
+<testsuites id="" name="" tests="7" failures="0" skipped="0" errors="0" time="78.03232299999999">
+<testsuite name="backend-workspace.spec.ts" timestamp="2026-12-13T12:45:15.326Z" hostname="" tests="7" failures="0" skipped="0" time="73.822" errors="0">
+<testcase name="M57 verifies AWS scope and approves a graceful stop from chat" classname="backend-workspace.spec.ts" time="19.163">
+</testcase>
+<testcase name="M58 verifies exact Azure read grants and governs VM deallocation from chat" classname="backend-workspace.spec.ts" time="11.754">
+</testcase>
+<testcase name="M59 verifies exact GCP reads and governs instance stop from chat" classname="backend-workspace.spec.ts" time="11.98">
+</testcase>
+<testcase name="M60 governs a Kubernetes Deployment rolling restart from chat" classname="backend-workspace.spec.ts" time="12.873">
+</testcase>
+<testcase name="M60 Helm chart generation and release plan render accurately" classname="backend-workspace.spec.ts" time="4.893">
+</testcase>
+<testcase name="M60 GitOps drift comparison classifies material drift" classname="backend-workspace.spec.ts" time="3.687">
+</testcase>
+<testcase name="M61 repository-to-deployment workflow verifies real application health and cleanup" classname="backend-workspace.spec.ts" time="9.472">
+</testcase>
+</testsuite>
+</testsuites>

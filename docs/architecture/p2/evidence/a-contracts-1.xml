@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="7" skipped="0" tests="15" time="17.976" timestamp="2026-12-13T12:22:55.639934+05:00" hostname="DESKTOP-LET6FPI"><testcase classname="tests.test_p2_discovery" name="test_progressive_graph_requests_preserve_controlled_tasks[script0]" time="0.747"><failure message="IndexError: list index out of range">tests\test_p2_discovery.py:66: in test_progressive_graph_requests_preserve_controlled_tasks
+    assert len(observed[0]["names"]) &lt;= 6
+               ^^^^^^^^^^^
+E   IndexError: list index out of range</failure></testcase><testcase classname="tests.test_p2_discovery" name="test_progressive_graph_requests_preserve_controlled_tasks[script1]" time="0.669"><failure message="IndexError: list index out of range">tests\test_p2_discovery.py:66: in test_progressive_graph_requests_preserve_controlled_tasks
+    assert len(observed[0]["names"]) &lt;= 6
+               ^^^^^^^^^^^
+E   IndexError: list index out of range</failure></testcase><testcase classname="tests.test_p2_discovery" name="test_progressive_graph_requests_preserve_controlled_tasks[script2]" time="0.949"><failure message="IndexError: list index out of range">tests\test_p2_discovery.py:66: in test_progressive_graph_requests_preserve_controlled_tasks
+    assert len(observed[0]["names"]) &lt;= 6
+               ^^^^^^^^^^^
+E   IndexError: list index out of range</failure></testcase><testcase classname="tests.test_p2_discovery" name="test_progressive_graph_requests_preserve_controlled_tasks[script3]" time="0.733"><failure message="IndexError: list index out of range">tests\test_p2_discovery.py:66: in test_progressive_graph_requests_preserve_controlled_tasks
+    assert len(observed[0]["names"]) &lt;= 6
+               ^^^^^^^^^^^
+E   IndexError: list index out of range</failure></testcase><testcase classname="tests.test_p2_discovery" name="test_progressive_graph_requests_preserve_controlled_tasks[script4]" time="0.669"><failure message="IndexError: list index out of range">tests\test_p2_discovery.py:66: in test_progressive_graph_requests_preserve_controlled_tasks
+    assert len(observed[0]["names"]) &lt;= 6
+               ^^^^^^^^^^^
+E   IndexError: list index out of range</failure></testcase><testcase classname="tests.test_p2_discovery" name="test_actual_model_requests_reduce_payload_against_same_broad_graph" time="1.024"><failure message="IndexError: list index out of range">tests\test_p2_discovery.py:78: in test_actual_model_requests_reduce_payload_against_same_broad_graph
+    assert compact[0]["bytes"] &lt; broad[0]["bytes"] / 2
+           ^^^^^^^^^^
+E   IndexError: list index out of range</failure></testcase><testcase classname="tests.test_p2_discovery" name="test_discovery_is_bounded_paginated_and_current_authority" time="0.154" /><testcase classname="tests.test_p2_discovery" name="test_revocation_removes_stale_disclosure_and_call" time="0.143" /><testcase classname="tests.test_p2_discovery" name="test_native_skill_reader_is_scoped_and_repository_instructions_stay_data" time="0.852"><failure message="IndexError: list index out of range">tests\test_p2_discovery.py:120: in test_native_skill_reader_is_scoped_and_repository_instructions_stay_data
+    assert "grants no access" in observed[1]["tool_outputs"][0]
+                                 ^^^^^^^^^^^
+E   IndexError: list index out of range</failure></testcase><testcase classname="tests.test_m31_deep_agents" name="test_agent_discovers_and_invokes_workspace_connector" time="3.927" /><testcase classname="tests.test_m31_deep_agents" name="test_deep_agent_specialist_delegation_and_evidence" time="0.885" /><testcase classname="tests.test_m31_deep_agents" name="test_deep_agent_interrupt_and_persistent_sqlite_resume" time="1.277" /><testcase classname="tests.test_m31_deep_agents" name="test_deep_agent_kill_switch_and_prompt_injection_defense" time="1.148" /><testcase classname="tests.test_m31_deep_agents" name="test_api_deep_agent_chat_and_run_endpoints" time="3.502" /><testcase classname="tests.test_m31_deep_agents" name="test_ssrf_smoke_check_blocks_non_global_ips" time="0.003" /></testsuite></testsuites>

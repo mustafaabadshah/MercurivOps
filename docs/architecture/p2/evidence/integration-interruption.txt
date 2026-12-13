@@ -1,0 +1,1 @@
+Stopped after the observed first failure; 30-case shard did not complete. Later cases NOT_RUN in this invocation.

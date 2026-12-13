@@ -1,0 +1,83 @@
+<testsuites id="" name="" tests="14" failures="1" skipped="13" errors="0" time="17.200993000000004">
+<testsuite name="backend-workspace.spec.ts" timestamp="2026-12-13T12:34:12.269Z" hostname="" tests="14" failures="1" skipped="13" time="13.056" errors="0">
+<testcase name="uses real connector state and denies inventory after revocation" classname="backend-workspace.spec.ts" time="13.056">
+<system-out>
+<![CDATA[
+[[ATTACHMENT|..\..\apps\web\.playwright-results\backend-workspace-uses-rea-7a6d2--inventory-after-revocation\error-context.md]]
+]]>
+</system-out>
+<failure message="expect(received).toBe(expected) // Object.is equality" type="expect.toBe">
+<![CDATA[  backend-workspace.spec.ts:417:1 › uses real connector state and denies inventory after revocation 
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: "deny"
+    Received: "allow"
+
+      528 |   await expect(page.getByRole("log").getByText(/Available capabilities:/)).not.toContainText("github.snapshot.inventory");
+      529 |   const deniedAudit = await (await page.request.get(base + "/audit")).json();
+    > 530 |   expect(deniedAudit.find((event: { action: string }) => event.action === "github.snapshot.inventory").decision).toBe("deny");
+          |                                                                                                                  ^
+      531 | });
+      532 |
+      533 | test("verifies administrative refresh, rules and workspace settings against FastAPI", async ({ page, browser }) => {
+        at E:\MM Office\MercurivOps\apps\web\tests\backend-workspace.spec.ts:530:114
+
+    Error Context: ..\.playwright-results\backend-workspace-uses-rea-7a6d2--inventory-after-revocation\error-context.md
+]]>
+</failure>
+</testcase>
+<testcase name="verifies administrative refresh, rules and workspace settings against FastAPI" classname="backend-workspace.spec.ts">
+<skipped>
+</skipped>
+</testcase>
+<testcase name="persists real command output in its authorized project conversation" classname="backend-workspace.spec.ts">
+<skipped>
+</skipped>
+</testcase>
+<testcase name="executes governed MCP mutation, persists verified receipt, and enforces revocation" classname="backend-workspace.spec.ts">
+<skipped>
+</skipped>
+</testcase>
+<testcase name="extracts, clarifies, and persists engineering requirements across reload" classname="backend-workspace.spec.ts">
+<skipped>
+</skipped>
+</testcase>
+<testcase name="generates, inspects topology, and invalidates architecture candidates across requirement change" classname="backend-workspace.spec.ts">
+<skipped>
+</skipped>
+</testcase>
+<testcase name="enumerates, inspects DAG, and invalidates pipeline candidates across requirement change" classname="backend-workspace.spec.ts">
+<skipped>
+</skipped>
+</testcase>
+<testcase name="evaluates compatibility, re-ranks with preference profile, and invalidates across requirement change" classname="backend-workspace.spec.ts">
+<skipped>
+</skipped>
+</testcase>
+<testcase name="compiles, inspects diff, exports bundle, and invalidates artifacts across requirement change" classname="backend-workspace.spec.ts">
+<skipped>
+</skipped>
+</testcase>
+<testcase name="estimates cost, updates scenario, persists across reload, and marks stale on budget change" classname="backend-workspace.spec.ts">
+<skipped>
+</skipped>
+</testcase>
+<testcase name="compares alternatives, updates preference and scenario, selects design, exports package, and invalidates across requirement change" classname="backend-workspace.spec.ts">
+<skipped>
+</skipped>
+</testcase>
+<testcase name="runs end-to-end recommendation workflow, selects design, persists across reload, and invalidates on requirement change" classname="backend-workspace.spec.ts">
+<skipped>
+</skipped>
+</testcase>
+<testcase name="executes governed GitHub proposal, approval, PR, and Actions receipt in UI and persists across reload" classname="backend-workspace.spec.ts">
+<skipped>
+</skipped>
+</testcase>
+<testcase name="executes governed Jenkins proposal, approval, build, and log/test evidence in UI and persists across reload" classname="backend-workspace.spec.ts">
+<skipped>
+</skipped>
+</testcase>
+</testsuite>
+</testsuites>

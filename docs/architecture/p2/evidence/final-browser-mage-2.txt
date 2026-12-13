@@ -1,0 +1,24 @@
+INFO:     Started server process [24268]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8100 (Press CTRL+C to quit)
+▲ Next.js 16.5.0
+- Local:         http://127.0.0.1:3100
+- Network:       http://127.0.0.1:3100
+✓ Ready in 610ms
+✓ Running next.config took 52ms
+
+Running 1 test using 1 worker
+
+(node:22360) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+
+(Use `node --trace-warnings ...` to show where the warning was created)
+[1/1] tests\mage-workspace.spec.ts:23:1 › governs a Mage pipeline run: connect, agent prepare, approve, worker, receipt, executions, revoke
+tests\mage-workspace.spec.ts:23:1 › governs a Mage pipeline run: connect, agent prepare, approve, worker, receipt, executions, revoke
+CONSOLE_ERROR Failed to load resource: the server responded with a status of 404 (Not Found)
+
+HTTP_FAIL 401 /api/v1/me
+
+CONSOLE_ERROR Failed to load resource: the server responded with a status of 401 (Unauthorized)
+
+  1 passed (32.6s)

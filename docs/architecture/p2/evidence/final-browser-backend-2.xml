@@ -1,0 +1,96 @@
+<testsuites id="" name="" tests="15" failures="1" skipped="14" errors="0" time="22.689071">
+<testsuite name="backend-workspace.spec.ts" timestamp="2026-12-13T12:29:27.169Z" hostname="" tests="15" failures="1" skipped="14" time="20.254" errors="0">
+<testcase name="provisions reviewed stdio MCP and reopens authorized read evidence" classname="backend-workspace.spec.ts" time="20.254">
+<system-out>
+<![CDATA[
+[[ATTACHMENT|..\..\apps\web\.playwright-results\backend-workspace-provisio-d6621-ns-authorized-read-evidence\error-context.md]]
+]]>
+</system-out>
+<failure message="expect(locator).toBeVisible() failed" type="expect.toBeVisible">
+<![CDATA[  backend-workspace.spec.ts:50:1 › provisions reviewed stdio MCP and reopens authorized read evidence 
+
+    Error: expect(locator).toBeVisible() failed
+
+    Locator:  getByRole('region', { name: 'Connector evidence' }).getByText('06f8fad92759864bb6f6af04344e3123')
+    Expected: visible
+    Received: hidden
+    Timeout:  5000ms
+
+    Call log:
+      - Expect "toBeVisible" getByRole('region', { name: 'Connector evidence' }).getByText('06f8fad92759864bb6f6af04344e3123') with timeout 5000ms
+      - waiting for getByRole('region', { name: 'Connector evidence' }).getByText('06f8fad92759864bb6f6af04344e3123')
+        10 × locator resolved to <code>06f8fad92759864bb6f6af04344e3123</code>
+           - unexpected value "hidden"
+
+
+       96 |   await expect(evidence.getByRole("heading", { name: "Verified MCP read" })).toBeVisible();
+       97 |   await evidence.getByText("View MCP receipt").click();
+    >  98 |   await expect(evidence.getByText(receipts[0].operation_id)).toBeVisible();
+          |                                                              ^
+       99 |   await capture(page, "mcp-saved-receipt");
+      100 |   await page.getByRole("button", { name: "Connectors", exact: true }).click();
+      101 |   await expandDetails(page, "Advanced settings");
+        at E:\MM Office\MercurivOps\apps\web\tests\backend-workspace.spec.ts:98:62
+
+    Error Context: ..\.playwright-results\backend-workspace-provisio-d6621-ns-authorized-read-evidence\error-context.md
+]]>
+</failure>
+</testcase>
+<testcase name="reviews and approves a project chat patch and reopens verified evidence" classname="backend-workspace.spec.ts">
+<skipped>
+</skipped>
+</testcase>
+<testcase name="registers and persists streamed chat against FastAPI" classname="backend-workspace.spec.ts">
+<skipped>
+</skipped>
+</testcase>
+<testcase name="uses real connector state and denies inventory after revocation" classname="backend-workspace.spec.ts">
+<skipped>
+</skipped>
+</testcase>
+<testcase name="verifies administrative refresh, rules and workspace settings against FastAPI" classname="backend-workspace.spec.ts">
+<skipped>
+</skipped>
+</testcase>
+<testcase name="persists real command output in its authorized project conversation" classname="backend-workspace.spec.ts">
+<skipped>
+</skipped>
+</testcase>
+<testcase name="executes governed MCP mutation, persists verified receipt, and enforces revocation" classname="backend-workspace.spec.ts">
+<skipped>
+</skipped>
+</testcase>
+<testcase name="extracts, clarifies, and persists engineering requirements across reload" classname="backend-workspace.spec.ts">
+<skipped>
+</skipped>
+</testcase>
+<testcase name="generates, inspects topology, and invalidates architecture candidates across requirement change" classname="backend-workspace.spec.ts">
+<skipped>
+</skipped>
+</testcase>
+<testcase name="enumerates, inspects DAG, and invalidates pipeline candidates across requirement change" classname="backend-workspace.spec.ts">
+<skipped>
+</skipped>
+</testcase>
+<testcase name="evaluates compatibility, re-ranks with preference profile, and invalidates across requirement change" classname="backend-workspace.spec.ts">
+<skipped>
+</skipped>
+</testcase>
+<testcase name="compiles, inspects diff, exports bundle, and invalidates artifacts across requirement change" classname="backend-workspace.spec.ts">
+<skipped>
+</skipped>
+</testcase>
+<testcase name="estimates cost, updates scenario, persists across reload, and marks stale on budget change" classname="backend-workspace.spec.ts">
+<skipped>
+</skipped>
+</testcase>
+<testcase name="compares alternatives, updates preference and scenario, selects design, exports package, and invalidates across requirement change" classname="backend-workspace.spec.ts">
+<skipped>
+</skipped>
+</testcase>
+<testcase name="runs end-to-end recommendation workflow, selects design, persists across reload, and invalidates on requirement change" classname="backend-workspace.spec.ts">
+<skipped>
+</skipped>
+</testcase>
+</testsuite>
+</testsuites>

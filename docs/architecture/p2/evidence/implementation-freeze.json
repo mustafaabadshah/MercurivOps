@@ -1,0 +1,16 @@
+{
+  "classification": "SOURCE_FREEZE_WHILE_FINAL_ACCEPTANCE_RUNS",
+  "starting_revision": "ab06b00646eeb5a0f9811e81e6f51e524640234d",
+  "implementation_revision": "f9821704284683058dca706de603649383df2adb",
+  "head_at_capture": "f9821704284683058dca706de603649383df2adb",
+  "branch": "codex/product-recovery",
+  "implementation_changed_after_freeze": false,
+  "remote_names": [],
+  "local_commits": [
+    "f9821704284683058dca706de603649383df2adb fix: preserve revoked connector evidence and qualify compatibility",
+    "80de4d590b677f894e3c546046606de6cdbcbbb0 feat: enforce durable run allowances and prepare quality evaluation",
+    "d434f51a907f736663eaebb38dfa88d5c2f04872 feat: stream observable agent events and govern cancellation",
+    "4f0471bf25b41dddcf6015335f98e325d3378655 feat: disclose scoped agent tools progressively"
+  ],
+  "remaining_changes_are_documents_and_evidence": true
+}

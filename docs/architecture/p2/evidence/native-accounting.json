@@ -1,0 +1,20 @@
+{
+  "classification": "PACKAGED_WINDOWS_UNSIGNED_DEBUG_CONTROLLED_BACKEND_NOT_NATIVE_OIDC",
+  "implementation_checkpoint": "f9821704284683058dca706de603649383df2adb",
+  "runner_exit_code": 0,
+  "status": "PASS",
+  "packaged_executable_sha256": "3e6bfcd8e182bcffd22e2a705a27d855f7998935d33a019db501532139b6cb7d",
+  "completed_workflow_markers_not_test_case_count": [
+    "I",
+    "A",
+    "B",
+    "C",
+    "D",
+    "E",
+    "F",
+    "M",
+    "G"
+  ],
+  "current_screenshots": "native-current/",
+  "original_failed_and_corrected_attempts_preserved": true
+}

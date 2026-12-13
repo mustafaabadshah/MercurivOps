@@ -1,0 +1,38 @@
+<testsuites id="" name="" tests="1" failures="1" skipped="0" errors="0" time="14.787458">
+<testsuite name="account-workspace.spec.ts" timestamp="2026-12-13T12:48:43.271Z" hostname="" tests="1" failures="1" skipped="0" time="12.341" errors="0">
+<testcase name="connects a GitLab account through the callback, uses it in Chat, and disconnects it" classname="account-workspace.spec.ts" time="12.341">
+<system-out>
+<![CDATA[
+[[ATTACHMENT|..\..\apps\web\.playwright-results\account-workspace-connects-bfe50--in-Chat-and-disconnects-it\error-context.md]]
+]]>
+</system-out>
+<failure message="expect(locator).toBeVisible() failed" type="expect.toBeVisible">
+<![CDATA[  account-workspace.spec.ts:10:1 › connects a GitLab account through the callback, uses it in Chat, and disconnects it 
+
+    Error: expect(locator).toBeVisible() failed
+
+    Locator: getByRole('log').getByText('GitLab projects: delivery/example-api')
+    Expected: visible
+    Timeout: 5000ms
+    Error: element(s) not found
+
+    Call log:
+      - Expect "toBeVisible" getByRole('log').getByText('GitLab projects: delivery/example-api') with timeout 5000ms
+      - waiting for getByRole('log').getByText('GitLab projects: delivery/example-api')
+
+
+      39 |   await page.getByRole("textbox", { name: "Message" }).fill("List my connected GitLab projects");
+      40 |   await page.getByRole("button", { name: "Send", exact: true }).click();
+    > 41 |   await expect(page.getByRole("log").getByText("GitLab projects: delivery/example-api")).toBeVisible();
+         |                                                                                          ^
+      42 |   await page.getByRole("button", { name: "Connectors", exact: true }).click();
+      43 |   await page.getByRole("button", { name: "Connected", exact: true }).click();
+      44 |   await accounts.getByRole("button", { name: "Disconnect", exact: true }).click();
+        at E:\MM Office\MercurivOps\apps\web\tests\account-workspace.spec.ts:41:90
+
+    Error Context: ..\.playwright-results\account-workspace-connects-bfe50--in-Chat-and-disconnects-it\error-context.md
+]]>
+</failure>
+</testcase>
+</testsuite>
+</testsuites>

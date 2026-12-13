@@ -1,0 +1,1 @@
+{"transport": "ACTUAL_LOOPBACK_HTTP_SSE", "events": ["run_started", "tool_started", "tool_completed", "run_completed"], "tool_start_observed_before_completion": true, "cancel": false}

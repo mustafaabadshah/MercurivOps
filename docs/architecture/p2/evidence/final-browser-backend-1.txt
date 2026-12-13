@@ -1,0 +1,492 @@
+INFO:     Started server process [20876]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8100 (Press CTRL+C to quit)
+▲ Next.js 16.5.0
+- Local:         http://127.0.0.1:3100
+- Network:       http://127.0.0.1:3100
+✓ Ready in 442ms
+✓ Running next.config took 35ms
+
+Running 15 tests using 1 worker, shard 1 of 2
+
+(node:7464) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+
+(Use `node --trace-warnings ...` to show where the warning was created)
+[1/15] tests\backend-workspace.spec.ts:50:1 › provisions reviewed stdio MCP and reopens authorized read evidence
+[2/15] tests\backend-workspace.spec.ts:121:1 › reviews and approves a project chat patch and reopens verified evidence
+[3/15] tests\backend-workspace.spec.ts:301:1 › registers and persists streamed chat against FastAPI
+Traceback (most recent call last):
+  File "E:\MM Office\MercurivOps\tests\browser_backend.py", line 487, in report_fixture_turn_error
+    return turn(self, *args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\foundation\agent_runtime\persistence.py", line 35, in execute
+    return method(self, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\foundation\agent_runtime\runtime.py", line 299, in run_turn
+    state = self._invoke_graph(graph, {"messages": prior_messages, "files": trusted_skill_files()}, config, ctx)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\foundation\agent_runtime\runtime.py", line 224, in _invoke_graph
+    for mode, value in graph.stream(payload, config=config, stream_mode=["values", "messages"]):
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langgraph\pregel\main.py", line 3086, in stream
+    for _ in runner.tick(
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langgraph\pregel\_runner.py", line 350, in tick
+    _panic_or_proceed(
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langgraph\pregel\_runner.py", line 702, in _panic_or_proceed
+    raise exc
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langgraph\pregel\_executor.py", line 88, in done
+    task.result()
+  File "C:\Users\Mustafa Badshah\AppData\Local\Programs\Python\Python312\Lib\concurrent\futures\_base.py", line 449, in result
+    return self.__get_result()
+           ^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Mustafa Badshah\AppData\Local\Programs\Python\Python312\Lib\concurrent\futures\_base.py", line 401, in __get_result
+    raise self._exception
+  File "C:\Users\Mustafa Badshah\AppData\Local\Programs\Python\Python312\Lib\concurrent\futures\thread.py", line 58, in run
+    result = self.fn(*self.args, **self.kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langgraph\pregel\_retry.py", line 637, in run_with_retry
+    return task.proc.invoke(task.input, config)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langgraph\_internal\_runnable.py", line 794, in invoke
+    input = context.run(step.invoke, input, config, **kwargs)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langgraph\_internal\_runnable.py", line 479, in invoke
+    ret = self.func(*args, **kwargs)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langchain\agents\factory.py", line 1546, in model_node
+    result = wrap_model_call_handler(request, _execute_model_sync)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langchain\agents\factory.py", line 360, in composed
+    outer_result = outer(request, inner_handler)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langsmith\run_helpers.py", line 808, in wrapper
+    function_result = run_container["context"].run(func, *args, **kwargs)
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\deepagents\middleware\filesystem.py", line 3577, in wrap_model_call
+    response = handler(request)
+               ^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langchain\agents\factory.py", line 350, in inner_handler
+    inner_result = inner(req, handler)
+                   ^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langchain\agents\factory.py", line 360, in composed
+    outer_result = outer(request, inner_handler)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langsmith\run_helpers.py", line 808, in wrapper
+    function_result = run_container["context"].run(func, *args, **kwargs)
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\deepagents\middleware\subagents.py", line 1171, in wrap_model_call
+    return handler(request)
+           ^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langchain\agents\factory.py", line 350, in inner_handler
+    inner_result = inner(req, handler)
+                   ^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langchain\agents\factory.py", line 360, in composed
+    outer_result = outer(request, inner_handler)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langsmith\run_helpers.py", line 808, in wrapper
+    function_result = run_container["context"].run(func, *args, **kwargs)
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\deepagents\middleware\_parent_notifier.py", line 59, in wrap_model_call
+    return handler(request)
+           ^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langchain\agents\factory.py", line 350, in inner_handler
+    inner_result = inner(req, handler)
+                   ^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langchain\agents\factory.py", line 360, in composed
+    outer_result = outer(request, inner_handler)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langsmith\run_helpers.py", line 808, in wrapper
+    function_result = run_container["context"].run(func, *args, **kwargs)
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\foundation\agent_runtime\context.py", line 27, in wrap_model_call
+    return super().wrap_model_call(self.disclosure.prepare_model_request(request), handler)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\deepagents\middleware\summarization.py", line 1689, in wrap_model_call
+    return handler(request.override(messages=truncated_messages))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langchain\agents\factory.py", line 350, in inner_handler
+    inner_result = inner(req, handler)
+                   ^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langchain\agents\factory.py", line 360, in composed
+    outer_result = outer(request, inner_handler)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langsmith\run_helpers.py", line 808, in wrapper
+    function_result = run_container["context"].run(func, *args, **kwargs)
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\foundation\agent_runtime\turn_budget.py", line 105, in wrap_model_call
+    return self.reliability.execute_with_guard(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\foundation\agent_runtime\reliability.py", line 132, in execute_with_guard
+    result = fn()
+             ^^^^
+  File "E:\MM Office\MercurivOps\foundation\agent_runtime\turn_budget.py", line 80, in call
+    response = handler(bounded)
+               ^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langchain\agents\factory.py", line 350, in inner_handler
+    inner_result = inner(req, handler)
+                   ^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langchain\agents\factory.py", line 360, in composed
+    outer_result = outer(request, inner_handler)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langsmith\run_helpers.py", line 808, in wrapper
+    function_result = run_container["context"].run(func, *args, **kwargs)
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\foundation\agent_runtime\discovery.py", line 89, in wrap_model_call
+    return handler(request if self.filtered_by_context else self.prepare_model_request(request))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langchain\agents\factory.py", line 350, in inner_handler
+    inner_result = inner(req, handler)
+                   ^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langchain\agents\factory.py", line 360, in composed
+    outer_result = outer(request, inner_handler)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langsmith\run_helpers.py", line 808, in wrapper
+    function_result = run_container["context"].run(func, *args, **kwargs)
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\deepagents\middleware\skills.py", line 1331, in wrap_model_call
+    return ExtendedModelResponse(model_response=handler(request), command=Command(update={_SKILL_TOOLS_DISCLOSED_KEY: record}))
+                                                ^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langchain\agents\factory.py", line 350, in inner_handler
+    inner_result = inner(req, handler)
+                   ^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langchain\agents\factory.py", line 360, in composed
+    outer_result = outer(request, inner_handler)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langsmith\run_helpers.py", line 808, in wrapper
+    function_result = run_container["context"].run(func, *args, **kwargs)
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\deepagents\middleware\_prompt_caching.py", line 76, in wrap_model_call
+    return handler(request)
+           ^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langchain\agents\factory.py", line 350, in inner_handler
+    inner_result = inner(req, handler)
+                   ^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langchain\agents\factory.py", line 360, in composed
+    outer_result = outer(request, inner_handler)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langsmith\run_helpers.py", line 808, in wrapper
+    function_result = run_container["context"].run(func, *args, **kwargs)
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\deepagents\middleware\unsupported_content.py", line 199, in wrap_model_call
+    return handler(self._filter_request(request))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langchain\agents\factory.py", line 350, in inner_handler
+    inner_result = inner(req, handler)
+                   ^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langsmith\run_helpers.py", line 808, in wrapper
+    function_result = run_container["context"].run(func, *args, **kwargs)
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langchain\agents\middleware\model_refusal.py", line 60, in wrap_model_call
+    response = handler(request)
+               ^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langchain\agents\factory.py", line 1509, in _execute_model_sync
+    output = model_.invoke(messages)
+             ^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langchain_core\language_models\chat_models.py", line 554, in invoke
+    self.generate_prompt(
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langchain_core\language_models\chat_models.py", line 1955, in generate_prompt
+    return self.generate(prompt_messages, stop=stop, callbacks=callbacks, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langchain_core\language_models\chat_models.py", line 1762, in generate
+    self._generate_with_cache(
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langchain_core\language_models\chat_models.py", line 2104, in _generate_with_cache
+    result = self._generate(
+             ^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\tests\browser_backend.py", line 97, in _generate
+    capabilities = [item["capability_id"] for item in discovery["capabilities"]]
+                                                      ~~~~~~~~~^^^^^^^^^^^^^^^^
+KeyError: 'capabilities'
+During task with name 'model' and id '4563b250-27c0-4db8-e3b8-2048d602319c'
+ERROR:    Exception in ASGI application
+Traceback (most recent call last):
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\uvicorn\protocols\http\h11_impl.py", line 407, in run_asgi
+    result = await app(  # type: ignore[func-returns-value]
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\uvicorn\middleware\proxy_headers.py", line 63, in __call__
+    return await self.app(scope, receive, send)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\fastapi\applications.py", line 1224, in __call__
+    await super().__call__(scope, receive, send)
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\starlette\applications.py", line 96, in __call__
+    await self.middleware_stack(scope, receive, send)
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\starlette\middleware\errors.py", line 186, in __call__
+    raise exc
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\starlette\middleware\errors.py", line 164, in __call__
+    await self.app(scope, receive, _send)
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\fastapi\telemetry\_asgi.py", line 151, in __call__
+    await self.app(scope, receive, send)
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\fastapi\_body_limit.py", line 80, in __call__
+    await self.app(scope, receive, send)
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\starlette\middleware\base.py", line 203, in __call__
+    response = await self.dispatch_func(request, call_next)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\foundation\app.py", line 1002, in request_boundary
+    response = await call_next(request)
+               ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\starlette\middleware\base.py", line 179, in call_next
+    raise app_exc from app_exc.__cause__ or app_exc.__context__
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\starlette\middleware\base.py", line 149, in coro
+    await self.app(scope, receive_or_disconnect, send_no_error)
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\starlette\middleware\cors.py", line 91, in __call__
+    await self.simple_response(scope, receive, send, request_headers=headers)
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\starlette\middleware\cors.py", line 149, in simple_response
+    await self.app(scope, receive, send)
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\starlette\middleware\exceptions.py", line 63, in __call__
+    await wrap_app_handling_exceptions(self.app, conn)(scope, receive, send)
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\starlette\_exception_handler.py", line 53, in wrapped_app
+    raise exc
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\starlette\_exception_handler.py", line 42, in wrapped_app
+    await app(scope, receive, sender)
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\fastapi\middleware\asyncexitstack.py", line 18, in __call__
+    await self.app(scope, receive, send)
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\starlette\routing.py", line 683, in __call__
+    await self.middleware_stack(scope, receive, send)
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\fastapi\routing.py", line 2930, in app
+    await route.handle(scope, receive, send)
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\fastapi\routing.py", line 1917, in handle
+    await self.original_router.handle(scope, receive, send)
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\fastapi\routing.py", line 3016, in handle
+    await included_router._handle_selected(scope, receive, send)
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\fastapi\routing.py", line 1946, in _handle_selected
+    await original_route.handle(scope, receive, send)
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\fastapi\routing.py", line 1374, in handle
+    await effective_context.app(scope, receive, send)
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\fastapi\routing.py", line 176, in app
+    await wrap_app_handling_exceptions(app, request)(scope, receive, send)
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\starlette\_exception_handler.py", line 53, in wrapped_app
+    raise exc
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\starlette\_exception_handler.py", line 42, in wrapped_app
+    await app(scope, receive, sender)
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\fastapi\routing.py", line 162, in app
+    response = await f(request)
+               ^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\fastapi\routing.py", line 763, in app
+    raw_response = await run_endpoint_function(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\fastapi\routing.py", line 384, in run_endpoint_function
+    return await run_in_threadpool(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\starlette\concurrency.py", line 34, in run_in_threadpool
+    return await anyio.to_thread.run_sync(func)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\anyio\to_thread.py", line 65, in run_sync
+    return await get_async_backend().run_sync_in_worker_thread(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\anyio\_backends\_asyncio.py", line 2779, in run_sync_in_worker_thread
+    return await future
+           ^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\anyio\_backends\_asyncio.py", line 1124, in run
+    result = context.run(func, *args)
+             ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\fastapi\telemetry\_api.py", line 244, in _run_sync_endpoint
+    return function(**arguments)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\foundation\app.py", line 2608, in run_deep_agent
+    res = deep_runtime.run_turn(
+          ^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\tests\browser_backend.py", line 487, in report_fixture_turn_error
+    return turn(self, *args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\foundation\agent_runtime\persistence.py", line 35, in execute
+    return method(self, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\foundation\agent_runtime\runtime.py", line 299, in run_turn
+    state = self._invoke_graph(graph, {"messages": prior_messages, "files": trusted_skill_files()}, config, ctx)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\foundation\agent_runtime\runtime.py", line 224, in _invoke_graph
+    for mode, value in graph.stream(payload, config=config, stream_mode=["values", "messages"]):
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langgraph\pregel\main.py", line 3086, in stream
+    for _ in runner.tick(
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langgraph\pregel\_runner.py", line 350, in tick
+    _panic_or_proceed(
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langgraph\pregel\_runner.py", line 702, in _panic_or_proceed
+    raise exc
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langgraph\pregel\_executor.py", line 88, in done
+    task.result()
+  File "C:\Users\Mustafa Badshah\AppData\Local\Programs\Python\Python312\Lib\concurrent\futures\_base.py", line 449, in result
+    return self.__get_result()
+           ^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Mustafa Badshah\AppData\Local\Programs\Python\Python312\Lib\concurrent\futures\_base.py", line 401, in __get_result
+    raise self._exception
+  File "C:\Users\Mustafa Badshah\AppData\Local\Programs\Python\Python312\Lib\concurrent\futures\thread.py", line 58, in run
+    result = self.fn(*self.args, **self.kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langgraph\pregel\_retry.py", line 637, in run_with_retry
+    return task.proc.invoke(task.input, config)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langgraph\_internal\_runnable.py", line 794, in invoke
+    input = context.run(step.invoke, input, config, **kwargs)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langgraph\_internal\_runnable.py", line 479, in invoke
+    ret = self.func(*args, **kwargs)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langchain\agents\factory.py", line 1546, in model_node
+    result = wrap_model_call_handler(request, _execute_model_sync)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langchain\agents\factory.py", line 360, in composed
+    outer_result = outer(request, inner_handler)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langsmith\run_helpers.py", line 808, in wrapper
+    function_result = run_container["context"].run(func, *args, **kwargs)
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\deepagents\middleware\filesystem.py", line 3577, in wrap_model_call
+    response = handler(request)
+               ^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langchain\agents\factory.py", line 350, in inner_handler
+    inner_result = inner(req, handler)
+                   ^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langchain\agents\factory.py", line 360, in composed
+    outer_result = outer(request, inner_handler)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langsmith\run_helpers.py", line 808, in wrapper
+    function_result = run_container["context"].run(func, *args, **kwargs)
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\deepagents\middleware\subagents.py", line 1171, in wrap_model_call
+    return handler(request)
+           ^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langchain\agents\factory.py", line 350, in inner_handler
+    inner_result = inner(req, handler)
+                   ^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langchain\agents\factory.py", line 360, in composed
+    outer_result = outer(request, inner_handler)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langsmith\run_helpers.py", line 808, in wrapper
+    function_result = run_container["context"].run(func, *args, **kwargs)
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\deepagents\middleware\_parent_notifier.py", line 59, in wrap_model_call
+    return handler(request)
+           ^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langchain\agents\factory.py", line 350, in inner_handler
+    inner_result = inner(req, handler)
+                   ^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langchain\agents\factory.py", line 360, in composed
+    outer_result = outer(request, inner_handler)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langsmith\run_helpers.py", line 808, in wrapper
+    function_result = run_container["context"].run(func, *args, **kwargs)
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\foundation\agent_runtime\context.py", line 27, in wrap_model_call
+    return super().wrap_model_call(self.disclosure.prepare_model_request(request), handler)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\deepagents\middleware\summarization.py", line 1689, in wrap_model_call
+    return handler(request.override(messages=truncated_messages))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langchain\agents\factory.py", line 350, in inner_handler
+    inner_result = inner(req, handler)
+                   ^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langchain\agents\factory.py", line 360, in composed
+    outer_result = outer(request, inner_handler)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langsmith\run_helpers.py", line 808, in wrapper
+    function_result = run_container["context"].run(func, *args, **kwargs)
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\foundation\agent_runtime\turn_budget.py", line 105, in wrap_model_call
+    return self.reliability.execute_with_guard(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\foundation\agent_runtime\reliability.py", line 132, in execute_with_guard
+    result = fn()
+             ^^^^
+  File "E:\MM Office\MercurivOps\foundation\agent_runtime\turn_budget.py", line 80, in call
+    response = handler(bounded)
+               ^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langchain\agents\factory.py", line 350, in inner_handler
+    inner_result = inner(req, handler)
+                   ^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langchain\agents\factory.py", line 360, in composed
+    outer_result = outer(request, inner_handler)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langsmith\run_helpers.py", line 808, in wrapper
+    function_result = run_container["context"].run(func, *args, **kwargs)
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\foundation\agent_runtime\discovery.py", line 89, in wrap_model_call
+    return handler(request if self.filtered_by_context else self.prepare_model_request(request))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langchain\agents\factory.py", line 350, in inner_handler
+    inner_result = inner(req, handler)
+                   ^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langchain\agents\factory.py", line 360, in composed
+    outer_result = outer(request, inner_handler)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langsmith\run_helpers.py", line 808, in wrapper
+    function_result = run_container["context"].run(func, *args, **kwargs)
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\deepagents\middleware\skills.py", line 1331, in wrap_model_call
+    return ExtendedModelResponse(model_response=handler(request), command=Command(update={_SKILL_TOOLS_DISCLOSED_KEY: record}))
+                                                ^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langchain\agents\factory.py", line 350, in inner_handler
+    inner_result = inner(req, handler)
+                   ^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langchain\agents\factory.py", line 360, in composed
+    outer_result = outer(request, inner_handler)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langsmith\run_helpers.py", line 808, in wrapper
+    function_result = run_container["context"].run(func, *args, **kwargs)
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\deepagents\middleware\_prompt_caching.py", line 76, in wrap_model_call
+    return handler(request)
+           ^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langchain\agents\factory.py", line 350, in inner_handler
+    inner_result = inner(req, handler)
+                   ^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langchain\agents\factory.py", line 360, in composed
+    outer_result = outer(request, inner_handler)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langsmith\run_helpers.py", line 808, in wrapper
+    function_result = run_container["context"].run(func, *args, **kwargs)
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\deepagents\middleware\unsupported_content.py", line 199, in wrap_model_call
+    return handler(self._filter_request(request))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langchain\agents\factory.py", line 350, in inner_handler
+    inner_result = inner(req, handler)
+                   ^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langsmith\run_helpers.py", line 808, in wrapper
+    function_result = run_container["context"].run(func, *args, **kwargs)
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langchain\agents\middleware\model_refusal.py", line 60, in wrap_model_call
+    response = handler(request)
+               ^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langchain\agents\factory.py", line 1509, in _execute_model_sync
+    output = model_.invoke(messages)
+             ^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langchain_core\language_models\chat_models.py", line 554, in invoke
+    self.generate_prompt(
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langchain_core\language_models\chat_models.py", line 1955, in generate_prompt
+    return self.generate(prompt_messages, stop=stop, callbacks=callbacks, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langchain_core\language_models\chat_models.py", line 1762, in generate
+    self._generate_with_cache(
+  File "E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\langchain_core\language_models\chat_models.py", line 2104, in _generate_with_cache
+    result = self._generate(
+             ^^^^^^^^^^^^^^^
+  File "E:\MM Office\MercurivOps\tests\browser_backend.py", line 97, in _generate
+    capabilities = [item["capability_id"] for item in discovery["capabilities"]]
+                                                      ~~~~~~~~~^^^^^^^^^^^^^^^^
+KeyError: 'capabilities'
+During task with name 'model' and id '4563b250-27c0-4db8-e3b8-2048d602319c'
+  1) tests\backend-workspace.spec.ts:301:1 › registers and persists streamed chat against FastAPI ──
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 200
+    Received: 500
+
+      369 |     headers, data: { question: "List the capabilities and look up Kubernetes evidence" },
+      370 |   });
+    > 371 |   expect(blockedSearch.status()).toBe(200);
+          |                                  ^
+      372 |   const blockedSearchRun = await blockedSearch.json();
+      373 |   expect(blockedSearchRun.answer).not.toContain("knowledge.evidence.search");
+      374 |   expect(blockedSearchRun.tool_calls).toEqual(expect.arrayContaining([
+        at E:\MM Office\MercurivOps\apps\web\tests\backend-workspace.spec.ts:371:34
+
+    Error Context: .playwright-results\backend-workspace-register-08a80-reamed-chat-against-FastAPI\error-context.md
+
+
+Testing stopped early after 1 maximum allowed failures.
+
+  1 failed
+    tests\backend-workspace.spec.ts:301:1 › registers and persists streamed chat against FastAPI ───
+  12 did not run
+  2 passed (1.0m)
+  1 error was not a part of any test, see above for details

@@ -1,0 +1,34 @@
+<testsuites id="" name="" tests="1" failures="0" skipped="0" errors="1" time="27.718493000000002">
+<testsuite name="mage-workspace.spec.ts" timestamp="2026-12-13T12:47:50.474Z" hostname="" tests="1" failures="0" skipped="0" time="25.325" errors="1">
+<testcase name="governs a Mage pipeline run: connect, agent prepare, approve, worker, receipt, executions, revoke" classname="mage-workspace.spec.ts" time="25.325">
+<system-out>
+<![CDATA[CONSOLE_ERROR Failed to load resource: the server responded with a status of 404 (Not Found)
+HTTP_FAIL 401 /api/v1/me
+CONSOLE_ERROR Failed to load resource: the server responded with a status of 401 (Unauthorized)
+
+[[ATTACHMENT|..\..\apps\web\.playwright-results\mage-workspace-governs-a-M-dba69-r-receipt-executions-revoke\error-context.md]]
+]]>
+</system-out>
+<error message="locator.selectOption: Timeout 20000ms exceeded." type="TimeoutError">
+<![CDATA[  mage-workspace.spec.ts:23:1 › governs a Mage pipeline run: connect, agent prepare, approve, worker, receipt, executions, revoke 
+
+    TimeoutError: locator.selectOption: Timeout 20000ms exceeded.
+    Call log:
+      - waiting for getByLabel('Project for Mage connections')
+
+
+      60 |   await page.getByRole("button", { name: "Connectors", exact: true }).click();
+      61 |   await page.getByText("Advanced provider setup", { exact: true }).click();
+    > 62 |   await page.getByLabel("Project for Mage connections").selectOption(projectId);
+         |                                                         ^
+      63 |   await page.getByText("Mage connections", { exact: true }).click();
+      64 |   await page.getByLabel("Mage connection name").fill("Fixture Mage");
+      65 |   await page.getByLabel("Mage API server").fill("https://mage.example.test");
+        at E:\MM Office\MercurivOps\apps\web\tests\mage-workspace.spec.ts:62:57
+
+    Error Context: ..\.playwright-results\mage-workspace-governs-a-M-dba69-r-receipt-executions-revoke\error-context.md
+]]>
+</error>
+</testcase>
+</testsuite>
+</testsuites>

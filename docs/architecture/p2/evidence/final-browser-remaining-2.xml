@@ -1,0 +1,32 @@
+<testsuites id="" name="" tests="14" failures="0" skipped="0" errors="0" time="337.24473">
+<testsuite name="backend-workspace.spec.ts" timestamp="2026-12-13T12:37:06.666Z" hostname="" tests="14" failures="0" skipped="0" time="308.156" errors="0">
+<testcase name="uses real connector state and denies inventory after revocation" classname="backend-workspace.spec.ts" time="22.506">
+</testcase>
+<testcase name="verifies administrative refresh, rules and workspace settings against FastAPI" classname="backend-workspace.spec.ts" time="8.584">
+</testcase>
+<testcase name="persists real command output in its authorized project conversation" classname="backend-workspace.spec.ts" time="54.611">
+</testcase>
+<testcase name="executes governed MCP mutation, persists verified receipt, and enforces revocation" classname="backend-workspace.spec.ts" time="25.107">
+</testcase>
+<testcase name="extracts, clarifies, and persists engineering requirements across reload" classname="backend-workspace.spec.ts" time="4.643">
+</testcase>
+<testcase name="generates, inspects topology, and invalidates architecture candidates across requirement change" classname="backend-workspace.spec.ts" time="8.304">
+</testcase>
+<testcase name="enumerates, inspects DAG, and invalidates pipeline candidates across requirement change" classname="backend-workspace.spec.ts" time="12.548">
+</testcase>
+<testcase name="evaluates compatibility, re-ranks with preference profile, and invalidates across requirement change" classname="backend-workspace.spec.ts" time="10.801">
+</testcase>
+<testcase name="compiles, inspects diff, exports bundle, and invalidates artifacts across requirement change" classname="backend-workspace.spec.ts" time="9.787">
+</testcase>
+<testcase name="estimates cost, updates scenario, persists across reload, and marks stale on budget change" classname="backend-workspace.spec.ts" time="11.864">
+</testcase>
+<testcase name="compares alternatives, updates preference and scenario, selects design, exports package, and invalidates across requirement change" classname="backend-workspace.spec.ts" time="31.756">
+</testcase>
+<testcase name="runs end-to-end recommendation workflow, selects design, persists across reload, and invalidates on requirement change" classname="backend-workspace.spec.ts" time="28.305">
+</testcase>
+<testcase name="executes governed GitHub proposal, approval, PR, and Actions receipt in UI and persists across reload" classname="backend-workspace.spec.ts" time="30.026">
+</testcase>
+<testcase name="executes governed Jenkins proposal, approval, build, and log/test evidence in UI and persists across reload" classname="backend-workspace.spec.ts" time="49.314">
+</testcase>
+</testsuite>
+</testsuites>
