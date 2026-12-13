@@ -109,6 +109,7 @@ def test_project_scoped_azure_reads_and_agent_discovery(tmp_path, monkeypatch):
     with TestClient(app, headers={"Origin": app_module.ORIGIN}) as client:
         assert client.post("/auth/register", json={"email": "azure@example.test", "password": "fixture-m58-password"}).status_code == 201
         workspace = client.post("/workspaces", json={"name": "Azure cloud fixture"}).json()["id"]
+        assert client.put(f"/workspaces/{workspace}/model", json={"provider": "local"}).status_code == 200
         with app.state.database.begin() as db:
             for project in ("available", "other"):
                 db.add(Project(id=project, workspace_id=workspace, name=project, created_at=1, updated_at=1))

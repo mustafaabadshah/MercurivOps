@@ -2,11 +2,12 @@
 
 import { FormEvent, ReactNode, useEffect, useRef, useState } from "react";
 import MarkdownBody from "../../app/markdown";
-import { Context, generalContext, load, Project, Repository } from "../../lib/workspace-api";
+import { Context, failureMessage, generalContext, load, post, Project, Repository } from "../../lib/workspace-api";
 import { AccountChoice, buildChatToolGroups, ChatTools, ConnectorInstanceChoice } from "./chat-tools";
 import { useConversation } from "./use-conversation";
 import { WorkspaceIcon } from "./workspace-icon";
 import { ApprovalReview } from "./approval-review";
+import { ModelReadiness, ModelSetup } from "./model-setup";
 
 function progressText(activity: ReturnType<typeof useConversation>["activity"], hasSourceContext: boolean) {
   const latest = activity.at(-1);
@@ -47,12 +48,22 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
   openExecutions: () => void; openModels: () => void; openConnections: () => void;
   operationPanel?: ReactNode;
 }) {
-  const [question, setQuestion] = useState("");
+  const question = chat.draft;
+  const setQuestion = chat.setDraft;
+  const [readiness, setReadiness] = useState<ModelReadiness>();
+  const [setup, setSetup] = useState(false);
+  const [readinessError, setReadinessError] = useState("");
+  async function refreshReadiness() {
+    setReadinessError("");
+    try { setReadiness(await load<ModelReadiness>(base + "/model/readiness?task_type=" + (task === "auto" ? "chat" : task))); }
+    catch (error) { setReadiness(undefined); setReadinessError(failureMessage(error)); }
+  }
   const composer = useRef<HTMLTextAreaElement>(null);
   const contextMenu = useRef<HTMLDetailsElement>(null);
   const sourceDetails = useRef<HTMLDetailsElement>(null);
   const [mode, setMode] = useState("auto");
   const [task, setTask] = useState("auto");
+  useEffect(() => { void refreshReadiness(); }, [base, task]);
   const [accounts, setAccounts] = useState<AccountChoice[]>([]);
   const [instances, setInstances] = useState<ConnectorInstanceChoice[]>([]);
   const [inventoryLoaded, setInventoryLoaded] = useState(false);
@@ -100,6 +111,14 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    try {
+      const current = await post<ModelReadiness>(base + "/model/readiness", {
+        question: question.trim(), task_type: task, mode,
+        agent: Boolean(projectId || repositoryId || ["plan", "execute", "autopilot"].includes(mode)),
+      });
+      setReadiness(current);
+      if (!current.ready_to_attempt) { setSetup(true); return; }
+    } catch (error) { setReadinessError(failureMessage(error)); return; }
     if (!stale && await chat.send(question.trim(), mode, task)) setQuestion("");
   }
 
@@ -110,6 +129,9 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
     composer.current?.focus();
   }
   return <section className="conversation" data-empty={empty} aria-label="Conversation">
+    {setup && <ModelSetup base={base} reason={readiness && !readiness.ready_to_attempt ? readiness.reason : undefined}
+      close={() => { setSetup(false); composer.current?.focus(); }}
+      configured={refreshReadiness} advanced={() => { setSetup(false); openModels(); }} />}
     {empty && <h2 className="chat-empty">What can I help with?</h2>}
     <div className="messages" role="log" aria-live="polite">
       {chat.hasEarlier && <button type="button" className="ghost" onClick={() => void chat.loadEarlier()}
@@ -169,6 +191,11 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
             event.currentTarget.form?.requestSubmit();
           }
         }} />
+      <button type="button" className="ghost composer-readiness" onClick={() => setSetup(true)}>
+        {readiness?.state === "LOCAL_EVIDENCE" ? "Local evidence · no model reasoning"
+          : readiness?.ready_to_attempt ? `${readiness.effective_provider} · configured locally`
+            : readinessError ? "Model status unavailable · retry setup" : readiness ? "Connect a model to start" : "Checking model readiness…"}
+      </button>
       <div className="composer-actions">
         <details className="conversation-options context-menu" ref={contextMenu}>
           <summary title="Project context" aria-label="Project context"><WorkspaceIcon name="plus" /></summary>
@@ -209,7 +236,7 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
             <option value="auto">Auto</option><option value="chat">Q&amp;A</option><option value="planning">Architecture</option>
             <option value="coding">Engineering</option><option value="review">Review</option>
           </select></label>
-          <button className="ghost" type="button" onClick={openModels}>Model settings</button>
+          <button className="ghost" type="button" onClick={() => setSetup(true)}>Model settings</button>
           {chat.model && <small>{chat.model}</small>}
           {!chat.active && <button className="ghost" type="button" disabled={chat.busy} onClick={chat.showEarlier}>Earlier messages</button>}
         </div>
@@ -220,6 +247,8 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
         </button>
       </div>
     </form>
+    {readiness && !readiness.ready_to_attempt && <p className="chat-hint" role="status">{readiness.reason} Your question will be preserved.</p>}
+    {readinessError && <p role="alert">{readinessError}</p>}
     {empty && <p className="chat-hint">Start a conversation or bring an existing project</p>}
   </section>;
 }

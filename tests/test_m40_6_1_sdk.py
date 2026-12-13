@@ -21,7 +21,9 @@ def register(client):
     assert client.post("/auth/register", json={
         "email": "sdk-completion@example.test", "password": "disposable-sdk-password",
     }).status_code == 201
-    return client.post("/workspaces", json={"name": "SDK completion"}).json()["id"]
+    workspace = client.post("/workspaces", json={"name": "SDK completion"}).json()["id"]
+    assert client.put(f"/workspaces/{workspace}/model", json={"provider": "local"}).status_code == 200
+    return workspace
 
 
 def test_credential_proof_health_rotation_and_revoke(tmp_path, monkeypatch):
@@ -40,6 +42,7 @@ def test_credential_proof_health_rotation_and_revoke(tmp_path, monkeypatch):
         workspace = register(client)
         base = f"/workspaces/{workspace}"
         foreign = client.post("/workspaces", json={"name": "Other workspace"}).json()["id"]
+        assert client.put(f"/workspaces/{foreign}/model", json={"provider": "local"}).status_code == 200
         with app.state.database.begin() as db:
             db.add(Project(id="credential-project", workspace_id=workspace, name="Fixture", active_source_id="proof-source",
                            created_at=1, updated_at=1))

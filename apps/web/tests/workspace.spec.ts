@@ -44,6 +44,8 @@ test.beforeEach(async ({ page }) => {
     }
     const data: Record<string, object> = {
       "/auth/methods": { password: true, github: true, oidc: false },
+      "/workspaces/work/model/readiness": { state: "LOCAL_EVIDENCE", reason: "Explicit fixture evidence mode", ready_to_attempt: true,
+        externally_verified: false, effective_provider: "local", effective_model: "mercurivops-local-evidence", tool_calling: true },
       "/me": { name: "Test operator", github: true },
       "/workspaces": [{ id: "work", name: "Test workspace", role: "owner", organization_id: "org" }],
       "/workspaces/work/repositories": [{ id: "repo", name: "example/project", commit,

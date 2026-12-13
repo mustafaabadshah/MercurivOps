@@ -78,6 +78,7 @@ def test_ask_mode_routes_through_deep_agents_without_mutation(tmp_path):
         )
         assert reg.status_code in (200, 201)
         ws_id = client.post("/workspaces", json={"name": "Ask Lab"}).json()["id"]
+        assert client.put(f"/workspaces/{ws_id}/model", json={"provider": "local"}).status_code == 200
 
         # Ask mode with use_agent_runtime=False still uses Deep Agents if explicitly requested or repo-scoped,
         # and read-only ask mode blocks mutations.

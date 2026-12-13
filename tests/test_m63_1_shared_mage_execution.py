@@ -61,7 +61,9 @@ def _setup(tmp_path, monkeypatch, tag="shared"):
                           (stranger, stranger_email), (outsider, outsider_email)):
         assert client.post("/auth/register", json={"email": email, "password": PASSWORD}).status_code == 201
     workspace = owner.post("/workspaces", json={"name": "Shared Mage"}).json()["id"]
+    assert owner.put(f"/api/v1/workspaces/{workspace}/model", json={"provider": "local"}).status_code == 200
     outsider_workspace = outsider.post("/workspaces", json={"name": "Outsider"}).json()["id"]
+    assert outsider.put(f"/api/v1/workspaces/{outsider_workspace}/model", json={"provider": "local"}).status_code == 200
     with app.state.database.begin() as db:
         owner_id = db.scalar(select(User.id).where(User.identity == f"email:{owner_email}"))
         member_id = db.scalar(select(User.id).where(User.identity == f"email:{member_email}"))

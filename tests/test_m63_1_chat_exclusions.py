@@ -59,6 +59,7 @@ def _setup(tmp_path, monkeypatch, name):
         "email": f"{name}@example.test", "password": PASSWORD,
     }).status_code == 201
     workspace = client.post("/workspaces", json={"name": name}).json()["id"]
+    assert client.put(f"/workspaces/{workspace}/model", json={"provider": "local"}).status_code == 200
     with app.state.database() as db:
         user_id = db.scalar(select(User.id))
     return app, client, workspace, user_id

@@ -40,6 +40,7 @@ export function useConversation(base: string, onProject: (project: Project) => v
   const [error, setError] = useState("");
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [draft, setDraft] = useState("");
   const [hydrated, setHydrated] = useState(false);
   const stream = useRef<AbortController | null>(null);
   const earlierRequest = useRef<AbortController | null>(null);
@@ -131,6 +132,7 @@ export function useConversation(base: string, onProject: (project: Project) => v
 
   function clear(next: Context, savedId: string | null, useLegacy: boolean) {
     if (busy) return;
+    setDraft("");
     setNavigationVersion(version => version + 1);
     setContext(next);
     activeTitle.current = "";
@@ -291,7 +293,7 @@ export function useConversation(base: string, onProject: (project: Project) => v
           case "conversation_saved": id = event.conversationId; savedPrompt = true; break;
           case "done": id = event.conversationId; break;
           case "meta": if (event.model) setModel(event.provider ? `${event.provider} · ${event.model}` : event.model); break;
-          case "tool": setActivity(items => [...items, { kind: "tool", text: `${event.name} · ${event.allowed ? "allowed" : "blocked"}` }]); break;
+          case "tool": setActivity(items => [...items, { kind: "tool", text: `Recorded tool outcome: ${event.name} · ${event.allowed ? "allowed" : "blocked"}` }]); break;
           case "status": setActivity(items => [...items, { kind: "status", text: event.stage }]); break;
           case "plan": setActivity(items => [...items, { kind: "plan", text: `Plan ${event.digest.slice(0, 12)} · approval required` }]); break;
           case "interrupt": {
@@ -330,7 +332,7 @@ export function useConversation(base: string, onProject: (project: Project) => v
   }
 
   return {
-    recent, active, navigationVersion, title: activeTitle.current, context, messages, pendingQuestion, answer, evidence, activity, model, error, ready, busy, open, send,
+    recent, active, navigationVersion, title: activeTitle.current, context, messages, pendingQuestion, answer, evidence, activity, model, error, ready, busy, open, send, draft, setDraft,
     awsConnection, chooseAwsConnection, azureConnection, chooseAzureConnection, gcpConnection, chooseGcpConnection,
     kubeConnection, chooseKubeConnection,
     excluded, setConnectionEnabled, reconcileInventory,

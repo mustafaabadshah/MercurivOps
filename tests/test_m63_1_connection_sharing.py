@@ -44,7 +44,9 @@ def _setup(tmp_path):
     assert member.post("/auth/register", json={"email": "share-member@example.test", "password": PASSWORD}).status_code == 201
     assert outsider.post("/auth/register", json={"email": "share-outsider@example.test", "password": PASSWORD}).status_code == 201
     workspace = owner.post("/workspaces", json={"name": "Sharing"}).json()["id"]
+    assert owner.put(f"/api/v1/workspaces/{workspace}/model", json={"provider": "local"}).status_code == 200
     outsider_workspace = outsider.post("/workspaces", json={"name": "Outsider"}).json()["id"]
+    assert outsider.put(f"/api/v1/workspaces/{outsider_workspace}/model", json={"provider": "local"}).status_code == 200
     with app.state.database.begin() as db:
         owner_id = db.scalar(select(User.id).where(User.identity == "email:share-owner@example.test"))
         member_id = db.scalar(select(User.id).where(User.identity == "email:share-member@example.test"))

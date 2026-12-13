@@ -307,12 +307,10 @@ def _stream_anthropic(adapter, model, api_key, system, conversation):
 
 
 def stream_model(question, history, evidence, api_key, *, provider="openai", model=None, mode="ask", task_type="chat"):
-    adapter = available_providers().get(provider)
-    if adapter is None and provider != "local":
-        raise ProviderError("This model provider is unavailable.")
-    model = (model or os.getenv(adapter.model_env) or adapter.default_model) if adapter else None
-    missing_key = adapter is not None and adapter.requires_key and not api_key
-    if provider == "local" or not model or missing_key:
+    from foundation.model_gateway import resolve_model
+    resolution = resolve_model(provider, model, api_key=api_key).require()
+    adapter, model = resolution.adapter, resolution.effective_model
+    if provider == "local":
         yield "Local evidence mode. "
         if evidence:
             yield "I found these repository files at the selected commit: "

@@ -101,6 +101,7 @@ def test_aws_scoped_identity_vpc_read_and_revocation(tmp_path, monkeypatch):
             "email": "aws-m57@example.test", "password": "fixture-aws-password",
         }).status_code == 201
         workspace = client.post("/workspaces", json={"name": "AWS fixture"}).json()["id"]
+        assert client.put(f"/workspaces/{workspace}/model", json={"provider": "local"}).status_code == 200
         with app.state.database.begin() as db:
             for pid in ("allowed", "other"):
                 db.add(Project(id=pid, workspace_id=workspace, name=pid, created_at=1, updated_at=1))

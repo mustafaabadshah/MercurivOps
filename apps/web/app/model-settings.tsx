@@ -15,6 +15,8 @@ export type ProviderInfo = {
 };
 
 export type ModelSettingsData = {
+  configured?: boolean;
+  can_configure?: boolean;
   provider: string;
   model: string;
   providers: ProviderInfo[];
@@ -45,6 +47,7 @@ const TASK_LABELS: Record<RouteRule["task_type"], { title: string; hint: string 
 };
 
 function activeLabel(settings: ModelSettingsData) {
+  if (settings.configured === false) return "No model configured";
   const active = settings.providers.find(item => item.id === settings.provider);
   if (!active) return "Unavailable provider";
   if (active.id === "openai" && !settings.model && !active.default_model) return "Local evidence";
@@ -110,7 +113,7 @@ export default function ModelSettings({ base, owner, blocked, load, save, onActi
       form.reset();
       setDraft({ provider: updated.provider, model: updated.model });
       onActive(activeLabel(updated));
-      setNotice(remove ? "Workspace key removed." : "Provider connection saved.");
+      setNotice(remove ? "Workspace key removed." : "Configuration saved. Provider connectivity has not been verified.");
     } catch (error) {
       setIsError(true);
       setNotice(error instanceof Error ? error.message : "Provider connection could not be saved.");

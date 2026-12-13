@@ -98,8 +98,22 @@ export function ProjectsView({ base, user, owner, repositories, projects, active
         </div>
       </div>)}
     </section>
-    <form onSubmit={onboard} className="card stack">
+    {owner && <form className="card stack" onSubmit={event => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      const name = String(new FormData(form).get("name") || "").trim();
+      if (!name) return;
+      void run(async () => {
+        await post(base + "/projects", { name });
+        await refresh(); form.reset(); setNotice("Project created. Add context when you need it.");
+      });
+    }}>
       <h2>Add a project</h2>
+      <label>Project name<input name="name" maxLength={80} required /></label>
+      <button className="primary" disabled={busy}>Create project</button>
+    </form>}
+    <form onSubmit={onboard} className="card stack">
+      <h2>Import a repository</h2>
       <label>Repository URL<input name="url" type="url" placeholder="https://github.com/owner/repository" required /></label>
       <button className="primary" disabled={busy}>Onboard project</button>
     </form>

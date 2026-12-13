@@ -49,7 +49,9 @@ def test_registered_project_read_through_deep_agents_and_revocation(tmp_path, mo
             "email": "connector-sdk@example.test", "password": "disposable-sdk-password",
         }).status_code == 201
         workspace = client.post("/workspaces", json={"name": "SDK fixture"}).json()["id"]
+        assert client.put(f"/workspaces/{workspace}/model", json={"provider": "local"}).status_code == 200
         foreign = client.post("/workspaces", json={"name": "Foreign fixture"}).json()["id"]
+        assert client.put(f"/workspaces/{foreign}/model", json={"provider": "local"}).status_code == 200
         base = f"/workspaces/{workspace}"
         current = int(time.time())
         with app.state.database.begin() as db:

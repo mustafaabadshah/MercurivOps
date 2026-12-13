@@ -111,7 +111,9 @@ def test_reviewed_stdio_via_gateway_and_agent(tmp_path, monkeypatch):
             "email": "m41-review@example.test", "password": "disposable-mcp-password",
         }).status_code == 201
         workspace = client.post("/workspaces", json={"name": "M41 fixture"}).json()["id"]
+        assert client.put(f"/workspaces/{workspace}/model", json={"provider": "local"}).status_code == 200
         foreign = client.post("/workspaces", json={"name": "M41 foreign scope"}).json()["id"]
+        assert client.put(f"/workspaces/{foreign}/model", json={"provider": "local"}).status_code == 200
         current = int(time.time())
         with app.state.database.begin() as db:
             db.add(Project(id="mcp-fixture", workspace_id=workspace, name="fixture/manifest",

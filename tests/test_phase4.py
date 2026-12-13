@@ -30,6 +30,7 @@ def test_phase4_readiness_headers_and_evaluations(app):
             "email": "eval@example.test", "password": "a-local-test-password",
         }).status_code == 201
         ws_id = client.post("/api/v1/workspaces", json={"name": "eval-ws"}).json()["id"]
+        assert client.put(f"/api/v1/workspaces/{ws_id}/model", json={"provider": "local"}).status_code == 200
         eval_res = client.get(f"/api/v1/workspaces/{ws_id}/evaluations/run")
         assert eval_res.status_code == 200
         body = eval_res.json()
@@ -49,6 +50,7 @@ def test_phase4_audit_trail_and_isolation(app, monkeypatch):
         state = parse_qs(urlsplit(login.headers["location"]).query)["state"][0]
         assert client.get(f"/auth/github/callback?code=ok&state={state}").status_code == 307
         ws_id = client.post("/api/v1/workspaces", json={"name": "audit-ws"}).json()["id"]
+        assert client.put(f"/api/v1/workspaces/{ws_id}/model", json={"provider": "local"}).status_code == 200
         ws = f"/api/v1/workspaces/{ws_id}"
         repo_id = client.post(f"{ws}/repositories", json=available).json()["id"]
         assert client.post(f"{ws}/repositories/{repo_id}/index", json={}).status_code == 200
@@ -84,6 +86,7 @@ def test_kill_switch_safe_mode_and_gitops_plan(app, monkeypatch):
         state = parse_qs(urlsplit(login.headers["location"]).query)["state"][0]
         assert client.get(f"/auth/github/callback?code=ok&state={state}").status_code == 307
         ws_id = client.post("/api/v1/workspaces", json={"name": "gitops-ws"}).json()["id"]
+        assert client.put(f"/api/v1/workspaces/{ws_id}/model", json={"provider": "local"}).status_code == 200
         ws = f"/api/v1/workspaces/{ws_id}"
         repo_id = client.post(f"{ws}/repositories", json=available).json()["id"]
         assert client.post(f"{ws}/repositories/{repo_id}/index", json={}).status_code == 200

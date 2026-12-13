@@ -39,7 +39,10 @@ def signup(client, name):
 def create_workspace(client):
     response = client.post("/workspaces", json={"name": "engineering"})
     assert response.status_code == 201, response.text
-    return "/workspaces/" + response.json()["id"]
+    path = "/workspaces/" + response.json()["id"]
+    # Controlled milestone fixtures explicitly choose evidence mode; product defaults do not.
+    assert client.put(path + "/model", json={"provider": "local"}).status_code == 200
+    return path
 
 
 def test_sessions_and_workspace_isolation(app):
@@ -81,7 +84,7 @@ def test_model_key_is_encrypted_and_chat_stream_persists(app, monkeypatch):
     key = "sk-test-workspace-fake-key"
     observed = []
 
-    def stream(question, history, evidence, credential):
+    def stream(question, history, evidence, credential, **options):
         observed.append((question, credential))
         yield "Checking "
         yield "the workflow."
@@ -91,6 +94,7 @@ def test_model_key_is_encrypted_and_chat_stream_persists(app, monkeypatch):
         signup(client, "owner")
         workspace = create_workspace(client)
         assert client.post(workspace + "/model", json={"key": key}).json() == {"byok": True}
+        assert client.put(workspace + "/model", json={"provider": "openai", "model": "fixture-model"}).status_code == 200
         with app.state.database() as db:
             assert key not in db.scalar(select(Workspace.model_key))
         result = client.post(workspace + "/chat", json={"question": "Review CI"})

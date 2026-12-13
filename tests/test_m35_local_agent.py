@@ -40,7 +40,9 @@ def test_enrollment_replay_cross_workspace_and_halt_security(tmp_path):
         )
         assert reg.status_code in (200, 201)
         ws1 = client.post("/workspaces", json={"name": "WS1"}).json()["id"]
+        assert client.put(f"/workspaces/{ws1}/model", json={"provider": "local"}).status_code == 200
         ws2 = client.post("/workspaces", json={"name": "WS2"}).json()["id"]
+        assert client.put(f"/workspaces/{ws2}/model", json={"provider": "local"}).status_code == 200
 
         start = client.post(f"/workspaces/{ws1}/devices/enroll/start", json={"device_name": "dev-a"}).json()
         tok = start["enrollment_token"]
@@ -160,6 +162,7 @@ def test_multiprocess_local_agent_e2e_lifecycle(tmp_path):
             )
             assert reg.status_code in (200, 201)
             ws_id = client.post("/api/v1/workspaces", json={"name": "M35 E2E"}).json()["id"]
+            assert client.put(f"/api/v1/workspaces/{ws_id}/model", json={"provider": "local"}).status_code == 200
 
             start_res = client.post(f"/api/v1/workspaces/{ws_id}/devices/enroll/start", json={"device_name": "win-e2e"}).json()
             enroll_env = env.copy()

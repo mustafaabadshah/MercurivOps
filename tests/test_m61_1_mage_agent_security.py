@@ -27,6 +27,7 @@ def _app(tmp_path, monkeypatch, tag):
 def _user_ws(client, app, email, tag, project_id="lab"):
     client.post("/auth/register", json={"email": email, "password": PASSWORD})
     ws = client.post("/workspaces", json={"name": tag}).json()["id"]
+    assert client.put(f"/workspaces/{ws}/model", json={"provider": "local"}).status_code == 200
     with app.state.database.begin() as db:
         db.add(Project(id=project_id, workspace_id=ws, name="Lab", created_at=1, updated_at=1))
     return ws

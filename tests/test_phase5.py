@@ -17,7 +17,9 @@ def test_phase5_api_token_auth_scoping_and_revocation(app):
             "email": "sdk@example.test", "password": "a-local-test-password",
         }).status_code == 201
         ws1 = client.post("/api/v1/workspaces", json={"name": "primary"}).json()["id"]
+        assert client.put(f"/api/v1/workspaces/{ws1}/model", json={"provider": "local"}).status_code == 200
         ws2 = client.post("/api/v1/workspaces", json={"name": "secondary"}).json()["id"]
+        assert client.put(f"/api/v1/workspaces/{ws2}/model", json={"provider": "local"}).status_code == 200
 
         created = client.post(f"/api/v1/workspaces/{ws1}/tokens", json={"name": "cli-token"})
         assert created.status_code == 201, created.text
@@ -62,6 +64,7 @@ def test_phase5_mcp_sanitization_and_ecosystem_adapters(app):
             "email": "eco@example.test", "password": "a-local-test-password",
         }).status_code == 201
         ws_id = client.post("/api/v1/workspaces", json={"name": "eco"}).json()["id"]
+        assert client.put(f"/api/v1/workspaces/{ws_id}/model", json={"provider": "local"}).status_code == 200
         bad_mcp = client.post(f"/api/v1/workspaces/{ws_id}/mcp", json={
             "name": "bad", "endpoint": "ftp://user:pass@bad.example", "capabilities": ["repository.read"],
         })

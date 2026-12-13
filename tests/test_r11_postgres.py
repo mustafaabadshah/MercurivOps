@@ -348,6 +348,7 @@ def test_production_api_reply_recovery_is_owned_and_idempotent(pg, monkeypatch):
             "email": "r11-api@example.test", "password": "controlled-r11-password",
         }).status_code == 201
         workspace = client.post("/workspaces", json={"name": "Controlled"}).json()["id"]
+        assert client.put(f"/workspaces/{workspace}/model", json={"provider": "local"}).status_code == 200
         base = "/workspaces/" + workspace
         alias = client.post(base + "/chat", json={
             "question": "Attempt an alternate thread", "new_conversation": True,

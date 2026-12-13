@@ -137,6 +137,7 @@ def test_gcp_reads_and_agent_discovery(tmp_path, monkeypatch):
     with TestClient(app, headers={"Origin": app_module.ORIGIN}) as client:
         assert client.post("/auth/register", json={"email": "gcp@example.test", "password": "fixture-m59-password"}).status_code == 201
         workspace = client.post("/workspaces", json={"name": "GCP fixture"}).json()["id"]
+        assert client.put(f"/workspaces/{workspace}/model", json={"provider": "local"}).status_code == 200
         with app.state.database.begin() as db:
             db.add(Project(id="available", workspace_id=workspace, name="available", created_at=1, updated_at=1))
         scope = f"/workspaces/{workspace}/projects/available/gcp/connections"
@@ -186,6 +187,7 @@ def test_gcp_governed_stop_vertical_slice(tmp_path, monkeypatch):
     with TestClient(app, headers={"Origin": app_module.ORIGIN}) as client:
         assert client.post("/auth/register", json={"email": "m59-governed@example.test", "password": "fixture-m59-password"}).status_code == 201
         workspace = client.post("/workspaces", json={"name": "GCP governance"}).json()["id"]
+        assert client.put(f"/workspaces/{workspace}/model", json={"provider": "local"}).status_code == 200
         with app.state.database.begin() as db:
             db.add(Project(id="lab", workspace_id=workspace, name="Lab", created_at=1, updated_at=1))
         base = f"/workspaces/{workspace}"
@@ -294,6 +296,7 @@ def test_local_ssd_instances_are_blocked(tmp_path):
     with TestClient(app, headers={"Origin": app_module.ORIGIN}) as client:
         assert client.post("/auth/register", json={"email": "ssd@example.test", "password": "fixture-m59-password"}).status_code == 201
         workspace = client.post("/workspaces", json={"name": "SSD lab"}).json()["id"]
+        assert client.put(f"/workspaces/{workspace}/model", json={"provider": "local"}).status_code == 200
         with app.state.database.begin() as db:
             db.add(Project(id="lab", workspace_id=workspace, name="Lab", created_at=1, updated_at=1))
         base = f"/workspaces/{workspace}"
@@ -324,6 +327,7 @@ def test_recreated_instance_identity_is_blocked(tmp_path):
     with TestClient(app, headers={"Origin": app_module.ORIGIN}) as client:
         assert client.post("/auth/register", json={"email": "recreate@example.test", "password": "fixture-m59-password"}).status_code == 201
         workspace = client.post("/workspaces", json={"name": "Recreate lab"}).json()["id"]
+        assert client.put(f"/workspaces/{workspace}/model", json={"provider": "local"}).status_code == 200
         with app.state.database.begin() as db:
             db.add(Project(id="lab", workspace_id=workspace, name="Lab", created_at=1, updated_at=1))
         base = f"/workspaces/{workspace}"
@@ -361,6 +365,7 @@ def test_stale_ownership_does_not_authorize_recreated_instance(tmp_path):
     with TestClient(app, headers={"Origin": app_module.ORIGIN}) as client:
         assert client.post("/auth/register", json={"email": "stale@example.test", "password": "fixture-m59-password"}).status_code == 201
         workspace = client.post("/workspaces", json={"name": "Stale lab"}).json()["id"]
+        assert client.put(f"/workspaces/{workspace}/model", json={"provider": "local"}).status_code == 200
         with app.state.database.begin() as db:
             db.add(Project(id="lab", workspace_id=workspace, name="Lab", created_at=1, updated_at=1))
         base = f"/workspaces/{workspace}"
@@ -486,6 +491,7 @@ def test_gcp_worker_lifecycle_launches_consumes_and_exits(tmp_path):
     with TestClient(app, headers={"Origin": app_module.ORIGIN}) as client:
         assert client.post("/auth/register", json={"email": "worker-gcp@example.test", "password": "fixture-m59-password"}).status_code == 201
         workspace = client.post("/workspaces", json={"name": "Worker GCP"}).json()["id"]
+        assert client.put(f"/workspaces/{workspace}/model", json={"provider": "local"}).status_code == 200
         with app.state.database.begin() as db:
             db.add(Project(id="lab", workspace_id=workspace, name="Lab", created_at=1, updated_at=1))
         base = f"/workspaces/{workspace}"

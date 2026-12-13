@@ -116,6 +116,7 @@ def test_agent_discovers_and_invokes_workspace_connector(tmp_path, monkeypatch):
             "email": "agent-connectors@example.test", "password": "fixture-agent-password",
         }).status_code == 201
         workspace = client.post("/workspaces", json={"name": "Agent connector fixture"}).json()["id"]
+        assert client.put(f"/workspaces/{workspace}/model", json={"provider": "local"}).status_code == 200
         current = time.time()
         TechnologyKnowledgeStore(session_factory=app.state.database).add_evidence(ResearchEvidenceRecord(
             evidence_id="agent-connector-evidence", technology="kubernetes", workspace_id=workspace,
@@ -337,6 +338,7 @@ def test_api_deep_agent_chat_and_run_endpoints(tmp_path):
         assert reg.status_code in (200, 201)
         ws = client.post("/workspaces", json={"name": "M31 Lab"}).json()
         ws_id = ws["id"]
+        assert client.put(f"/workspaces/{ws_id}/model", json={"provider": "local"}).status_code == 200
 
         # 1. SSE chat with use_agent_runtime=True
         sse_res = client.post(

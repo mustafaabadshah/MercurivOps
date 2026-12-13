@@ -19,6 +19,7 @@ def test_m30_ssrf_blocks_metadata_private_ips_and_unlisted_loopback(app, monkeyp
             "email": "ssrf@example.test", "password": "a-local-test-password",
         }).status_code == 201
         ws_id = client.post("/api/v1/workspaces", json={"name": "ssrf-ws"}).json()["id"]
+        assert client.put(f"/api/v1/workspaces/{ws_id}/model", json={"provider": "local"}).status_code == 200
         ws = f"/api/v1/workspaces/{ws_id}"
 
         assert client.post(f"{ws}/operate/smoke-check", json={"url": "http://169.254.169.254/latest/meta-data"}).status_code == 422
@@ -35,6 +36,7 @@ def test_m30_kill_switch_enforced_across_all_mutating_endpoints(app):
             "email": "ks@example.test", "password": "a-local-test-password",
         }).status_code == 201
         ws_id = client.post("/api/v1/workspaces", json={"name": "ks-ws"}).json()["id"]
+        assert client.put(f"/api/v1/workspaces/{ws_id}/model", json={"provider": "local"}).status_code == 200
         ws = f"/api/v1/workspaces/{ws_id}"
 
         assert client.put(f"{ws}/control", json={"kill_switch_state": "safe_mode", "max_autonomy": "L0"}).status_code == 200

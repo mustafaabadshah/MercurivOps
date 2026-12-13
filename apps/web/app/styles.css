@@ -270,6 +270,10 @@ summary { cursor: pointer; }
 .chat-suggestions .row { position: absolute; z-index: 4; inset: auto auto calc(100% + .4rem) 0; width: max-content; max-width: min(82vw, 390px); padding: .55rem; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-elevated); box-shadow: 0 8px 24px #11151f18; }
 .chat-suggestions button, .approval-links button { font-size: .83rem; border-radius: 18px; }
 .approval-links { display: flex; flex-wrap: wrap; gap: .45rem; }
+.composer-readiness { justify-self: start; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .75rem; }
+.model-setup { width: min(520px, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem); overflow-y: auto; border: 1px solid var(--border-strong); border-radius: 18px; padding: 1.3rem; color: var(--text-primary); background: var(--surface-elevated); }
+.model-setup::backdrop { background: #0006; }
+.model-setup p { color: var(--text-secondary); }
 .approval-links button { border: 1px solid var(--border); }
 .approval-popup { position: relative; width: 100%; padding: 1rem; border: 1px solid var(--border-strong); border-radius: 15px; background: var(--surface-elevated); }
 .approval-popup .stack { gap: .15rem; margin-bottom: .65rem; }

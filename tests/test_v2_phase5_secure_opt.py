@@ -40,6 +40,7 @@ def test_v2_phase5_secure_db_finops_runbook_and_agent_runs(app, monkeypatch):
         state = parse_qs(urlsplit(login.headers["location"]).query)["state"][0]
         assert client.get(f"/auth/github/callback?code=ok&state={state}").status_code == 307
         ws_id = client.post("/api/v1/workspaces", json={"name": "p5-sec"}).json()["id"]
+        assert client.put(f"/api/v1/workspaces/{ws_id}/model", json={"provider": "local"}).status_code == 200
         ws = f"/api/v1/workspaces/{ws_id}"
         repo_id = client.post(f"{ws}/repositories", json=available).json()["id"]
         assert client.post(f"{ws}/repositories/{repo_id}/index", json={}).status_code == 200

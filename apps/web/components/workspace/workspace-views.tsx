@@ -7,7 +7,7 @@ import ModelSettings from "../../app/model-settings";
 import { CloudPanel, OperationsPanel } from "../../app/phase3-cloud";
 import ReadinessPanel from "../../app/phase4-readiness";
 import EcosystemPanel from "../../app/phase5-ecosystem";
-import { failureMessage, load, loadOrPost, post, Project, put, Repository, Workspace } from "../../lib/workspace-api";
+import { failureMessage, load, loadOrPost, post, Project, put, request, Repository, Workspace } from "../../lib/workspace-api";
 import { SelfServiceConnections } from "./self-service-connections";
 import { MageExecutions } from "./mage-executions";
 import { providerLabel } from "./chat-tools";
@@ -699,6 +699,7 @@ export function SettingsView({ base, workspace, theme, setTheme, createWorkspace
   const [error, setError] = useState("");
   const [creating, setCreating] = useState(false);
   const [model, setModel] = useState("");
+  const [renamed, setRenamed] = useState("");
   const owner = workspace.role === "owner";
   return <div className="workspace-sections">
     <section className="card stack">
@@ -715,6 +716,19 @@ export function SettingsView({ base, workspace, theme, setTheme, createWorkspace
       <div className="stack">
         <p className="section-desc">Current workspace</p>
         <p>{workspace.name} · {workspace.role}</p>
+        {owner && <form className="stack" onSubmit={event => {
+          event.preventDefault();
+          const name = String(new FormData(event.currentTarget).get("name") || "").trim();
+          if (!name || creating) return;
+          setCreating(true); setError("");
+          void request(base, { name }, "PATCH").then(() => {
+            setRenamed("Workspace renamed."); window.dispatchEvent(new Event("mercurivops-workspaces-changed"));
+          }).catch(error => setError(failureMessage(error))).finally(() => setCreating(false));
+        }}>
+          <label>New workspace name<input name="name" defaultValue={workspace.name} maxLength={80} required /></label>
+          <button disabled={creating}>Rename workspace</button>
+        </form>}
+        {renamed && <p role="status">{renamed}</p>}
       </div>
       <div className="stack">
         <p className="section-desc">Create workspace</p>

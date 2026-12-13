@@ -115,6 +115,7 @@ def test_persistent_project_and_followup_chat_reuse(tmp_path, monkeypatch):
         )
         assert reg.status_code in (200, 201)
         ws_id = client.post("/workspaces", json={"name": "M34 Lab"}).json()["id"]
+        assert client.put(f"/workspaces/{ws_id}/model", json={"provider": "local"}).status_code == 200
 
         # 1. First chat message pastes a GitHub URL directly
         c1 = client.post(
@@ -140,6 +141,7 @@ def test_persistent_project_and_followup_chat_reuse(tmp_path, monkeypatch):
 
         # 3. Cross-workspace project access must be rejected
         ws2_id = client.post("/workspaces", json={"name": "Other WS"}).json()["id"]
+        assert client.put(f"/workspaces/{ws2_id}/model", json={"provider": "local"}).status_code == 200
         assert client.get(f"/workspaces/{ws2_id}/projects/{proj_id}").status_code == 404
 
 

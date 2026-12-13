@@ -109,6 +109,7 @@ def test_production_registration_cost_reservation_and_same_conversation(tmp_path
             "email": "m57-governed@example.test", "password": "fixture-password-m57",
         }).status_code == 201
         workspace = client.post("/workspaces", json={"name": "Review lab"}).json()["id"]
+        assert client.put(f"/workspaces/{workspace}/model", json={"provider": "local"}).status_code == 200
         with app.state.database.begin() as db:
             db.add(Project(id="lab", workspace_id=workspace, name="Lab resources", created_at=1, updated_at=1))
         root = f"/workspaces/{workspace}"

@@ -20,6 +20,7 @@ def test_conversations_are_owned_and_history_is_separate(tmp_path, monkeypatch):
             "email": "conversation@example.test", "password": "fixture-conversation-password",
         }).status_code == 201
         workspace = client.post("/workspaces", json={"name": "Conversation tests"}).json()["id"]
+        assert client.put(f"/workspaces/{workspace}/model", json={"provider": "local"}).status_code == 200
         path = f"/workspaces/{workspace}/chat"
         first = client.post(path, json={"question": "First conversation", "new_conversation": True})
         assert first.status_code == 200
@@ -44,5 +45,6 @@ def test_conversations_are_owned_and_history_is_separate(tmp_path, monkeypatch):
         saved = restarted.get(path, params={"conversation_id": key}).json()
         assert [message["content"] for message in saved if message["role"] == "user"] == ["First conversation", "Continue first"]
         other_workspace = restarted.post("/workspaces", json={"name": "Another workspace"}).json()["id"]
+        assert restarted.put(f"/api/v1/workspaces/{other_workspace}/model", json={"provider": "local"}).status_code == 200
         assert restarted.get(f"/workspaces/{other_workspace}/chat", params={"conversation_id": key}).status_code == 404
         assert restarted.get(f"/workspaces/{other_workspace}/conversations/{key}").status_code == 404

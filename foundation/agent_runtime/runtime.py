@@ -29,7 +29,6 @@ from foundation.agent_runtime.persistence import coordinated_turn
 from foundation.agent_runtime.reliability import (
     ProviderCooldownError,
     ProviderReliabilityController,
-    select_model_for_task,
 )
 from foundation.agent_runtime.specialists import (
     UNTRUSTED_DATA_RULE,
@@ -196,7 +195,7 @@ class MercurivOpsAgentRuntime:
         task_type: str = "auto",
         harness_profile: HarnessProfile | None = None,
     ) -> AgentTurnResult:
-        status_events = ["Investigating repository"]
+        status_events = ["Agent invocation started; detailed activity is available after completion"]
         if ctx.current_kill_switch() == "emergency_halt":
             return AgentTurnResult(
                 answer="Blocked: Global emergency halt is active; all agent actions are suspended.",
@@ -208,7 +207,6 @@ class MercurivOpsAgentRuntime:
         self.checkpointer.bind_thread_owner(thread_id, ctx.workspace_id)
         if ctx.consume_plan_fn is None:
             ctx.consume_plan_fn = lambda d: self.checkpointer.try_consume_plan_digest(ctx.workspace_id, d, thread_id)
-        routed_model = select_model_for_task(provider, task_type, model)
         if self.execution_store and self.checkpointer.get_tuple({"configurable": {"thread_id": thread_id}}):
             # Durable graph state already contains the prior conversation.
             history = None
@@ -217,7 +215,7 @@ class MercurivOpsAgentRuntime:
             ctx,
             chat_model=chat_model,
             provider=provider,
-            model=routed_model,
+            model=model,
             api_key=api_key,
             budget=TurnBudget(provider, self.reliability),
             harness_profile=harness_profile,
@@ -259,7 +257,7 @@ class MercurivOpsAgentRuntime:
                     rate_limited=True,
                 )
             raise
-        status_events.append("Verifying results")
+        status_events.append("Agent invocation finished; inspect recorded tool outcomes")
         result = self._extract_result(state, thread_id=thread_id, ctx=ctx, status_events=status_events)
         result.usage_summary = self.reliability.record_usage(provider, state.get("messages", []))
         return result
@@ -300,5 +298,5 @@ class MercurivOpsAgentRuntime:
         config = {"configurable": {"thread_id": thread_id}}
         resume_payload = {"decisions": [{"type": decision}]}
         state = graph.invoke(Command(resume=resume_payload), config=config)
-        status_events.append("Verifying results")
+        status_events.append("Agent invocation finished; inspect recorded tool outcomes")
         return self._extract_result(state, thread_id=thread_id, ctx=ctx, status_events=status_events)

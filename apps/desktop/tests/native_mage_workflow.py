@@ -127,7 +127,7 @@ class Native:
         }}}, timeout=55)
         self.session = "/session/" + data["sessionId"]
         self.call("POST", self.session + "/timeouts", {"script": 5_000, "pageLoad": 12_000, "implicit": 0})
-        assert self.call("GET", self.session + "/title") == "MercurivOps"
+        until(lambda: self.call("GET", self.session + "/title") == "MercurivOps", "packaged application title", 15)
         assert self.script("return location.origin") in {"http://tauri.localhost", "https://tauri.localhost"}
 
     def close(self):
@@ -258,8 +258,8 @@ class Native:
 def run_workflow(native):
     observer = build_opener(HTTPCookieProcessor(http.cookiejar.CookieJar()))
 
-    def api(path, body=None, *, expected=200, timeout=10):
-        status, payload = exchange(observer, "POST" if body is not None else "GET", API + path, body,
+    def api(path, body=None, *, expected=200, timeout=10, method=None):
+        status, payload = exchange(observer, method or ("POST" if body is not None else "GET"), API + path, body,
                                    headers={"Origin": WEB_ORIGIN}, timeout=timeout)
         assert status in (expected if isinstance(expected, tuple) else (expected,)), f"{path}: {status}"
         return payload
@@ -307,19 +307,18 @@ def run_workflow(native):
     native.fill("input[name=email]", EMAIL)
     native.fill("input[name=password]", PASSWORD)
     native.click("Create account")
-    native.sees("Create a workspace")
+    native.sees("What can I help with?")
     api("/api/v1/auth/login", {"email": EMAIL, "password": PASSWORD})
     assert get("/me")["name"] == EMAIL
     mark("A packaged launch, native registration and authenticated workspace")
 
-    native.fill("input[name=name]", "M63 controlled workspace")
-    native.click("Create workspace")
     native.click("Projects", "nav[aria-label=Workspace] button")
     native.fill("input[name=url]", "https://github.com/fixture/runtime-manifest")
     native.click("Onboard project")
     native.sees("Project saved.")
     workspace, = get("/workspaces")
     base = "/workspaces/" + workspace["id"]
+    api("/api/v1" + base + "/model", {"provider": "local"}, method="PUT")
     project, = get(base + "/projects")
     project_id = project["id"]
     project_path = base + "/projects/" + project_id

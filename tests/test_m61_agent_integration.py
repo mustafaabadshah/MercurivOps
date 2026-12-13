@@ -9,6 +9,7 @@ from foundation.store import ConnectorOperation, Project
 def _setup(client):
     assert client.post("/auth/register", json={"email": "m61-agent@example.test", "password": "fixture-m61-password"}).status_code == 201
     workspace = client.post("/workspaces", json={"name": "M61 Agent"}).json()["id"]
+    assert client.put(f"/workspaces/{workspace}/model", json={"provider": "local"}).status_code == 200
     return workspace
 
 

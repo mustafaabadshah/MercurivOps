@@ -5,6 +5,7 @@ import math
 import os
 import secrets
 import sys
+import threading
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -55,6 +56,7 @@ from foundation.authorization import Principal, authorize, connection_visible, c
 from foundation.identity import active_user, allowed_methods, credential_current, resolve_authentication
 from foundation.identity_routes import install_identity_routes
 from foundation.local_vault import windows_local_key
+from foundation.model_gateway import ModelConfigurationError, resolve_model
 from foundation.path_safety import repository_relative_path
 from foundation.persistence import (
     PersistenceUnavailable,
@@ -736,6 +738,13 @@ class ModelSettingsInput(ModelKeyInput):
     remove_key: bool = False
 
 
+class ModelReadinessInput(BaseModel):
+    question: str = Field(default="", max_length=3000)
+    task_type: str = Field(default="auto", pattern=r"^(auto|chat|planning|coding|review)$")
+    agent: bool = False
+    mode: str = Field(default="auto", pattern=r"^(auto|ask|plan|execute|autopilot)$")
+
+
 class RouteRuleInput(BaseModel):
     task_type: str = Field(pattern=r"^(chat|planning|coding|review)$")
     provider: str = Field(max_length=32)
@@ -955,7 +964,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
     if production_persistence and DESKTOP_ORIGIN not in {"http://tauri.localhost", "https://tauri.localhost", "tauri://localhost"}:
         raise PersistenceUnavailable("Configure the exact supported desktop origin.")
     app.add_middleware(CORSMiddleware, allow_origins=[ORIGIN, DESKTOP_ORIGIN], allow_credentials=True,
-                       allow_methods=["GET", "POST", "PUT", "DELETE"], allow_headers=["Content-Type", "Authorization", "X-Request-ID"])
+                       allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"], allow_headers=["Content-Type", "Authorization", "X-Request-ID"])
 
     @app.exception_handler(RequestValidationError)
     async def invalid_request(_request, _error):
@@ -1253,6 +1262,34 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         return [{"id": workspace.id, "name": workspace.name, "role": role,
                  "organization_id": workspace.organization_id} for workspace, role in rows]
 
+    personal_workspace_lock = threading.Lock()  # SQLite development; PostgreSQL also locks the current user row.
+
+    @router.patch("/workspaces/{workspace_id}")
+    def rename_workspace(workspace_id: str, body: WorkspaceInput, session=Depends(auth), db=Depends(get_db)):
+        membership(db, session, workspace_id, owner=True)
+        name = body.name.strip()
+        if not name or body.organization_id:
+            raise HTTPException(422, "Enter a workspace name without changing organization ownership.")
+        workspace = db.get(Workspace, workspace_id)
+        workspace.name = name
+        db.commit()
+        return {"id": workspace.id, "name": workspace.name}
+
+    @router.post("/workspaces/personal")
+    def ensure_personal_workspace(session=Depends(auth), db=Depends(get_db)):
+        with personal_workspace_lock:
+            db.scalar(select(User).where(User.id == session.user_id).with_for_update())
+            active_user(db, session.user_id)
+            existing = workspaces(session, db)
+            if existing:
+                return existing[0]
+            prior = db.scalar(select(OrganizationMember).join(Organization).where(
+                OrganizationMember.user_id == session.user_id, Organization.kind == "PERSONAL",
+            ))
+            if prior:
+                raise HTTPException(403, "Personal workspace access is unavailable. Review your membership.")
+            return create_workspace(WorkspaceInput(name="Personal workspace"), session, db)
+
     @router.post("/workspaces/{workspace_id}/model")
     def save_model_key(workspace_id: str, body: ModelKeyInput, session=Depends(auth), db=Depends(get_db)):
         membership(db, session, workspace_id, owner=True)
@@ -1284,7 +1321,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             "id": name,
             "label": adapter.label,
             "has_key": name in keys,
-            "server_key": bool(os.getenv(adapter.key_env)),
+            "server_key": False,
             "requires_key": adapter.requires_key,
             "protocol": adapter.protocol,
             "default_model": os.getenv(adapter.model_env, adapter.default_model if name != "openai" else ""),
@@ -1294,6 +1331,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         return {
             "provider": selected.provider if selected else "openai",
             "model": selected.model if selected else os.getenv("MERCURIVOPS_OPENAI_MODEL", ""),
+            "configured": bool(selected or workspace.model_key),
             "providers": catalog,
         }
 
@@ -1313,8 +1351,29 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
 
     @router.get("/workspaces/{workspace_id}/model")
     def get_model_settings(workspace_id: str, session=Depends(auth), db=Depends(get_db)):
+        member = membership(db, session, workspace_id)
+        return {**model_settings(db, workspace_id), "can_configure": member.role == "owner"}
+
+    @router.get("/workspaces/{workspace_id}/model/readiness")
+    def model_readiness(workspace_id: str, task_type: str = "chat", session=Depends(auth), db=Depends(get_db)):
         membership(db, session, workspace_id)
-        return model_settings(db, workspace_id)
+        if task_type not in models.TASK_TYPES:
+            raise HTTPException(422, "Choose a supported task.")
+        resolution, _key = workspace_model_resolution(db, workspace_id, task_type, required=False)
+        return resolution.public()
+
+    @router.post("/workspaces/{workspace_id}/model/readiness")
+    def question_model_readiness(workspace_id: str, body: ModelReadinessInput, session=Depends(auth), db=Depends(get_db)):
+        membership(db, session, workspace_id)
+        detected_mode, detected_task = models.classify_intent(body.question)
+        task = detected_task if body.task_type == "auto" else body.task_type
+        mode = detected_mode if body.mode == "auto" else body.mode
+        resolution, _key = workspace_model_resolution(db, workspace_id, task, required=False)
+        result = resolution.public()
+        if (body.agent or mode in {"plan", "execute", "autopilot"}) and resolution.ready and not resolution.tool_calling:
+            result.update(state="UNSUPPORTED_CONFIGURATION", ready_to_attempt=False,
+                          reason="Tool calling is not qualified for this configuration. Choose a supported agent model or use general Q&A.")
+        return result
 
     @router.put("/workspaces/{workspace_id}/model")
     def update_model_settings(workspace_id: str, body: ModelSettingsInput, session=Depends(auth), db=Depends(get_db)):
@@ -1677,8 +1736,29 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         ciphertext = saved.ciphertext if saved else (
             db.get(Workspace, workspace_id).model_key if provider == "openai" else None
         )
-        key = unseal(ciphertext) if ciphertext else os.getenv(adapter.key_env)
+        # Workspace BYOK only. A server environment key is not a customer entitlement.
+        key = unseal(ciphertext) if ciphertext else None
         return adapter, key
+
+    def workspace_model_resolution(db, workspace_id, task_type="chat", *, agent=False, required=True):
+        route = db.get(WorkspaceRoute, (workspace_id, task_type))
+        settings = db.get(WorkspaceModel, workspace_id)
+        legacy_key = db.get(Workspace, workspace_id).model_key
+        provider = route.provider if route else settings.provider if settings else "openai" if legacy_key else None
+        requested_model = route.model if route else settings.model if settings else None
+        adapter, key = resolve_provider_key(db, workspace_id, provider)
+        if provider and provider != "local" and not requested_model:
+            requested_model = os.getenv(adapter.model_env, "") if adapter else ""
+            if legacy_key and not settings and not requested_model:
+                requested_model = models.PROVIDERS["openai"].supported_models[0]
+        resolution = resolve_model(provider, requested_model, api_key=key,
+                                   credential_reference=f"workspace:{workspace_id}:{provider}" if key else None)
+        if required:
+            try:
+                resolution.require(agent=agent)
+            except ModelConfigurationError as exc:
+                raise HTTPException(409, str(exc)) from None
+        return resolution, key
 
     def record_audit(db, workspace_id, actor_id, action, target, decision, detail, *, receipt_json=None, conversation_id=None):
         ts = now()
@@ -1891,6 +1971,13 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         question = body.question.strip()
         if not question or not github.safe_text(question):
             raise HTTPException(422, "Enter a question without credential-like text.")
+        detected_mode, detected_task = models.classify_intent(question)
+        effective_mode = "ask" if sdk_chat else (detected_mode if body.mode == "auto" else body.mode)
+        effective_task = detected_task if body.task_type == "auto" else body.task_type
+        route = db.get(WorkspaceRoute, (workspace_id, effective_task))
+        resolution, key = workspace_model_resolution(db, workspace_id, effective_task)
+        provider, model = resolution.effective_provider, resolution.effective_model
+        resolved_model = model
         evidence = []
         repo = None
         docs_list = []
@@ -1985,30 +2072,18 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             {"role": row.role, "content": row.text}
             for row in chat_rows(db, session, workspace_id, None, active_project_id, body.conversation_id)
         ]
-        detected_mode, detected_task = models.classify_intent(question)
-        effective_mode = "ask" if sdk_chat else (detected_mode if body.mode == "auto" else body.mode)
-        effective_task = detected_task if body.task_type == "auto" else body.task_type
-        route = db.get(WorkspaceRoute, (workspace_id, effective_task))
-        settings = db.get(WorkspaceModel, workspace_id)
-        provider = route.provider if route else (settings.provider if settings else "openai")
-        model = route.model if route else (settings.model if settings else None)
-        adapter, key = resolve_provider_key(db, workspace_id, provider)
-        has_explicit_config = bool(route or settings)
-        resolved_model = (model or (os.getenv(adapter.model_env) if adapter else None) or (adapter.default_model if adapter else None))
-        if has_explicit_config and provider != "local":
-            if not adapter or (adapter.requires_key and not key) or not resolved_model:
-                raise HTTPException(409, "Configure the selected provider's API key and model, or choose Local evidence.")
         fallback_provider = route.fallback_provider if route else None
         fallback_model = route.fallback_model if route else None
         fallback_key = None
         if fallback_provider:
-            fb_adapter, fb_key = resolve_provider_key(db, workspace_id, fallback_provider)
-            fb_resolved = fallback_model or (os.getenv(fb_adapter.model_env) if fb_adapter else None) or (fb_adapter.default_model if fb_adapter else None)
-            if fallback_provider == "local" or (fb_adapter and fb_resolved and (not fb_adapter.requires_key or fb_key)):
+            _fb_adapter, fb_key = resolve_provider_key(db, workspace_id, fallback_provider)
+            fb_resolution = resolve_model(fallback_provider, fallback_model, api_key=fb_key)
+            if fb_resolution.ready:
                 fallback_key = fb_key
+                fallback_model = fb_resolution.effective_model
             else:
                 fallback_provider = None
-        options = {"provider": provider, "model": model} if has_explicit_config else {}
+        options = {"provider": provider, "model": model}
         if body.mode not in {"ask", "auto"}:
             options["mode"] = effective_mode
         if body.task_type not in {"chat", "auto"}:
@@ -2104,6 +2179,11 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 or effective_mode in {"plan", "execute", "autopilot"}
             )
         )
+        if use_cognitive_runtime:
+            try:
+                resolution.require(agent=True)
+            except ModelConfigurationError as exc:
+                raise HTTPException(409, str(exc)) from None
         allow_mutation = (
             member.role == "owner"
             and effective_mode in {"execute", "autopilot"}
@@ -2116,7 +2196,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             if conversation_id:
                 yield event("conversation_saved", {"conversation_id": conversation_id})
             if use_cognitive_runtime:
-                yield event("status", {"stage": "Investigating repository", "engine": "deepagents"})
+                yield event("status", {"stage": "Running agent; detailed activity will follow after completion", "engine": "deepagents"})
                 thread_id = body.thread_id or (
                     digest(f"{workspace_id}:{fields['user_id']}:{conversation_id}")
                     if conversation_id and (production_persistence or body.aws_connection_id or body.azure_connection_id or body.gcp_connection_id or body.kube_connection_id)
@@ -2146,7 +2226,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                         question=question,
                         thread_id=thread_id,
                         ctx=ctx,
-                        provider=provider if has_explicit_config else "local",
+                        provider=provider,
                         model=resolved_model,
                         api_key=key,
                         history=history,
@@ -2162,7 +2242,8 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                     return
 
                 yield event("meta", {
-                    "provider": provider if has_explicit_config else "local",
+                    "model_resolution": resolution.public(),
+                    "provider": provider,
                     "model": resolved_model or "mercurivops-local-evidence",
                     "mode": effective_mode,
                     "task_type": effective_task,
@@ -2176,7 +2257,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 for tool_call in agent_res.tool_calls:
                     name = tool_call.get("tool_name")
                     if isinstance(name, str) and len(name) <= 100 and github.safe_text(name):
-                        yield event("tool", {"name": name, "allowed": bool(tool_call.get("allowed"))})
+                        yield event("tool", {"name": name, "allowed": bool(tool_call.get("allowed")), "retrospective": True})
                 for drafted in agent_res.drafted_plans:
                     yield event("plan", {"digest": drafted.get("digest"), "summary": drafted.get("summary")})
                 if agent_res.interrupted:
@@ -2222,6 +2303,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 return
 
             yield event("meta", {
+                "model_resolution": resolution.public(),
                 "provider": provider,
                 "model": resolved_model or "",
                 "mode": effective_mode,
@@ -2245,6 +2327,8 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                     if body.task_type not in {"chat", "auto"}:
                         fb_options["task_type"] = effective_task
                     yield event("meta", {
+                        "model_resolution": {**fb_resolution.public(),
+                                             "requested_provider": provider, "requested_model": model},
                         "provider": fallback_provider,
                         "model": fallback_model or "",
                         "mode": effective_mode,
@@ -2322,10 +2406,8 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             if not repo.commit or repo.needs_index:
                 raise HTTPException(409, "Index or refresh the selected repository first.")
             docs_list = list(db.scalars(select(Document).where(Document.repository_id == repo.id)))
-        settings = db.get(WorkspaceModel, workspace_id)
-        provider = settings.provider if settings else "local"
-        model = settings.model if settings else None
-        _adapter, key = resolve_provider_key(db, workspace_id, provider)
+        resolution, key = workspace_model_resolution(db, workspace_id, agent=True)
+        provider, model = resolution.effective_provider, resolution.effective_model
         thread_id = body.thread_id or f"{workspace_id}:{body.repository_id or 'ws'}:{identifier()[:8]}"
 
         callbacks = build_mage_agent_tool_callbacks(db, session, workspace_id, body.project_id or "")
@@ -2378,6 +2460,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         return {
             "thread_id": res.thread_id,
             "runtime_engine": res.runtime_engine,
+            "model_resolution": resolution.public(),
             "answer": res.answer,
             "interrupted": res.interrupted,
             "interrupt_payload": res.interrupt_payload,
@@ -2428,10 +2511,8 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 raise HTTPException(409, "Plan approval has expired.")
             approved_digests.add(body.plan_digest)
 
-        settings = db.get(WorkspaceModel, workspace_id)
-        provider = settings.provider if settings else "local"
-        model = settings.model if settings else None
-        _adapter, key = resolve_provider_key(db, workspace_id, provider)
+        resolution, key = workspace_model_resolution(db, workspace_id, agent=True)
+        provider, model = resolution.effective_provider, resolution.effective_model
         connector_reads, excluded_connectors = agent_connector_reads(
             session.id, workspace_id, body.repository_id, body.project_id,
             proposal_mode="execute" if body.decision == "approve" else "ask",
@@ -2479,6 +2560,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         return {
             "thread_id": res.thread_id,
             "runtime_engine": res.runtime_engine,
+            "model_resolution": resolution.public(),
             "answer": res.answer,
             "interrupted": res.interrupted,
             "tool_calls": res.tool_calls,
@@ -4325,6 +4407,18 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             }
             for p in rows
         ]
+
+    @router.post("/workspaces/{workspace_id}/projects", status_code=201)
+    def create_context_project(workspace_id: str, body: WorkspaceInput, session=Depends(auth), db=Depends(get_db)):
+        membership(db, session, workspace_id, owner=True)
+        name = body.name.strip()
+        if not name or body.organization_id:
+            raise HTTPException(422, "Enter a project name in the current workspace.")
+        project = Project(id=identifier(), workspace_id=workspace_id, name=name,
+                          created_at=now(), updated_at=now())
+        db.add(project)
+        db.commit()
+        return {"id": project.id, "name": project.name, "active_source_id": None}
 
     @router.get("/workspaces/{workspace_id}/projects/{project_id}")
     def get_project(workspace_id: str, project_id: str, session=Depends(auth), db=Depends(get_db)):

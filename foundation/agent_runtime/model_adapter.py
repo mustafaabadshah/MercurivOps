@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import os
 from typing import Any
 
 from langchain_core.language_models.chat_models import BaseChatModel
@@ -9,7 +8,7 @@ from langchain_core.outputs import ChatGeneration, ChatResult
 from langchain_openai import ChatOpenAI
 from pydantic import Field
 
-from foundation import models
+from foundation.model_gateway import resolve_model
 
 
 class LocalEvidenceChatModel(BaseChatModel):
@@ -84,25 +83,16 @@ def build_chat_model(
     temperature: float = 0.0,
 ) -> BaseChatModel:
     """Build the requested model, requiring explicit selection of local evidence mode."""
-    adapter = models.PROVIDERS.get(provider)
+    resolution = resolve_model(provider, model, api_key=api_key).require(agent=True)
     if provider == "local":
         return LocalEvidenceChatModel()
-    if adapter is None:
-        raise ValueError("The requested model provider is unsupported.")
-
-    resolved_key = (api_key or "").strip() or os.getenv(adapter.key_env, "").strip()
-    if adapter.requires_key and not resolved_key:
-        raise ValueError("Configure credentials for the requested model provider.")
-
-    resolved_model = (
-        (model or "").strip()
-        or os.getenv(adapter.model_env, "").strip()
-        or adapter.default_model
-        or (adapter.supported_models[0] if adapter.supported_models else "")
-    )
-    if not resolved_model:
-        raise ValueError("Select a model for the requested provider.")
-
+    adapter = resolution.adapter
+    resolved_model = resolution.effective_model
+    resolved_key = (api_key or "").strip()
+    if resolution.protocol == "anthropic":
+        from langchain_anthropic import ChatAnthropic
+        return ChatAnthropic(model=resolved_model, api_key=resolved_key,
+                             base_url=adapter.endpoint.removesuffix("/v1/messages"), max_retries=0, timeout=45.0)
     endpoint = adapter.endpoint.rstrip("/")
     base_url = endpoint.removesuffix("/chat/completions")
     return ChatOpenAI(

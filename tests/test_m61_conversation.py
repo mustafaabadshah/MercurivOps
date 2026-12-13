@@ -25,6 +25,7 @@ def test_operational_same_thread_conversation(tmp_path, monkeypatch, local_refer
     with TestClient(app, headers={"Origin": app_module.ORIGIN}) as client:
         assert client.post("/auth/register", json={"email": "m61-conv@example.test", "password": "fixture-m61-password"}).status_code == 201
         workspace = client.post("/workspaces", json={"name": "M61 Conv"}).json()["id"]
+        assert client.put(f"/workspaces/{workspace}/model", json={"provider": "local"}).status_code == 200
         with app.state.database.begin() as db:
             db.add(Project(id="lab", workspace_id=workspace, name="Lab", created_at=1, updated_at=1))
         project = f"/workspaces/{workspace}/projects/lab"

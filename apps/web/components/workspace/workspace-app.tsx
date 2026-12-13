@@ -241,12 +241,22 @@ export function WorkspaceApp() {
 
   const refresh = useCallback(async () => {
     const profile = await load<User>("/me");
-    const items = await load<Workspace[]>("/workspaces");
+    let items = await load<Workspace[]>("/workspaces");
+    if (!items.length) {
+      await post("/workspaces/personal");
+      items = await load<Workspace[]>("/workspaces");
+    }
     const remembered = localStorage.getItem("mercurivops-workspace");
     setUser(profile);
     setWorkspaces(items);
     setSelected(items.some(item => item.id === remembered) ? remembered! : items[0]?.id || "");
   }, []);
+
+  useEffect(() => {
+    const update = () => { void refresh().catch(error => setError(failureMessage(error))); };
+    window.addEventListener("mercurivops-workspaces-changed", update);
+    return () => window.removeEventListener("mercurivops-workspaces-changed", update);
+  }, [refresh]);
 
   useEffect(() => {
     const stored = localStorage.getItem("mercurivops-theme");

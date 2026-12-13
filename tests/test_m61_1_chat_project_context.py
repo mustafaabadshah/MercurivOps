@@ -26,6 +26,7 @@ def _setup(tmp_path, monkeypatch):
     client.__enter__()
     client.post("/auth/register", json={"email": EMAIL, "password": PASSWORD})
     ws = client.post("/workspaces", json={"name": "ChatCtx"}).json()["id"]
+    assert client.put(f"/workspaces/{ws}/model", json={"provider": "local"}).status_code == 200
     with app.state.database.begin() as db:
         db.add(Project(id="lab", workspace_id=ws, name="Lab", created_at=1, updated_at=1, active_source_id="src1"))
         db.add(ProjectSourceRecord(id="src1", project_id="lab", workspace_id=ws, source_type="upload", label="seed",

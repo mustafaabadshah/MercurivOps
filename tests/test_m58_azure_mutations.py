@@ -108,6 +108,7 @@ def test_azure_governed_operation_restart_and_no_replay(tmp_path, monkeypatch, l
             "email": "m58-governed@example.test", "password": "fixture-m58-password",
         }).status_code == 201
         workspace = client.post("/workspaces", json={"name": "Azure governance"}).json()["id"]
+        assert client.put(f"/workspaces/{workspace}/model", json={"provider": "local"}).status_code == 200
         with app.state.database.begin() as db:
             db.add(Project(id="lab", workspace_id=workspace, name="Lab", created_at=1, updated_at=1))
         base = f"/workspaces/{workspace}"
