@@ -131,6 +131,7 @@ class ToolRuntimeContext:
     research_service: ResearchService | None = None
     research_budget: ResearchBudget | None = None
     tool_log: list[dict[str, Any]] = field(default_factory=list)
+    schema_measurements: list[dict[str, Any]] = field(default_factory=list)
 
     def get_research(self) -> tuple[ResearchService, ResearchBudget]:
         if self.research_service is None:

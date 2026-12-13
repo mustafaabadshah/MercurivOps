@@ -24,6 +24,7 @@ from foundation.agent_runtime.adaptive_harness import (
     select_harness_profile,
 )
 from foundation.agent_runtime.checkpointer import SqliteCheckpointSaver
+from foundation.agent_runtime.discovery import ProgressiveTools
 from foundation.agent_runtime.model_adapter import build_chat_model
 from foundation.agent_runtime.persistence import coordinated_turn
 from foundation.agent_runtime.reliability import (
@@ -44,7 +45,7 @@ from foundation.persistence import PersistenceUnavailable, persistence_mode
 SUPERVISOR_SYSTEM_PROMPT = (
     "You are MercurivOps, an autonomous DevOps engineering platform.\n"
     "Operating rules:\n"
-    "1. Investigate first using retrieve_repository_evidence, inspect_repository_stack, or diagnose_ci_iac_k8s.\n"
+    "1. Choose only useful actions; answer simple questions directly without compulsory tools or delegation. Use discover_agent_tools to find additional scoped typed capabilities.\n"
     "2. Delegate specialized work to subagents (repository_intelligence, solution_architect, cicd_engineer, github_ops, independent_verifier) when appropriate.\n"
     "3. Never fabricate file paths, commit SHAs, test results, or external cluster state.\n"
     "4. Any state-mutating action MUST first go through draft_governed_plan and await human approval before execute_governed_plan_step.\n"
@@ -107,6 +108,9 @@ class MercurivOpsAgentRuntime:
         llm = chat_model or build_chat_model(provider=provider, model=model, api_key=api_key)
         ctx.turn_budget = budget
         governed = build_governed_tools(ctx)
+        disclosure = ProgressiveTools(ctx, governed, broad=harness_profile == "BASELINE_LEGACY")
+        governed[disclosure.tool.name] = disclosure.tool
+        ctx.schema_measurements = disclosure.measurements
         if harness_profile is not None:
             cfg = select_harness_profile(requested_profile=harness_profile)
             prompt = build_system_prompt_for_profile(cfg.profile)
@@ -116,9 +120,12 @@ class MercurivOpsAgentRuntime:
             subagents = build_specialist_subagents(governed)
         if budget:
             for specialist in subagents:
-                specialist["middleware"] = [budget]
+                specialist["middleware"] = [budget, disclosure]
+        from deepagents.backends import FilesystemBackend
+        skill_root = Path(__file__).parent / "skills"
         permissions = (
-            [FilesystemPermission(operations=["read", "write"], paths=["/**"], mode="deny")]
+            [FilesystemPermission(operations=["read"], paths=["/*/SKILL.md"], mode="allow"),
+             FilesystemPermission(operations=["read", "write"], paths=["/**"], mode="deny")]
             if FilesystemPermission is not None
             else None
         )
@@ -126,8 +133,10 @@ class MercurivOpsAgentRuntime:
             model=llm,
             tools=list(governed.values()),
             system_prompt=prompt,
-            middleware=[budget] if budget else [],
+            middleware=([budget] if budget else []) + [disclosure],
             subagents=subagents,
+            backend=FilesystemBackend(root_dir=skill_root, virtual_mode=True),
+            skills=["/"],
             permissions=permissions,
             interrupt_on={"execute_governed_plan_step": True},
             checkpointer=self.checkpointer,

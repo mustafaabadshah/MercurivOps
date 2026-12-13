@@ -2,6 +2,8 @@
 
 ## Current implementation status
 
+- **Active P2 — Agent harness effectiveness:** P1 was accepted locally. Progressive capability disclosure, actual events and durable whole-run controls are authorized in sequential slices. Live model calls, external mutations and P3 remain outside scope. Architecture/security review and commercial gates remain open. [P2 execution](../architecture/p2/00-implementation-and-gates.md)
+
 - **P1 locally verified — Architecture v4.1:** First-use readiness, the shared model gateway and truthful activity containment passed affected local qualification. Qualified R1.1/R1.2 guarantees remain preserved; live providers and commercial gates remain open. P2 requires separate authorization and has not started. [Current decision](../architecture/adr/ADR-030-v4-1-agent-native-product-consolidation.md) · [P1 results](../architecture/p1/00-implementation-and-gates.md) · [Current index](../CURRENT.md)
 
 - **Locally qualified commercial phase R1.2:** Identity, tenancy and canonical authorization have 505 current backend cases covered by executed passing evidence, plus web/native and offline container qualification. Original failed-run evidence and external gates are retained. R1.3 requires separate instruction and has not started. [R1.2 scope and gates](../architecture/r1.2/07-verification-and-open-gates.md)
