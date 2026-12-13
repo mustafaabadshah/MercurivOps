@@ -1,0 +1,21 @@
+{
+  "classification": "CONTROLLED_SCHEMA_OBSERVATION_NOT_MODEL_QUALITY",
+  "application_tools": 59,
+  "application_schema_bytes_utf8": 18370,
+  "model_bound_tools": 67,
+  "model_bound_schema_bytes_utf8": 29421,
+  "framework_added_names": [
+    "delete",
+    "edit_file",
+    "glob",
+    "grep",
+    "ls",
+    "read_file",
+    "task",
+    "write_file"
+  ],
+  "model_context_prompt_tokens": "NOT_MEASURED",
+  "actual_external_model_payload": "NOT_RUN",
+  "runtime_events": "Synchronous graph.invoke; buffered tool outcomes marked retrospective. P2 stream()/astream() not implemented.",
+  "budget_lifetime": "New TurnBudget per run_turn/resume_turn; durable AgentRun IDs exist, durable economic allowance remains open."
+}

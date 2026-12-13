@@ -1,0 +1,29 @@
+.sFF.........................F...F.                                      [100%]
+================================== FAILURES ===================================
+____________ test_model_key_is_encrypted_and_chat_stream_persists _____________
+tests\test_phase1.py:98: in test_model_key_is_encrypted_and_chat_stream_persists
+    assert 'event: done' in result.text and key not in result.text
+E   assert ('event: done' in 'event: meta\ndata: {"provider": "openai", "model": "gpt-4.1", "mode": "ask", "task_type": "review", "specialist": "ci..._used": false}\n\nevent: evidence\ndata: []\n\nevent: error\ndata: "The response could not be completed or saved."\n\n')
+E    +  where 'event: meta\ndata: {"provider": "openai", "model": "gpt-4.1", "mode": "ask", "task_type": "review", "specialist": "ci..._used": false}\n\nevent: evidence\ndata: []\n\nevent: error\ndata: "The response could not be completed or saved."\n\n' = <Response [200 OK]>.text
+_________________ test_github_grant_index_webhook_and_replay __________________
+tests\test_phase1.py:146: in test_github_grant_index_webhook_and_replay
+    assert ".github/workflows/ci.yml" in result.text and "event: done" in result.text
+E   assert ('.github/workflows/ci.yml' in '{"detail":"Connect a model to start, or explicitly choose Local evidence."}')
+E    +  where '{"detail":"Connect a model to start, or explicitly choose Local evidence."}' = <Response [409 Conflict]>.text
+____________ test_agent_discovers_and_invokes_workspace_connector _____________
+tests\test_m31_deep_agents.py:127: in test_agent_discovers_and_invokes_workspace_connector
+    assert response.status_code == 200, response.text
+E   AssertionError: {"detail":"Connect a model to start, or explicitly choose Local evidence."}
+E   assert 409 == 200
+E    +  where 409 = <Response [409 Conflict]>.status_code
+_________________ test_api_deep_agent_chat_and_run_endpoints __________________
+tests\test_m31_deep_agents.py:346: in test_api_deep_agent_chat_and_run_endpoints
+    assert sse_res.status_code == 200
+E   assert 409 == 200
+E    +  where 409 = <Response [409 Conflict]>.status_code
+=========================== short test summary info ===========================
+FAILED tests/test_phase1.py::test_model_key_is_encrypted_and_chat_stream_persists
+FAILED tests/test_phase1.py::test_github_grant_index_webhook_and_replay - ass...
+FAILED tests/test_m31_deep_agents.py::test_agent_discovers_and_invokes_workspace_connector
+FAILED tests/test_m31_deep_agents.py::test_api_deep_agent_chat_and_run_endpoints
+4 failed, 30 passed, 1 skipped in 46.43s

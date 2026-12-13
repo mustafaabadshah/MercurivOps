@@ -1,0 +1,100 @@
+INFO:     Started server process [3588]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8100 (Press CTRL+C to quit)
+▲ Next.js 16.5.0
+- Local:         http://127.0.0.1:3100
+- Network:       http://127.0.0.1:3100
+✓ Ready in 442ms
+✓ Running next.config took 34ms
+
+Running 3 tests using 1 worker
+
+(node:21960) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  x  1 tests\p1-first-use.spec.ts:12:1 › fresh user configures a model without losing the first objective (30.1s)
+(node:7032) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  x  2 tests\p1-first-use.spec.ts:55:1 › setup cancellation, advanced navigation and modal keyboard keep the draft (6.8s)
+(node:3824) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  x  3 tests\p1-first-use.spec.ts:87:1 › model errors and returning project context preserve honest state (2.1s)
+
+
+  1) tests\p1-first-use.spec.ts:12:1 › fresh user configures a model without losing the first objective 
+
+    Test timeout of 30000ms exceeded.
+
+    Error: locator.selectOption: Test timeout of 30000ms exceeded.
+    Call log:
+      - waiting for getByLabel('Provider', { exact: true })
+
+
+      33 |   await expect(page.getByRole("dialog", { name: "Set up a model" })).toBeVisible();
+      34 |   expect(chatRequests).toBe(0);
+    > 35 |   await page.getByLabel("Provider", { exact: true }).selectOption("groq"); interactions++;
+         |                                                      ^
+      36 |   await page.getByLabel("Workspace API key", { exact: true }).fill(randomBytes(24).toString("base64url")); interactions++;
+      37 |   await page.screenshot({ path: resolve(evidence, "model-setup.png") });
+      38 |   await click("Save and return");
+        at E:\MM Office\MercurivOps\apps\web\tests\p1-first-use.spec.ts:35:54
+
+    Error Context: .playwright-results\p1-first-use-fresh-user-co-a311f--losing-the-first-objective\error-context.md
+
+  2) tests\p1-first-use.spec.ts:55:1 › setup cancellation, advanced navigation and modal keyboard keep the draft 
+
+    Error: expect(locator).toBeVisible() failed
+
+    Locator: getByLabel('Provider', { exact: true })
+    Expected: visible
+    Timeout: 5000ms
+    Error: element(s) not found
+
+    Call log:
+      - Expect "toBeVisible" getByLabel('Provider', { exact: true }) with timeout 5000ms
+      - waiting for getByLabel('Provider', { exact: true })
+
+
+      62 |   await page.getByLabel("Message", { exact: true }).fill(draft);
+      63 |   await page.getByRole("button", { name: "Connect a model to start", exact: true }).click();
+    > 64 |   await expect(page.getByLabel("Provider", { exact: true })).toBeVisible();
+         |                                                              ^
+      65 |   for (let index = 0; index < 10; index++) {
+      66 |     await page.keyboard.press("Tab");
+      67 |     expect(await page.locator(":focus").evaluate(element => Boolean(element.closest("dialog")))).toBe(true);
+        at E:\MM Office\MercurivOps\apps\web\tests\p1-first-use.spec.ts:64:62
+
+    Error Context: .playwright-results\p1-first-use-setup-cancell-322b1-dal-keyboard-keep-the-draft\error-context.md
+
+  3) tests\p1-first-use.spec.ts:87:1 › model errors and returning project context preserve honest state 
+
+    Error: expect(locator).toContainText(expected) failed
+
+    Locator: getByRole('alert')
+    Expected substring: "Controlled provider unavailable"
+    Error: strict mode violation: getByRole('alert') resolved to 2 elements:
+        1) <p role="alert" class="banner error">Controlled provider unavailable</p> aka getByText('Controlled provider')
+        2) <div role="alert" aria-live="assertive" id="__next-route-announcer__"></div> aka locator('[id="__next-route-announcer__"]')
+
+    Call log:
+      - Expect "toContainText" getByRole('alert') with timeout 5000ms
+      - waiting for getByRole('alert')
+        2 × locator resolved to <div role="alert" aria-live="assertive" id="__next-route-announcer__"></div>
+          - unexpected value ""
+
+
+      105 |   await page.getByLabel("Message", { exact: true }).fill("Keep this objective after failure");
+      106 |   await page.getByRole("button", { name: "Send", exact: true }).click();
+    > 107 |   await expect(page.getByRole("alert")).toContainText("Controlled provider unavailable");
+          |                                         ^
+      108 |   await expect(page.getByLabel("Message", { exact: true })).toHaveValue("Keep this objective after failure");
+      109 |   await page.screenshot({ path: resolve(evidence, "provider-error.png") });
+      110 | });
+        at E:\MM Office\MercurivOps\apps\web\tests\p1-first-use.spec.ts:107:41
+
+    Error Context: .playwright-results\p1-first-use-model-errors--374db-ntext-preserve-honest-state\error-context.md
+
+  3 failed
+    tests\p1-first-use.spec.ts:12:1 › fresh user configures a model without losing the first objective 
+    tests\p1-first-use.spec.ts:55:1 › setup cancellation, advanced navigation and modal keyboard keep the draft 
+    tests\p1-first-use.spec.ts:87:1 › model errors and returning project context preserve honest state 

@@ -1,0 +1,47 @@
+INFO:     Started server process [13276]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8100 (Press CTRL+C to quit)
+▲ Next.js 16.5.0
+- Local:         http://127.0.0.1:3100
+- Network:       http://127.0.0.1:3100
+✓ Ready in 420ms
+✓ Running next.config took 35ms
+
+Running 3 tests using 1 worker
+
+(node:7436) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ok 1 tests\p1-first-use.spec.ts:12:1 › fresh user configures a model without losing the first objective (3.7s)
+  ok 2 tests\p1-first-use.spec.ts:55:1 › setup cancellation, advanced navigation and modal keyboard keep the draft (2.1s)
+  x  3 tests\p1-first-use.spec.ts:87:1 › model errors and returning project context preserve honest state (6.4s)
+
+
+  1) tests\p1-first-use.spec.ts:87:1 › model errors and returning project context preserve honest state 
+
+    Error: expect(locator).toBeVisible() failed
+
+    Locator: getByText('Workspace renamed.', { exact: true })
+    Expected: visible
+    Timeout: 5000ms
+    Error: element(s) not found
+
+    Call log:
+      - Expect "toBeVisible" getByText('Workspace renamed.', { exact: true }) with timeout 5000ms
+      - waiting for getByText('Workspace renamed.', { exact: true })
+
+
+       99 |   await page.getByLabel("New workspace name", { exact: true }).fill("Named after onboarding");
+      100 |   await page.getByRole("button", { name: "Rename workspace", exact: true }).click();
+    > 101 |   await expect(page.getByText("Workspace renamed.", { exact: true })).toBeVisible();
+          |                                                                       ^
+      102 |   expect((await (await page.request.get(api + "/workspaces")).json())[0].name).toBe("Named after onboarding");
+      103 |   await page.getByRole("button", { name: "Projects", exact: true }).click();
+      104 |   await page.getByLabel("Project name", { exact: true }).fill("Context without URL");
+        at E:\MM Office\MercurivOps\apps\web\tests\p1-first-use.spec.ts:101:71
+
+    Error Context: .playwright-results\p1-first-use-model-errors--374db-ntext-preserve-honest-state\error-context.md
+
+  1 failed
+    tests\p1-first-use.spec.ts:87:1 › model errors and returning project context preserve honest state 
+  2 passed (15.3s)

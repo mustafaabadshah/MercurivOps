@@ -1,0 +1,16 @@
+# Current product and engineering index
+
+Working architecture: **v4.1**, targeted consolidation of v4 with agent-native product principles. The owner accepted Option B from P0 and authorized P1. No rewrite, new framework, paid managed-model access or broad connector migration is authorized.
+
+| Authority | Current source |
+|---|---|
+| Contributor rules | [AGENTS.md](../AGENTS.md) |
+| Product intent and target requirements | [PRD](product/PRD.md); distinguish historical lab coverage from commercial qualification |
+| Current architecture decision | [ADR-030](architecture/adr/ADR-030-v4-1-agent-native-product-consolidation.md), retaining [ADR-028](architecture/adr/ADR-028-commercial-v4-data-foundation.md) and [ADR-029](architecture/adr/ADR-029-canonical-identity-and-authorization.md) |
+| Qualified persistence / identity | [R1.1 gates](architecture/r1.1/06-verification-and-open-gates.md), [R1.2 gates](architecture/r1.2/07-verification-and-open-gates.md) |
+| Current implementation slice | [P1 summary and gates](architecture/p1/00-implementation-and-gates.md), [model contract](architecture/p1/01-model-contract-and-conformance.md) |
+| Product diagnosis / migration rationale | [P0 review](architecture/product-reset/00-executive-review.md), not a new implementation mandate |
+| Security | [Threat model](security/THREAT_MODEL.md), [current boundaries](architecture/r1.2/05-integration-and-security-matrix.md) and unresolved release gates |
+| Active roadmap / checks | [Roadmap](milestones/ROADMAP.md), [verification script](../scripts/verify.ps1) |
+
+Historical M00/M63 designs, internship requirements, proposed infrastructure diagrams and milestone reports remain traceable. They do not establish deployed infrastructure, commercial readiness or permission for future work. Follow the active slice and relevant contracts; do not reread all history or rerun unchanged suites for routine changes. A complete release-candidate acceptance remains required before external release. OpenTelemetry, Prometheus and Grafana remain required platform qualification work.

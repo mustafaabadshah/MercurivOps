@@ -1,0 +1,344 @@
+{
+  "baseline_commit": "eef41e421df841f3951f66183d84eb2e0ad91bf4",
+  "date": "2026-12-13",
+  "raw_captures_unchanged": true,
+  "fixtures_are_not_live_provider_qualification": true,
+  "files": [
+    {
+      "raw_path": "artifacts/p1/compatibility-initial.log",
+      "raw_sha256": "5fb9f7ab9990d5cf3427b65bcbd84c5e762606f8ddb04406529ff434ca61690e",
+      "published_path": "compatibility-initial.txt",
+      "published_sha256": "5fb9f7ab9990d5cf3427b65bcbd84c5e762606f8ddb04406529ff434ca61690e",
+      "transformation": "UTF-8 without BOM; redact password-bearing PostgreSQL URLs, long bearer values and JWTs"
+    },
+    {
+      "raw_path": "artifacts/p1/compatibility-initial.xml",
+      "raw_sha256": "ccb34f22c0ae7ed061b23e78f61c088f851253a8201828c1cd0c4e692ae8598a",
+      "published_path": "compatibility-initial.xml",
+      "published_sha256": "ccb34f22c0ae7ed061b23e78f61c088f851253a8201828c1cd0c4e692ae8598a",
+      "transformation": "UTF-8 without BOM; redact password-bearing PostgreSQL URLs, long bearer values and JWTs"
+    },
+    {
+      "raw_path": "artifacts/p1/gateway-focused-1.log",
+      "raw_sha256": "c751f12fc4549ad36bc87ee76eefe20371a71e02b0436bd271ba3839e68e8075",
+      "published_path": "gateway-focused-1.txt",
+      "published_sha256": "c751f12fc4549ad36bc87ee76eefe20371a71e02b0436bd271ba3839e68e8075",
+      "transformation": "UTF-8 without BOM; redact password-bearing PostgreSQL URLs, long bearer values and JWTs"
+    },
+    {
+      "raw_path": "artifacts/p1/gateway-focused-1.xml",
+      "raw_sha256": "e9f2e123c12f5a038c16ddd57a5eef7fb56e379d34ffa463b3a903c319bef11d",
+      "published_path": "gateway-focused-1.xml",
+      "published_sha256": "e9f2e123c12f5a038c16ddd57a5eef7fb56e379d34ffa463b3a903c319bef11d",
+      "transformation": "UTF-8 without BOM; redact password-bearing PostgreSQL URLs, long bearer values and JWTs"
+    },
+    {
+      "raw_path": "artifacts/p1/gateway-contracts-2.log",
+      "raw_sha256": "3c7728e612532a48c0165b3adb0a3fbd1cdcddc71fe3206fcb732f7a5516c567",
+      "published_path": "gateway-contracts-2.txt",
+      "published_sha256": "3c7728e612532a48c0165b3adb0a3fbd1cdcddc71fe3206fcb732f7a5516c567",
+      "transformation": "UTF-8 without BOM; redact password-bearing PostgreSQL URLs, long bearer values and JWTs"
+    },
+    {
+      "raw_path": "artifacts/p1/gateway-contracts-2.xml",
+      "raw_sha256": "35c28564ea4843f6684240264649f8e5fdf606e9a39570fa761579ce1f440820",
+      "published_path": "gateway-contracts-2.xml",
+      "published_sha256": "35c28564ea4843f6684240264649f8e5fdf606e9a39570fa761579ce1f440820",
+      "transformation": "UTF-8 without BOM; redact password-bearing PostgreSQL URLs, long bearer values and JWTs"
+    },
+    {
+      "raw_path": "artifacts/p1/gateway-contracts-3.log",
+      "raw_sha256": "d0a094d3a205e7e978e844274d76ff911a1f72b93c0cedf2cf76b633a349f607",
+      "published_path": "gateway-contracts-3.txt",
+      "published_sha256": "d0a094d3a205e7e978e844274d76ff911a1f72b93c0cedf2cf76b633a349f607",
+      "transformation": "UTF-8 without BOM; redact password-bearing PostgreSQL URLs, long bearer values and JWTs"
+    },
+    {
+      "raw_path": "artifacts/p1/gateway-contracts-3.xml",
+      "raw_sha256": "2969d66aaf15b876392821006238a0d2434e21eb53e82ba6a57e22ad0505a575",
+      "published_path": "gateway-contracts-3.xml",
+      "published_sha256": "2969d66aaf15b876392821006238a0d2434e21eb53e82ba6a57e22ad0505a575",
+      "transformation": "UTF-8 without BOM; redact password-bearing PostgreSQL URLs, long bearer values and JWTs"
+    },
+    {
+      "raw_path": "artifacts/p1/affected-regression.log",
+      "raw_sha256": "8aba2593e3a2d311063b80ab25de5cccb6ec270ac6397752b046905b57fbf187",
+      "published_path": "affected-regression.txt",
+      "published_sha256": "8aba2593e3a2d311063b80ab25de5cccb6ec270ac6397752b046905b57fbf187",
+      "transformation": "UTF-8 without BOM; redact password-bearing PostgreSQL URLs, long bearer values and JWTs"
+    },
+    {
+      "raw_path": "artifacts/p1/affected-regression.xml",
+      "raw_sha256": "9ecadd99c9dc8ffe1f702b82af6ccc9f996614cad195ead06d0959c55442c572",
+      "published_path": "affected-regression.xml",
+      "published_sha256": "9ecadd99c9dc8ffe1f702b82af6ccc9f996614cad195ead06d0959c55442c572",
+      "transformation": "UTF-8 without BOM; redact password-bearing PostgreSQL URLs, long bearer values and JWTs"
+    },
+    {
+      "raw_path": "artifacts/p1/final-regression.log",
+      "raw_sha256": "6f5298202408833373a8c9c6bef8464f8c48e50f029c874224e3711b40544820",
+      "published_path": "final-regression.txt",
+      "published_sha256": "6f5298202408833373a8c9c6bef8464f8c48e50f029c874224e3711b40544820",
+      "transformation": "UTF-8 without BOM; redact password-bearing PostgreSQL URLs, long bearer values and JWTs"
+    },
+    {
+      "raw_path": "artifacts/p1/final-regression.xml",
+      "raw_sha256": "3112a8b116fa0c85516dcea9477eec5c9ce6927d10dcd1724cac86ee13b469c2",
+      "published_path": "final-regression.xml",
+      "published_sha256": "3112a8b116fa0c85516dcea9477eec5c9ce6927d10dcd1724cac86ee13b469c2",
+      "transformation": "UTF-8 without BOM; redact password-bearing PostgreSQL URLs, long bearer values and JWTs"
+    },
+    {
+      "raw_path": "artifacts/p1/final-delta.log",
+      "raw_sha256": "2fed0f00f8d6154566793270792cf404590ee1d9993f5276872804ed49afca50",
+      "published_path": "final-delta.txt",
+      "published_sha256": "2fed0f00f8d6154566793270792cf404590ee1d9993f5276872804ed49afca50",
+      "transformation": "UTF-8 without BOM; redact password-bearing PostgreSQL URLs, long bearer values and JWTs"
+    },
+    {
+      "raw_path": "artifacts/p1/final-delta.xml",
+      "raw_sha256": "1b4c98b5bb75f31fd3d585be5648264526945199a2dbf5c251866209e80cdafc",
+      "published_path": "final-delta.xml",
+      "published_sha256": "1b4c98b5bb75f31fd3d585be5648264526945199a2dbf5c251866209e80cdafc",
+      "transformation": "UTF-8 without BOM; redact password-bearing PostgreSQL URLs, long bearer values and JWTs"
+    },
+    {
+      "raw_path": "artifacts/p1/name-correction.log",
+      "raw_sha256": "caf1c6899fa3ae27a3b9a0a5d04017b345e6195410ac49e5f54cfdd1002eb0c6",
+      "published_path": "name-correction.txt",
+      "published_sha256": "caf1c6899fa3ae27a3b9a0a5d04017b345e6195410ac49e5f54cfdd1002eb0c6",
+      "transformation": "UTF-8 without BOM; redact password-bearing PostgreSQL URLs, long bearer values and JWTs"
+    },
+    {
+      "raw_path": "artifacts/p1/name-correction.xml",
+      "raw_sha256": "829d9771f8c65bfa1106291a90c6a502479e41106fecb71543d675a72a44321e",
+      "published_path": "name-correction.xml",
+      "published_sha256": "829d9771f8c65bfa1106291a90c6a502479e41106fecb71543d675a72a44321e",
+      "transformation": "UTF-8 without BOM; redact password-bearing PostgreSQL URLs, long bearer values and JWTs"
+    },
+    {
+      "raw_path": "artifacts/p1/metadata-final.log",
+      "raw_sha256": "bae0598e8b13deeb3e068e2f6b87d7fb3c3c853cce1458fd8ba7ed43c5fb2d16",
+      "published_path": "metadata-final.txt",
+      "published_sha256": "bae0598e8b13deeb3e068e2f6b87d7fb3c3c853cce1458fd8ba7ed43c5fb2d16",
+      "transformation": "UTF-8 without BOM; redact password-bearing PostgreSQL URLs, long bearer values and JWTs"
+    },
+    {
+      "raw_path": "artifacts/p1/metadata-final.xml",
+      "raw_sha256": "b7860e9d2602e165c498e233736ae200848619222882c2154095a1ed3f44cd8d",
+      "published_path": "metadata-final.xml",
+      "published_sha256": "b7860e9d2602e165c498e233736ae200848619222882c2154095a1ed3f44cd8d",
+      "transformation": "UTF-8 without BOM; redact password-bearing PostgreSQL URLs, long bearer values and JWTs"
+    },
+    {
+      "raw_path": "artifacts/p1/remaining-fixtures.log",
+      "raw_sha256": "01158f4492e0739c2547c133e2166e1b357411647bf3d81b2b0a4de8084a8405",
+      "published_path": "remaining-fixtures.txt",
+      "published_sha256": "01158f4492e0739c2547c133e2166e1b357411647bf3d81b2b0a4de8084a8405",
+      "transformation": "UTF-8 without BOM; redact password-bearing PostgreSQL URLs, long bearer values and JWTs"
+    },
+    {
+      "raw_path": "artifacts/p1/remaining-fixtures.xml",
+      "raw_sha256": "dd39a34ea2480463d172be72f7b619d0398000ad0c23c24f7a38e82cc922aeff",
+      "published_path": "remaining-fixtures.xml",
+      "published_sha256": "dd39a34ea2480463d172be72f7b619d0398000ad0c23c24f7a38e82cc922aeff",
+      "transformation": "UTF-8 without BOM; redact password-bearing PostgreSQL URLs, long bearer values and JWTs"
+    },
+    {
+      "raw_path": "artifacts/p1/browser-first-use-1.log",
+      "raw_sha256": "cdbc1fab43f3791a7c323ae1cbb097b48b1855765b3d03f9744dc615d2413f6f",
+      "published_path": "browser-first-use-1.txt",
+      "published_sha256": "cdbc1fab43f3791a7c323ae1cbb097b48b1855765b3d03f9744dc615d2413f6f",
+      "transformation": "UTF-8 without BOM; redact password-bearing PostgreSQL URLs, long bearer values and JWTs"
+    },
+    {
+      "raw_path": "artifacts/p1/browser-first-use-2.log",
+      "raw_sha256": "c49ef0cf728fb9cb9c85a9b7a6d62489e8bba0b0f8775ba9d94442674415480f",
+      "published_path": "browser-first-use-2.txt",
+      "published_sha256": "c49ef0cf728fb9cb9c85a9b7a6d62489e8bba0b0f8775ba9d94442674415480f",
+      "transformation": "UTF-8 without BOM; redact password-bearing PostgreSQL URLs, long bearer values and JWTs"
+    },
+    {
+      "raw_path": "artifacts/p1/browser-first-use-3.log",
+      "raw_sha256": "07ceda311d064a6187b2f32ff4562c1845adb50fefaf6d0c58a25298929c69fe",
+      "published_path": "browser-first-use-3.txt",
+      "published_sha256": "07ceda311d064a6187b2f32ff4562c1845adb50fefaf6d0c58a25298929c69fe",
+      "transformation": "UTF-8 without BOM; redact password-bearing PostgreSQL URLs, long bearer values and JWTs"
+    },
+    {
+      "raw_path": "artifacts/p1/browser-first-use-final.log",
+      "raw_sha256": "334ef50d4b0ac5586f1b9e5dfaacf92c09cc8b2f492de17b996cd0163970ef39",
+      "published_path": "browser-first-use-final.txt",
+      "published_sha256": "334ef50d4b0ac5586f1b9e5dfaacf92c09cc8b2f492de17b996cd0163970ef39",
+      "transformation": "UTF-8 without BOM; redact password-bearing PostgreSQL URLs, long bearer values and JWTs"
+    },
+    {
+      "raw_path": "artifacts/p1/browser-fixtures.log",
+      "raw_sha256": "2c38268a19523fa39e2cccd4b88311cc1fb05289cdf6a179b38e8406b5d2923f",
+      "published_path": "browser-fixtures.txt",
+      "published_sha256": "2c38268a19523fa39e2cccd4b88311cc1fb05289cdf6a179b38e8406b5d2923f",
+      "transformation": "UTF-8 without BOM; redact password-bearing PostgreSQL URLs, long bearer values and JWTs"
+    },
+    {
+      "raw_path": "artifacts/p1/browser-final-state.log",
+      "raw_sha256": "f33e5e63c4ad8a9759565a90c4f3ba4ee628a4605b0f1e3ad55decb836db2433",
+      "published_path": "browser-final-state.txt",
+      "published_sha256": "f33e5e63c4ad8a9759565a90c4f3ba4ee628a4605b0f1e3ad55decb836db2433",
+      "transformation": "UTF-8 without BOM; redact password-bearing PostgreSQL URLs, long bearer values and JWTs"
+    },
+    {
+      "raw_path": "artifacts/p1/browser-metadata-correction.log",
+      "raw_sha256": "b068423895ac9c66ed2e424fc44dc77ce3e018f8a9e49912343ccaccffc23043",
+      "published_path": "browser-metadata-correction.txt",
+      "published_sha256": "b068423895ac9c66ed2e424fc44dc77ce3e018f8a9e49912343ccaccffc23043",
+      "transformation": "UTF-8 without BOM; redact password-bearing PostgreSQL URLs, long bearer values and JWTs"
+    },
+    {
+      "raw_path": "artifacts/p1/web-build-final-state.log",
+      "raw_sha256": "5797029bf92e09f8ce985dee0ef494ac73923e0a9456c6449c3699a305cc094d",
+      "published_path": "web-build-final-state.txt",
+      "published_sha256": "5797029bf92e09f8ce985dee0ef494ac73923e0a9456c6449c3699a305cc094d",
+      "transformation": "UTF-8 without BOM; redact password-bearing PostgreSQL URLs, long bearer values and JWTs"
+    },
+    {
+      "raw_path": "artifacts/p1/desktop-build.log",
+      "raw_sha256": "91e4a32aa54115c14f975a6eb2e0181634ed24176fec0153fd609e965d4074d1",
+      "published_path": "desktop-build.txt",
+      "published_sha256": "91e4a32aa54115c14f975a6eb2e0181634ed24176fec0153fd609e965d4074d1",
+      "transformation": "UTF-8 without BOM; redact password-bearing PostgreSQL URLs, long bearer values and JWTs"
+    },
+    {
+      "raw_path": "artifacts/p1/native-build.log",
+      "raw_sha256": "b25b2d1ad8b070c9d9f4182ce8a745665131ab7db65471905b34953f9264b129",
+      "published_path": "native-build.txt",
+      "published_sha256": "b25b2d1ad8b070c9d9f4182ce8a745665131ab7db65471905b34953f9264b129",
+      "transformation": "UTF-8 without BOM; redact password-bearing PostgreSQL URLs, long bearer values and JWTs"
+    },
+    {
+      "raw_path": "artifacts/p1/native-workflow-initial.log",
+      "raw_sha256": "5578d85724d7d27b4b3abff7f546be1cc1df70f2b464ba40bb1e78ef9f2bc975",
+      "published_path": "native-workflow-initial.txt",
+      "published_sha256": "5578d85724d7d27b4b3abff7f546be1cc1df70f2b464ba40bb1e78ef9f2bc975",
+      "transformation": "UTF-8 without BOM; redact password-bearing PostgreSQL URLs, long bearer values and JWTs"
+    },
+    {
+      "raw_path": "artifacts/p1/native-workflow-final.log",
+      "raw_sha256": "4abb3835c6fac9ccfce72db03eb2ce97f8cffce238ac683a2222cf8c85f70932",
+      "published_path": "native-workflow-final.txt",
+      "published_sha256": "4abb3835c6fac9ccfce72db03eb2ce97f8cffce238ac683a2222cf8c85f70932",
+      "transformation": "UTF-8 without BOM; redact password-bearing PostgreSQL URLs, long bearer values and JWTs"
+    },
+    {
+      "raw_path": "artifacts/p1/preflight.log",
+      "raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "published_path": "preflight.txt",
+      "published_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "transformation": "UTF-8 without BOM; redact password-bearing PostgreSQL URLs, long bearer values and JWTs"
+    },
+    {
+      "raw_path": "artifacts/p1/preflight-owner.log",
+      "raw_sha256": "98f451251e67b0a15d773b8c237438a0e61fd521fa178e2ebed1781f3184a128",
+      "published_path": "preflight-owner.txt",
+      "published_sha256": "98f451251e67b0a15d773b8c237438a0e61fd521fa178e2ebed1781f3184a128",
+      "transformation": "UTF-8 without BOM; redact password-bearing PostgreSQL URLs, long bearer values and JWTs"
+    },
+    {
+      "raw_path": "artifacts/p1/ruff-final.log",
+      "raw_sha256": "a4443afdcfb6d7363adb285762515ccf7cf50473b1a05c20c1a50f6bed4d26b0",
+      "published_path": "ruff-final.txt",
+      "published_sha256": "a4443afdcfb6d7363adb285762515ccf7cf50473b1a05c20c1a50f6bed4d26b0",
+      "transformation": "UTF-8 without BOM; redact password-bearing PostgreSQL URLs, long bearer values and JWTs"
+    },
+    {
+      "raw_path": "artifacts/p1/p2-measurement.log",
+      "raw_sha256": "83b121412b519beef82dabdc2fb0f31f768edab8de90cdf397817b4bb07249ec",
+      "published_path": "p2-measurement.txt",
+      "published_sha256": "83b121412b519beef82dabdc2fb0f31f768edab8de90cdf397817b4bb07249ec",
+      "transformation": "UTF-8 without BOM; redact password-bearing PostgreSQL URLs, long bearer values and JWTs"
+    },
+    {
+      "raw_path": "artifacts/p1/p2-baseline.json",
+      "raw_sha256": "6ccf484bfec011b6d26e04cf92e8d62b9c768fdb6c566e280971fb8fa4ce70cb",
+      "published_path": "p2-baseline.json",
+      "published_sha256": "6ccf484bfec011b6d26e04cf92e8d62b9c768fdb6c566e280971fb8fa4ce70cb"
+    },
+    {
+      "raw_path": "artifacts/p1/final-selection.txt",
+      "raw_sha256": "f9e0d3efefcfde02800db409509a18e3f94fcc1c6201aff7711464c9bebfa437",
+      "published_path": "final-selection.txt",
+      "published_sha256": "f9e0d3efefcfde02800db409509a18e3f94fcc1c6201aff7711464c9bebfa437"
+    },
+    {
+      "raw_path": "artifacts/p1/remaining-fixture-selection.json",
+      "raw_sha256": "8ab2c7fd36f03f553aebc17c18354ab2e91f81eb1eb29ddb2e1deec78af54163",
+      "published_path": "remaining-fixture-selection.json",
+      "published_sha256": "8ab2c7fd36f03f553aebc17c18354ab2e91f81eb1eb29ddb2e1deec78af54163"
+    },
+    {
+      "raw_path": "artifacts/p1/explicit-evidence-fixtures.json",
+      "raw_sha256": "3fea066ad769e083c354f7ddd6f8f6aca46d3667f80361ba4b00af46ebde39b2",
+      "published_path": "explicit-evidence-fixtures.json",
+      "published_sha256": "3fea066ad769e083c354f7ddd6f8f6aca46d3667f80361ba4b00af46ebde39b2"
+    },
+    {
+      "raw_path": "artifacts/p1/postgres-cleanup.txt",
+      "raw_sha256": "975e14ee01e53859c74301936016b57fae665dd4de4306a7d25e4f41d497a9ef",
+      "published_path": "postgres-cleanup.txt",
+      "published_sha256": "975e14ee01e53859c74301936016b57fae665dd4de4306a7d25e4f41d497a9ef"
+    },
+    {
+      "raw_path": "artifacts/p1/postgres-cleanup-final.txt",
+      "raw_sha256": "453c0cf8cec592cf0db1db4886cb1ab53605db5c25b000acddb7502c9e1f0deb",
+      "published_path": "postgres-cleanup-final.txt",
+      "published_sha256": "453c0cf8cec592cf0db1db4886cb1ab53605db5c25b000acddb7502c9e1f0deb"
+    },
+    {
+      "raw_path": "artifacts/p1/browser/model-setup.png",
+      "published_path": "model-setup.png",
+      "sha256": "d39952d0e0afd5f201e5dc980c8e166c46fc9586dce24a1ff1a5fa1ba21edd8a",
+      "classification": "CONTROLLED_LOCAL_APPLICATION_SCREENSHOT"
+    },
+    {
+      "raw_path": "artifacts/p1/browser/narrow-composer.png",
+      "published_path": "narrow-composer.png",
+      "sha256": "bf6e11d1aa176b9980edd92221855bc009672ed3906bd1aa2e0de5a17618d2d0",
+      "classification": "CONTROLLED_LOCAL_APPLICATION_SCREENSHOT"
+    },
+    {
+      "raw_path": "artifacts/p1/browser/controlled-response.png",
+      "published_path": "controlled-response.png",
+      "sha256": "7400e142de918f988c77b6ccaf80b96f5fbb3f1f8c71c823cf959569cb2bf1f2",
+      "classification": "CONTROLLED_LOCAL_APPLICATION_SCREENSHOT"
+    },
+    {
+      "raw_path": "artifacts/p1/browser/provider-error.png",
+      "published_path": "provider-error.png",
+      "sha256": "07dad03ed4576e3b423a3a9237bd9fffff82254e7371466a95feec4196614aa0",
+      "classification": "CONTROLLED_LOCAL_APPLICATION_SCREENSHOT"
+    },
+    {
+      "raw_path": "artifacts/p1/native/native-approval-popup.png",
+      "published_path": "native-approval.png",
+      "sha256": "8c240db6039c35d039eb706f60a192ea9f436359b9124cd73b32e6409f6d1b9d",
+      "classification": "CONTROLLED_LOCAL_APPLICATION_SCREENSHOT"
+    },
+    {
+      "raw_path": "artifacts/p1/native/native-compact-chat.png",
+      "published_path": "native-compact.png",
+      "sha256": "aad9dd072df43ebd46bfe46dfe517ecab279d5149c48ca40006e90a6c5a9b553",
+      "classification": "CONTROLLED_LOCAL_APPLICATION_SCREENSHOT"
+    },
+    {
+      "raw_path": "artifacts/p1/native/native-initial-failure.png",
+      "published_path": "native-initial-failure.png",
+      "sha256": "961a7ba0557f64d6618f366621eb5b97f6aad29529930590a1d462b75221665c",
+      "classification": "CONTROLLED_LOCAL_APPLICATION_SCREENSHOT"
+    },
+    {
+      "raw_path": "artifacts/p1/measure-p2.py",
+      "published_path": "measure-p2.py",
+      "sha256": "b307bdf796931fa3365bd6e398e3f9f93760ee222e065c250a182cd7a2e8cc7a",
+      "classification": "SCRIPTED_GRAPH_SCHEMA_MEASUREMENT"
+    }
+  ]
+}

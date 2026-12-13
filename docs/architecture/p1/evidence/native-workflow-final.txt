@@ -1,0 +1,13 @@
+Packaged executable SHA-256 a9dfc6a3d96073695de0fa25e143b010d924514cc8773d9203e80ff51c1d4146
+I native bridge denies six commands and blocks popup and top-level navigation
+A packaged launch, native registration and authenticated workspace
+B native workspace and project persisted
+keyboard Tab reached skip link and workspace navigation
+C native connection, discovery and exact grants
+D streamed agent proposal, project context and persisted engineering artifact
+E trusted approval, durable queue, independent worker and verified receipt
+F native restart, reauthentication, conversation and receipt recovery
+resize 620x710 -> inner 622.0x711.0 dpr 1.25
+resize 1300x900 -> inner 1302.0x902.0 dpr 1.25
+M shared navigation, keyboard focus and compact composer
+G native revoke, denied proposal, retained receipt and sign-out

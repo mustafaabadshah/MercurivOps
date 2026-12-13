@@ -2,3 +2,4 @@
 docs/architecture/r1.1/evidence/*.txt -text -whitespace
 docs/architecture/r1.2/evidence/*.txt -text -whitespace
 docs/architecture/product-reset/evidence/*.log -text -whitespace
+docs/architecture/p1/evidence/*.txt -text -whitespace

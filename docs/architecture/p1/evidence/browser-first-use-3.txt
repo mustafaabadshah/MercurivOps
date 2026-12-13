@@ -1,0 +1,42 @@
+INFO:     Started server process [5508]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8100 (Press CTRL+C to quit)
+▲ Next.js 16.5.0
+- Local:         http://127.0.0.1:3100
+- Network:       http://127.0.0.1:3100
+✓ Ready in 521ms
+✓ Running next.config took 42ms
+
+Running 3 tests using 1 worker
+
+(node:22352) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ok 1 tests\p1-first-use.spec.ts:12:1 › fresh user configures a model without losing the first objective (3.9s)
+  x  2 tests\p1-first-use.spec.ts:55:1 › setup cancellation, advanced navigation and modal keyboard keep the draft (2.1s)
+(node:23440) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ok 3 tests\p1-first-use.spec.ts:87:1 › model errors and returning project context preserve honest state (2.3s)
+
+
+  1) tests\p1-first-use.spec.ts:55:1 › setup cancellation, advanced navigation and modal keyboard keep the draft 
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: true
+    Received: false
+
+      81 |   await page.setViewportSize({ width: 390, height: 844 });
+      82 |   await expect(page.getByLabel("Message", { exact: true })).toBeInViewport();
+    > 83 |   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+         |                                                                                         ^
+      84 |   await page.screenshot({ path: resolve(evidence, "narrow-composer.png") });
+      85 | });
+      86 |
+        at E:\MM Office\MercurivOps\apps\web\tests\p1-first-use.spec.ts:83:89
+
+    Error Context: .playwright-results\p1-first-use-setup-cancell-322b1-dal-keyboard-keep-the-draft\error-context.md
+
+  1 failed
+    tests\p1-first-use.spec.ts:55:1 › setup cancellation, advanced navigation and modal keyboard keep the draft 
+  2 passed (13.6s)

@@ -1,0 +1,6 @@
+verify.ps1 (preflight): available RAM 1.22 GiB (advisory; verification runs sequentially, no hard halt).
+All checks passed!
+
+> check
+> tsc --noEmit
+

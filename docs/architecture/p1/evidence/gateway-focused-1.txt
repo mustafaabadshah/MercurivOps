@@ -1,0 +1,39 @@
+..........F............s............................                     [100%]
+================================== FAILURES ===================================
+___________ test_graph_sdk_uses_correct_native_protocol[anthropic] ____________
+tests\test_p1_model_gateway.py:101: in test_graph_sdk_uses_correct_native_protocol
+    assert llm.bind_tools([tool]).invoke([HumanMessage(content="Question")]).content == "grounded"
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.venv-agent\Lib\site-packages\langchain_core\runnables\base.py:6007: in invoke
+    return self.bound.invoke(
+.venv-agent\Lib\site-packages\langchain_core\language_models\chat_models.py:554: in invoke
+    self.generate_prompt(
+.venv-agent\Lib\site-packages\langchain_core\language_models\chat_models.py:1955: in generate_prompt
+    return self.generate(prompt_messages, stop=stop, callbacks=callbacks, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.venv-agent\Lib\site-packages\langchain_core\language_models\chat_models.py:1762: in generate
+    self._generate_with_cache(
+.venv-agent\Lib\site-packages\langchain_core\language_models\chat_models.py:2104: in _generate_with_cache
+    result = self._generate(
+.venv-agent\Lib\site-packages\langchain_anthropic\chat_models.py:2814: in _generate
+    raw_response = self._create(payload)
+                   ^^^^^^^^^^^^^^^^^^^^^
+.venv-agent\Lib\site-packages\langchain_anthropic\chat_models.py:2378: in _create
+    return self._client.messages.with_raw_response.create(**payload)
+           ^^^^^^^^^^^^
+C:\Users\Mustafa Badshah\AppData\Local\Programs\Python\Python312\Lib\functools.py:995: in __get__
+    val = self.func(instance)
+          ^^^^^^^^^^^^^^^^^^^
+.venv-agent\Lib\site-packages\langchain_anthropic\chat_models.py:1944: in _client
+    return anthropic.Client(**client_params, http_client=self.http_client)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.venv-agent\Lib\site-packages\anthropic\_client.py:275: in __init__
+    super().__init__(
+.venv-agent\Lib\site-packages\anthropic\_base_client.py:1187: in __init__
+    _reject_httpx_object("http_client", http_client)
+.venv-agent\Lib\site-packages\anthropic\_base_client.py:168: in _reject_httpx_object
+    raise TypeError(
+E   TypeError: Invalid `http_client` argument; `httpx.Client` is from the `httpx` package, but this SDK uses `httpx2`. Use `httpx2.Client` instead.
+=========================== short test summary info ===========================
+FAILED tests/test_p1_model_gateway.py::test_graph_sdk_uses_correct_native_protocol[anthropic]
+1 failed, 50 passed, 1 skipped in 61.35s (0:01:01)

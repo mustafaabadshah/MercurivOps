@@ -1,0 +1,19 @@
+........................F............................................... [ 31%]
+........................................................................ [ 62%]
+........................................................................ [ 93%]
+...............                                                          [100%]
+================================== FAILURES ===================================
+_________________ test_multiprocess_local_agent_e2e_lifecycle _________________
+tests\test_m35_local_agent.py:215: in test_multiprocess_local_agent_e2e_lifecycle
+    assert chat_res.status_code == 200
+E   assert 409 == 200
+E    +  where 409 = <Response [409 Conflict]>.status_code
+============================== warnings summary ===============================
+tests/test_p1_postgres.py::test_default_personal_workspace_serializes_across_app_instances
+  E:\MM Office\MercurivOps\.venv-agent\Lib\site-packages\pydantic\_internal\_generate_schema.py:2422: UnsupportedFieldAttributeWarning: The 'alias' attribute with value 'body' was provided to the `Field()` function, which has no effect in the context it was used. 'alias' is field-specific metadata, and can only be attached to a model field using `Annotated` metadata or by assignment. This may have happened because an `Annotated` type alias using the `type` statement was used, or if the `Field()` function was attached to a single member of a union type.
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ===========================
+FAILED tests/test_m35_local_agent.py::test_multiprocess_local_agent_e2e_lifecycle
+1 failed, 230 passed, 1 warning in 541.72s (0:09:01)

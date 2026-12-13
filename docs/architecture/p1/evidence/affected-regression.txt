@@ -1,0 +1,33 @@
+.s...................................................................... [ 72%]
+.....................FFF.F.                                              [100%]
+================================== FAILURES ===================================
+_________________ test_agent_receipt_foreign_workspace_denied _________________
+tests\test_m61_1_mage_agent_security.py:61: in test_agent_receipt_foreign_workspace_denied
+    assert res.status_code == 200, res.text
+E   AssertionError: {"detail":"Connect a model to start, or explicitly choose Local evidence."}
+E   assert 409 == 200
+E    +  where 409 = <Response [409 Conflict]>.status_code
+______________ test_agent_prepare_requires_live_execution_grant _______________
+tests\test_m61_1_mage_agent_security.py:79: in test_agent_prepare_requires_live_execution_grant
+    assert res.status_code == 200, res.text
+E   AssertionError: {"detail":"Connect a model to start, or explicitly choose Local evidence."}
+E   assert 409 == 200
+E    +  where 409 = <Response [409 Conflict]>.status_code
+______ test_agent_prepare_is_proposal_not_self_approved_and_secret_free _______
+tests\test_m61_1_mage_agent_security.py:97: in test_agent_prepare_is_proposal_not_self_approved_and_secret_free
+    assert res.status_code == 200, res.text
+E   AssertionError: {"detail":"Connect a model to start, or explicitly choose Local evidence."}
+E   assert 409 == 200
+E    +  where 409 = <Response [409 Conflict]>.status_code
+__________ test_scripted_agent_proposes_sdk_patch_and_owner_approves __________
+tests\test_m40_6_1_sdk.py:156: in test_scripted_agent_proposes_sdk_patch_and_owner_approves
+    assert agent.status_code == 200, agent.text
+E   AssertionError: {"detail":"Connect a model to start, or explicitly choose Local evidence."}
+E   assert 409 == 200
+E    +  where 409 = <Response [409 Conflict]>.status_code
+=========================== short test summary info ===========================
+FAILED tests/test_m61_1_mage_agent_security.py::test_agent_receipt_foreign_workspace_denied
+FAILED tests/test_m61_1_mage_agent_security.py::test_agent_prepare_requires_live_execution_grant
+FAILED tests/test_m61_1_mage_agent_security.py::test_agent_prepare_is_proposal_not_self_approved_and_secret_free
+FAILED tests/test_m40_6_1_sdk.py::test_scripted_agent_proposes_sdk_patch_and_owner_approves
+4 failed, 94 passed, 1 skipped in 82.30s (0:01:22)

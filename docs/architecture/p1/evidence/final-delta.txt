@@ -1,0 +1,12 @@
+........................F..                                              [100%]
+================================== FAILURES ===================================
+____ test_personal_workspace_can_be_named_later_without_changing_authority ____
+tests\test_p1_workspace_names.py:28: in test_personal_workspace_can_be_named_later_without_changing_authority
+    assert other.patch(base, json={"name": "Viewer cannot rename"}).status_code == 403
+E   AssertionError: assert 404 == 403
+E    +  where 404 = <Response [404 Not Found]>.status_code
+E    +    where <Response [404 Not Found]> = patch('/api/v1/workspaces/69f30416af17e02d6d65617e00f55630', json={'name': 'Viewer cannot rename'})
+E    +      where patch = <starlette.testclient.TestClient object at 0x000002038E2D3320>.patch
+=========================== short test summary info ===========================
+FAILED tests/test_p1_workspace_names.py::test_personal_workspace_can_be_named_later_without_changing_authority
+1 failed, 26 passed in 41.02s

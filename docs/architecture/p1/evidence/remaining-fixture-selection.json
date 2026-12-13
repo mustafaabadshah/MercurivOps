@@ -1,0 +1,9 @@
+[
+  "tests/test_m30_remediation.py",
+  "tests/test_m40_3_conversations.py",
+  "tests/test_m63_1_connection_sharing.py",
+  "tests/test_m63_1_shared_mage_execution.py",
+  "tests/test_phase4.py",
+  "tests/test_phase5.py",
+  "tests/test_v2_phase5_secure_opt.py"
+]

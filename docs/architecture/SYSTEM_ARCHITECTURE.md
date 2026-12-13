@@ -1,5 +1,7 @@
 # System architecture
 
+Current commercial decision: [Architecture v4.1 / ADR-030](adr/ADR-030-v4-1-agent-native-product-consolidation.md). Use the [current documentation index](../CURRENT.md) for active implementation and qualification. The M00 diagram and infrastructure targets below are preserved historical proposals, not claims about the running deployment.
+
 Status: proposed M00 contract, pending review.
 
 ```mermaid

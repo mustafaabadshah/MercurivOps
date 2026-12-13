@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="1" skipped="0" tests="24" time="18.954" timestamp="2026-12-13T02:32:36.244798+05:00" hostname="DESKTOP-LET6FPI"><testcase classname="tests.test_p1_model_gateway" name="test_direct_provider_wire_identity[openai]" time="0.002" /><testcase classname="tests.test_p1_model_gateway" name="test_direct_provider_wire_identity[groq]" time="0.002" /><testcase classname="tests.test_p1_model_gateway" name="test_direct_provider_wire_identity[gemini]" time="0.002" /><testcase classname="tests.test_p1_model_gateway" name="test_direct_provider_wire_identity[openrouter]" time="0.002" /><testcase classname="tests.test_p1_model_gateway" name="test_direct_provider_wire_identity[seed]" time="0.001" /><testcase classname="tests.test_p1_model_gateway" name="test_direct_provider_wire_identity[deepseek]" time="0.001" /><testcase classname="tests.test_p1_model_gateway" name="test_direct_provider_wire_identity[mistral]" time="0.002" /><testcase classname="tests.test_p1_model_gateway" name="test_direct_provider_wire_identity[omniroute]" time="0.002" /><testcase classname="tests.test_p1_model_gateway" name="test_direct_provider_wire_identity[anthropic]" time="0.003" /><testcase classname="tests.test_p1_model_gateway" name="test_graph_sdk_uses_correct_native_protocol[openai]" time="0.233" /><testcase classname="tests.test_p1_model_gateway" name="test_graph_sdk_uses_correct_native_protocol[anthropic]" time="6.988"><failure message="langchain_anthropic.chat_models.AnthropicConnectionError: Connection error.">tests\test_p1_model_gateway.py:99: in native_reply
+    response = reply(request)
+               ^^^^^^^^^^^^^^
+tests\test_p1_model_gateway.py:85: in reply
+    assert request.headers["x-api-key"] == "fixture-credential"
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.venv-agent\Lib\site-packages\httpx2\_models.py:340: in __getitem__
+    raise KeyError(key)
+E   KeyError: 'x-api-key'
+
+The above exception was the direct cause of the following exception:
+.venv-agent\Lib\site-packages\langchain_anthropic\chat_models.py:2814: in _generate
+    raw_response = self._create(payload)
+                   ^^^^^^^^^^^^^^^^^^^^^
+.venv-agent\Lib\site-packages\langchain_anthropic\chat_models.py:2378: in _create
+    return self._client.messages.with_raw_response.create(**payload)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.venv-agent\Lib\site-packages\anthropic\_response.py:806: in wrapped
+    return cast(APIResponse[R], func(*args, **kwargs))
+                                ^^^^^^^^^^^^^^^^^^^^^
+.venv-agent\Lib\site-packages\anthropic\_utils\_utils.py:294: in wrapper
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+.venv-agent\Lib\site-packages\anthropic\resources\messages\messages.py:1279: in create
+    return self._post(
+.venv-agent\Lib\site-packages\anthropic\_base_client.py:1798: in post
+    return cast(ResponseT, self.request(cast_to, opts, stream=stream, stream_cls=stream_cls))
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.venv-agent\Lib\site-packages\anthropic\_base_client.py:1334: in request
+    return self._request(cast_to, options, stream=stream, stream_cls=stream_cls)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.venv-agent\Lib\site-packages\anthropic\_base_client.py:1368: in _request
+    response, prepared = self._attempt_request(
+.venv-agent\Lib\site-packages\anthropic\_base_client.py:1564: in _attempt_request
+    raise self._transport_error(self._make_connection_error(request, err), response) from err
+E   anthropic.APIConnectionError: Connection error.
+
+The above exception was the direct cause of the following exception:
+tests\test_p1_model_gateway.py:106: in test_graph_sdk_uses_correct_native_protocol
+    assert llm.bind_tools([tool]).invoke([HumanMessage(content="Question")]).content == "grounded"
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.venv-agent\Lib\site-packages\langchain_core\runnables\base.py:6007: in invoke
+    return self.bound.invoke(
+.venv-agent\Lib\site-packages\langchain_core\language_models\chat_models.py:554: in invoke
+    self.generate_prompt(
+.venv-agent\Lib\site-packages\langchain_core\language_models\chat_models.py:1955: in generate_prompt
+    return self.generate(prompt_messages, stop=stop, callbacks=callbacks, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.venv-agent\Lib\site-packages\langchain_core\language_models\chat_models.py:1762: in generate
+    self._generate_with_cache(
+.venv-agent\Lib\site-packages\langchain_core\language_models\chat_models.py:2104: in _generate_with_cache
+    result = self._generate(
+.venv-agent\Lib\site-packages\langchain_anthropic\chat_models.py:2818: in _generate
+    _handle_anthropic_api_error(e)
+.venv-agent\Lib\site-packages\langchain_anthropic\chat_models.py:1348: in _handle_anthropic_api_error
+    raise AnthropicConnectionError(message=e.message, request=e.request) from e
+E   langchain_anthropic.chat_models.AnthropicConnectionError: Connection error.</failure></testcase><testcase classname="tests.test_p1_model_gateway" name="test_resolution_denies_bad_configuration_and_no_env_key[unknown]" time="0.001" /><testcase classname="tests.test_p1_model_gateway" name="test_resolution_denies_bad_configuration_and_no_env_key[openai]" time="0.001" /><testcase classname="tests.test_p1_model_gateway" name="test_resolution_denies_bad_configuration_and_no_env_key[local]" time="0.001" /><testcase classname="tests.test_p1_model_gateway" name="test_unqualified_agent_tools_are_not_invented" time="0.002" /><testcase classname="tests.test_p1_model_gateway" name="test_runtime_does_not_invent_independent_verification" time="0.894" /><testcase classname="tests.test_p1_model_gateway" name="test_closing_direct_stream_closes_transport_without_reading_more" time="0.002" /><testcase classname="tests.test_p1_model_gateway" name="test_direct_failures_never_substitute_local_evidence[invalid_key]" time="0.002" /><testcase classname="tests.test_p1_model_gateway" name="test_direct_failures_never_substitute_local_evidence[unsupported_model]" time="0.002" /><testcase classname="tests.test_p1_model_gateway" name="test_direct_failures_never_substitute_local_evidence[timeout]" time="0.001" /><testcase classname="tests.test_p1_model_gateway" name="test_direct_failures_never_substitute_local_evidence[partial_stream]" time="0.003" /><testcase classname="tests.test_p1_model_gateway" name="test_readiness_is_current_tenant_scoped_and_blocks_unconfigured_chat" time="3.707" /><testcase classname="tests.test_p1_model_gateway" name="test_personal_workspace_is_idempotent_and_does_not_undo_revocation" time="2.614" /><testcase classname="tests.test_p1_model_gateway" name="test_general_project_context_and_explicit_routes" time="2.636" /></testsuite></testsuites>

@@ -1,5 +1,7 @@
 # MercurivOps product requirements
 
+Current commercial execution follows [Architecture v4.1 and the active product slice](../CURRENT.md). The historical lab alignment below remains traceable; its coverage and target architecture are separate from commercial release acceptance.
+
 > [!IMPORTANT]
 > **Architecture Alignment v2.0 (December 4, 2026):** Reconciled with the **Mercurial Minds Autonomous Agentic DevOps Engineer Task Brief (AADE-INT-01, v1.0)**. MercurivOps adopts a **DevOps-first, GitOps-first** validated Lab release (**12 weeks, 6 phases, 75 use cases across 14 domains, formal `L0–L4` autonomy levels, global Kill Switch & Safe Mode, reproducible DevOps Lab, and early evaluation harness**) as its first release while retaining the long-term commercial SaaS and self-hosted software engineering vision.
 

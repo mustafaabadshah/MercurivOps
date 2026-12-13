@@ -1,0 +1,63 @@
+..........F.............                                                 [100%]
+================================== FAILURES ===================================
+___________ test_graph_sdk_uses_correct_native_protocol[anthropic] ____________
+tests\test_p1_model_gateway.py:99: in native_reply
+    response = reply(request)
+               ^^^^^^^^^^^^^^
+tests\test_p1_model_gateway.py:85: in reply
+    assert request.headers["x-api-key"] == "fixture-credential"
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.venv-agent\Lib\site-packages\httpx2\_models.py:340: in __getitem__
+    raise KeyError(key)
+E   KeyError: 'x-api-key'
+
+The above exception was the direct cause of the following exception:
+.venv-agent\Lib\site-packages\langchain_anthropic\chat_models.py:2814: in _generate
+    raw_response = self._create(payload)
+                   ^^^^^^^^^^^^^^^^^^^^^
+.venv-agent\Lib\site-packages\langchain_anthropic\chat_models.py:2378: in _create
+    return self._client.messages.with_raw_response.create(**payload)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.venv-agent\Lib\site-packages\anthropic\_response.py:806: in wrapped
+    return cast(APIResponse[R], func(*args, **kwargs))
+                                ^^^^^^^^^^^^^^^^^^^^^
+.venv-agent\Lib\site-packages\anthropic\_utils\_utils.py:294: in wrapper
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+.venv-agent\Lib\site-packages\anthropic\resources\messages\messages.py:1279: in create
+    return self._post(
+.venv-agent\Lib\site-packages\anthropic\_base_client.py:1798: in post
+    return cast(ResponseT, self.request(cast_to, opts, stream=stream, stream_cls=stream_cls))
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.venv-agent\Lib\site-packages\anthropic\_base_client.py:1334: in request
+    return self._request(cast_to, options, stream=stream, stream_cls=stream_cls)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.venv-agent\Lib\site-packages\anthropic\_base_client.py:1368: in _request
+    response, prepared = self._attempt_request(
+.venv-agent\Lib\site-packages\anthropic\_base_client.py:1564: in _attempt_request
+    raise self._transport_error(self._make_connection_error(request, err), response) from err
+E   anthropic.APIConnectionError: Connection error.
+
+The above exception was the direct cause of the following exception:
+tests\test_p1_model_gateway.py:106: in test_graph_sdk_uses_correct_native_protocol
+    assert llm.bind_tools([tool]).invoke([HumanMessage(content="Question")]).content == "grounded"
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.venv-agent\Lib\site-packages\langchain_core\runnables\base.py:6007: in invoke
+    return self.bound.invoke(
+.venv-agent\Lib\site-packages\langchain_core\language_models\chat_models.py:554: in invoke
+    self.generate_prompt(
+.venv-agent\Lib\site-packages\langchain_core\language_models\chat_models.py:1955: in generate_prompt
+    return self.generate(prompt_messages, stop=stop, callbacks=callbacks, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.venv-agent\Lib\site-packages\langchain_core\language_models\chat_models.py:1762: in generate
+    self._generate_with_cache(
+.venv-agent\Lib\site-packages\langchain_core\language_models\chat_models.py:2104: in _generate_with_cache
+    result = self._generate(
+.venv-agent\Lib\site-packages\langchain_anthropic\chat_models.py:2818: in _generate
+    _handle_anthropic_api_error(e)
+.venv-agent\Lib\site-packages\langchain_anthropic\chat_models.py:1348: in _handle_anthropic_api_error
+    raise AnthropicConnectionError(message=e.message, request=e.request) from e
+E   langchain_anthropic.chat_models.AnthropicConnectionError: Connection error.
+=========================== short test summary info ===========================
+FAILED tests/test_p1_model_gateway.py::test_graph_sdk_uses_correct_native_protocol[anthropic]
+1 failed, 23 passed in 19.06s

@@ -32,3 +32,4 @@ M00 review is pending. These records capture the specification baseline and the 
 - [ADR-028 Commercial v4 data foundation](ADR-028-commercial-v4-data-foundation.md)
 
 - [ADR-029 Canonical identity and authorization](ADR-029-canonical-identity-and-authorization.md)
+- [ADR-030 Architecture v4.1 product consolidation](ADR-030-v4-1-agent-native-product-consolidation.md)

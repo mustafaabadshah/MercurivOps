@@ -1,0 +1,19 @@
+Packaged executable SHA-256 a9dfc6a3d96073695de0fa25e143b010d924514cc8773d9203e80ff51c1d4146
+I native bridge denies six commands and blocks popup and top-level navigation
+A packaged launch, native registration and authenticated workspace
+B native workspace and project persisted
+keyboard Tab reached skip link and workspace navigation
+C native connection, discovery and exact grants
+D streamed agent proposal, project context and persisted engineering artifact
+E trusted approval, durable queue, independent worker and verified receipt
+Traceback (most recent call last):
+  File "E:\MM Office\MercurivOps\apps\desktop\tests\native_mage_workflow.py", line 567, in <module>
+    main()
+  File "E:\MM Office\MercurivOps\apps\desktop\tests\native_mage_workflow.py", line 554, in main
+    run_workflow(native)
+  File "E:\MM Office\MercurivOps\apps\desktop\tests\native_mage_workflow.py", line 458, in run_workflow
+    native.start()
+  File "E:\MM Office\MercurivOps\apps\desktop\tests\native_mage_workflow.py", line 130, in start
+    assert self.call("GET", self.session + "/title") == "MercurivOps"
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError

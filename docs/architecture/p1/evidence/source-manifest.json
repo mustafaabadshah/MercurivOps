@@ -1,0 +1,198 @@
+{
+  "baseline_commit": "eef41e421df841f3951f66183d84eb2e0ad91bf4",
+  "scope": "P1 modified implementation and test files; working-tree byte hashes before local commits",
+  "files": [
+    {
+      "path": "apps/desktop/tests/native_mage_workflow.py",
+      "sha256": "d93bf944b0c55f8495afbe4916dfa47d0ca7f800c36d7d6855b8a8358b4707f3"
+    },
+    {
+      "path": "apps/web/app/model-settings.tsx",
+      "sha256": "fff1eb1389c8ee2424d1fdafbc6d6a8943a77217147f45eb74505d82fd3d63cf"
+    },
+    {
+      "path": "apps/web/app/styles.css",
+      "sha256": "ff2fa50bdd04983f4e5bf584fbea2bc8bfabaa41e405bca25a9df2cb3e0afcfb"
+    },
+    {
+      "path": "apps/web/components/workspace/chat-view.tsx",
+      "sha256": "6fb557ce782fa69a02a4fc39ed8499152357c79841a995c086058f8c17dc8752"
+    },
+    {
+      "path": "apps/web/components/workspace/model-setup.tsx",
+      "sha256": "9deec399a2ca783c75371dc9889c17861f86601ca6610cfb2ce1e9f172cc05eb"
+    },
+    {
+      "path": "apps/web/components/workspace/projects-view.tsx",
+      "sha256": "abb288df38f73289b2c961c066faf3f9b97d3f69ed49384ed46b6efd3ab754a6"
+    },
+    {
+      "path": "apps/web/components/workspace/use-conversation.ts",
+      "sha256": "8dd0082f3c486b63f7c3e940faff038065e4966386712a5ad29c4cf54c05688e"
+    },
+    {
+      "path": "apps/web/components/workspace/workspace-app.tsx",
+      "sha256": "4be69fa666e685f434b8367140bda3f51575d53a1d02a325ec67bed8633592f9"
+    },
+    {
+      "path": "apps/web/components/workspace/workspace-views.tsx",
+      "sha256": "285a2d566bad0a5cd7970796fec6294325e727ba5aa632fd13ade4e35619296d"
+    },
+    {
+      "path": "apps/web/tests/p1-first-use.spec.ts",
+      "sha256": "0f48724a9ce2afeefba4a9ea6adb3f8954e3ed970ccff282c56e82c0c10d5dc1"
+    },
+    {
+      "path": "apps/web/tests/workspace.spec.ts",
+      "sha256": "bc9332060e3a3fd93a86ad1f8022452aed0f1fbff383766a78d2e714614beee9"
+    },
+    {
+      "path": "foundation/agent_runtime/model_adapter.py",
+      "sha256": "b47af4120b43b386462cb9fbf09552ba400badb533ac32b5e05485cd6d435f45"
+    },
+    {
+      "path": "foundation/agent_runtime/runtime.py",
+      "sha256": "8461a33559aa819100a2a0d04ac7c74703abebacb3f855a0768dc15eaa955a56"
+    },
+    {
+      "path": "foundation/app.py",
+      "sha256": "0c24688400b0705808b1c32ce9e3073187fed1f7b9b95a9e24ef840003fa144c"
+    },
+    {
+      "path": "foundation/model_gateway.py",
+      "sha256": "2deca5af3ff0cd4c7e8fce6e0f80e08ef5370126e1f19682b8a53b18fb46d551"
+    },
+    {
+      "path": "foundation/models.py",
+      "sha256": "97f7b6076ff3362233ada3c54b1c399da7428483a39744944a2d99dc52014b15"
+    },
+    {
+      "path": "tests/test_m30_remediation.py",
+      "sha256": "1e00fed46f542ec0ff324db958c55abf886c4d690a198b5c1147dbc55c203260"
+    },
+    {
+      "path": "tests/test_m31_deep_agents.py",
+      "sha256": "44aa8f0589b25d809630c492897a10ba224b03c28b89cd02225c194918271e5a"
+    },
+    {
+      "path": "tests/test_m32_hardening.py",
+      "sha256": "33876f63cf450b3f33e30e110b0d26f61d61f007a78b8cb3f9cd272b31c70cbd"
+    },
+    {
+      "path": "tests/test_m34_conversational_onboarding.py",
+      "sha256": "46a606a1b95928cd5f9650b6b52344b00abaf75a2608b82417c79c4beea7a5e5"
+    },
+    {
+      "path": "tests/test_m35_local_agent.py",
+      "sha256": "ed7ff31c2ade03db338752a492acd98620d0ca763c2bc6bd2ec58d0f233d4718"
+    },
+    {
+      "path": "tests/test_m40_3_conversations.py",
+      "sha256": "b4077ef3499a9f8cd05eb6738b0db67c556ae98ceaf4d39bde54f4a0578946fd"
+    },
+    {
+      "path": "tests/test_m40_6_1_sdk.py",
+      "sha256": "222788c58bfbff9d15a074ad0830232786f1a21803b5a48a51c51193420bc52e"
+    },
+    {
+      "path": "tests/test_m40_6_connector_sdk.py",
+      "sha256": "2e8eafae3c51a3a753d33f129005c50d43dd09cddf1ce0ab5fb24633dc2e70b2"
+    },
+    {
+      "path": "tests/test_m41_mcp.py",
+      "sha256": "c102016fb33098946f922800c53a9ed7dad5cdd78bbc4d5263f1c8c40cdbe1c4"
+    },
+    {
+      "path": "tests/test_m57_aws.py",
+      "sha256": "56d44931ebd074a34d96e6e8b8b6be4e8b64febb4763104f1a80179b3c0240ca"
+    },
+    {
+      "path": "tests/test_m57_production_stop.py",
+      "sha256": "52088f5ad95f891680ba6a860a49067e4b3aeecf47f8861b1355b72e4b6dcdb4"
+    },
+    {
+      "path": "tests/test_m58_azure_cloud.py",
+      "sha256": "f232358d928935ee7ee2887845e6850a8f0a01d3a85676a830645342a889332b"
+    },
+    {
+      "path": "tests/test_m58_azure_mutations.py",
+      "sha256": "b238cff3c79a11faad6e7e804cc061f8e43ac060b86fddfe7c57fedc7366d1a6"
+    },
+    {
+      "path": "tests/test_m59_gcp.py",
+      "sha256": "e37724a4a02ed737c495cecae7eb3f8243ccc9f4829ca265029004c2943d33b1"
+    },
+    {
+      "path": "tests/test_m61_1_chat_project_context.py",
+      "sha256": "2ee211e8c8a51e3cd3706941d58b95ee59c7c06639802a5c7eb94df3e6d0692b"
+    },
+    {
+      "path": "tests/test_m61_1_mage_agent.py",
+      "sha256": "2604eba3a31c371cc6b167c88ab9c058e3e88aab47565712ede2ff4c0a402627"
+    },
+    {
+      "path": "tests/test_m61_1_mage_agent_lifecycle.py",
+      "sha256": "fd5a337d7e2cf69a595d6bb44cf1ff3b722932cef31a1f220b5cb475dc30ea1c"
+    },
+    {
+      "path": "tests/test_m61_1_mage_agent_security.py",
+      "sha256": "a5884c6226e52322b728aec8d38acdc8bd7fa0cb88df1b3704c42a64be4b8dd8"
+    },
+    {
+      "path": "tests/test_m61_agent_integration.py",
+      "sha256": "280fde5d51fe32e78029f8e6a4cefafb2bcba129cae29e246fc44ee6fb0d3eeb"
+    },
+    {
+      "path": "tests/test_m61_conversation.py",
+      "sha256": "1c0aee8f51be22164e41fe26e246b23da4ace83adc0597545b08059905d28c36"
+    },
+    {
+      "path": "tests/test_m63_1_chat_exclusions.py",
+      "sha256": "0f3200e3ccb005ce7d7ba6a7405e85bc6ae0d5f87ebc9f1b32a89b40f3d70939"
+    },
+    {
+      "path": "tests/test_m63_1_chat_tools.py",
+      "sha256": "c725586253cfff478817c33a47ff0a47823705c842e552b216120569e8ed5f0d"
+    },
+    {
+      "path": "tests/test_m63_1_connection_sharing.py",
+      "sha256": "1d4768c686dcb39e36d47065abf7cd8afc830ac97e4705e3d017515892e85afb"
+    },
+    {
+      "path": "tests/test_m63_1_shared_mage_execution.py",
+      "sha256": "e1e55d49b43590192bb5be277c1d6e18bfbc94ebe045461ea389833037b35fbf"
+    },
+    {
+      "path": "tests/test_p1_model_gateway.py",
+      "sha256": "b7192680f935fde736e260e23edd5dac33ec69db976f96df6618970401f5f92d"
+    },
+    {
+      "path": "tests/test_p1_postgres.py",
+      "sha256": "5ccf7cc82706fd2a8cc1bedfb070fdbf460b784445d296a3908ee1270b9ee3ff"
+    },
+    {
+      "path": "tests/test_p1_workspace_names.py",
+      "sha256": "78303ecd135b82fe0275ff5d82e5b8289decc4d3d805a74b46bdcd129057c401"
+    },
+    {
+      "path": "tests/test_phase1.py",
+      "sha256": "326a1eb48c5e2ff55790fba864abd2d76ced745cb88597dc077cc9cf03467007"
+    },
+    {
+      "path": "tests/test_phase4.py",
+      "sha256": "992eed2efc8be6bc3d3c1155e43430165c52df3ccf6298ff10dcc1640f7ea8f5"
+    },
+    {
+      "path": "tests/test_phase5.py",
+      "sha256": "6ef47b0801ee6311ce2fcabfe884c1d1dee1e8a563d8487e7cb4a65727526088"
+    },
+    {
+      "path": "tests/test_r11_postgres.py",
+      "sha256": "56ef39791f33ff67b5c6191f7f0fde1bf9e43b5e588eb95476311e4c3725794c"
+    },
+    {
+      "path": "tests/test_v2_phase5_secure_opt.py",
+      "sha256": "bd914e6334fe3be878063ce8a6c6fea1773f8cff9043379d458d64eff3184c9b"
+    }
+  ]
+}

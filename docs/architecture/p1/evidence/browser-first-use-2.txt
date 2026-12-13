@@ -1,0 +1,44 @@
+INFO:     Started server process [18088]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8100 (Press CTRL+C to quit)
+▲ Next.js 16.5.0
+- Local:         http://127.0.0.1:3100
+- Network:       http://127.0.0.1:3100
+✓ Ready in 814ms
+✓ Running next.config took 93ms
+
+Running 3 tests using 1 worker
+
+(node:11196) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ok 1 tests\p1-first-use.spec.ts:12:1 › fresh user configures a model without losing the first objective (5.9s)
+  x  2 tests\p1-first-use.spec.ts:55:1 › setup cancellation, advanced navigation and modal keyboard keep the draft (30.1s)
+(node:18188) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ok 3 tests\p1-first-use.spec.ts:87:1 › model errors and returning project context preserve honest state (2.7s)
+
+
+  1) tests\p1-first-use.spec.ts:55:1 › setup cancellation, advanced navigation and modal keyboard keep the draft 
+
+    Test timeout of 30000ms exceeded.
+
+    Error: locator.evaluate: Test timeout of 30000ms exceeded.
+    Call log:
+      - waiting for locator(':focus')
+
+
+      65 |   for (let index = 0; index < 10; index++) {
+      66 |     await page.keyboard.press("Tab");
+    > 67 |     expect(await page.locator(":focus").evaluate(element => Boolean(element.closest("dialog")))).toBe(true);
+         |                                         ^
+      68 |   }
+      69 |   await page.keyboard.press("Escape");
+      70 |   await expect(page.getByRole("dialog")).toHaveCount(0);
+        at E:\MM Office\MercurivOps\apps\web\tests\p1-first-use.spec.ts:67:41
+
+    Error Context: .playwright-results\p1-first-use-setup-cancell-322b1-dal-keyboard-keep-the-draft\error-context.md
+
+  1 failed
+    tests\p1-first-use.spec.ts:55:1 › setup cancellation, advanced navigation and modal keyboard keep the draft 
+  2 passed (47.1s)

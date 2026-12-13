@@ -1,0 +1,1418 @@
+{
+  "classification": "AFFECTED_SELECTION_WITH_EXPLICIT_DELTA_REUSE_NOT_FULL_RELEASE_REGRESSION",
+  "runs": [
+    {
+      "run": "compatibility-initial",
+      "passed": 30,
+      "failed": 4,
+      "skipped": 1,
+      "errors": 0,
+      "exit_code": 1,
+      "duration_seconds": 46.43
+    },
+    {
+      "run": "gateway-focused-1",
+      "passed": 50,
+      "failed": 1,
+      "skipped": 1,
+      "errors": 0,
+      "exit_code": 1,
+      "duration_seconds": 61.302
+    },
+    {
+      "run": "gateway-contracts-2",
+      "passed": 23,
+      "failed": 1,
+      "skipped": 0,
+      "errors": 0,
+      "exit_code": 1,
+      "duration_seconds": 18.954
+    },
+    {
+      "run": "gateway-contracts-3",
+      "passed": 24,
+      "failed": 0,
+      "skipped": 0,
+      "errors": 0,
+      "exit_code": 0,
+      "duration_seconds": 13.92
+    },
+    {
+      "run": "affected-regression",
+      "passed": 94,
+      "failed": 4,
+      "skipped": 1,
+      "errors": 0,
+      "exit_code": 1,
+      "duration_seconds": 82.284
+    },
+    {
+      "run": "final-regression",
+      "passed": 230,
+      "failed": 1,
+      "skipped": 0,
+      "errors": 0,
+      "exit_code": 1,
+      "duration_seconds": 538.739
+    },
+    {
+      "run": "final-delta",
+      "passed": 26,
+      "failed": 1,
+      "skipped": 0,
+      "errors": 0,
+      "exit_code": 1,
+      "duration_seconds": 41.005
+    },
+    {
+      "run": "name-correction",
+      "passed": 1,
+      "failed": 0,
+      "skipped": 0,
+      "errors": 0,
+      "exit_code": 0,
+      "duration_seconds": 2.846
+    },
+    {
+      "run": "metadata-final",
+      "passed": 2,
+      "failed": 0,
+      "skipped": 0,
+      "errors": 0,
+      "exit_code": 0,
+      "duration_seconds": 4.981
+    },
+    {
+      "run": "remaining-fixtures",
+      "passed": 27,
+      "failed": 0,
+      "skipped": 0,
+      "errors": 0,
+      "exit_code": 0,
+      "duration_seconds": 90.32
+    }
+  ],
+  "current_selected_runs": [
+    "final-regression",
+    "final-delta",
+    "name-correction",
+    "metadata-final",
+    "remaining-fixtures"
+  ],
+  "distinct_selected_cases_with_passing_evidence": 259,
+  "unresolved_selected_failures": 0,
+  "latest_case_results": [
+    {
+      "case": "tests.test_m30_remediation::test_m30_kill_switch_enforced_across_all_mutating_endpoints",
+      "latest_selected_run": "remaining-fixtures",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m30_remediation::test_m30_ssrf_blocks_metadata_private_ips_and_unlisted_loopback",
+      "latest_selected_run": "remaining-fixtures",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m31_deep_agents::test_agent_discovers_and_invokes_workspace_connector",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m31_deep_agents::test_api_deep_agent_chat_and_run_endpoints",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m31_deep_agents::test_deep_agent_interrupt_and_persistent_sqlite_resume",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m31_deep_agents::test_deep_agent_kill_switch_and_prompt_injection_defense",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m31_deep_agents::test_deep_agent_specialist_delegation_and_evidence",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m31_deep_agents::test_ssrf_smoke_check_blocks_non_global_ips",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m32_hardening::test_ask_mode_routes_through_deep_agents_without_mutation",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m32_hardening::test_cross_tenant_checkpoint_isolation",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m32_hardening::test_mutation_blocked_in_readonly_mode_and_approval_replay_blocked",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m32_hardening::test_real_subprocess_checkpoint_recovery",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m32_hardening::test_ssrf_blocks_ipv4_mapped_ipv6_and_metadata",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m33_lifecycle::test_ci_failure_triage_identifies_missing_workflow_or_secrets",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m33_lifecycle::test_concurrent_plan_digest_consumption_is_atomic",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m33_lifecycle::test_independent_verifier_rejects_pending_or_stale_ci",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m33_lifecycle::test_rate_limit_exhaustion_pauses_gracefully_with_checkpoint",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m33_lifecycle::test_reliability_controller_and_two_model_routing",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m34_conversational_onboarding::test_decimal_cost_engine_allowances_currency_and_unknowns",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m34_conversational_onboarding::test_deep_agent_v3_tools_and_local_unc_blocks",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m34_conversational_onboarding::test_persistent_project_and_followup_chat_reuse",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m34_conversational_onboarding::test_url_extraction_and_non_root_rejection",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m35_local_agent::test_deep_agent_local_environment_tool",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m35_local_agent::test_enrollment_replay_cross_workspace_and_halt_security",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m35_local_agent::test_environment_inventory_allowlist_and_unsupported",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m35_local_agent::test_local_agent_duplicate_and_expired_lease_handling",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m35_local_agent::test_multiprocess_local_agent_e2e_lifecycle",
+      "latest_selected_run": "final-delta",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m40_3_conversations::test_conversations_are_owned_and_history_is_separate",
+      "latest_selected_run": "remaining-fixtures",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m40_6_1_sdk::test_credential_proof_health_rotation_and_revoke",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m40_6_1_sdk::test_github_active_probe_normalizes_grant_and_rate_limit",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m40_6_1_sdk::test_scripted_agent_proposes_sdk_patch_and_owner_approves",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m40_6_connector_sdk::test_manifest_registration_fails_closed",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m40_6_connector_sdk::test_registered_project_read_through_deep_agents_and_revocation",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m41_mcp::test_controlled_streamable_http_via_same_review_and_gateway",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m41_mcp::test_mcp_receipt_schema_upgrade_preserves_historical_audit",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m41_mcp::test_review_rejects_unreviewed_tools_and_schema_changes",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m41_mcp::test_reviewed_stdio_via_gateway_and_agent",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m57_aws::test_aws_denies_same_id_from_wrong_provider_account[inspect_instance-i-0123456789abcdef0]",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m57_aws::test_aws_denies_same_id_from_wrong_provider_account[inspect_subnet-subnet-0123456789abcdef0]",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m57_aws::test_aws_rejects_role_without_external_id_enforcement",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m57_aws::test_aws_scoped_identity_vpc_read_and_revocation",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m57_aws::test_provider_webhook_requires_config_and_remembers_delivery",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m57_production_stop::test_production_registration_cost_reservation_and_same_conversation",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m57_production_stop::test_stop_adapter_sends_only_one_non_forced_request",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m58_azure_cloud::test_arm_acceptance_and_poll_success_are_distinct_from_vm_effect",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m58_azure_cloud::test_project_scoped_azure_reads_and_agent_discovery",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m58_azure_cloud::test_rejects_unreviewed_polling_reference[unsafe0]",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m58_azure_cloud::test_rejects_unreviewed_polling_reference[unsafe1]",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m58_azure_cloud::test_rejects_unreviewed_polling_reference[unsafe2]",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m58_azure_cloud::test_rejects_unreviewed_polling_reference[unsafe3]",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m58_azure_cloud::test_rejects_unreviewed_polling_reference[unsafe4]",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m58_azure_mutations::test_azure_governed_operation_restart_and_no_replay[False]",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m58_azure_mutations::test_azure_governed_operation_restart_and_no_replay[True]",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m59_gcp::test_gcp_adapter_contracts",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m59_gcp::test_gcp_governed_stop_vertical_slice",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m59_gcp::test_gcp_reads_and_agent_discovery",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m59_gcp::test_gcp_worker_lifecycle_launches_consumes_and_exits",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m59_gcp::test_local_ssd_instances_are_blocked",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m59_gcp::test_recreated_instance_identity_is_blocked",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m59_gcp::test_stale_ownership_does_not_authorize_recreated_instance",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m61_1_chat_project_context::test_chat_agent_binds_authoritative_project",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m61_1_chat_project_context::test_chat_agent_missing_project_does_not_persist",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m61_1_chat_project_context::test_chat_agent_unauthorized_project_denied",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m61_1_mage_agent::test_agent_denied_foreign_pipeline",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m61_1_mage_agent::test_agent_list_filtered_to_granted_pipelines",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m61_1_mage_agent::test_agent_scoped_mage_inspect_with_grant",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m61_1_mage_agent_lifecycle::test_same_thread_governed_mage_lifecycle",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m61_1_mage_agent_security::test_agent_prepare_is_proposal_not_self_approved_and_secret_free",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m61_1_mage_agent_security::test_agent_prepare_requires_live_execution_grant",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m61_1_mage_agent_security::test_agent_receipt_foreign_workspace_denied",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m61_agent_integration::test_operational_compose_discoverable_invocable_and_read_only",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m61_agent_integration::test_operational_compose_rejected_for_foreign_project",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m61_conversation::test_operational_same_thread_conversation",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m63_1_chat_exclusions::test_agent_resume_honors_project_context_and_exclusions",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m63_1_chat_exclusions::test_chat_conversation_applies_request_exclusions",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m63_1_chat_exclusions::test_github_inventory_exclusion_removes_offer",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m63_1_chat_exclusions::test_knowledge_exclusion_removes_offer_and_alternate_discovery",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m63_1_chat_exclusions::test_local_agent_inventory_exclusion_and_environment_discovery",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m63_1_chat_exclusions::test_mcp_project_exclusion_blocks_all_discovery_and_invocation",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m63_1_chat_exclusions::test_project_connector_exclusion_hides_discovery_and_invocation",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m63_1_chat_tools::test_chat_tools_exclusion_removes_connector",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m63_1_chat_tools::test_chat_tools_unrelated_exclusion_keeps_connector",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m63_1_connection_sharing::test_cross_workspace_access_is_denied",
+      "latest_selected_run": "remaining-fixtures",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m63_1_connection_sharing::test_full_disconnect_revokes_all_shares",
+      "latest_selected_run": "remaining-fixtures",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m63_1_connection_sharing::test_member_without_grant_is_denied",
+      "latest_selected_run": "remaining-fixtures",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m63_1_connection_sharing::test_owner_grant_actor_is_enforced",
+      "latest_selected_run": "remaining-fixtures",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m63_1_connection_sharing::test_owner_shares_read_grant_and_member_uses_chat_without_secrets",
+      "latest_selected_run": "remaining-fixtures",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m63_1_connection_sharing::test_revoked_and_expired_grants_deny",
+      "latest_selected_run": "remaining-fixtures",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m63_1_connection_sharing::test_revoking_one_share_keeps_connection_and_other_grants",
+      "latest_selected_run": "remaining-fixtures",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m63_1_connection_sharing::test_shared_grant_is_scoped_to_project_and_resource",
+      "latest_selected_run": "remaining-fixtures",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m63_1_connection_sharing::test_shared_read_ends_when_owner_source_grant_is_revoked",
+      "latest_selected_run": "remaining-fixtures",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m63_1_shared_mage_execution::test_credential_rotation_between_proposal_and_dispatch_blocks",
+      "latest_selected_run": "remaining-fixtures",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m63_1_shared_mage_execution::test_cross_member_governed_execution_end_to_end",
+      "latest_selected_run": "remaining-fixtures",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m63_1_shared_mage_execution::test_cross_workspace_cannot_prepare_approve_or_enqueue",
+      "latest_selected_run": "remaining-fixtures",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m63_1_shared_mage_execution::test_member_agent_can_prepare_without_secrets",
+      "latest_selected_run": "remaining-fixtures",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m63_1_shared_mage_execution::test_member_without_active_read_grant_denied",
+      "latest_selected_run": "remaining-fixtures",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m63_1_shared_mage_execution::test_member_without_execution_grant_denied",
+      "latest_selected_run": "remaining-fixtures",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m63_1_shared_mage_execution::test_owner_journey_is_preserved",
+      "latest_selected_run": "remaining-fixtures",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m63_1_shared_mage_execution::test_revoked_execution_grant_blocks_prepare_and_dispatch",
+      "latest_selected_run": "remaining-fixtures",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_m63_1_shared_mage_execution::test_revoked_read_grant_blocks_prepare_and_dispatch",
+      "latest_selected_run": "remaining-fixtures",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_p1_model_gateway::test_closing_direct_stream_closes_transport_without_reading_more",
+      "latest_selected_run": "final-delta",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_p1_model_gateway::test_direct_failures_never_substitute_local_evidence[invalid_key]",
+      "latest_selected_run": "final-delta",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_p1_model_gateway::test_direct_failures_never_substitute_local_evidence[partial_stream]",
+      "latest_selected_run": "final-delta",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_p1_model_gateway::test_direct_failures_never_substitute_local_evidence[timeout]",
+      "latest_selected_run": "final-delta",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_p1_model_gateway::test_direct_failures_never_substitute_local_evidence[unsupported_model]",
+      "latest_selected_run": "final-delta",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_p1_model_gateway::test_direct_provider_wire_identity[anthropic]",
+      "latest_selected_run": "final-delta",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_p1_model_gateway::test_direct_provider_wire_identity[deepseek]",
+      "latest_selected_run": "final-delta",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_p1_model_gateway::test_direct_provider_wire_identity[gemini]",
+      "latest_selected_run": "final-delta",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_p1_model_gateway::test_direct_provider_wire_identity[groq]",
+      "latest_selected_run": "final-delta",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_p1_model_gateway::test_direct_provider_wire_identity[mistral]",
+      "latest_selected_run": "final-delta",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_p1_model_gateway::test_direct_provider_wire_identity[omniroute]",
+      "latest_selected_run": "final-delta",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_p1_model_gateway::test_direct_provider_wire_identity[openai]",
+      "latest_selected_run": "final-delta",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_p1_model_gateway::test_direct_provider_wire_identity[openrouter]",
+      "latest_selected_run": "final-delta",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_p1_model_gateway::test_direct_provider_wire_identity[seed]",
+      "latest_selected_run": "final-delta",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_p1_model_gateway::test_general_project_context_and_explicit_routes",
+      "latest_selected_run": "final-delta",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_p1_model_gateway::test_graph_sdk_uses_correct_native_protocol[anthropic]",
+      "latest_selected_run": "final-delta",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_p1_model_gateway::test_graph_sdk_uses_correct_native_protocol[openai]",
+      "latest_selected_run": "final-delta",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_p1_model_gateway::test_personal_workspace_is_idempotent_and_does_not_undo_revocation",
+      "latest_selected_run": "final-delta",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_p1_model_gateway::test_readiness_is_current_tenant_scoped_and_blocks_unconfigured_chat",
+      "latest_selected_run": "final-delta",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_p1_model_gateway::test_resolution_denies_bad_configuration_and_no_env_key[local]",
+      "latest_selected_run": "final-delta",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_p1_model_gateway::test_resolution_denies_bad_configuration_and_no_env_key[openai]",
+      "latest_selected_run": "final-delta",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_p1_model_gateway::test_resolution_denies_bad_configuration_and_no_env_key[unknown]",
+      "latest_selected_run": "final-delta",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_p1_model_gateway::test_runtime_does_not_invent_independent_verification",
+      "latest_selected_run": "final-delta",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_p1_model_gateway::test_unqualified_agent_tools_are_not_invented",
+      "latest_selected_run": "final-delta",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_p1_postgres::test_default_personal_workspace_serializes_across_app_instances",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_p1_workspace_names::test_personal_workspace_can_be_named_later_without_changing_authority",
+      "latest_selected_run": "metadata-final",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_p1_workspace_names::test_unconfigured_chat_does_not_onboard_a_url_before_model_denial",
+      "latest_selected_run": "metadata-final",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_phase1::test_anthropic_native_stream_adapter",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_phase1::test_auto_intent_routing_and_length_finish_reason",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_phase1::test_default_windows_setup_can_save_a_key",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_phase1::test_github_connector_persists_and_enforces_revocation",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_phase1::test_github_grant_index_webhook_and_replay",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_phase1::test_model_key_is_encrypted_and_chat_stream_persists",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_phase1::test_omniroute_gateway_without_key_and_v1_prefix",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_phase1::test_openai_adapter_parses_stream_without_exposing_key",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_phase1::test_postgresql_schema_and_workspace",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_phase1::test_provider_stream_uses_catalog_endpoint[deepseek]",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_phase1::test_provider_stream_uses_catalog_endpoint[gemini]",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_phase1::test_provider_stream_uses_catalog_endpoint[groq]",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_phase1::test_provider_stream_uses_catalog_endpoint[mistral]",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_phase1::test_provider_stream_uses_catalog_endpoint[omniroute]",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_phase1::test_provider_stream_uses_catalog_endpoint[openai]",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_phase1::test_provider_stream_uses_catalog_endpoint[openrouter]",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_phase1::test_provider_stream_uses_catalog_endpoint[seed]",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_phase1::test_provider_switching_keeps_keys_separate",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_phase1::test_readiness_audit_plan_flow",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_phase1::test_sessions_and_workspace_isolation",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_phase1::test_snapshot_limits_files_and_reuses_unchanged_blobs",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_phase1::test_symbol_names_improve_repository_retrieval",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_phase1::test_task_based_api_routing_and_fallback",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_phase1::test_windows_vault_falls_back_when_repo_vault_is_unreadable",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_phase4::test_kill_switch_safe_mode_and_gitops_plan",
+      "latest_selected_run": "remaining-fixtures",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_phase4::test_phase4_audit_trail_and_isolation",
+      "latest_selected_run": "remaining-fixtures",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_phase4::test_phase4_readiness_headers_and_evaluations",
+      "latest_selected_run": "remaining-fixtures",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_phase5::test_phase5_api_token_auth_scoping_and_revocation",
+      "latest_selected_run": "remaining-fixtures",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_phase5::test_phase5_mcp_sanitization_and_ecosystem_adapters",
+      "latest_selected_run": "remaining-fixtures",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r11_data_foundation::test_alembic_fresh_and_repeat",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r11_data_foundation::test_alembic_populated_historical_upgrade",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r11_data_foundation::test_backup_restore_keeps_ownership_and_evidence",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r11_data_foundation::test_current_populated_schema_validates_and_preserves_data",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r11_data_foundation::test_drift_rejected[ALTER TABLE users ADD COLUMN unexpected VARCHAR]",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r11_data_foundation::test_drift_rejected[CREATE TABLE unexpected (id INTEGER)]",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r11_data_foundation::test_drift_rejected[DROP TABLE account_oauth_attempts]",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r11_data_foundation::test_invalid_backup_removes_only_its_new_destination",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r11_data_foundation::test_production_runtime_rejects_implicit_development_store",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r11_data_foundation::test_revision_absence_and_wrong_revision_fail_closed",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r11_postgres::test_checkpoint_schema_drift_fails_readiness",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r11_postgres::test_connection_loss_blocks_stale_checkpoint_writes",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r11_postgres::test_deep_agent_approval_interrupt_and_rejection_after_restart",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r11_postgres::test_durable_followup_does_not_duplicate_transcript",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r11_postgres::test_fresh_migrations_repeat_and_constraints",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r11_postgres::test_interrupted_checkpoint_resumes_in_another_process",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r11_postgres::test_mid_migration_failure_rolls_back_and_retry_preserves_history",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r11_postgres::test_migration_rejects_unknown_schema_without_stamping",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r11_postgres::test_narrowed_provider_identifier_is_rejected",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r11_postgres::test_narrowed_text_capacity_is_rejected",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r11_postgres::test_populated_baseline_upgrade_and_drift",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r11_postgres::test_postgres_backup_restore_preserves_checkpoint_and_evidence",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r11_postgres::test_process_lock_and_crash_release",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r11_postgres::test_production_api_reply_recovery_is_owned_and_idempotent",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r11_postgres::test_production_startup_rejects_missing_or_incompatible_storage",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r11_postgres::test_runtime_persists_and_completed_resume_denied",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r11_postgres::test_simultaneous_migration_processes",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r11_postgres::test_stale_attempt_cannot_overwrite_new_generation",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r11_postgres::test_thread_context_cannot_be_substituted[actor_id-u2]",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r11_postgres::test_thread_context_cannot_be_substituted[conversation_id-None]",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r11_postgres::test_thread_context_cannot_be_substituted[project_id-different]",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r11_postgres::test_thread_context_cannot_be_substituted[repository_id-different]",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r11_postgres::test_two_resume_attempts_and_restart_after_claim",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r11_postgres::test_unexpected_not_null_constraint_is_rejected",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r11_postgres::test_unowned_checkpoint_cannot_be_adopted_by_supplied_thread_id",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r11_postgres::test_unrecognized_run_state_requires_review[False]",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r11_postgres::test_unrecognized_run_state_requires_review[True]",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r12_api::test_enrollment_and_device_access_end_after_membership_revocation",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r12_api::test_password_change_and_expiring_api_tokens",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r12_api::test_personal_ssh_is_not_a_workspace_administrator_credential",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r12_api::test_private_memory_custom_mcp_and_cross_scope_identifiers",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r12_api::test_scoped_worker_rejects_foreign_operations_and_resets_context",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r12_authorization::test_delegation_revalidation[child_expired]",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r12_authorization::test_delegation_revalidation[connection_revoked]",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r12_authorization::test_delegation_revalidation[owner_suspended]",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r12_authorization::test_delegation_revalidation[parent_expired]",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r12_authorization::test_delegation_revalidation[parent_project]",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r12_authorization::test_delegation_revalidation[parent_revoked]",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r12_authorization::test_delegation_revalidation[widened_ops]",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r12_authorization::test_delegation_revalidation[workspace_halted]",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r12_authorization::test_membership_current_without_permission_cache[account]",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r12_authorization::test_membership_current_without_permission_cache[organization_member]",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r12_authorization::test_membership_current_without_permission_cache[unknown_role]",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r12_authorization::test_membership_current_without_permission_cache[workspace_member]",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r12_authorization::test_permission_oracles[alice-connection.manage-connection-connection-True]",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r12_authorization::test_permission_oracles[alice-conversation.read-conversation-c1-True]",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r12_authorization::test_permission_oracles[alice-invented_action-workspace-w1-False]",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r12_authorization::test_permission_oracles[alice-project.read-project-p2-False]",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r12_authorization::test_permission_oracles[alice-workspace.read-unknown_resource-w1-False]",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r12_authorization::test_permission_oracles[alice-workspace.read-workspace-w1-True]",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r12_authorization::test_permission_oracles[bob-connection.manage-connection-connection-False]",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r12_authorization::test_permission_oracles[bob-connection.read-connection-connection-True]",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r12_authorization::test_permission_oracles[bob-conversation.read-conversation-c1-False]",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r12_authorization::test_permission_oracles[bob-membership.manage-workspace-w1-False]",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r12_authorization::test_permission_oracles[bob-project.read-project-p1-True]",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r12_authorization::test_permission_oracles[outsider-workspace.read-workspace-w1-False]",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r12_authorization::test_permission_oracles[viewer-connection.read-connection-connection-True]",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r12_authorization::test_permission_oracles[viewer-project.read-project-p1-True]",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r12_authorization::test_permission_oracles[viewer-project.write-project-p1-False]",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r12_authorization::test_project_metadata_does_not_grant_capability_access",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r12_authorization::test_service_scope_and_expired_principal",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r12_authorization::test_tool_boundary_rechecks_after_discovery",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r12_authorization::test_unconfigured_broker_cannot_store_production_credentials",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r12_identity::test_account_suspension_membership_and_privilege_escalation",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r12_identity::test_explicit_link_unlink_final_method_and_session_revocation",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r12_identity::test_link_rejects_foreign_identity_and_logged_out_initiator",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r12_identity::test_oidc_claim_validation[aud-another-client]",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r12_identity::test_oidc_claim_validation[aud-value11]",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r12_identity::test_oidc_claim_validation[auth_time-1]",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r12_identity::test_oidc_claim_validation[auth_time-None]",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r12_identity::test_oidc_claim_validation[auth_time-True]",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r12_identity::test_oidc_claim_validation[azp-another-client]",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r12_identity::test_oidc_claim_validation[exp-1]",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r12_identity::test_oidc_claim_validation[exp-None]",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r12_identity::test_oidc_claim_validation[iat-1]",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r12_identity::test_oidc_claim_validation[iat-9999999999]",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r12_identity::test_oidc_claim_validation[iss-https://attacker.example.test]",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r12_identity::test_oidc_claim_validation[nbf-9999999999]",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r12_identity::test_oidc_claim_validation[nonce-None]",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r12_identity::test_oidc_claim_validation[nonce-foreign-nonce]",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r12_identity::test_oidc_claim_validation[sub-None]",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r12_identity::test_oidc_claim_validation[sub-]",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r12_identity::test_oidc_expiry_invalid_claims_csrf_and_methods",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r12_identity::test_oidc_login_cookie_binding_replay_and_email_takeover",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r12_identity::test_oidc_signature_algorithm_and_jwks_binding",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r12_postgres::test_account_suspension_invalidates_another_api_instance",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r12_postgres::test_concurrent_final_owner_removal_serializes",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r12_postgres::test_identity_uniqueness_and_populated_migration_failure_rollback",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r12_postgres::test_populated_r11_upgrade_keeps_owners_history_and_unknown_identities",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r12_postgres::test_production_auth_configuration_fails_closed",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r12_postgres::test_revocation_reaches_independent_api_process_and_checkpoint",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_r12_restore_revocation::test_grant_revocation_and_membership_denial_survive_postgres_restore",
+      "latest_selected_run": "final-regression",
+      "status": "PASS"
+    },
+    {
+      "case": "tests.test_v2_phase5_secure_opt::test_v2_phase5_secure_db_finops_runbook_and_agent_runs",
+      "latest_selected_run": "remaining-fixtures",
+      "status": "PASS"
+    }
+  ],
+  "reuse_boundary": "The 231-case core run preceded the final owner-name, readiness-mode and early model-denial changes. Unchanged cases are reused; gateway/M35 and metadata/browser deltas cover those corrections. Remaining fixture modules were executed after their explicit evidence selections. No fresh full-suite pass is claimed.",
+  "browser": {
+    "p1_current_cases": 3,
+    "passing_evidence": [
+      "browser-final-state: first two cases",
+      "browser-metadata-correction: returning context case"
+    ],
+    "existing_mocked_cases": 11,
+    "integrated_legacy_cases_not_run_in_that_selection": 32
+  },
+  "native": {
+    "runner_exit_code": 0,
+    "packaged_sha256": "a9dfc6a3d96073695de0fa25e143b010d924514cc8773d9203e80ff51c1d4146",
+    "classification": "PACKAGED_WINDOWS_CONTROLLED_PROVIDER_NOT_NATIVE_OIDC_OR_SIGNED_DISTRIBUTION"
+  },
+  "live_model_calls": "NOT_RUN",
+  "commercial_release_acceptance": "NOT_RUN"
+}

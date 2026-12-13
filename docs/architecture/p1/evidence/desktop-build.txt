@@ -1,0 +1,13 @@
+
+> @mercurivops/desktop@0.1.0 build
+> tsc --noEmit && vite build
+
+vite v5.4.21 building for production...
+transforming...
+✓ 87 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                   0.40 kB │ gzip:   0.27 kB
+dist/assets/index-DKiiQQnY.css   20.93 kB │ gzip:   5.22 kB
+dist/assets/index-tJSUX6wJ.js   480.07 kB │ gzip: 130.91 kB
+✓ built in 2.88s
