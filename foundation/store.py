@@ -370,6 +370,16 @@ class AgentRun(Base):
     conversation_id: Mapped[str | None] = mapped_column(ForeignKey("conversations.id"), default=None)
     thread_id: Mapped[str | None] = mapped_column(default=None, index=True)
     result_json: Mapped[str | None] = mapped_column(default=None)
+    cancel_requested: Mapped[bool] = mapped_column(default=False)
+
+
+class GraphRunEvent(Base):
+    __tablename__ = "graph_run_events"
+    run_id: Mapped[str] = mapped_column(ForeignKey("agent_runs.id"), primary_key=True)
+    sequence: Mapped[int] = mapped_column(primary_key=True)
+    kind: Mapped[str]
+    timestamp_ms: Mapped[int] = mapped_column(BigInteger)
+    payload_json: Mapped[str]
 
 
 class GraphThread(Base):
@@ -1236,6 +1246,7 @@ def ensure_schema_columns(engine):
             ("user_id", "VARCHAR REFERENCES users(id)"),
             ("conversation_id", "VARCHAR REFERENCES conversations(id)"),
             ("thread_id", "VARCHAR"), ("result_json", "VARCHAR"),
+            ("cancel_requested", "BOOLEAN NOT NULL DEFAULT FALSE"),
         ):
             if run_cols is not None and name not in run_cols:
                 conn.exec_driver_sql(f"ALTER TABLE agent_runs ADD COLUMN {name} {ddl}")

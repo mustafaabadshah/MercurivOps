@@ -241,10 +241,13 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
           {!chat.active && <button className="ghost" type="button" disabled={chat.busy} onClick={chat.showEarlier}>Earlier messages</button>}
         </div>
       </details>
-        <button className="primary composer-send" aria-label={chat.busy ? "Sending" : "Send"} title="Send message"
+        {chat.activeRun ? <button type="button" className="primary" onClick={() => void chat.stop()} disabled={chat.cancelRequested}
+          aria-label={chat.cancelRequested ? "Cancellation requested" : "Stop run"}>
+          {chat.cancelRequested ? "Stopping…" : "Stop"}
+        </button> : <button className="primary composer-send" aria-label={chat.busy ? "Sending" : "Send"} title="Send message"
           disabled={!chat.ready || chat.busy || stale || !question.trim()}>
           <WorkspaceIcon name="arrow" />
-        </button>
+        </button>}
       </div>
     </form>
     {readiness && !readiness.ready_to_attempt && <p className="chat-hint" role="status">{readiness.reason} Your question will be preserved.</p>}

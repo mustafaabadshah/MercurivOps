@@ -46,6 +46,7 @@ export function isRetryableRead(method: HttpMethod, status: number): boolean {
 }
 
 export type ChatEvent =
+  | { type: "runtime"; runId: string; sequence: number; kind: string; payload: Record<string, unknown> }
   | { type: "project"; projectId: string; name: string }
   | { type: "delta"; text: string }
   | { type: "evidence"; items: unknown[] }
@@ -66,6 +67,11 @@ function record(value: unknown): Record<string, unknown> {
 export function parseChatEvent(event: string, payload: unknown): ChatEvent {
   const data = record(payload);
   switch (event) {
+    case "runtime":
+      return typeof data.run_id === "string" && typeof data.sequence === "number" && Number.isSafeInteger(data.sequence)
+        && data.sequence > 0 && typeof data.type === "string"
+        ? { type: "runtime", runId: data.run_id, sequence: data.sequence, kind: data.type, payload: record(data.payload) }
+        : { type: "unknown", raw: event };
     case "project":
       return typeof data.project_id === "string"
         ? { type: "project", projectId: data.project_id, name: String(data.name ?? data.project_id) }

@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any
 
 from langchain_core.language_models.chat_models import BaseChatModel
-from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, ToolMessage
 from langgraph.types import Command
 
 try:
@@ -25,6 +25,7 @@ from foundation.agent_runtime.adaptive_harness import (
 )
 from foundation.agent_runtime.checkpointer import SqliteCheckpointSaver
 from foundation.agent_runtime.discovery import ProgressiveTools
+from foundation.agent_runtime.events import CancellationCallback, RunCancelled
 from foundation.agent_runtime.model_adapter import build_chat_model
 from foundation.agent_runtime.persistence import coordinated_turn
 from foundation.agent_runtime.reliability import (
@@ -40,6 +41,7 @@ from foundation.agent_runtime.tool_adapter import (
     build_governed_tools,
 )
 from foundation.agent_runtime.turn_budget import TurnBudget, TurnBudgetExceeded
+from foundation.github import safe_text
 from foundation.persistence import PersistenceUnavailable, persistence_mode
 
 SUPERVISOR_SYSTEM_PROMPT = (
@@ -68,6 +70,7 @@ class AgentTurnResult:
     usage_summary: dict[str, int] = field(default_factory=dict)
     rate_limited: bool = False
     run_id: str | None = None
+    cancelled: bool = False
 
 
 class MercurivOpsAgentRuntime:
@@ -168,6 +171,8 @@ class MercurivOpsAgentRuntime:
                 answer = ""
 
         interrupts = state.get("__interrupt__", []) if isinstance(state, dict) else []
+        if not safe_text(answer):
+            answer = "Sensitive model output was withheld."
         interrupted = bool(interrupts)
         interrupt_payload = None
         if interrupted:
@@ -188,6 +193,34 @@ class MercurivOpsAgentRuntime:
             drafted_plans=list(ctx.drafted_plans),
             status_events=status_events,
         )
+
+    def _invoke_graph(self, graph, payload, config, ctx, *, resume=False):
+        control = ctx.run_control
+        if control is None:
+            return graph.invoke(payload, config=config)
+        control.check()
+        control.emit("run_resumed" if resume else "run_started", {})
+        config = {**config, "callbacks": [*(config.get("callbacks") or []), CancellationCallback(control)]}
+        state = {}
+        for mode, value in graph.stream(payload, config=config, stream_mode=["values", "messages"]):
+            control.check()
+            if mode == "values":
+                state = value
+            elif mode == "messages":
+                chunk, metadata = value
+                # Only public text from the root model, never private reasoning,
+                # tool output, nested specialist messages or provider metadata.
+                namespace = str(metadata.get("langgraph_checkpoint_ns", ""))
+                if isinstance(chunk, AIMessageChunk) and "|" not in namespace:
+                    content = chunk.content
+                    if isinstance(content, str):
+                        control.delta(content)
+                    elif isinstance(content, list):
+                        for block in content:
+                            if isinstance(block, dict) and block.get("type") == "text":
+                                control.delta(block.get("text", ""))
+        control.flush_text()
+        return state
 
     @coordinated_turn
     def run_turn(
@@ -243,8 +276,11 @@ class MercurivOpsAgentRuntime:
 
         config = {"configurable": {"thread_id": thread_id}}
         try:
-            state = graph.invoke({"messages": prior_messages}, config=config)
+            state = self._invoke_graph(graph, {"messages": prior_messages}, config, ctx)
         except Exception as exc:
+            if isinstance(exc, RunCancelled):
+                ctx.run_control.emit("run_cancelled", {})
+                return AgentTurnResult(answer=str(exc), thread_id=thread_id, runtime_engine="deepagents", cancelled=True)
             if isinstance(exc, TurnBudgetExceeded):
                 return AgentTurnResult(
                     answer=str(exc), thread_id=thread_id, runtime_engine="deepagents",
@@ -268,6 +304,8 @@ class MercurivOpsAgentRuntime:
             raise
         status_events.append("Agent invocation finished; inspect recorded tool outcomes")
         result = self._extract_result(state, thread_id=thread_id, ctx=ctx, status_events=status_events)
+        if ctx.run_control and not self.execution_store:
+            ctx.run_control.emit("approval_required" if result.interrupted else "run_completed", {})
         result.usage_summary = self.reliability.record_usage(provider, state.get("messages", []))
         return result
 
@@ -306,6 +344,13 @@ class MercurivOpsAgentRuntime:
         )
         config = {"configurable": {"thread_id": thread_id}}
         resume_payload = {"decisions": [{"type": decision}]}
-        state = graph.invoke(Command(resume=resume_payload), config=config)
+        try:
+            state = self._invoke_graph(graph, Command(resume=resume_payload), config, ctx, resume=True)
+        except RunCancelled as exc:
+            ctx.run_control.emit("run_cancelled", {})
+            return AgentTurnResult(answer=str(exc), thread_id=thread_id, runtime_engine="deepagents", cancelled=True)
         status_events.append("Agent invocation finished; inspect recorded tool outcomes")
-        return self._extract_result(state, thread_id=thread_id, ctx=ctx, status_events=status_events)
+        result = self._extract_result(state, thread_id=thread_id, ctx=ctx, status_events=status_events)
+        if ctx.run_control and not self.execution_store:
+            ctx.run_control.emit("approval_required" if result.interrupted else "run_completed", {})
+        return result

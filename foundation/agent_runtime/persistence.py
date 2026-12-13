@@ -12,11 +12,11 @@ import psycopg
 from langgraph.checkpoint.postgres import PostgresSaver
 from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from psycopg.rows import dict_row
-from sqlalchemy import update
+from sqlalchemy import select, update
 
 from foundation.agent_runtime.checkpointer import TenantCheckpointError
 from foundation.authorization import current_membership
-from foundation.store import AgentRun, Conversation, GraphThread
+from foundation.store import AgentRun, Conversation, GraphRunEvent, GraphThread
 
 
 class ThreadBusy(RuntimeError):
@@ -37,6 +37,8 @@ def coordinated_turn(method):
         ) as execution:
             result = method(self, **kwargs)
             execution.finish(result)
+            if kwargs["ctx"].run_control:
+                kwargs["ctx"].run_control.emit("run_cancelled" if result.cancelled else "approval_required" if result.interrupted else "run_completed", {})
             return result
     return execute
 
@@ -198,7 +200,7 @@ class PostgresExecutionStore:
                         raise RecoveryRequired("Recovery needs review before another attempt.")
                 elif thread.status not in {"CREATED", "COMPLETED"}:
                     raise RecoveryRequired("Resume or review the unfinished run first.")
-                run_id = secrets.token_hex(16)
+                run_id = ctx.run_control.run_id if ctx.run_control else secrets.token_hex(16)
                 generation = thread.generation + 1
                 if thread.active_run_id and thread.status == "ACTIVE":
                     db.get(AgentRun, thread.active_run_id).status = "UNKNOWN"
@@ -214,6 +216,9 @@ class PostgresExecutionStore:
                 thread.status = "ACTIVE"
             token = self._current.set(saver)
             execution = Execution(self.factory, thread_id, run_id, generation)
+            if ctx.run_control:
+                ctx.run_control.persist = execution.append_event
+                ctx.run_control.cancel_check = execution.cancellation_requested
             try:
                 yield execution
             except BaseException:
@@ -228,12 +233,28 @@ class Execution:
         self.factory, self.thread_id, self.run_id, self.generation = factory, thread_id, run_id, generation
 
     def finish(self, result):
-        state = "INTERRUPTED" if result.interrupted else "COMPLETED"
+        state = "CANCELLED" if result.cancelled else "INTERRUPTED" if result.interrupted else "COMPLETED"
         self._settle(state, json.dumps({
             "answer": result.answer, "interrupted": result.interrupted,
             "thread_id": result.thread_id, "runtime_engine": result.runtime_engine,
         }))
         result.run_id = self.run_id
+
+    def cancellation_requested(self):
+        with self.factory() as db:
+            thread = db.get(GraphThread, self.thread_id)
+            row = db.get(AgentRun, self.run_id)
+            if not row or not thread or (thread.active_run_id, thread.generation) != (self.run_id, self.generation):
+                return True
+            return row.cancel_requested
+
+    def append_event(self, event):
+        with self.factory.begin() as db:
+            thread = db.scalar(select(GraphThread).where(GraphThread.id == self.thread_id).with_for_update())
+            if not thread or (thread.active_run_id, thread.generation) != (self.run_id, self.generation):
+                raise RecoveryRequired("The event's execution generation is no longer current.")
+            db.add(GraphRunEvent(run_id=self.run_id, sequence=event["sequence"], kind=event["type"],
+                                 timestamp_ms=event["timestamp_ms"], payload_json=json.dumps(event["payload"])))
 
     def mark_unknown(self):
         self._settle("UNKNOWN", None)

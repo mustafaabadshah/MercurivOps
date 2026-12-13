@@ -50,6 +50,7 @@ from foundation.account_routes import (
 )
 from foundation.agent_runtime import DEEPAGENTS_AVAILABLE, MercurivOpsAgentRuntime
 from foundation.agent_runtime.checkpointer import TenantCheckpointError
+from foundation.agent_runtime.events import RunControl, stream_call
 from foundation.agent_runtime.persistence import PostgresExecutionStore, RecoveryRequired, ThreadBusy
 from foundation.agent_runtime.tool_adapter import ConnectorOffer, ToolRuntimeContext
 from foundation.authorization import Principal, authorize, connection_visible, current_membership
@@ -101,6 +102,7 @@ from foundation.store import (
     GitHubWebhookEventRecord,
     GitLabOperationRecord,
     GitLabProposalRecord,
+    GraphRunEvent,
     GraphThread,
     IacOperationRecord,
     IacProposalRecord,
@@ -935,6 +937,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         checkpoint_db_path=checkpoint_path,
         execution_store=PostgresExecutionStore(engine, factory) if production_persistence else None,
     )
+    active_graph_controls = {}
 
     def prepare_database():
         if production_persistence:
@@ -1640,9 +1643,10 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             workspace_id, session.user_id, conversation_id,
         ):
             raise HTTPException(404, "Run not found.")
-        if not production_persistence:
+        if not production_persistence and row.status != "COMPLETED":
             raise HTTPException(409, "Durable graph recovery is unavailable in development mode.")
-        deep_runtime.execution_store.reconcile(row.thread_id, workspace_id, session.user_id, conversation_id)
+        if production_persistence:
+            deep_runtime.execution_store.reconcile(row.thread_id, workspace_id, session.user_id, conversation_id)
         db.refresh(row)
         if row.status == "COMPLETED" and row.result_json:
             answer = json.loads(row.result_json)["answer"]
@@ -1660,6 +1664,49 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                         raise HTTPException(409, "The saved reply could not be recovered.") from None
             return {"status": "COMPLETED", "reply_available": True}
         return {"status": row.status, "reply_available": False}
+
+    @router.get("/workspaces/{workspace_id}/conversations/{conversation_id}/runs/{run_id}/events")
+    def run_events(workspace_id: str, conversation_id: str, run_id: str, after: int = Query(default=0, ge=0),
+                   session=Depends(auth), db=Depends(get_db)):
+        membership(db, session, workspace_id)
+        owned_conversation(db, session, workspace_id, conversation_id)
+        row = db.get(AgentRun, run_id)
+        if row is None or (row.workspace_id, row.user_id, row.conversation_id) != (workspace_id, session.user_id, conversation_id):
+            raise HTTPException(404, "Run not found.")
+        events = list(db.scalars(select(GraphRunEvent).where(GraphRunEvent.run_id == run_id,
+                          GraphRunEvent.sequence > after).order_by(GraphRunEvent.sequence).limit(100)))
+        return {"status": row.status, "cancel_requested": row.cancel_requested,
+                "events": [{"run_id": run_id, "sequence": item.sequence, "type": item.kind,
+                            "timestamp_ms": item.timestamp_ms, "payload": json.loads(item.payload_json)} for item in events],
+                "next_sequence": events[-1].sequence if events else after,
+                "response": json.loads(row.result_json).get("answer") if row.result_json and row.status == "COMPLETED" else None}
+
+    @router.post("/workspaces/{workspace_id}/conversations/{conversation_id}/runs/{run_id}/cancel")
+    def cancel_run(workspace_id: str, conversation_id: str, run_id: str, session=Depends(auth), db=Depends(get_db)):
+        membership(db, session, workspace_id)
+        owned_conversation(db, session, workspace_id, conversation_id)
+        live = active_graph_controls.get(run_id)
+        row = db.get(AgentRun, run_id)
+        if row is None:
+            if live and live[:3] == (workspace_id, session.user_id, conversation_id):
+                live[3].request_cancel()
+                return {"status": "CANCELLATION_REQUESTED"}
+            raise HTTPException(404, "Run not found.")
+        if (row.workspace_id, row.user_id, row.conversation_id) != (workspace_id, session.user_id, conversation_id):
+            raise HTTPException(404, "Run not found.")
+        if row.status not in {"ACTIVE", "INTERRUPTED"}:
+            return {"status": row.status}
+        row.cancel_requested = True
+        if row.status == "INTERRUPTED":
+            thread = db.scalar(select(GraphThread).where(GraphThread.id == row.thread_id).with_for_update())
+            if thread and thread.active_run_id == run_id and thread.status == "INTERRUPTED":
+                thread.status = row.status = "CANCELLED"
+            elif not production_persistence:
+                row.status = "CANCELLED"
+        db.commit()
+        if live and live[:3] == (workspace_id, session.user_id, conversation_id):
+            live[3].request_cancel()
+        return {"status": "CANCELLED" if row.status == "CANCELLED" else "CANCELLATION_REQUESTED"}
 
     @router.get("/workspaces/{workspace_id}/conversation-history")
     def search_conversations(workspace_id: str, q: str = Query(default="", max_length=100),
@@ -1836,7 +1883,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         db.commit()
         return workspace_control(db, workspace_id)
 
-    def build_mage_agent_tool_callbacks(db, session, workspace_id, project_id):
+    def build_mage_agent_tool_callbacks(db, session, workspace_id, project_id, *, _isolated=False):
         """Scoped Mage/engineering/artifact agent callbacks bound to one authorized project.
         Project-dependent operations fail closed when project identity is absent."""
         project_id = project_id or ""
@@ -1948,10 +1995,18 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 "stale": bundle.stale, "applicable": applicable, "artifacts": items, "validations": validations,
             })
 
-        return {
+        callbacks = {
             "mage_prepare_fn": mage_prepare, "mage_receipt_fn": mage_receipt,
             "eng_recommendation_fn": engineering, "artifact_evidence_fn": artifact,
         }
+        if _isolated:
+            return callbacks
+        def scoped(name):
+            def invoke(*args, **kwargs):
+                with factory() as current:
+                    return build_mage_agent_tool_callbacks(current, session, workspace_id, project_id, _isolated=True)[name](*args, **kwargs)
+            return invoke
+        return {name: scoped(name) for name in callbacks}
 
     @router.post("/workspaces/{workspace_id}/chat")
     def chat(workspace_id: str, body: ChatInput, session=Depends(auth), db=Depends(get_db)):
@@ -2196,7 +2251,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             if conversation_id:
                 yield event("conversation_saved", {"conversation_id": conversation_id})
             if use_cognitive_runtime:
-                yield event("status", {"stage": "Running agent; detailed activity will follow after completion", "engine": "deepagents"})
+                yield event("status", {"stage": "Agent running", "engine": "deepagents"})
                 thread_id = body.thread_id or (
                     digest(f"{workspace_id}:{fields['user_id']}:{conversation_id}")
                     if conversation_id and (production_persistence or body.aws_connection_id or body.azure_connection_id or body.gcp_connection_id or body.kube_connection_id)
@@ -2221,16 +2276,20 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                     excluded_tool_keys={item for item in body.exclude_connection_ids if item} | excluded_connectors,
                     **build_mage_agent_tool_callbacks(db, session, workspace_id, active_project_id or ""),
                 )
+                control = RunControl()
+                ctx.run_control = control
+                active_graph_controls[control.run_id] = (workspace_id, fields["user_id"], conversation_id, control)
+                def invoke_agent():
+                    try:
+                        return deep_runtime.run_turn(question=question, thread_id=thread_id, ctx=ctx,
+                            provider=provider, model=resolved_model, api_key=key, history=history)
+                    except BaseException:
+                        control.emit("run_failed", {"reason": "Execution stopped; inspect saved run state before retrying."})
+                        raise
+                    finally:
+                        active_graph_controls.pop(control.run_id, None)
                 try:
-                    agent_res = deep_runtime.run_turn(
-                        question=question,
-                        thread_id=thread_id,
-                        ctx=ctx,
-                        provider=provider,
-                        model=resolved_model,
-                        api_key=key,
-                        history=history,
-                    )
+                    agent_res = yield from stream_call(invoke_agent, control, lambda item: event("runtime", item))
                 except TenantCheckpointError:
                     yield event("error", "Thread not found.")
                     return
@@ -2262,8 +2321,6 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                     yield event("plan", {"digest": drafted.get("digest"), "summary": drafted.get("summary")})
                 if agent_res.interrupted:
                     yield event("interrupt", {"thread_id": agent_res.thread_id, "payload": agent_res.interrupt_payload})
-                if agent_res.answer:
-                    yield event("delta", agent_res.answer)
                 with factory.begin() as writer:
                     persist_reply(writer, agent_res.answer, agent_res.run_id)
                     if conversation_id and connector_receipt_ids:
@@ -2288,16 +2345,20 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                             recorded_at=now(),
                         ),
                         *([AgentRun(
-                            id=identifier(),
+                            id=control.run_id,
                             workspace_id=workspace_id,
+                            user_id=fields["user_id"], conversation_id=conversation_id, thread_id=thread_id,
                             use_case_id="DX-01",
                             agent_role=agents.role_for_task(effective_task),
                             autonomy_level=ctrl["max_autonomy"],
-                            status="awaiting_approval" if agent_res.interrupted else "completed",
+                            status="CANCELLED" if agent_res.cancelled else "INTERRUPTED" if agent_res.interrupted else "COMPLETED",
+                            result_json=json.dumps({"answer": agent_res.answer}),
                             summary=f"deepagents {effective_mode}/{effective_task} ({len(agent_res.tool_calls)} tools)",
                             created_at=now(),
                         )] if not agent_res.run_id else []),
                     ])
+                if agent_res.answer:
+                    yield event("delta", agent_res.answer)
                 yield event("done", {"thread_id": agent_res.thread_id, "runtime_engine": "deepagents",
                                      "conversation_id": conversation_id})
                 return
@@ -2473,6 +2534,10 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
     @router.post("/workspaces/{workspace_id}/agent/resume")
     def resume_deep_agent(workspace_id: str, body: AgentResumeInput, session=Depends(auth), db=Depends(get_db)):
         member = membership(db, session, workspace_id, owner=True)
+        cancelled = db.scalar(select(AgentRun.id).where(AgentRun.workspace_id == workspace_id,
+            AgentRun.user_id == session.user_id, AgentRun.thread_id == body.thread_id, AgentRun.status == "CANCELLED").limit(1))
+        if cancelled:
+            raise HTTPException(409, "This run was cancelled and cannot be resumed.")
         conversation_id = None
         if production_persistence:
             thread = db.get(GraphThread, body.thread_id)

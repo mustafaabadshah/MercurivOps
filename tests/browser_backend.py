@@ -522,6 +522,37 @@ def main():
     models.stream_model = scripted_reply
     application._ORIG_STREAM_MODEL = scripted_reply
     runtime.build_chat_model = scripted_engineering_model
+    if os.getenv("MERCURIVOPS_P2_BROWSER_FIXTURE") == "1":
+        import threading
+
+        from test_p2_discovery import RequestOracleModel, call
+        started, finished, release = threading.Event(), threading.Event(), threading.Event()
+        original_tools = runtime.build_governed_tools
+        def p2_tools(ctx):
+            offered = original_tools(ctx)
+            def read(query, limit=5):
+                started.set()
+                if not release.wait(20):
+                    raise TimeoutError("Controlled browser barrier timed out")
+                finished.set()
+                return '{"status":"ok","observed":"controlled workflow"}'
+            offered["retrieve_repository_evidence"].func = read
+            return offered
+        runtime.build_governed_tools = p2_tools
+        runtime.build_chat_model = lambda **kwargs: RequestOracleModel(script=[call("retrieve_repository_evidence", {"query": "workflow"})])
+        @application.app.get("/__browser_fixture/p2/state")
+        def p2_state():
+            return {"started": started.is_set(), "finished": finished.is_set()}
+        @application.app.post("/__browser_fixture/p2/release")
+        def p2_release():
+            release.set()
+            return {"released": True}
+        @application.app.post("/__browser_fixture/p2/reset")
+        def p2_reset():
+            started.clear()
+            finished.clear()
+            release.clear()
+            return {"reset": True}
     current = time.time()
     store = TechnologyKnowledgeStore(session_factory=application.app.state.database)
     store.add_evidence(ResearchEvidenceRecord(

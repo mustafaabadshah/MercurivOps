@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Context, Conversation, Evidence, failureMessage, generalContext, load, Message, Project } from "../../lib/workspace-api";
+import { Context, Conversation, Evidence, failureMessage, generalContext, load, Message, post, Project } from "../../lib/workspace-api";
 import { webClient } from "../../lib/web-client";
 
-type Activity = { kind: string; text: string };
+type Activity = { kind: string; text: string; callId?: string };
 type MessagePage = { items: Message[]; next_cursor: number | null };
 
 export function useConversation(base: string, onProject: (project: Project) => void, userId?: string) {
@@ -41,6 +41,9 @@ export function useConversation(base: string, onProject: (project: Project) => v
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const [draft, setDraft] = useState("");
+  const [activeRun, setActiveRun] = useState("");
+  const [cancelRequested, setCancelRequested] = useState(false);
+  const runConversation = useRef("");
   const [hydrated, setHydrated] = useState(false);
   const stream = useRef<AbortController | null>(null);
   const earlierRequest = useRef<AbortController | null>(null);
@@ -102,6 +105,50 @@ export function useConversation(base: string, onProject: (project: Project) => v
     };
   }, [base, active, legacy, repositoryId, projectId, hydrated]);
 
+  useEffect(() => {
+    if (!active || !ready || busy) return;
+    let disposed = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let cursor = 0;
+    type Snapshot = { status: string; cancel_requested: boolean; next_sequence: number;
+      events: { type: string; payload: Record<string, unknown> }[] };
+    async function follow(runId: string) {
+      try {
+        const path = base + "/conversations/" + encodeURIComponent(active!) + "/runs/" + encodeURIComponent(runId);
+        const snapshot = await load<Snapshot>(path + "/events?after=" + cursor);
+        if (disposed) return;
+        cursor = snapshot.next_sequence;
+        const actions = snapshot.events.filter(item => ["tool_started", "tool_completed", "tool_failed"].includes(item.type));
+        if (actions.length) setActivity(items => [...items, ...actions.map(item => ({ kind: "tool",
+          text: `${item.type === "tool_started" ? "Started" : item.type === "tool_completed" ? "Finished" : "Failed"}: ${String(item.payload.name || "tool").replaceAll("_", " ")}` }))].slice(-100));
+        if (["ACTIVE", "INTERRUPTED"].includes(snapshot.status)) {
+          setActiveRun(runId); runConversation.current = active!; setCancelRequested(snapshot.cancel_requested);
+          if (snapshot.status === "ACTIVE") timer = setTimeout(() => void follow(runId), 1500);
+        } else {
+          setActiveRun(""); setCancelRequested(false);
+          if (snapshot.status === "COMPLETED") {
+            await post(path + "/recover", {});
+            const page = await load<MessagePage>(transcriptPath(active!));
+            if (!disposed) { setMessages(page.items); setAnswer(""); }
+          } else if (snapshot.status === "UNKNOWN") {
+            setError("Execution outcome is unresolved. Review saved state before retrying; no work was replayed.");
+          } else if (snapshot.status === "CANCELLED") {
+            setActivity(items => [...items, { kind: "status", text: "Run cancelled. Accepted operations retain their recorded outcomes." }]);
+          }
+        }
+      } catch (error) { if (!disposed) setError(failureMessage(error)); }
+    }
+    void load<{ id: string; status: string }[]>(base + "/conversations/" + encodeURIComponent(active) + "/runs").then(async runs => {
+      if (disposed || !Array.isArray(runs)) return;
+      const latest = runs[0];
+      if (latest && ["ACTIVE", "INTERRUPTED", "UNKNOWN"].includes(latest.status)) {
+        await post(base + "/conversations/" + encodeURIComponent(active) + "/runs/" + encodeURIComponent(latest.id) + "/recover", {});
+        if (!disposed) await follow(latest.id);
+      }
+    }).catch(() => { /* Legacy/development histories may have no durable graph runs. */ });
+    return () => { disposed = true; if (timer) clearTimeout(timer); };
+  }, [base, active, ready, busy]);
+
   async function loadEarlier() {
     if (!active || messageCursor === null || earlierRequest.current || busy) return;
     const controller = new AbortController();
@@ -133,6 +180,7 @@ export function useConversation(base: string, onProject: (project: Project) => v
   function clear(next: Context, savedId: string | null, useLegacy: boolean) {
     if (busy) return;
     setDraft("");
+    setActiveRun(""); setCancelRequested(false);
     setNavigationVersion(version => version + 1);
     setContext(next);
     activeTitle.current = "";
@@ -249,6 +297,9 @@ export function useConversation(base: string, onProject: (project: Project) => v
     setEvidence([]);
     setActivity([]);
     setModel("");
+    setActiveRun(""); setCancelRequested(false);
+    let liveGraph = false;
+    let lastSequence = 0;
     let reply = "";
     let id = active;
     let savedPrompt = false;
@@ -284,16 +335,43 @@ export function useConversation(base: string, onProject: (project: Project) => v
       };
       await webClient.streamChat(base + "/chat", payload, event => {
         switch (event.type) {
-          case "delta": reply += event.text; setAnswer(reply); break;
+          case "runtime": {
+            if (event.sequence <= lastSequence) break;
+            lastSequence = event.sequence; liveGraph = true;
+            if (["run_started", "run_resumed"].includes(event.kind)) {
+              setActiveRun(event.runId); runConversation.current = id || "";
+            } else if (event.kind === "response_delta" && typeof event.payload.text === "string") {
+              reply += event.payload.text; setAnswer(reply);
+            } else if (["tool_started", "tool_completed", "tool_failed"].includes(event.kind)) {
+              const callId = String(event.payload.call_id || "");
+              const name = String(event.payload.name || "tool").replaceAll("_", " ");
+              const text = `${event.kind === "tool_started" ? "Using" : event.kind === "tool_completed" ? "Finished" : "Failed"}: ${name}`;
+              setActivity(items => [...items.filter(item => item.callId !== callId), { kind: "tool", text, callId }]);
+            } else if (event.kind === "cancellation_requested") {
+              setCancelRequested(true);
+            } else if (event.kind === "run_cancelled") {
+              setActivity(items => [...items, { kind: "status", text: "Run cancelled. Accepted operations retain their recorded outcomes." }]);
+              setActiveRun(""); setCancelRequested(false);
+            } else if (event.kind === "run_completed") {
+              setActiveRun(""); setCancelRequested(false);
+            } else if (event.kind === "run_failed") {
+              setActivity(items => [...items, { kind: "status", text: "Execution stopped. Review saved run state before retrying." }]);
+              setActiveRun("");
+            }
+            break;
+          }
+          // The final legacy delta is the canonical response snapshot; replace
+          // streamed intermediate text rather than displaying duplicate content.
+          case "delta": reply = liveGraph ? event.text : reply + event.text; setAnswer(reply); break;
           case "evidence": setEvidence(event.items as Evidence[]); break;
           case "project":
             nextContext = { repository_id: null, project_id: event.projectId };
             if (!context.project_id) onProject({ id: event.projectId, name: event.name });
             break;
-          case "conversation_saved": id = event.conversationId; savedPrompt = true; break;
+          case "conversation_saved": id = event.conversationId; savedPrompt = true; remember(id); break;
           case "done": id = event.conversationId; break;
           case "meta": if (event.model) setModel(event.provider ? `${event.provider} · ${event.model}` : event.model); break;
-          case "tool": setActivity(items => [...items, { kind: "tool", text: `Recorded tool outcome: ${event.name} · ${event.allowed ? "allowed" : "blocked"}` }]); break;
+          case "tool": if (!liveGraph) setActivity(items => [...items, { kind: "tool", text: `Recorded tool outcome: ${event.name} · ${event.allowed ? "allowed" : "blocked"}` }]); break;
           case "status": setActivity(items => [...items, { kind: "status", text: event.stage }]); break;
           case "plan": setActivity(items => [...items, { kind: "plan", text: `Plan ${event.digest.slice(0, 12)} · approval required` }]); break;
           case "interrupt": {
@@ -331,8 +409,20 @@ export function useConversation(base: string, onProject: (project: Project) => v
     }
   }
 
+  async function stop() {
+    if (!activeRun || !runConversation.current || cancelRequested) return;
+    try {
+      const result = await post<{ status: string }>(base + "/conversations/" + encodeURIComponent(runConversation.current)
+        + "/runs/" + encodeURIComponent(activeRun) + "/cancel", {});
+      if (result.status === "CANCELLED") { setActiveRun(""); setCancelRequested(false); }
+      else if (result.status === "CANCELLATION_REQUESTED") setCancelRequested(true);
+      else { setActiveRun(""); setError("The run is no longer active. Review its recorded outcome."); }
+    } catch (error) { setError(failureMessage(error)); }
+  }
+
   return {
     recent, active, navigationVersion, title: activeTitle.current, context, messages, pendingQuestion, answer, evidence, activity, model, error, ready, busy, open, send, draft, setDraft,
+    activeRun, cancelRequested, stop,
     awsConnection, chooseAwsConnection, azureConnection, chooseAzureConnection, gcpConnection, chooseGcpConnection,
     kubeConnection, chooseKubeConnection,
     excluded, setConnectionEnabled, reconcileInventory,

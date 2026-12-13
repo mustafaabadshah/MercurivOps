@@ -3,6 +3,7 @@
 All executable tools remain typed and registered with the framework. Disclosure
 is relevance, never authority: existing wrappers still revalidate every call.
 """
+import hashlib
 import json
 import re
 import threading
@@ -48,6 +49,8 @@ class ProgressiveTools(AgentMiddleware):
         self.tool = discover_agent_tools
 
     def check_authority(self):
+        if self.ctx.run_control:
+            self.ctx.run_control.check()
         if self.ctx.current_kill_switch() == "emergency_halt" or (
             self.ctx.authority_fn is not None and not self.ctx.authority_fn()
         ):
@@ -86,4 +89,19 @@ class ProgressiveTools(AgentMiddleware):
         if name in self.registered and name not in self.available():
             return ToolMessage(content='{"status":"blocked","reason":"Current capability unavailable"}',
                                tool_call_id=request.tool_call["id"])
-        return handler(request)
+        control = self.ctx.run_control
+        payload = {"name": name, "call_id": hashlib.sha256(str(request.tool_call.get("id", "")).encode()).hexdigest()[:16]}
+        if control:
+            control.emit("tool_started", payload)
+        try:
+            result = handler(request)
+        except BaseException:
+            if control:
+                control.emit("tool_failed", payload)
+            raise
+        if control:
+            # Completion means the handler returned, not independent verification
+            # or approval of a consequential external operation.
+            control.emit("tool_completed", payload)
+            control.check()
+        return result
