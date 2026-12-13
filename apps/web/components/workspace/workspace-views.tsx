@@ -143,6 +143,7 @@ export function ConnectionsView({ base, repositories, projects, owner, userId, g
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [selectedConnector, setSelectedConnector] = useState("");
   const [authorization, setAuthorization] = useState<DirectProvider>();
+  const [additionalAccount, setAdditionalAccount] = useState(false);
   const [authOptions, setAuthOptions] = useState<Record<string, boolean>>();
   const [gitlabProjects, setGitlabProjects] = useState<{ id: number; name: string }[]>();
 
@@ -387,7 +388,8 @@ export function ConnectionsView({ base, repositories, projects, owner, userId, g
 
   const connectedTotal = accounts.filter(item => item.status === "CONNECTED" && item.verified_at).length
     + projectConnectors.filter(item => item.status === "active" && item.availability === "available" && item.last_verified_at).length;
-  function openAccount(provider: DirectProvider) {
+  function openAccount(provider: DirectProvider, additional = false) {
+    setAdditionalAccount(additional);
     setFocusedError("");
     if (SIGN_IN_PROVIDERS.has(provider.connector_id)) {
       setAuthorization(provider);
@@ -409,7 +411,8 @@ export function ConnectionsView({ base, repositories, projects, owner, userId, g
       window.requestAnimationFrame(() => document.getElementById("custom-connector")?.querySelector("input")?.focus());
     }}><WorkspaceIcon name="plus" /> Custom app</button>}
     </div>
-    {authorization && <AccountAuthorization key={authorization.connector_id} base={base} provider={authorization.connector_id}
+    {authorization && <AccountAuthorization key={`${authorization.connector_id}:${additionalAccount}`} base={base} provider={authorization.connector_id}
+      additional={additionalAccount}
       name={authorization.name} configured={authOptions ? Boolean(authOptions[authorization.connector_id]) : undefined}
       close={() => setAuthorization(undefined)} connected={authorized} />}
     {tab === "connected" && <section className="stack" aria-label="Connected accounts" aria-busy={!accountsReady && !connectionError}>
@@ -451,6 +454,11 @@ export function ConnectionsView({ base, repositories, projects, owner, userId, g
                 const provider = DIRECT_PROVIDERS.find(candidate => candidate.connector_id === item.provider_id);
                 if (provider) openAccount(provider);
               }}>Reauthorize</button>}
+              {item.auth_strategy === "oauth2_pkce" && item.provider_id === "github" && item.owner_id === userId
+                && <button type="button" onClick={() => {
+                  const provider = DIRECT_PROVIDERS.find(candidate => candidate.connector_id === "github");
+                  if (provider) openAccount(provider, true);
+                }}>Connect another GitHub account</button>}
             </div>}
             {managed === item.connection_id && <div className="account-manage stack">
               <dl>

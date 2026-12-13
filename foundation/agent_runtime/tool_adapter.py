@@ -61,6 +61,7 @@ class ConnectorOffer:
     instance_id: str | None = None
     normalized: bool = False
     tool_key: str | None = None
+    invoke_with_control: Callable[[Contract, Any], dict[str, Any]] | None = None
 
     def __post_init__(self) -> None:
         # Stable conversation-scoped selection key. Connection ids, project
@@ -265,7 +266,7 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
             return json.dumps({"status": "blocked", "reason": "Connector capability is unavailable in this context."})
         try:
             typed = offer.operation.input_type.model_validate(arguments)
-            result = offer.invoke(typed)
+            result = offer.invoke_with_control(typed, ctx.run_control) if offer.invoke_with_control else offer.invoke(typed)
         except (ValueError, PermissionError, TimeoutError):
             ctx.record(capability_id, {"allowed": False, "reason": "Connector read denied."})
             return json.dumps({"status": "blocked", "reason": "Connector input, authorization or state check failed."})

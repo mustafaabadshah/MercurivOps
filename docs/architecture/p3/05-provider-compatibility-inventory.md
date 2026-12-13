@@ -4,7 +4,7 @@ This is an incremental compatibility inventory, not an all-provider account migr
 
 | Provider | Retained surface | P3 execution boundary |
 |---|---|---|
-| GitHub | Legacy repository adapter, login and governed engineering operations retained; account read routes added | Controlled OAuth and new canonical read-grant/file API; legacy index/write-path review pending |
+| GitHub | Legacy repository adapter, login and governed engineering operations retained; account read routes and typed agent capability added | Controlled OAuth, multiple accounts, canonical grants, metadata/source/CI/log investigation; legacy index/write-path review pending |
 | GitLab.com | Existing account OAuth and account project-list capability | Controlled backend lifecycle and browser-to-Chat journey exercised |
 | Jenkins | Existing scoped API-token/project adapter | No adapter change; full compatibility NOT RUN |
 | Azure DevOps | Existing scoped project adapter | No adapter change; full compatibility NOT RUN |

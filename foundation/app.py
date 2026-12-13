@@ -254,6 +254,7 @@ from foundation.v3 import (
     export_safe_zip_bytes,
     fetch_official_pricing_status,
     generate_architecture_candidates,
+    github_account_connector,
     github_connector,
     gitlab_account_connector,
     invalidate_architecture_generation,
@@ -2287,6 +2288,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 or active_project_id is not None
                 or onboarded_url_info is not None
                 or gitlab_account_connector.CAPABILITY_ID in connector_reads
+                or github_account_connector.CAPABILITY_ID in connector_reads
                 or effective_mode in {"plan", "execute", "autopilot"}
             )
         )
@@ -2747,6 +2749,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
 
     connector_registry = github_connector.built_in_connectors()
     gitlab_account_connector.register(connector_registry)
+    github_account_connector.register(connector_registry)
     knowledge_connector.register_knowledge(connector_registry)
     local_agent_connector.register_local_agent(connector_registry)
     register_project_manifest(connector_registry)
@@ -2873,6 +2876,35 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             return out
 
         offers = {}
+        def github_actor(actor):
+            actor.principal = Principal(actor.user_id, actor.user_id, credential_id=actor.id,
+                authentication_method=actor.auth_method, expires_at=actor.expires)
+            return actor
+
+        def has_github_account(actor, _db):
+            return bool(github_accounts.resources(github_actor(actor), workspace_id, project_id))
+
+        def read_github_account(inputs, actor, _db, run_control=None):
+            try:
+                actor = github_actor(actor)
+                member = membership(_db, actor, workspace_id)
+                control = enforce_control(_db, workspace_id, mutating=False)
+                return run_connector_read(github_account_connector, inputs.model_dump(), role=member.role,
+                    action="mercurivops.repository.read", permission=github_account_connector.PERMISSION,
+                    control=control, context=lambda arguments: github_accounts.read(actor, workspace_id, arguments, run_control, project_id),
+                    revalidate=lambda: has_github_account(actor, _db))
+            except HTTPException as exc:
+                raise ConnectorDenied("GitHub read authority or provider state changed.") from exc
+
+        if "github-account" not in excluded and available(has_github_account):
+            github_offer = offer(github_account_connector, read_github_account, has_github_account, tool_key="github-account")
+            def controlled_github(inputs, run_control):
+                with factory() as read_db:
+                    result = read_github_account(inputs, current_session(read_db), read_db, run_control)
+                    return result.model_dump(mode="json") if isinstance(result, BaseModel) else result
+            offers[github_account_connector.CAPABILITY_ID] = ConnectorOffer(
+                github_offer.operation, github_offer.invoke, github_offer.available,
+                tool_key="github-account", invoke_with_control=controlled_github)
         def gitlab_account(actor, db):
             member = membership(db, actor, workspace_id)
             control = enforce_control(db, workspace_id, mutating=False)
@@ -7735,7 +7767,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
     install_account_oauth(router, app=app, factory=factory, broker=credential_broker, auth=auth,
                           membership=membership, get_db=get_db, enforce_control=enforce_control,
                           credential_store_configured=bool(broker_dir), seal=seal, unseal=unseal, audit=record_audit)
-    install_github_account_routes(router, app=app, factory=factory, broker=credential_broker, auth=auth,
+    github_accounts = install_github_account_routes(router, app=app, factory=factory, broker=credential_broker, auth=auth,
                           membership=membership, get_db=get_db, enforce_control=enforce_control, audit=record_audit)
 
     def scoped_operation(db, model, operation_id, workspace_id, project_id):

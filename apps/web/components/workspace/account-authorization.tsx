@@ -14,9 +14,10 @@ export function configureAccountBrowser(open: (url: string) => Promise<void>) {
   nativeOpen = open;
 }
 
-export function AccountAuthorization({ base, provider, name, configured, close, connected }: {
+export function AccountAuthorization({ base, provider, name, configured, close, connected, additional = false }: {
   base: string; provider: string; name: string; configured: boolean | undefined;
   close: () => void; connected: () => Promise<void>;
+  additional?: boolean;
 }) {
   const [attempt, setAttempt] = useState<Attempt>();
   const [busy, setBusy] = useState(false);
@@ -63,7 +64,7 @@ export function AccountAuthorization({ base, provider, name, configured, close, 
     setBusy(true);
     setError("");
     try {
-      const result = await post<Attempt>(`${root}/${provider}/start`);
+      const result = await post<Attempt>(`${root}/${provider}/start${additional ? "?additional=true" : ""}`);
       const url = new URL(result.url);
       if (`${url.origin}${url.pathname}` !== authorizeEndpoints[provider] || url.username || url.password || url.hash) {
         throw new Error("The provider returned an unexpected authorization link.");

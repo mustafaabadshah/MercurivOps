@@ -7,6 +7,7 @@ import json
 import re
 import socket
 import xml.etree.ElementTree as ET
+from collections.abc import Callable
 from html.parser import HTMLParser
 from typing import Literal
 from urllib.parse import urljoin, urlsplit, urlunsplit
@@ -198,11 +199,15 @@ class SafeFetchGateway:
         last_modified: str | None = None,
         allowed_content_types: tuple[str, ...] = ALLOWED_CONTENT_TYPES,
         max_bytes_override: int | None = None,
+        admit: Callable[[], None] | None = None,
+        allow_compression: bool = True,
     ) -> FetchResponse:
         current_url = url.strip()
         req_headers = {"User-Agent": self.user_agent, "Accept-Encoding": "gzip, deflate"}
         if headers:
             req_headers.update(headers)
+        if not allow_compression:
+            req_headers["Accept-Encoding"] = "identity"
         if etag:
             req_headers["If-None-Match"] = etag
         if last_modified:
@@ -224,6 +229,8 @@ class SafeFetchGateway:
             transport=active_transport,
         ) as client:
             for _hop in range(self.max_redirects + 1):
+                if admit:
+                    admit()
                 host, _port, resolved_ips = validate_public_url(
                     current_url, allow_local_test_hosts=self.allow_local_test_hosts
                 )
@@ -269,6 +276,8 @@ class SafeFetchGateway:
                             )
 
                         ctype = resp.headers.get("content-type", "text/plain").split(";")[0].strip().lower()
+                        if not allow_compression and resp.headers.get("content-encoding", "identity").strip().lower() != "identity":
+                            raise SafeFetchError("SOURCE_BLOCKED", "Compressed content is not permitted for this bounded read.")
                         if ctype and not any(ctype == a or ctype.endswith("+json") or ctype.endswith("+xml") for a in allowed_content_types):
                             raise SafeFetchError("SOURCE_BLOCKED", f"Disallowed content-type: {ctype}")
 
@@ -276,6 +285,8 @@ class SafeFetchGateway:
                         truncated = False
                         limit_bytes = min(max_bytes_override or self.max_bytes, 2_097_152)
                         for chunk in resp.iter_bytes(chunk_size=16384):
+                            if admit:
+                                admit()
                             remaining = limit_bytes - len(buf)
                             if remaining <= 0:
                                 truncated = True

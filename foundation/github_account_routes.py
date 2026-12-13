@@ -4,6 +4,7 @@ import os
 import time
 import uuid
 from dataclasses import asdict
+from types import SimpleNamespace
 
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
@@ -65,7 +66,7 @@ def install_github_account_routes(router, *, app, factory, broker, auth, members
                 return grant
         raise HTTPException(403, "Select this repository or ask its account owner for a read grant.")
 
-    def client_for(session, workspace_id, connection_id, *, resource=None):
+    def client_for(session, workspace_id, connection_id, *, resource=None, control=None):
         with factory() as db:
             row, view = account(db, session, workspace_id, connection_id, owner=resource is None)
             if resource is not None:
@@ -78,6 +79,8 @@ def install_github_account_routes(router, *, app, factory, broker, auth, members
         deadline = time.monotonic() + 90
 
         def admit():
+            if control:
+                control.check(force=True)
             if time.monotonic() >= deadline:
                 raise HTTPException(408, "GitHub read deadline reached; narrow the request.")
             with factory() as db:
@@ -188,3 +191,51 @@ def install_github_account_routes(router, *, app, factory, broker, auth, members
         evidence = provider_read(lambda: client.file(body.installation_id, body.repository_id, path=body.path, commit=body.commit))
         client.admit()
         return evidence
+
+    def resources(session, workspace_id, project_id=None):
+        with factory() as db:
+            membership(db, session, workspace_id)
+            result = []
+            for grant in db.scalars(select(ResourceGrantRecord).where(
+                ResourceGrantRecord.workspace_id == workspace_id, ResourceGrantRecord.actor_id == session.user_id,
+                ResourceGrantRecord.status == "ACTIVE",
+            ).order_by(ResourceGrantRecord.id)):
+                parts = grant.resource_id.split(":")
+                if (len(parts) != 3 or parts[0] != "github-repository" or grant.project_id not in {None, project_id}
+                        or not all(part.isascii() and part.isdigit() for part in parts[1:])):
+                    continue
+                try:
+                    row, view = account(db, session, workspace_id, grant.connection_id)
+                    grant_for(db, session, row, view, grant.resource_id)
+                except HTTPException:
+                    continue
+                result.append({"connection_id": row.id, "account": view.display_name,
+                    "installation_id": int(parts[1]), "repository_id": int(parts[2])})
+                if len(result) == 50:
+                    break
+            return result
+
+    def agent_read(session, workspace_id, arguments, control=None, project_id=None):
+        if control:
+            control.check(force=True)
+        allowed = resources(session, workspace_id, project_id)
+        if arguments.kind == "resources":
+            return {"resources": allowed, "source": "CURRENT_CANONICAL_GRANTS", "provider_verified": False}
+        if not any(item["connection_id"] == arguments.connection_id and item["installation_id"] == arguments.installation_id
+                   and item["repository_id"] == arguments.repository_id for item in allowed):
+            raise HTTPException(403, "Repository access is unavailable in this context.")
+        client = client_for(session, workspace_id, arguments.connection_id,
+            resource=resource_key(arguments.installation_id, arguments.repository_id), control=control)
+        if arguments.kind == "job_log":
+            evidence = provider_read(lambda: client.job_log(arguments.installation_id, arguments.repository_id,
+                run_id=arguments.run_id, job_id=arguments.job_id, commit=arguments.commit))
+        elif arguments.kind == "file":
+            evidence = provider_read(lambda: client.file(arguments.installation_id, arguments.repository_id,
+                path=arguments.path, commit=arguments.commit))
+        else:
+            evidence = provider_read(lambda: client.engineering(arguments.installation_id, arguments.repository_id,
+                kind=arguments.kind, commit=arguments.commit, page=arguments.page, run_id=arguments.run_id))
+        client.admit()
+        return evidence
+
+    return SimpleNamespace(resources=resources, read=agent_read)

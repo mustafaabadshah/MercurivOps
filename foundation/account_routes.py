@@ -15,9 +15,10 @@ from fastapi.responses import HTMLResponse
 from sqlalchemy import delete, select, update
 from sqlalchemy.exc import IntegrityError
 
-from foundation.store import AccountOAuthAttempt, ResourceGrantRecord, SelfServiceConnectionRecord, Session
+from foundation.store import AccountOAuthAttempt, Member, ResourceGrantRecord, SelfServiceConnectionRecord, Session
 from foundation.v3.account_oauth import PROVIDERS, AccountToken, config_for
 from foundation.v3.connection_broker import ResourceGrantView, SelfServiceConnectionView, check_resource_authority
+from foundation.v3.credential_http import credential_http
 from foundation.v3.gitlab_account_connector import CAPABILITY_ID
 
 
@@ -75,7 +76,7 @@ def account_access_token(app, factory, broker, row) -> str:
         if not config or not token.refresh_token:
             raise HTTPException(409, "Account authorization expired. Reconnect it in Connectors.")
         try:
-            with _client(app) as client:
+            with credential_http(), _client(app) as client:
                 refreshed = config.exchange(client, grant_type="refresh_token", refresh_token=token.refresh_token)
                 refreshed_identity, _ = config.read_identity(client, refreshed)
                 if refreshed_identity != view.external_account_id:
@@ -116,7 +117,7 @@ def authorize_gitlab_projects(db, workspace_id, actor, role, control):
 def read_gitlab_projects(app, factory, broker, row, limit):
     token = account_access_token(app, factory, broker, row)
     try:
-        with _client(app) as client:
+        with credential_http(), _client(app) as client:
             response = client.get("https://gitlab.com/api/v4/projects", params={"membership": "true", "per_page": limit},
                                   headers={"Authorization": f"Bearer {token}"})
             response.raise_for_status()
@@ -157,7 +158,7 @@ def install_account_oauth(router, *, app, factory, broker, auth, membership, get
         return {provider: bool(configured(provider)) for provider in PROVIDERS}
 
     @router.post(base + "/{provider}/start", status_code=201)
-    def start(workspace_id: str, provider: str, session=authenticated, db=database):
+    def start(workspace_id: str, provider: str, additional: bool = False, session=authenticated, db=database):
         membership(db, session, workspace_id)
         enforce_control(db, workspace_id, mutating=True)
         config = configured(provider)
@@ -169,7 +170,8 @@ def install_account_oauth(router, *, app, factory, broker, auth, membership, get
                                       callback_uri=config.callback, expires=_now() + 600, status="pending",
                                       encrypted_payload=None)
         reference = broker.store_secret(workspace_id=workspace_id, owner_id=session.user_id,
-            connection_id=attempt.id, provider_id=provider, plaintext_secret=verifier,
+            connection_id=attempt.id, provider_id=provider,
+            plaintext_secret=json.dumps({"verifier": verifier, "additional": additional}),
             purpose="oauth-verifier", expires_at=attempt.expires)
         attempt.encrypted_payload = sealed_reference(reference, "oauth-verifier")
         db.execute(delete(AccountOAuthAttempt).where(AccountOAuthAttempt.expires <= _now()))
@@ -204,13 +206,23 @@ def install_account_oauth(router, *, app, factory, broker, auth, membership, get
         try:
             verifier = broker.take_secret(reference, workspace_id=attempt.workspace_id, owner_id=attempt.user_id,
                 connection_id=attempt_id, provider_id=provider, purpose="oauth-verifier")
+            try:
+                handoff = json.loads(verifier)
+            except ValueError:
+                # Existing one-use handoffs issued before this version can still settle.
+                handoff = {"verifier": verifier, "additional": False}
+            if (not isinstance(handoff, dict) or not isinstance(handoff.get("verifier"), str)
+                    or type(handoff.get("additional")) is not bool):
+                raise ValueError("Invalid authorization handoff")
+            verifier = handoff["verifier"]
             if code and not error:
-                with _client(app) as client:
+                with credential_http(), _client(app) as client:
                     token = config.exchange(client, grant_type="authorization_code", code=code, code_verifier=verifier)
                     identity, label = config.read_identity(client, token)
                 result_ref = broker.store_secret(workspace_id=attempt.workspace_id, owner_id=attempt.user_id,
                     connection_id=attempt_id, provider_id=provider, purpose="oauth-result", expires_at=attempt.expires,
-                    plaintext_secret=json.dumps({"identity": identity, "label": label, "token": token.model_dump()}))
+                    plaintext_secret=json.dumps({"identity": identity, "label": label, "token": token.model_dump(),
+                                                "additional": handoff["additional"]}))
                 payload = sealed_reference(result_ref, "oauth-result")
                 status = "ready"
         except (httpx.HTTPError, ValueError, PermissionError):
@@ -270,7 +282,7 @@ def install_account_oauth(router, *, app, factory, broker, auth, membership, get
             config = configured(attempt.provider_id)
             if config is None:
                 raise PermissionError("Credential infrastructure unavailable")
-            with _client(app) as client:
+            with credential_http(), _client(app) as client:
                 current_identity, _ = config.read_identity(client, AccountToken.model_validate(payload["token"]))
             if current_identity != payload["identity"]:
                 raise PermissionError("Provider account changed")
@@ -281,6 +293,22 @@ def install_account_oauth(router, *, app, factory, broker, auth, membership, get
             db.commit()
             raise HTTPException(409, "Account authorization must be repeated; no account was linked.") from None
         connection_id = account_key(workspace_id, session.user_id, attempt.provider_id)
+        # Serialize identity adoption even when two attempts would choose different account keys.
+        db.execute(update(Member).where(Member.workspace_id == workspace_id, Member.user_id == session.user_id)
+                   .values(status=Member.status))
+        accounts = db.scalars(select(SelfServiceConnectionRecord).where(
+            SelfServiceConnectionRecord.workspace_id == workspace_id,
+            SelfServiceConnectionRecord.owner_id == session.user_id,
+            SelfServiceConnectionRecord.provider_id == attempt.provider_id,
+        )).all()
+        matching = [item for item in accounts
+                    if SelfServiceConnectionView.model_validate_json(item.connection_json).external_account_id == payload["identity"]]
+        if len(matching) > 1:
+            raise HTTPException(409, "Duplicate account identity requires administrator reconciliation.")
+        if matching:
+            connection_id = matching[0].id
+        elif payload.get("additional"):
+            connection_id = "conn_" + _digest(f"oauth:{workspace_id}:{session.user_id}:{attempt.provider_id}:{payload['identity']}")[:28]
         db.execute(update(SelfServiceConnectionRecord).where(SelfServiceConnectionRecord.id == connection_id)
                    .values(updated_at=SelfServiceConnectionRecord.updated_at))
         row = db.get(SelfServiceConnectionRecord, connection_id, populate_existing=True)
@@ -289,12 +317,15 @@ def install_account_oauth(router, *, app, factory, broker, auth, membership, get
             if existing.external_account_id != payload["identity"]:
                 raise HTTPException(409, "Disconnect the existing account before switching identities.")
         previous_ref = row.credential_ref if row else None
+        previous_view = SelfServiceConnectionView.model_validate_json(row.connection_json) if row else None
         ref = broker.store_secret(workspace_id=workspace_id, owner_id=session.user_id, connection_id=connection_id,
                                  provider_id=attempt.provider_id, plaintext_secret=AccountToken.model_validate(payload["token"]).model_dump_json())
         try:
             view = SelfServiceConnectionView(connection_id=connection_id, provider_id=attempt.provider_id,
                 display_name=payload["label"], external_account_id=payload["identity"], owner_id=session.user_id,
                 workspace_id=workspace_id, auth_strategy="oauth2_pkce", status="CONNECTED", health_status="healthy",
+                project_id=row.project_id if row else None, ownership_scope=row.ownership_scope if row else "PERSONAL",
+                organization_id=previous_view.organization_id if previous_view else None,
                 credential_ref=ref, verified_at=datetime.now(UTC).isoformat(), revision=row.revision + 1 if row else 1)
             view.credential_version = broker.credential_version(ref, workspace_id=workspace_id,
                 owner_id=session.user_id, connection_id=connection_id, provider_id=attempt.provider_id)

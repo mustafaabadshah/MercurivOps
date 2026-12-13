@@ -1,0 +1,635 @@
+{
+  "baseline": {
+    "path": "docs/architecture/p2/evidence/final-full-backend.xml",
+    "sha256": "7a294506974a3e12368dd072f421c598ce6ec6ea8d2c9ade6c43242d7ae7ba47",
+    "executed_cases": 586,
+    "case_seconds": 1367.38,
+    "slowest20": [
+      {
+        "case": "tests.test_m58_azure_mutations::test_azure_governed_operation_restart_and_no_replay[False]",
+        "seconds": 39.516
+      },
+      {
+        "case": "tests.test_m58_azure_mutations::test_azure_governed_operation_restart_and_no_replay[True]",
+        "seconds": 37.868
+      },
+      {
+        "case": "tests.test_m61_local_deployment::test_local_worker_launches_application_and_verifies_health",
+        "seconds": 32.253
+      },
+      {
+        "case": "tests.test_m60_kubernetes::test_kube_worker_lifecycle_launches_consumes_and_exits",
+        "seconds": 30.347
+      },
+      {
+        "case": "tests.test_m36_execution_harness::test_multiprocess_corrective_engineering_e2e",
+        "seconds": 29.647
+      },
+      {
+        "case": "tests.test_m35_local_agent::test_multiprocess_local_agent_e2e_lifecycle",
+        "seconds": 24.346
+      },
+      {
+        "case": "tests.test_m59_gcp::test_gcp_worker_lifecycle_launches_consumes_and_exits",
+        "seconds": 20.485
+      },
+      {
+        "case": "tests.test_r12_restore_revocation::test_grant_revocation_and_membership_denial_survive_postgres_restore",
+        "seconds": 18.872
+      },
+      {
+        "case": "tests.test_m57_controlled_stop::test_controlled_stop_requires_current_authority_and_never_replays_lost_response",
+        "seconds": 17.544
+      },
+      {
+        "case": "tests.test_r12_postgres::test_revocation_reaches_independent_api_process_and_checkpoint",
+        "seconds": 14.538
+      },
+      {
+        "case": "tests.test_m32_hardening::test_real_subprocess_checkpoint_recovery",
+        "seconds": 13.924
+      },
+      {
+        "case": "tests.test_m57_worker_lifecycle::test_worker_lifecycle_launches_consumes_and_exits",
+        "seconds": 13.008
+      },
+      {
+        "case": "tests.test_m41_mcp::test_reviewed_stdio_via_gateway_and_agent",
+        "seconds": 12.819
+      },
+      {
+        "case": "tests.test_m61_1_mage_worker::test_separate_process_worker_executes_approved_mage_run",
+        "seconds": 12.469
+      },
+      {
+        "case": "tests.test_p2_allowance_postgres::test_independent_processes_cannot_double_spend_or_settle[reserve]",
+        "seconds": 12.461
+      },
+      {
+        "case": "tests.test_r11_postgres::test_postgres_backup_restore_preserves_checkpoint_and_evidence",
+        "seconds": 11.925
+      },
+      {
+        "case": "tests.test_r11_postgres::test_process_lock_and_crash_release",
+        "seconds": 11.653
+      },
+      {
+        "case": "tests.test_p1_postgres::test_default_personal_workspace_serializes_across_app_instances",
+        "seconds": 11.463
+      },
+      {
+        "case": "tests.test_m63_1_shared_mage_execution::test_cross_member_governed_execution_end_to_end",
+        "seconds": 11.432
+      },
+      {
+        "case": "tests.test_p2_allowance_postgres::test_independent_processes_cannot_double_spend_or_settle[settle]",
+        "seconds": 11.138
+      }
+    ],
+    "cumulative_modules": {
+      "tests.test_r11_postgres": 138.415,
+      "tests.test_m58_azure_mutations": 77.384,
+      "tests.test_m61_1_mage_worker": 55.84900000000001,
+      "tests.test_p2_allowance_postgres": 55.427,
+      "tests.test_r12_postgres": 45.155,
+      "tests.test_m61_local_deployment": 37.114,
+      "tests.test_m63_1_shared_mage_execution": 35.842999999999996,
+      "tests.test_m59_gcp": 35.004,
+      "tests.test_m36_execution_harness": 33.224,
+      "tests.test_m60_kubernetes": 32.808,
+      "tests.test_phase1": 30.196,
+      "tests.test_m35_local_agent": 29.241,
+      "tests.test_m63_1_chat_exclusions": 28.066,
+      "tests.test_m63_native_session": 27.957,
+      "tests.test_m63_1_connection_sharing": 26.550000000000004,
+      "tests.test_p2_allowance_runtime": 22.407,
+      "tests.test_p1_model_gateway": 21.632999999999996,
+      "tests.test_m61_1_mage_execution": 20.522000000000002,
+      "tests.test_m41_1_mcp_mutation": 19.130000000000003,
+      "tests.test_r12_restore_revocation": 18.872,
+      "tests.test_m57_controlled_stop": 17.544,
+      "tests.test_r12_authorization": 17.109,
+      "tests.test_m32_hardening": 16.506,
+      "tests.test_r0_1_qualification": 16.328999999999997,
+      "tests.test_m41_mcp": 14.238000000000001,
+      "tests.test_m57_worker_lifecycle": 13.030999999999999,
+      "tests.test_p2_events_postgres": 12.924,
+      "tests.test_m55_remote_engineering": 12.797,
+      "tests.test_m40_5_mutation": 12.51,
+      "tests.test_r12_identity": 12.251000000000001,
+      "tests.test_p2_process_recovery": 12.188,
+      "tests.test_m57_aws": 12.010000000000002,
+      "tests.test_product_account_oauth": 11.873000000000001,
+      "tests.test_r12_api": 11.843,
+      "tests.test_p1_postgres": 11.463,
+      "tests.test_m54_tool_management": 10.67,
+      "tests.test_m61_1_mage_grants": 10.396,
+      "tests.test_m42_requirements": 10.331,
+      "tests.test_m61_1_mage_agent_security": 10.007,
+      "tests.test_m61_1_broker_concurrency": 9.852,
+      "tests.test_m61_1_mage_agent": 9.5,
+      "tests.test_m31_deep_agents": 9.317,
+      "tests.test_m52_gitlab_azure_v31": 9.117999999999999,
+      "tests.test_m40_6_1_sdk": 8.883,
+      "tests.test_phase4": 8.637,
+      "tests.test_p2_wire": 8.434000000000001,
+      "tests.test_phase3": 8.366,
+      "tests.test_m43_architecture": 8.030000000000001,
+      "tests.test_p2_live_http": 7.817,
+      "tests.test_phase5": 7.7940000000000005,
+      "tests.test_m56_iac_engineering": 7.771999999999999,
+      "tests.test_m40_6_connector_sdk": 7.762,
+      "tests.test_m61_1_chat_project_context": 7.358,
+      "tests.test_m61_1_dataops_app": 7.308,
+      "tests.test_m51_1_architecture_v31": 7.009,
+      "tests.test_m46_artifact_compiler": 6.767,
+      "tests.test_p1_workspace_names": 6.6,
+      "tests.test_p2_discovery": 6.598000000000001,
+      "tests.test_m48_comparative_explorer": 6.515,
+      "tests.test_m61_1_mage_restart": 6.37,
+      "tests.test_m44_pipeline": 6.3260000000000005,
+      "tests.test_m61_conversation": 6.187,
+      "tests.test_m40_3_connectors": 6.157,
+      "tests.test_m61_1_mage_routes": 6.071,
+      "tests.test_m62_client_contracts": 6.023,
+      "tests.test_m57_production_stop": 6.013,
+      "tests.test_v2_phase1_phase2": 5.816,
+      "tests.test_m51_jenkins_engineering": 5.469,
+      "tests.test_m63_1_chat_tools": 5.336,
+      "tests.test_m30_remediation": 5.289,
+      "tests.test_r11_data_foundation": 5.037,
+      "tests.test_m61_1_mage_broker": 4.904,
+      "tests.test_m61_1_broker_freshness": 4.693,
+      "tests.test_m61_1_mage_artifacts": 4.673,
+      "tests.test_m61_1_mage_agent_lifecycle": 4.661,
+      "tests.test_m47_pricing_cost_intelligence": 4.601,
+      "tests.test_v2_phase4_operate": 4.598,
+      "tests.test_m49_recommendation_benchmark": 4.513,
+      "tests.test_m48_eval_harness_and_historical_closure": 4.453,
+      "tests.test_m40_3_conversations": 4.268,
+      "tests.test_m61_agent_integration": 4.196,
+      "tests.test_v2_phase5_secure_opt": 3.775,
+      "tests.test_m50_github_engineering": 3.751,
+      "tests.test_m34_conversational_onboarding": 3.723,
+      "tests.test_m45_compatibility_ranking": 3.437,
+      "tests.test_m39_continuous_knowledge": 3.373,
+      "tests.test_m40_2_security": 3.366999999999999,
+      "tests.test_m58_azure_cloud": 3.269,
+      "tests.test_recovery_conversation_history": 2.724,
+      "tests.test_phase2": 2.6109999999999998,
+      "tests.test_v2_phase3": 2.469,
+      "tests.test_m38_web_research": 2.4170000000000003,
+      "tests.test_m33_v3_foundation": 2.3529999999999998,
+      "tests.test_m37_engineering_intelligence": 2.323,
+      "tests.test_v2_phase6_harden": 2.315,
+      "tests.test_m61_1_mage_broker_durability": 2.245,
+      "tests.test_p2_events": 2.131,
+      "tests.test_m53_container_engineering": 2.107,
+      "tests.test_m63_1_account_first": 1.987,
+      "tests.test_m60_gitops_pr": 1.959,
+      "tests.test_m57_aws_sdk": 1.188,
+      "tests.test_recovery_worker_schema": 1.151,
+      "tests.test_m33_lifecycle": 0.499,
+      "tests.test_m61_1_dataops_engineering": 0.087,
+      "tests.test_m40_foundation": 0.078,
+      "tests.test_m61_1_dataops_workflow": 0.045,
+      "tests.test_p2_evaluations": 0.025000000000000005,
+      "tests.test_m61_1_mage": 0.023,
+      "tests.test_m61_operational_workflow": 0.022,
+      "tests.test_m61_1_dataops_cost": 0.013000000000000001,
+      "tests.test_m60_helm_gitops": 0.005
+    },
+    "explicit_function_scoped_pg_invocations_lower_bound": 54
+  },
+  "continuation_runs": [
+    {
+      "exit_code": 4,
+      "elapsed_seconds": 12.5748184,
+      "mode": "focused",
+      "targets": "tests/test_p3_engineering.py",
+      "artifact": "artifacts/p3/continuation/focused-20261213T183054310-summary.json",
+      "executed_cases": 0,
+      "passed": 0,
+      "status": "NOT_RUN",
+      "junit_case_seconds": 0,
+      "cases": []
+    },
+    {
+      "mode": "focused",
+      "targets": [
+        "tests/test_p3_engineering.py"
+      ],
+      "exit_code": 0,
+      "elapsed_seconds": 14.2376391,
+      "artifact": "artifacts/p3/continuation/focused-20261213T183139250-summary.json",
+      "executed_cases": 9,
+      "passed": 9,
+      "status": "PASS",
+      "junit_case_seconds": 4.365,
+      "cases": [
+        "tests.test_p3_engineering::test_fixed_engineering_routes_allowlist_fields_and_bind_repository[metadata--body0-full_name]",
+        "tests.test_p3_engineering::test_fixed_engineering_routes_allowlist_fields_and_bind_repository[branches-/branches-body1-sha]",
+        "tests.test_p3_engineering::test_fixed_engineering_routes_allowlist_fields_and_bind_repository[commits-/commits-body2-sha]",
+        "tests.test_p3_engineering::test_fixed_engineering_routes_allowlist_fields_and_bind_repository[pull_requests-/pulls-body3-number]",
+        "tests.test_p3_engineering::test_fixed_engineering_routes_allowlist_fields_and_bind_repository[workflows-/actions/workflows-body4-path]",
+        "tests.test_p3_engineering::test_fixed_engineering_routes_allowlist_fields_and_bind_repository[runs-/actions/runs-body5-head_sha]",
+        "tests.test_p3_engineering::test_fixed_engineering_routes_allowlist_fields_and_bind_repository[checks-/commits/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/check-runs-body6-conclusion]",
+        "tests.test_p3_engineering::test_unknown_routes_missing_pins_and_write_arguments_fail_closed",
+        "tests.test_p3_engineering::test_actual_agent_discovers_account_resources_without_exposing_credentials"
+      ]
+    },
+    {
+      "elapsed_seconds": 21.1408645,
+      "mode": "focused",
+      "exit_code": 0,
+      "targets": [
+        "tests/test_p3_engineering.py"
+      ],
+      "artifact": "artifacts/p3/continuation/focused-20261213T183431755-summary.json",
+      "executed_cases": 15,
+      "passed": 15,
+      "status": "PASS",
+      "junit_case_seconds": 9.617,
+      "cases": [
+        "tests.test_p3_engineering::test_fixed_engineering_routes_allowlist_fields_and_bind_repository[metadata--body0-full_name]",
+        "tests.test_p3_engineering::test_fixed_engineering_routes_allowlist_fields_and_bind_repository[branches-/branches-body1-sha]",
+        "tests.test_p3_engineering::test_fixed_engineering_routes_allowlist_fields_and_bind_repository[commits-/commits-body2-sha]",
+        "tests.test_p3_engineering::test_fixed_engineering_routes_allowlist_fields_and_bind_repository[pull_requests-/pulls-body3-number]",
+        "tests.test_p3_engineering::test_fixed_engineering_routes_allowlist_fields_and_bind_repository[workflows-/actions/workflows-body4-path]",
+        "tests.test_p3_engineering::test_fixed_engineering_routes_allowlist_fields_and_bind_repository[runs-/actions/runs-body5-head_sha]",
+        "tests.test_p3_engineering::test_fixed_engineering_routes_allowlist_fields_and_bind_repository[checks-/commits/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/check-runs-body6-conclusion]",
+        "tests.test_p3_engineering::test_unknown_routes_missing_pins_and_write_arguments_fail_closed",
+        "tests.test_p3_engineering::test_actual_agent_discovers_account_resources_without_exposing_credentials",
+        "tests.test_p3_engineering::test_logs_bind_job_run_and_commit_and_never_forward_credentials[safe]",
+        "tests.test_p3_engineering::test_logs_bind_job_run_and_commit_and_never_forward_credentials[secret]",
+        "tests.test_p3_engineering::test_logs_bind_job_run_and_commit_and_never_forward_credentials[host]",
+        "tests.test_p3_engineering::test_logs_bind_job_run_and_commit_and_never_forward_credentials[identity]",
+        "tests.test_p3_engineering::test_logs_bind_job_run_and_commit_and_never_forward_credentials[budget]",
+        "tests.test_p3_engineering::test_agent_investigation_reads_actual_controlled_workflow_jobs_and_failure_log"
+      ]
+    },
+    {
+      "elapsed_seconds": 45.9081204,
+      "exit_code": 0,
+      "mode": "focused",
+      "targets": [
+        "tests/test_p3_engineering.py",
+        "tests/test_p2_discovery.py",
+        "tests/test_m38_web_research.py",
+        "tests/test_p3_github_account_routes.py"
+      ],
+      "artifact": "artifacts/p3/continuation/focused-20261213T183607207-summary.json",
+      "executed_cases": 38,
+      "passed": 38,
+      "status": "PASS",
+      "junit_case_seconds": 34.013,
+      "cases": [
+        "tests.test_p3_engineering::test_fixed_engineering_routes_allowlist_fields_and_bind_repository[metadata--body0-full_name]",
+        "tests.test_p3_engineering::test_fixed_engineering_routes_allowlist_fields_and_bind_repository[branches-/branches-body1-sha]",
+        "tests.test_p3_engineering::test_fixed_engineering_routes_allowlist_fields_and_bind_repository[commits-/commits-body2-sha]",
+        "tests.test_p3_engineering::test_fixed_engineering_routes_allowlist_fields_and_bind_repository[pull_requests-/pulls-body3-number]",
+        "tests.test_p3_engineering::test_fixed_engineering_routes_allowlist_fields_and_bind_repository[workflows-/actions/workflows-body4-path]",
+        "tests.test_p3_engineering::test_fixed_engineering_routes_allowlist_fields_and_bind_repository[runs-/actions/runs-body5-head_sha]",
+        "tests.test_p3_engineering::test_fixed_engineering_routes_allowlist_fields_and_bind_repository[checks-/commits/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/check-runs-body6-conclusion]",
+        "tests.test_p3_engineering::test_unknown_routes_missing_pins_and_write_arguments_fail_closed",
+        "tests.test_p3_engineering::test_actual_agent_discovers_account_resources_without_exposing_credentials",
+        "tests.test_p3_engineering::test_logs_bind_job_run_and_commit_and_never_forward_credentials[safe]",
+        "tests.test_p3_engineering::test_logs_bind_job_run_and_commit_and_never_forward_credentials[secret]",
+        "tests.test_p3_engineering::test_logs_bind_job_run_and_commit_and_never_forward_credentials[host]",
+        "tests.test_p3_engineering::test_logs_bind_job_run_and_commit_and_never_forward_credentials[identity]",
+        "tests.test_p3_engineering::test_logs_bind_job_run_and_commit_and_never_forward_credentials[budget]",
+        "tests.test_p3_engineering::test_agent_investigation_reads_actual_controlled_workflow_jobs_and_failure_log",
+        "tests.test_p3_engineering::test_revocation_after_agent_discovery_denies_stale_file_tool_before_provider",
+        "tests.test_p2_discovery::test_progressive_graph_requests_preserve_controlled_tasks[script0]",
+        "tests.test_p2_discovery::test_progressive_graph_requests_preserve_controlled_tasks[script1]",
+        "tests.test_p2_discovery::test_progressive_graph_requests_preserve_controlled_tasks[script2]",
+        "tests.test_p2_discovery::test_progressive_graph_requests_preserve_controlled_tasks[script3]",
+        "tests.test_p2_discovery::test_progressive_graph_requests_preserve_controlled_tasks[script4]",
+        "tests.test_p2_discovery::test_actual_model_requests_reduce_payload_against_same_broad_graph",
+        "tests.test_p2_discovery::test_discovery_is_bounded_paginated_and_current_authority",
+        "tests.test_p2_discovery::test_revocation_removes_stale_disclosure_and_call",
+        "tests.test_p2_discovery::test_native_skill_reader_is_scoped_and_repository_instructions_stay_data",
+        "tests.test_p2_discovery::test_revoked_connector_discovery_and_invocation_retain_denial_contracts",
+        "tests.test_m38_web_research::test_m38_closes_m37_completeness_and_retrieval_disclosure",
+        "tests.test_m38_web_research::test_m38_ssrf_url_and_redirect_protections",
+        "tests.test_m38_web_research::test_m38_gateway_redirects_size_cap_and_xxe",
+        "tests.test_m38_web_research::test_m38_html_extraction_and_prompt_injection_isolation",
+        "tests.test_m38_web_research::test_m38_cache_freshness_304_stale_fallback_and_conflicts",
+        "tests.test_m38_web_research::test_m38_metadata_osv_compatibility_discovery_and_search_sanitizer",
+        "tests.test_m38_web_research::test_m38_deep_agent_tools_and_api_endpoints",
+        "tests.test_p3_github_account_routes::test_account_discovery_selection_and_pinned_read_require_current_canonical_grant",
+        "tests.test_p3_github_account_routes::test_cross_tenant_revoked_grant_and_mutation_claim_never_reach_provider",
+        "tests.test_p3_github_account_routes::test_revocation_during_provider_read_discards_content",
+        "tests.test_p3_github_account_routes::test_sharing_one_repository_never_shares_account_discovery_or_revives_revoked_delegation",
+        "tests.test_p3_github_account_routes::test_platform_session_revocation_during_read_discards_content"
+      ]
+    },
+    {
+      "targets": [
+        "tests/test_p3_engineering.py::test_actual_agent_discovers_account_resources_without_exposing_credentials",
+        "tests/test_p3_engineering.py::test_agent_investigation_reads_actual_controlled_workflow_jobs_and_failure_log",
+        "tests/test_p3_engineering.py::test_revocation_after_agent_discovery_denies_stale_file_tool_before_provider"
+      ],
+      "exit_code": 0,
+      "elapsed_seconds": 24.1831356,
+      "mode": "focused",
+      "artifact": "artifacts/p3/continuation/focused-20261213T183721729-summary.json",
+      "executed_cases": 3,
+      "passed": 3,
+      "status": "PASS",
+      "junit_case_seconds": 12.787,
+      "cases": [
+        "tests.test_p3_engineering::test_actual_agent_discovers_account_resources_without_exposing_credentials",
+        "tests.test_p3_engineering::test_agent_investigation_reads_actual_controlled_workflow_jobs_and_failure_log",
+        "tests.test_p3_engineering::test_revocation_after_agent_discovery_denies_stale_file_tool_before_provider"
+      ]
+    },
+    {
+      "exit_code": 0,
+      "elapsed_seconds": 48.5632011,
+      "targets": [
+        "tests/test_p3_multiple_accounts.py",
+        "tests/test_product_account_oauth.py",
+        "tests/test_p3_account_lifecycle.py"
+      ],
+      "mode": "focused",
+      "artifact": "artifacts/p3/continuation/focused-20261213T183910714-summary.json",
+      "executed_cases": 9,
+      "passed": 9,
+      "status": "PASS",
+      "junit_case_seconds": 29.031,
+      "cases": [
+        "tests.test_p3_multiple_accounts::test_additional_accounts_reuse_immutable_identity_and_disconnect_independently",
+        "tests.test_p3_multiple_accounts::test_changing_default_identity_requires_explicit_additional_account_choice",
+        "tests.test_product_account_oauth::test_callback_owner_pkce_replay_refresh_and_disconnect[github]",
+        "tests.test_product_account_oauth::test_callback_owner_pkce_replay_refresh_and_disconnect[gitlab]",
+        "tests.test_product_account_oauth::test_denial_cancel_and_scope_keep_accounts_unlinked",
+        "tests.test_product_account_oauth::test_additive_oauth_migration_preserves_existing_accounts",
+        "tests.test_p3_account_lifecycle::test_cancellation_during_exchange_cannot_publish_ready_result",
+        "tests.test_p3_account_lifecycle::test_database_rollback_cannot_reexchange_consumed_authorization",
+        "tests.test_p3_account_lifecycle::test_database_rollback_cannot_relink_consumed_result_or_revoked_secret"
+      ]
+    },
+    {
+      "mode": "focused",
+      "targets": [
+        "tests/test_p3_engineering.py",
+        "tests/test_p3_multiple_accounts.py::test_reauthorization_preserves_existing_project_and_organization_scope"
+      ],
+      "elapsed_seconds": 37.1846089,
+      "exit_code": 0,
+      "artifact": "artifacts/p3/continuation/focused-20261213T185148308-summary.json",
+      "executed_cases": 19,
+      "passed": 19,
+      "status": "PASS",
+      "junit_case_seconds": 23.503,
+      "cases": [
+        "tests.test_p3_engineering::test_fixed_engineering_routes_allowlist_fields_and_bind_repository[metadata--body0-full_name]",
+        "tests.test_p3_engineering::test_fixed_engineering_routes_allowlist_fields_and_bind_repository[branches-/branches-body1-sha]",
+        "tests.test_p3_engineering::test_fixed_engineering_routes_allowlist_fields_and_bind_repository[commits-/commits-body2-sha]",
+        "tests.test_p3_engineering::test_fixed_engineering_routes_allowlist_fields_and_bind_repository[pull_requests-/pulls-body3-number]",
+        "tests.test_p3_engineering::test_fixed_engineering_routes_allowlist_fields_and_bind_repository[workflows-/actions/workflows-body4-path]",
+        "tests.test_p3_engineering::test_fixed_engineering_routes_allowlist_fields_and_bind_repository[runs-/actions/runs-body5-head_sha]",
+        "tests.test_p3_engineering::test_fixed_engineering_routes_allowlist_fields_and_bind_repository[checks-/commits/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/check-runs-body6-conclusion]",
+        "tests.test_p3_engineering::test_unknown_routes_missing_pins_and_write_arguments_fail_closed",
+        "tests.test_p3_engineering::test_actual_agent_discovers_account_resources_without_exposing_credentials[False]",
+        "tests.test_p3_engineering::test_actual_agent_discovers_account_resources_without_exposing_credentials[True]",
+        "tests.test_p3_engineering::test_logs_bind_job_run_and_commit_and_never_forward_credentials[safe]",
+        "tests.test_p3_engineering::test_logs_bind_job_run_and_commit_and_never_forward_credentials[secret]",
+        "tests.test_p3_engineering::test_logs_bind_job_run_and_commit_and_never_forward_credentials[host]",
+        "tests.test_p3_engineering::test_logs_bind_job_run_and_commit_and_never_forward_credentials[identity]",
+        "tests.test_p3_engineering::test_logs_bind_job_run_and_commit_and_never_forward_credentials[budget]",
+        "tests.test_p3_engineering::test_logs_bind_job_run_and_commit_and_never_forward_credentials[rate]",
+        "tests.test_p3_engineering::test_agent_investigation_reads_actual_controlled_workflow_jobs_and_failure_log",
+        "tests.test_p3_engineering::test_revocation_after_agent_discovery_denies_stale_file_tool_before_provider",
+        "tests.test_p3_multiple_accounts::test_reauthorization_preserves_existing_project_and_organization_scope"
+      ]
+    },
+    {
+      "exit_code": 0,
+      "elapsed_seconds": 20.8052424,
+      "targets": [
+        "tests/test_p3_engineering.py::test_logs_bind_job_run_and_commit_and_never_forward_credentials",
+        "tests/test_p3_engineering.py::test_agent_investigation_reads_actual_controlled_workflow_jobs_and_failure_log",
+        "tests/test_m38_web_research.py"
+      ],
+      "mode": "focused",
+      "artifact": "artifacts/p3/continuation/focused-20261213T185402215-summary.json",
+      "executed_cases": 15,
+      "passed": 15,
+      "status": "PASS",
+      "junit_case_seconds": 8.15,
+      "cases": [
+        "tests.test_p3_engineering::test_logs_bind_job_run_and_commit_and_never_forward_credentials[safe]",
+        "tests.test_p3_engineering::test_logs_bind_job_run_and_commit_and_never_forward_credentials[secret]",
+        "tests.test_p3_engineering::test_logs_bind_job_run_and_commit_and_never_forward_credentials[host]",
+        "tests.test_p3_engineering::test_logs_bind_job_run_and_commit_and_never_forward_credentials[identity]",
+        "tests.test_p3_engineering::test_logs_bind_job_run_and_commit_and_never_forward_credentials[budget]",
+        "tests.test_p3_engineering::test_logs_bind_job_run_and_commit_and_never_forward_credentials[rate]",
+        "tests.test_p3_engineering::test_logs_bind_job_run_and_commit_and_never_forward_credentials[compression]",
+        "tests.test_p3_engineering::test_agent_investigation_reads_actual_controlled_workflow_jobs_and_failure_log",
+        "tests.test_m38_web_research::test_m38_closes_m37_completeness_and_retrieval_disclosure",
+        "tests.test_m38_web_research::test_m38_ssrf_url_and_redirect_protections",
+        "tests.test_m38_web_research::test_m38_gateway_redirects_size_cap_and_xxe",
+        "tests.test_m38_web_research::test_m38_html_extraction_and_prompt_injection_isolation",
+        "tests.test_m38_web_research::test_m38_cache_freshness_304_stale_fallback_and_conflicts",
+        "tests.test_m38_web_research::test_m38_metadata_osv_compatibility_discovery_and_search_sanitizer",
+        "tests.test_m38_web_research::test_m38_deep_agent_tools_and_api_endpoints"
+      ]
+    },
+    {
+      "elapsed_seconds": 10.6022163,
+      "mode": "focused",
+      "exit_code": 0,
+      "targets": [
+        "tests/test_p3_engineering.py::test_logs_bind_job_run_and_commit_and_never_forward_credentials",
+        "tests/test_p3_engineering.py::test_signed_downloads_do_not_reach_transport_logs_and_other_contexts_still_log"
+      ],
+      "artifact": "artifacts/p3/continuation/focused-20261213T190052867-summary.json",
+      "executed_cases": 8,
+      "passed": 8,
+      "status": "PASS",
+      "junit_case_seconds": 0.073,
+      "cases": [
+        "tests.test_p3_engineering::test_logs_bind_job_run_and_commit_and_never_forward_credentials[safe]",
+        "tests.test_p3_engineering::test_logs_bind_job_run_and_commit_and_never_forward_credentials[secret]",
+        "tests.test_p3_engineering::test_logs_bind_job_run_and_commit_and_never_forward_credentials[host]",
+        "tests.test_p3_engineering::test_logs_bind_job_run_and_commit_and_never_forward_credentials[identity]",
+        "tests.test_p3_engineering::test_logs_bind_job_run_and_commit_and_never_forward_credentials[budget]",
+        "tests.test_p3_engineering::test_logs_bind_job_run_and_commit_and_never_forward_credentials[rate]",
+        "tests.test_p3_engineering::test_logs_bind_job_run_and_commit_and_never_forward_credentials[compression]",
+        "tests.test_p3_engineering::test_signed_downloads_do_not_reach_transport_logs_and_other_contexts_still_log"
+      ]
+    },
+    {
+      "elapsed_seconds": 18.8397364,
+      "exit_code": 0,
+      "mode": "focused",
+      "targets": [
+        "tests/test_p3_engineering.py::test_signed_downloads_do_not_reach_transport_logs_and_other_contexts_still_log",
+        "tests/test_product_account_oauth.py::test_callback_owner_pkce_replay_refresh_and_disconnect"
+      ],
+      "artifact": "artifacts/p3/continuation/focused-20261213T190201569-summary.json",
+      "executed_cases": 3,
+      "passed": 3,
+      "status": "PASS",
+      "junit_case_seconds": 7.841,
+      "cases": [
+        "tests.test_p3_engineering::test_signed_downloads_do_not_reach_transport_logs_and_other_contexts_still_log",
+        "tests.test_product_account_oauth::test_callback_owner_pkce_replay_refresh_and_disconnect[github]",
+        "tests.test_product_account_oauth::test_callback_owner_pkce_replay_refresh_and_disconnect[gitlab]"
+      ]
+    },
+    {
+      "elapsed_seconds": 26.5946238,
+      "exit_code": 0,
+      "mode": "security",
+      "targets": [
+        "tests/test_p3_refresh_postgres.py"
+      ],
+      "artifact": "artifacts/p3/continuation/security-20261213T184219186-summary.json",
+      "executed_cases": 1,
+      "passed": 1,
+      "status": "PASS",
+      "junit_case_seconds": 12.874,
+      "cases": [
+        "tests.test_p3_refresh_postgres::test_two_processes_consume_rotating_refresh_once_under_postgres_lock"
+      ]
+    }
+  ],
+  "observations": {
+    "postgres_run_available_ram_gib": 0.54,
+    "native_historical_incremental_build_seconds": 35.9,
+    "browser_runner": "One backend and one production frontend start per invocation, reused across both account journeys; polling is bounded readiness, not unconditional sleeps.",
+    "fixture_phases": "Focused --durations reports setup/call/teardown separately; historical JUnit combines phases.",
+    "unavailable": [
+      "Exact historical collection/import phase",
+      "Full migration count including transitive fixtures",
+      "Exact historical application construction count",
+      "Historical total frontend build wall time",
+      "Documentation/model implementation wall time"
+    ],
+    "performance_claim": "No comparable before/after full-suite speedup measured. Focused selections reduce repeated scope; concurrency/recovery isolation preserved.",
+    "native_first_development_build_seconds": 77,
+    "desktop_plus_first_native_wall_seconds": 101.2026975,
+    "native_correct_packaged_incremental_seconds": 20.4,
+    "native_first_acceptance_exit": 1,
+    "native_first_acceptance_reason": "Development artifact omitted custom-protocol; runner refused before workflow.",
+    "native_correct_packaged_acceptance_exit": 0,
+    "browser_final_passed": 2,
+    "browser_final_seconds": 18.3,
+    "full_acceptance": "NOT_RUN: P3 project/context/restore work remains; no final milestone source freeze claimed."
+  },
+  "source_snapshot": {
+    "AGENTS.md": "1caf54e2606faf97e7f636d22e3f7684a33b26be77f8a17e2e1f578d9ca955c4",
+    "scripts/verify.ps1": "1ecd09a6a6d4c4689f1208a640aa3823fc7da51c9d3830c6dd62a2d46bef99d5",
+    "foundation/account_routes.py": "7ebebfd5f62fd1e177766b3f272549396d030b572c01c7e6595926e65a96b284",
+    "foundation/app.py": "464edf01316cd7dee38225636ab7acade0674ebc4bf93b5254bef28377c0b842",
+    "foundation/github_account_routes.py": "fac53ac2036d53f26068b1b45fca6010748b1e126877e819121f64265165e121",
+    "foundation/agent_runtime/tool_adapter.py": "5a988592ec654dc265b4402f9be718ee08119f46270eed3f6dee4a77490045fc",
+    "foundation/v3/github_account.py": "9f45e5574fee44414676f94025c8f6eed94af4bd98d158cfc8fe1531c0de1753",
+    "foundation/v3/github_account_connector.py": "5c346adcd96a06294dddbdd19c6dd03284c837ba0baeb926955c65ee2a4a76fa",
+    "foundation/v3/safe_fetch.py": "617fe5c9416aba4f8806564f85366057554cf7f28e3463e3e93d17a1852d07f3",
+    "tests/test_p3_engineering.py": "e6212c128bd1460ad7345c50bd996f256bddabcebd5e993eb24a7237de62a534",
+    "tests/test_p3_multiple_accounts.py": "1d0d96711ad0e0158d478f9686f1a29bf319f774f4ba082e8a1bb446be970e5c",
+    "tests/test_p3_refresh_postgres.py": "449b375a25e1ec40870512afe710ca0186229578e0b1e3bf213bcc02664168a5",
+    "tests/browser_backend.py": "60c59d254bc50d128f2dd5cc257f616281b6a70e95be89b8677d5f0e4a1894a0",
+    "apps/web/components/workspace/account-authorization.tsx": "487a8eb11c701321e76d22d6de8725ff82257444432aa3d677aaa4817e1cc2eb",
+    "apps/web/components/workspace/chat-tools.tsx": "ede383560954926ced7d161a5f5806437a5aba43a5e6953798d12cad3ec64262",
+    "apps/web/components/workspace/workspace-views.tsx": "13c3c68a1c92f4ac1b2fea574cea1c27a99af7c5a05e7222f3c601f2aa018aee",
+    "apps/web/tests/account-workspace.spec.ts": "09aaade87bfdedeb51c2437b74b3912052719c926ed3f78eefc3d5d0893b799e",
+    "foundation/v3/credential_http.py": "8aeb12f1683b8ed3b43b5da332090c29d07a4828dce90a8058ab520ae60e5a59"
+  },
+  "capture_hashes": {
+    "artifacts/p3/continuation/browser.log": "4b4a744961198681c739742a985c9a8cc3de750a849973c62a0248bd8adf2990",
+    "artifacts/p3/continuation/desktop-build.log": "677dc91f9be57224ee2ee5db9937e200b6144d9dac1e052c97fe22548887bdd1",
+    "artifacts/p3/continuation/focused-20261213T183054310-summary.json": "ccc7204da15b5396c1ff96dcae9e4dc38981b68faddd69679f5d80bc85450ec2",
+    "artifacts/p3/continuation/focused-20261213T183054310.log": "f52e6a0000d6175dd020ef2d157a0401d74b7b7ceb9d0fa69e2abdb80837fc9d",
+    "artifacts/p3/continuation/focused-20261213T183054310.xml": "dddc146290895c5c4426770f870853a755e329d6a1df7c6aef0f0f58940b4dfa",
+    "artifacts/p3/continuation/focused-20261213T183139250-summary.json": "58a18179a90903d3293b27655357b019cf0130997948688e9537cd852d6a7390",
+    "artifacts/p3/continuation/focused-20261213T183139250.log": "7d4c9c099856f0c2fd9f693cedb29db3fccf2632d65196f75d72610e3aa7776f",
+    "artifacts/p3/continuation/focused-20261213T183139250.xml": "31cd469f7967e76c40a54db8270ef5fc2f12de0f02c960aa51a6f71b9e620876",
+    "artifacts/p3/continuation/focused-20261213T183431755-summary.json": "0b6d845448395937017924e8382b197f8db8bcb64ca4881fa6135f9222ade0b0",
+    "artifacts/p3/continuation/focused-20261213T183431755.log": "6560ca7e926d55b64d0cd119fdd255e2bbc50dd3711f251b035ca0350ba895a6",
+    "artifacts/p3/continuation/focused-20261213T183431755.xml": "1e2286ef60ef015cf4d73c93cef51ec955159472322197c906f9b0fc966b1503",
+    "artifacts/p3/continuation/focused-20261213T183607207-summary.json": "c2f02ef16143ad63d1915209a0b123de1bf071bbbda4745bbeb9ed5661e6151e",
+    "artifacts/p3/continuation/focused-20261213T183607207.log": "2ffb40e7510aef73248181d453ccf580aeffdbb6bd009c8aaa509eb4947c8dba",
+    "artifacts/p3/continuation/focused-20261213T183607207.xml": "47bdd8292f5f42fce01a5bbfe6d1f00f92cae9200fb92fab8d066cf5c388d708",
+    "artifacts/p3/continuation/focused-20261213T183721729-summary.json": "e461d83fd3b416fe9ef8c07bafb4aa2d95c913da243f36fadbedf0d0667c1416",
+    "artifacts/p3/continuation/focused-20261213T183721729.log": "1500edfe4c40a81caf8fb0274ea82683ff2d4adbc80995f24f3636e3000e8b30",
+    "artifacts/p3/continuation/focused-20261213T183721729.xml": "a7451eee6b70084071058b896ff5b1c1a2fe5b60973f4a2c238b4d316f9123f0",
+    "artifacts/p3/continuation/focused-20261213T183910714-summary.json": "da6f6f9893bcfc5e7684e67d2cd3a41d9eba159b11cd77bd75883435e248acb2",
+    "artifacts/p3/continuation/focused-20261213T183910714.log": "b9d4239c7af60ea5c9dcc5cc785764b07bc15213394c588437ad33157cce7126",
+    "artifacts/p3/continuation/focused-20261213T183910714.xml": "2e39a67db4f3ff70b201fb6461ffaf8067830adf73455fc2da9aa4ae8d5748c1",
+    "artifacts/p3/continuation/focused-20261213T185148308-summary.json": "ce9735746cb74fc3cf3e22833d770558ce19f1ffb8204b216bf87f2d54f160b5",
+    "artifacts/p3/continuation/focused-20261213T185148308.log": "1120ffa0dad7f9761b238ca234d9953e36f5a1f35c863cd11e8fabe1f14fab41",
+    "artifacts/p3/continuation/focused-20261213T185148308.xml": "d36922af9c291f6b6af0f16fbcbde0896fafe0455ee91f8728836823ffac9e5d",
+    "artifacts/p3/continuation/focused-20261213T185402215-summary.json": "fe06b3adcf52e74a9520d47fd0b52690e8d4f9d73c441fc418083e4e6e8f5567",
+    "artifacts/p3/continuation/focused-20261213T185402215.log": "f0c62bf8c17085eb8cc08f02e03728a061d994b50b38111396557d7c95a3c894",
+    "artifacts/p3/continuation/focused-20261213T185402215.xml": "6ab32dbade8e2e5d2c5b97b34ab27796798e14cf5a3d610de7fcc3511b90ec74",
+    "artifacts/p3/continuation/focused-20261213T190052867-summary.json": "889660c1ba36b0b1e5a5f26472622aa7a804e3dd333729ea571277d855f47876",
+    "artifacts/p3/continuation/focused-20261213T190052867.log": "adb59199e771cf2851693751faa7a5ab18446cd25a28d0a1a77e11b4aea6f1cb",
+    "artifacts/p3/continuation/focused-20261213T190052867.xml": "b9cb536f85203b796f5445fcb6e94cace1c96aa49710b4cd49da498974ab5d34",
+    "artifacts/p3/continuation/focused-20261213T190201569-summary.json": "ee8e3682bf8f9f3aba83e171ea1424214799815ee56b77b178c955b2682ff288",
+    "artifacts/p3/continuation/focused-20261213T190201569.log": "fd4531971698526f71b5171aede255df7e76d6c51007295242a82fa50de108cc",
+    "artifacts/p3/continuation/focused-20261213T190201569.xml": "065865cd9fee10fb207c04d162021475473c7f482c4aa302e9d8501ad92e5df1",
+    "artifacts/p3/continuation/native-acceptance-packaged.log": "d3a9f52aded3c05e4e03cc9a95336a8b54feb32f2894fe56c5dfd4740383cf00",
+    "artifacts/p3/continuation/native-acceptance.log": "b05c690f4d86a4e1c70c8928083f8aabb6720ec7984e30e2685d5b2a8581e39f",
+    "artifacts/p3/continuation/native-build-packaged.log": "2781e3b31dada28c55f278e820790d246da7eb029f459fc0b7f1f053bcbed5c6",
+    "artifacts/p3/continuation/native-build.log": "a14211bf7c9a2a095c4b109705aff193c093cf8fa48056a4986744215e16a982",
+    "artifacts/p3/continuation/security-20261213T184219186-summary.json": "f85c1d91ebd37a64fce110aa4ddc2272f2a0feeac99fa08147d042013cc184ea",
+    "artifacts/p3/continuation/security-20261213T184219186.log": "58c0b846eab707db63df97f52351044959377ff491fca729bc610b1f6f3d3ce3",
+    "artifacts/p3/continuation/security-20261213T184219186.xml": "0d7dd6a53b0696d5a881ba1dece36ffae31ce56a6df5cd880a09e6101ed55a1e",
+    "artifacts/p3/continuation/web-build-final.log": "2e907cf50e51c147269caa3d5d08c63d1f6eff291dc3490ef6e7878709dd8f89",
+    "artifacts/p3/continuation/web-build.log": "132a9dc419cdd77d8057d30ccfb293a0b49e68e29d55052a114163b0041bfb12"
+  },
+  "native": {
+    "exe_sha256": "4f176fc63e204c04f8c6acb0245c680ff168c9e99874b534ec850593dd0bed0f",
+    "classification": "PACKAGED_WINDOWS_UNSIGNED_DEBUG_CONTROLLED_MAGE_COMPATIBILITY_NOT_FULL_P3_NATIVE",
+    "exit": 0,
+    "workflow_markers_not_test_count": [
+      "I",
+      "A",
+      "B",
+      "C",
+      "D",
+      "E",
+      "F",
+      "M",
+      "G"
+    ],
+    "packaged_inputs": {
+      "apps/desktop/src-tauri/Cargo.toml": "8417e844e775df991e19ba4a09880d889fb7928439777facc5e2b584ff5237ca",
+      "apps/desktop/src-tauri/Cargo.lock": "9a036da257608a536e79953cdd73a5798c0f033ff1b09191c142025dc9879624",
+      "apps/desktop/src-tauri/tauri.conf.json": "5bcb3074fa337e27e4482b661390690a711fb9dd3e33b15b5a065c98b45f63f8",
+      "apps/desktop/tests/native_mage_workflow.py": "cbfe50d483f26633ff507f430e37d300c677378fb4c50cc866e553dbe5c41e62"
+    },
+    "dist_hashes": {
+      "apps/desktop/dist/index.html": "df0448765e9bfadf31c696d0c8a70f774856343cd45204584794edd8305ecfbc",
+      "apps/desktop/dist/mercurivops-logo.webp": "9991b5092a99c0e2360ee627602ba12e7779ae24340d2662010d8ac0a772d8c1",
+      "apps/desktop/dist/assets/index-DKiiQQnY.css": "f8de181324cfdd09d91f457ac3c83514b4fc1367515b7f4750c092f2fe722f4a",
+      "apps/desktop/dist/assets/index-rOaH1SF8.js": "555011a192e9e9543bd9d73ceb4959704e62ee00e2e56c59e45c0304d107d04d"
+    }
+  },
+  "verdict": "P3_PARTIAL_CONTINUATION_REQUIRED",
+  "starting_head": "a5196b8465739fb39592dab1b7ea4777304e876b",
+  "accounting_note": "Selections overlap and tests evolved. Per-run counts are exact; no aggregate full-source pass is claimed.",
+  "date": "2026-12-14",
+  "static_checks": {
+    "ruff": "PASS",
+    "python_prototype_syntax": "PASS",
+    "javascript_prototype_syntax": "PASS",
+    "powershell_verifier_parse": "PASS",
+    "diff_whitespace": "PASS"
+  },
+  "resource_cleanup": {
+    "owned_test_listeners": 0,
+    "dedicated_postgres_container": "exited",
+    "postgres_disposable_database": "fixture teardown completed; no separate post-stop SQL count claimed"
+  },
+  "credential_pattern_scan": {
+    "files": 26,
+    "matches": 0,
+    "limitation": "Limited literal-pattern scan, not universal secret detection."
+  }
+}

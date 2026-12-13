@@ -10,7 +10,23 @@ The reference direction uses verified GitHub App user tokens for read-only engin
 
 Only existing dependencies, controlled fixtures, disposable local databases, local builds/tests and local commits are authorized. External registration/consent, private repository access, live models, paid usage, external writes, new installations/downloads, remotes and push remain outside scope. Independent security/architecture review and all inherited release gates remain open.
 
-## December 13 continuation checkpoint
+## December 14 continuation after a5196b8
+
+Continuation after `a5196b8`: the typed GitHub account capability is now integrated with existing progressive disclosure and the connector gateway. It lists current canonical grants and reads repository metadata, branches, commits, pinned files, pull requests, workflows, runs, jobs, checks and bounded job logs. Provider identity and current authority are rechecked during network reads. Signed log destinations are restricted, public-DNS pinned, fetched without provider Authorization and never returned to the model. Additional redirects are refused. Unknown download hosts remain denied pending live qualification.
+
+An actual controlled Deep Agents turn discovers the capability and retrieves run/workflow/job/log evidence for a known CI failure. Another case revokes the connection after discovery and denies the stale source tool before provider access. Scripted output establishes tool/evidence contracts, not real-model intelligence. Current GitHub account reads use the existing connector gateway's policy and output limits, plus P2 cancellation/deadline checks.
+
+Explicit additional-account authorization now retains independent immutable provider identities, reuses an existing identity on reconnect and preserves sharing scope. The new choice is bound inside the one-use broker handoff; a client cannot supply an external identity. Adoption serializes on the current workspace member row. Controlled backend and browser cases cover two identities and independent disconnect. The shared Chat Tools selector can exclude the aggregate GitHub repository tool group.
+
+Actual PostgreSQL qualification now proves two independent refresh processes settle one rotating token exchange: a blocked writer is observed in pg_stat_activity before releasing the first worker, both return the same new token, durable credential version becomes 2, and version 1 is denied. This does not close the remaining invalid-grant/revoke-during-refresh, restore-generation or full reconciliation gates.
+
+The [performance summary](07-engineering-performance.md) records historical JUnit analysis and focused timings. No new full regression was launched for profiling. Gate I and J now have controlled runtime evidence; G, M and N remain partial. Contextual Chat repository/project selection, optional project creation/detachment, full project/organization sharing, restore-generation quarantine, broader lifecycle negatives and final frozen-source integrated acceptance remain pending. P3 verdict remains partial; P4 has not started. The original checkpoint below remains preserved historical evidence.
+
+Web production build and both expanded account browser journeys passed. The correctly packaged Windows compatibility journey also passed with executable SHA-256 `4f176fc63e204c04f8c6acb0245c680ff168c9e99874b534ec850593dd0bed0f`; it exercises retained Mage/native governance, not the entire new GitHub native journey. The first native attempt rejected a development build missing custom-protocol before workflow execution; both original and corrected evidence remain. No assertion was weakened. Final transport hardening additionally rejects compressed log downloads and suppresses credential-bearing HTTP diagnostics using context-local filters; unrelated concurrent request logging and audit/runtime events remain enabled.
+
+The [continuation accounting](evidence/continuation-performance.json) contains exact per-run cases, timings, exits, source/capture hashes and the actual desktop artifact identity. Runs overlap and source evolved; no fresh all-green whole-project result is claimed. The previous 68-case checkpoint is not added to continuation counts. The PostgreSQL fixture completed cleanup, its dedicated container is stopped, and owned test listeners were verified absent.
+
+## December 13 checkpoint — a5196b8
 
 Verdict: `P3_PARTIAL_CONTINUATION_REQUIRED`.
 

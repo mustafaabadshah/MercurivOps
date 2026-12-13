@@ -92,6 +92,13 @@ export function buildChatToolGroups(
   if (gitlabAccount) groups.push({ key: "gitlab-account", label: "GitLab", choices: [{
     tool_key: "gitlab-account", display_name: `${gitlabAccount.display_name} · Project list`, provider_id: "gitlab",
   }] });
+  if (accounts.some(item => item.provider_id === "github" && item.auth_strategy === "oauth2_pkce"
+    && item.status === "CONNECTED" && item.verified_at)) {
+    groups.push({ key: "github-account", label: "GitHub", choices: [{
+      tool_key: "github-account", display_name: "GitHub repository tools", provider_id: "github",
+      detail: "Uses selected read grants",
+    }] });
+  }
   for (const provider of cloudProviders) {
     const choices = relevant.filter(item => item.provider_id === provider).map(item => ({
       tool_key: item.connection_id, display_name: item.display_name, provider_id: provider, detail: item.status,

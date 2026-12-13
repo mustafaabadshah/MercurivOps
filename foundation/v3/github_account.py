@@ -5,11 +5,13 @@ import json
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 import httpx
 
 from foundation.github import safe_text
+from foundation.v3.credential_http import credential_http
+from foundation.v3.safe_fetch import SafeFetchError, SafeFetchGateway
 
 API = "https://api.github.com"
 REQUIRED_PERMISSIONS = {"metadata", "contents", "pull_requests", "actions"}
@@ -55,7 +57,7 @@ class GitHubReadClient:
             raise GitHubAccountDenied("GitHub read limit reached; narrow the resource selection.")
         self.remaining_requests -= 1
         try:
-            with httpx.Client(transport=self.transport, follow_redirects=False, trust_env=False, timeout=8) as client:
+            with credential_http(), httpx.Client(transport=self.transport, follow_redirects=False, trust_env=False, timeout=8) as client:
                 with client.stream("GET", API + path, params=params, headers={
                     "Authorization": "Bearer " + self.token, "Accept": "application/vnd.github+json",
                     "X-GitHub-Api-Version": "2026-03-10",
@@ -197,3 +199,105 @@ class GitHubReadClient:
                 "blob_sha": blob_sha, "content_sha256": hashlib.sha256(content).hexdigest(), "source": "GITHUB_APP_USER_READ",
                 "untrusted_content": True, "redacted": not safe_text(text),
                 "text": text if safe_text(text) else "[Sensitive repository content withheld]"}
+
+    def engineering(self, installation_id, repository_id, *, kind, commit=None, page=1, run_id=None):
+        """Fixed read routes and allowlisted output fields; provider bodies/URLs never escape."""
+        if type(page) is not int or not 1 <= page <= 10:
+            raise GitHubAccountDenied("Invalid engineering read page.")
+        routes = {
+            "metadata": ("", None, ("id", "full_name", "default_branch", "private", "archived")),
+            "branches": ("/branches", None, ("name", "protected")),
+            "commits": ("/commits", None, ("sha",)),
+            "pull_requests": ("/pulls", None, ("number", "state", "title", "draft", "merge_commit_sha")),
+            "workflows": ("/actions/workflows", "workflows", ("id", "name", "path", "state")),
+            "runs": ("/actions/runs", "workflow_runs", ("id", "workflow_id", "head_sha", "head_branch", "status", "conclusion", "run_attempt", "event", "path")),
+            "checks": (f"/commits/{commit}/check-runs", "check_runs", ("id", "name", "head_sha", "status", "conclusion")),
+            "jobs": (f"/actions/runs/{run_id}/jobs", "jobs", ("id", "run_id", "head_sha", "name", "status", "conclusion")),
+        }
+        if kind not in routes or (kind == "checks" and (not isinstance(commit, str) or not re.fullmatch(r"[a-f0-9]{40}", commit))):
+            raise GitHubAccountDenied("Unsupported engineering read or missing pinned commit.")
+        if kind == "jobs" and (type(run_id) is not int or run_id <= 0 or not isinstance(commit, str)
+                               or not re.fullmatch(r"[a-f0-9]{40}", commit)):
+            raise GitHubAccountDenied("Pinned run identity required.")
+        repository = self.repository(installation_id, repository_id)
+        suffix, key, fields = routes[kind]
+        value = self._json("/repos/" + repository.full_name + suffix, params={"per_page": 20, "page": page})
+        if kind == "metadata":
+            if not isinstance(value, dict) or value.get("id") != repository_id:
+                raise GitHubAccountDenied("Repository metadata identity changed.")
+            items = [value]
+        else:
+            items = value.get(key) if key and isinstance(value, dict) else value
+        if not isinstance(items, list) or len(items) > 20 or any(not isinstance(item, dict) for item in items):
+            raise GitHubAccountDenied("Invalid engineering read evidence.")
+        result = []
+        for item in items:
+            selected = {name: item[name] for name in fields if name in item}
+            if kind == "branches":
+                selected["sha"] = item.get("commit", {}).get("sha") if isinstance(item.get("commit"), dict) else None
+            if kind == "checks" and item.get("head_sha") != commit:
+                raise GitHubAccountDenied("Check evidence does not match the pinned commit.")
+            if kind == "jobs" and (item.get("head_sha") != commit or item.get("run_id") != run_id):
+                raise GitHubAccountDenied("Job evidence does not match the pinned run.")
+            for name, val in selected.items():
+                if not isinstance(val, (str, int, bool, type(None))) or (isinstance(val, str) and len(val) > 1024):
+                    raise GitHubAccountDenied("Invalid engineering evidence field.")
+                if isinstance(val, str) and not safe_text(val):
+                    selected[name] = "[Sensitive content withheld]"
+            result.append(selected)
+        return {"repository_id": repository_id, "installation_id": installation_id, "kind": kind,
+                "items": result, "commit": commit, "page": page,
+                "next_page": page + 1 if kind != "metadata" and len(items) == 20 and page < 10 else None,
+                "source": "GITHUB_APP_USER_READ", "untrusted_content": True}
+
+    def job_log(self, installation_id, repository_id, *, run_id, job_id, commit):
+        if (type(run_id) is not int or run_id <= 0 or type(job_id) is not int or job_id <= 0
+                or not isinstance(commit, str) or not re.fullmatch(r"[a-f0-9]{40}", commit)):
+            raise GitHubAccountDenied("Pinned run and job identity are required.")
+        repository = self.repository(installation_id, repository_id)
+        prefix = "/repos/" + repository.full_name
+        run = self._json(f"{prefix}/actions/runs/{run_id}")
+        if (not isinstance(run, dict) or run.get("id") != run_id or run.get("head_sha") != commit
+                or not isinstance(run.get("repository"), dict) or run["repository"].get("id") != repository_id):
+            raise GitHubAccountDenied("Workflow run identity does not match this repository and commit.")
+        job = self._json(f"{prefix}/actions/jobs/{job_id}")
+        if not isinstance(job, dict) or job.get("id") != job_id or job.get("run_id") != run_id or job.get("head_sha") != commit:
+            raise GitHubAccountDenied("Workflow job does not match the selected run and commit.")
+        self.admit()
+        if self.remaining_requests <= 0:
+            raise GitHubAccountDenied("GitHub request limit reached.")
+        self.remaining_requests -= 1
+        try:
+            with credential_http(), httpx.Client(transport=self.transport, timeout=8, trust_env=False, follow_redirects=False) as client:
+                with client.stream("GET", API + f"{prefix}/actions/jobs/{job_id}/logs", headers={
+                    "Authorization": "Bearer " + self.token, "X-GitHub-Api-Version": "2026-03-10",
+                }) as response:
+                    self.admit()
+                    if response.status_code >= 500 or response.status_code == 429 or (
+                        response.status_code == 403 and response.headers.get("x-ratelimit-remaining") == "0"
+                    ):
+                        raise GitHubReadUnavailable("GitHub is temporarily unavailable or rate limited.")
+                    if response.status_code != 302:
+                        raise GitHubAccountDenied("GitHub did not return an authorized log download.")
+                    location = response.headers.get("location", "")
+            target = urlsplit(location)
+            if (target.scheme != "https" or target.username or target.password or target.fragment
+                    or target.port not in {None, 443} or len(location) > 8192
+                    or not ((target.hostname or "").endswith(".actions.githubusercontent.com")
+                        or re.fullmatch(r"productionresultssa[0-9]+\.blob\.core\.windows\.net", target.hostname or ""))):
+                raise GitHubAccountDenied("Unqualified GitHub log download destination.")
+            # Dedicated public-DNS-pinned downloader: no provider Authorization header and no additional redirect.
+            if self.remaining_requests <= 0:
+                raise GitHubAccountDenied("GitHub request limit reached.")
+            self.remaining_requests -= 1
+            with credential_http():
+                downloaded = SafeFetchGateway(timeout_seconds=8, max_bytes=64_000, max_redirects=0).fetch(
+                    location, allowed_content_types=("text/plain", "application/octet-stream"), admit=self.admit, allow_compression=False)
+            self.admit()
+            text = downloaded.body_text
+        except (httpx.HTTPError, SafeFetchError, ValueError):
+            raise GitHubReadUnavailable("GitHub log download could not be safely completed.") from None
+        return {"repository_id": repository_id, "installation_id": installation_id, "run_id": run_id, "job_id": job_id,
+            "commit": commit, "content_sha256": downloaded.sha256, "truncated": downloaded.truncated,
+            "text": text if safe_text(text) else "[Sensitive CI log content withheld]", "redacted": not safe_text(text),
+            "source": "GITHUB_APP_USER_READ", "untrusted_content": True}

@@ -8,4 +8,6 @@ Local evidence checks replay after database-only restoration, rejected stale ver
 
 These controls do **not** protect against restoring the database, broker records and key together to an earlier snapshot. They do not qualify crash-durable storage, a separate managed broker service identity, external revocation reconciliation, managed key recovery or full disaster recovery. Restored/reconciled production credentials must remain quarantined until those gates are implemented and independently verified. Real credentials must not be supplied to this local test backend.
 
-Remaining work includes explicit restore-generation quarantine/reconciliation, managed storage and key lifecycle, independent PostgreSQL refresh races, complete token-expiry/reconnect UX and qualification of legacy credential consumers. Security and architecture review remain pending.
+Continuation: an actual PostgreSQL test runs two independent refresh workers against the shared broker, observes the second writer waiting on a database lock, then verifies a single provider exchange, committed version 2 and rejection of stale version 1. This is narrow local concurrency evidence, not production credential recovery.
+
+Remaining work includes explicit restore-generation quarantine/reconciliation, managed storage/key lifecycle, invalid-grant and revoke-during-refresh PostgreSQL negatives, complete token-expiry/reconnect UX and qualification of legacy credential consumers. Security and architecture review remain pending.

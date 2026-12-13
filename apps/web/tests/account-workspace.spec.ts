@@ -47,8 +47,19 @@ test("selects and revokes GitHub repository reads through actual account routes"
   await resources.getByRole("button", { name: "Remove read access", exact: true }).click();
   await expect(resources.getByText("Read granted", { exact: true })).toHaveCount(0);
   expect((await page.request.post(file, { headers, data: body })).status()).toBe(403);
-  await accounts.getByRole("button", { name: "Disconnect", exact: true }).click();
+  await accounts.getByRole("button", { name: "Connect another GitHub account", exact: true }).click();
+  await page.getByRole("button", { name: "Continue to GitHub", exact: true }).click();
+  const secondAuthorization = new URL((await page.getByRole("link", { name: "Open GitHub sign-in" }).getAttribute("href"))!);
+  const secondCallback = new URL(secondAuthorization.searchParams.get("redirect_uri")!);
+  secondCallback.searchParams.set("state", secondAuthorization.searchParams.get("state")!);
+  secondCallback.searchParams.set("code", "controlled-github-second-account");
+  expect((await page.request.get(secondCallback.href)).status()).toBe(200);
+  await expect(accounts.getByText("github-secondary-engineer", { exact: true })).toBeVisible();
+  await expect(accounts.getByText("2 verified", { exact: true })).toBeVisible();
+  await accounts.locator(".account-card").filter({ has: page.getByText("github-fixture-engineer", { exact: true }) })
+    .getByRole("button", { name: "Disconnect", exact: true }).click();
   await expect(accounts.getByText("Revoked", { exact: true })).toBeVisible();
+  await expect(accounts.getByText("1 verified", { exact: true })).toBeVisible();
   expect((await page.request.post(file, { headers, data: body })).status()).toBe(404);
 });
 

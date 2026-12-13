@@ -9,6 +9,7 @@ import time
 import traceback
 from pathlib import Path
 from types import SimpleNamespace
+from urllib.parse import parse_qs
 
 import httpx
 import uvicorn
@@ -126,11 +127,15 @@ def account_provider_fixture(request):
     if request.url.host == "github.com":
         assert request.url.path == "/login/oauth/access_token" and request.method == "POST"
         assert b"code_verifier=" in request.content
-        return httpx.Response(200, json={"access_token": "browser-github-controlled", "token_type": "bearer",
+        second = parse_qs(request.content.decode()).get("code") == ["controlled-github-second-account"]
+        return httpx.Response(200, json={"access_token": "browser-github-controlled" + ("-second" if second else ""), "token_type": "bearer",
             "refresh_token": "browser-github-refresh", "expires_in": 3600})
     if request.url.host == "api.github.com":
-        assert request.url.path == "/user" and request.headers["Authorization"] == "Bearer browser-github-controlled"
-        return httpx.Response(200, json={"id": 101, "login": "github-fixture-engineer"})
+        assert request.url.path == "/user"
+        assert request.headers["Authorization"] in {"Bearer browser-github-controlled", "Bearer browser-github-controlled-second"}
+        second = request.headers["Authorization"].endswith("-second")
+        return httpx.Response(200, json={"id": 102 if second else 101,
+            "login": "github-secondary-engineer" if second else "github-fixture-engineer"})
     assert request.url.host == "gitlab.com"
     if request.url.path == "/oauth/token":
         assert request.method == "POST" and b"code_verifier=" in request.content
