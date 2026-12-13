@@ -42,8 +42,8 @@ def test_restart_preserves_plan_consumption(tmp_path):
 
 def test_missing_key_does_not_substitute_local_evidence(monkeypatch):
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    with pytest.raises(ValueError, match="Configure credentials"):
-        build_chat_model(provider="openai", api_key="")
+    with pytest.raises(ValueError, match="authorized workspace API key"):
+        build_chat_model(provider="openai", model="fixture-openai-model", api_key="")
 
 
 def test_unknown_provider_does_not_substitute_local_evidence():

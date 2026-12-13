@@ -1,8 +1,11 @@
 from types import SimpleNamespace
 
 import pytest
+from langchain.agents.middleware.types import ModelRequest
+from langchain_core.messages import HumanMessage
 from pydantic import ValidationError
 
+from foundation.agent_runtime.model_adapter import LocalEvidenceChatModel
 from foundation.agent_runtime.reliability import ProviderReliabilityController
 from foundation.agent_runtime.turn_budget import TurnBudget, TurnBudgetExceeded
 from foundation.store import database, ensure_schema_columns
@@ -18,10 +21,15 @@ from foundation.v3.github_connector import (
 def test_shared_deadline_and_model_call_limit():
     clock = [0.0]
     budget = TurnBudget("groq", ProviderReliabilityController(), duration=10, model_calls=2, clock=lambda: clock[0])
-    assert budget.wrap_model_call("supervisor", lambda message: message) == "supervisor"
-    assert budget.wrap_model_call("specialist", lambda message: message) == "specialist"
+    def request(label):
+        return ModelRequest(model=LocalEvidenceChatModel(), messages=[HumanMessage(content=label)])
+    def receive(bounded):
+        assert bounded.model_settings["max_tokens"] == 4096
+        return bounded.messages[-1].content
+    assert budget.wrap_model_call(request("supervisor"), receive) == "supervisor"
+    assert budget.wrap_model_call(request("specialist"), receive) == "specialist"
     with pytest.raises(TurnBudgetExceeded, match="model-call"):
-        budget.wrap_model_call("supervisor", lambda message: message)
+        budget.wrap_model_call(request("supervisor"), receive)
     clock[0] = 10
     with pytest.raises(TurnBudgetExceeded, match="deadline"):
         budget.wrap_tool_call(SimpleNamespace(tool_call={"name": "read"}), lambda request: None)

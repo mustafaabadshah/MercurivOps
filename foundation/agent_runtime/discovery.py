@@ -92,8 +92,15 @@ class ProgressiveTools(AgentMiddleware):
         self.check_authority()
         name = request.tool_call["name"]
         if name in self.registered and name not in self.available():
-            return ToolMessage(content='{"status":"blocked","reason":"Current capability unavailable"}',
-                               tool_call_id=request.tool_call["id"])
+            arguments = request.tool_call.get("args") or {}
+            capability = arguments.get("capability_id")
+            audit_name = (capability if isinstance(capability, str) and capability in self.ctx.connector_reads
+                          else "connector.invoke_read") if name == "invoke_connector_read" else name
+            self.ctx.record(audit_name, {"allowed": False, "reason": "Current capability unavailable."})
+            denial = {"status": "blocked", "reason": "Current capability unavailable"}
+            if name == "discover_connector_reads":
+                denial["capabilities"] = []
+            return ToolMessage(content=json.dumps(denial), tool_call_id=request.tool_call["id"])
         control = self.ctx.run_control
         payload = {"name": name, "call_id": hashlib.sha256(str(request.tool_call.get("id", "")).encode()).hexdigest()[:16]}
         if control:

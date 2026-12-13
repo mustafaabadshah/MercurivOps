@@ -12,6 +12,17 @@ const headers = { Origin: origin };
 
 test.skip(process.env.MERCURIVOPS_BROWSER_TEST !== "1", "Requires the isolated FastAPI test backend.");
 
+// Legacy engineering cases explicitly opt into controlled local model evidence.
+async function createFixtureWorkspace(page: Page, name: string) {
+  const response = await page.request.post(api + "/workspaces", { headers, data: { name } });
+  expect(response.status()).toBe(201);
+  const id = (await response.json()).id;
+  expect((await page.request.put(api + "/workspaces/" + id + "/model", {
+    headers, data: { provider: "local" },
+  })).status()).toBe(200);
+  return response;
+}
+
 async function capture(page: Page, name: string) {
   if (process.env.MERCURIVOPS_CAPTURE_UI !== "1") return;
   const dir = resolve(process.env.MERCURIVOPS_UI_EVIDENCE || "../../artifacts/m40_3/ui");
@@ -44,7 +55,7 @@ test("provisions reviewed stdio MCP and reopens authorized read evidence", async
   await page.getByLabel("Password").fill("disposable-reviewed-mcp-password");
   await page.getByRole("button", { name: "Create account", exact: true }).click();
   await expect(signedInControl(page)).toBeVisible();
-  const workspace = await page.request.post(api + "/workspaces", { headers, data: { name: "M41 MCP fixture" } });
+  const workspace = await createFixtureWorkspace(page, "M41 MCP fixture");
   expect(workspace.status()).toBe(201);
   const base = api + "/workspaces/" + (await workspace.json()).id;
   const project = await page.request.post(base + "/projects/onboard-url", {
@@ -53,6 +64,7 @@ test("provisions reviewed stdio MCP and reopens authorized read evidence", async
   expect(project.status()).toBe(200);
   const projectId = (await project.json()).project_id;
   await page.reload();
+  await selectWorkspace(page, (await workspace.json()).id);
   await page.getByRole("button", { name: "Connectors", exact: true }).click();
   await expandDetails(page, "Advanced settings");
   await page.getByLabel("Connector definition").selectOption("mcp-reviewed-manifest");
@@ -82,7 +94,7 @@ test("provisions reviewed stdio MCP and reopens authorized read evidence", async
   });
   await page.reload();
   await expect(evidence.getByRole("heading", { name: "Verified MCP read" })).toBeVisible();
-  await evidence.getByText("View MCP receipt").click();
+  await expandDetails(page, "View MCP receipt");
   await expect(evidence.getByText(receipts[0].operation_id)).toBeVisible();
   await capture(page, "mcp-saved-receipt");
   await page.getByRole("button", { name: "Connectors", exact: true }).click();
@@ -118,7 +130,7 @@ test("reviews and approves a project chat patch and reopens verified evidence", 
   await expect(signedInControl(page)).toBeVisible();
   page.on("pageerror", error => browserErrors.push(error.message));
   page.on("console", entry => { if (entry.type() === "error") browserErrors.push(entry.text()); });
-  const created = await page.request.post(api + "/workspaces", { headers, data: { name: "M40.7 engineering" } });
+  const created = await createFixtureWorkspace(page, "M40.7 engineering");
   const workspace = (await created.json()).id;
   const base = api + "/workspaces/" + workspace;
   const project = await page.request.post(base + "/projects/onboard-url", {
@@ -252,7 +264,7 @@ test("reviews and approves a project chat patch and reopens verified evidence", 
   } });
   expect((await replay.json()).operation_id).toBe(pending.id);
   expect(JSON.parse((await worker("poll")).stdout).processed).toEqual([]);
-  const foreign = await page.request.post(api + "/workspaces", { headers, data: { name: "Unrelated workspace" } });
+  const foreign = await createFixtureWorkspace(page, "Unrelated workspace");
   const foreignId = (await foreign.json()).id;
   expect((await page.request.get(operations.replace(workspace, foreignId))).status()).toBe(404);
   expect((await page.request.post(devicePath + "/grants/" + grantId + "/revoke", { headers })).status()).toBe(200);
@@ -295,7 +307,7 @@ test("registers and persists streamed chat against FastAPI", async ({ page }) =>
   await page.getByLabel("Password").fill("fixture-browser-password");
   await page.getByRole("button", { name: "Create account", exact: true }).click();
   await expect(signedInControl(page)).toBeVisible();
-  const workspace = await page.request.post(api + "/workspaces", { headers, data: { name: "Backend integration" } });
+  const workspace = await createFixtureWorkspace(page, "Backend integration");
   expect(workspace.status()).toBe(201);
   const base = api + "/workspaces/" + (await workspace.json()).id;
   const project = await page.request.post(base + "/projects/onboard-url", {
@@ -304,6 +316,7 @@ test("registers and persists streamed chat against FastAPI", async ({ page }) =>
   expect(project.status()).toBe(200);
   const projectId = (await project.json()).project_id;
   await page.reload();
+  await selectWorkspace(page, (await workspace.json()).id);
   await expect(page.getByRole("heading", { name: "What can I help with?" })).toBeVisible();
   await capture(page, "new-chat");
   await page.locator("textarea").fill("Hello from the browser");
@@ -409,7 +422,7 @@ test("uses real connector state and denies inventory after revocation", async ({
     params: { state: state!, code: "fixture" }, maxRedirects: 0,
   });
   expect(callback.status()).toBe(307);
-  const workspace = await page.request.post(api + "/workspaces", { headers, data: { name: "GitHub fixture" } });
+  const workspace = await createFixtureWorkspace(page, "GitHub fixture");
   expect(workspace.status()).toBe(201);
   const base = api + "/workspaces/" + (await workspace.json()).id;
   const repository = await page.request.post(base + "/repositories", {
@@ -420,6 +433,7 @@ test("uses real connector state and denies inventory after revocation", async ({
   expect((await page.request.post(`${base}/repositories/${id}/index`, { headers, data: {} })).status()).toBe(200);
 
   await page.goto("/");
+  await selectWorkspace(page, (await workspace.json()).id);
   await openSummary(page, "Workspace tools");
   await page.getByRole("navigation", { name: "Workspace tools" }).getByRole("button", { name: "Executions", exact: true }).click();
   await page.getByLabel("Repository for plans").selectOption(id);
@@ -450,7 +464,7 @@ test("uses real connector state and denies inventory after revocation", async ({
   expect((await page.request.post(base + "/plans/" + draft.plan_id + "/advance", {
     headers, data: { digest: draft.digest, position: 0 },
   })).status()).toBe(409);
-  const otherWorkspace = await page.request.post(api + "/workspaces", { headers, data: { name: "Plan scope fixture" } });
+  const otherWorkspace = await createFixtureWorkspace(page, "Plan scope fixture");
   expect((await page.request.post(api + "/workspaces/" + (await otherWorkspace.json()).id + "/plans/" + draft.plan_id + "/cancel",
     { headers, data: {} })).status()).toBe(404);
   await page.reload();
@@ -484,14 +498,15 @@ test("uses real connector state and denies inventory after revocation", async ({
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(page.getByRole("log").getByText("Unpriced items")).toBeVisible({ timeout: 20_000 });
   await openSummary(page, null, 'summary:text-matches("^Activity")');
-  await expect(page.getByText("github.snapshot.inventory · allowed")).toBeVisible();
-  await openSummary(page, null, 'summary:text-matches("^Activity")');
-  await expect(page.getByText("knowledge.evidence.search · allowed")).toBeVisible();
+  await expect(page.getByText("Finished: invoke connector read", { exact: true })).toHaveCount(2);
   await page.getByText(/Repository evidence/).click();
   await expect(page.getByRole("link", { name: ".github/workflows/ci.yml" })).toBeVisible();
   await capture(page, "engineering-scenario");
   const audit = await (await page.request.get(base + "/audit")).json();
-  expect(audit.some((event: { action: string }) => event.action === "knowledge.evidence.search")).toBe(true);
+  expect(audit).toEqual(expect.arrayContaining([
+    expect.objectContaining({ action: "github.snapshot.inventory", decision: "allow" }),
+    expect.objectContaining({ action: "knowledge.evidence.search", decision: "allow" }),
+  ]));
 
   await page.getByRole("button", { name: "Connectors", exact: true }).click();
   await expandDetails(page, "Advanced settings");
@@ -507,11 +522,16 @@ test("uses real connector state and denies inventory after revocation", async ({
   await page.getByRole("button", { name: "New chat", exact: true }).click();
   await selectChatContext(page, "repo:" + id);
   await page.getByRole("textbox", { name: "Message" }).fill("Check the inventory access again");
+  const deniedResponse = page.waitForResponse(response => response.url() === base + "/chat"
+    && response.request().method() === "POST");
   await page.getByRole("button", { name: "Send", exact: true }).click();
+  const deniedFrames = await (await deniedResponse).text();
+  const deniedTools = [...deniedFrames.matchAll(/^event: tool\r?\ndata: (.+)$/gm)].map(match => JSON.parse(match[1]));
+  expect(deniedTools).toEqual(expect.arrayContaining([
+    expect.objectContaining({ name: "github.snapshot.inventory", allowed: false }),
+  ]));
   await openSummary(page, null, 'summary:text-matches("^Activity")');
-  await expect(page.getByText("github.snapshot.inventory · blocked")).toBeVisible({ timeout: 20_000 });
-  await openSummary(page, null, 'summary:text-matches("^Activity")');
-  await expect(page.getByText("github.snapshot.inventory · allowed")).toHaveCount(0);
+  await expect(page.getByText("Finished: invoke connector read", { exact: true })).toHaveCount(2);
   await expect(page.getByRole("log").getByText(/Available capabilities:/)).not.toContainText("github.snapshot.inventory");
 });
 
@@ -523,11 +543,12 @@ test("verifies administrative refresh, rules and workspace settings against Fast
   await page.getByLabel("Password").fill("disposable-admin-password");
   await page.getByRole("button", { name: "Create account", exact: true }).click();
   await expect(signedInControl(page)).toBeVisible();
-  const created = await page.request.post(api + "/workspaces", { headers, data: { name: "Administration fixture" } });
+  const created = await createFixtureWorkspace(page, "Administration fixture");
   expect(created.status()).toBe(201);
   const ws = await created.json();
   const base = api + "/workspaces/" + ws.id;
   await page.reload();
+  await selectWorkspace(page, ws.id);
   await page.getByRole("button", { name: "Knowledge", exact: true }).click();
   await page.getByText("Shared ingestion queue").click();
   await expect(page.getByText("kubernetes · unverified · Awaiting first refresh")).toBeVisible();
@@ -631,7 +652,7 @@ test("persists real command output in its authorized project conversation", asyn
   await page.getByLabel("Password").fill("disposable-command-password");
   await page.getByRole("button", { name: "Create account", exact: true }).click();
   await expect(signedInControl(page)).toBeVisible();
-  const created = await page.request.post(api + "/workspaces", { headers, data: { name: "Command evidence fixture" } });
+  const created = await createFixtureWorkspace(page, "Command evidence fixture");
   expect(created.status()).toBe(201);
   const workspace = (await created.json()).id;
   const workspaceApi = api + "/workspaces/" + workspace;
@@ -671,6 +692,7 @@ test("persists real command output in its authorized project conversation", asyn
   expect(target.status).toBe("SUCCEEDED");
 
   await page.reload();
+  await selectWorkspace(page, workspace);
   await selectChatContext(page, "project:" + projectId);
   await page.getByRole("textbox", { name: "Message" }).fill("Record the trusted verification command result.");
   await page.getByRole("button", { name: "Send", exact: true }).click();
@@ -727,7 +749,7 @@ test("persists real command output in its authorized project conversation", asyn
   await page.goto(saved);
   await expect(success).toBeVisible();
   await page.unroute(recent);
-  const other = await page.request.post(api + "/workspaces", { headers, data: { name: "Command scope fixture" } });
+  const other = await createFixtureWorkspace(page, "Command scope fixture");
   expect(other.status()).toBe(201);
   const foreign = (await other.json()).id;
   expect((await page.request.get(evidenceUrl.replace(workspace, foreign))).status()).toBe(404);
@@ -759,7 +781,7 @@ test("executes governed MCP mutation, persists verified receipt, and enforces re
   await page.getByRole("button", { name: "Create account", exact: true }).click();
   await expect(signedInControl(page)).toBeVisible();
 
-  const workspace = await page.request.post(api + "/workspaces", { headers, data: { name: "M41.1 MCP Mutation UI" } });
+  const workspace = await createFixtureWorkspace(page, "M41.1 MCP Mutation UI");
   expect(workspace.status()).toBe(201);
   const wsId = (await workspace.json()).id;
   const base = api + "/workspaces/" + wsId;
@@ -781,6 +803,7 @@ test("executes governed MCP mutation, persists verified receipt, and enforces re
   const dwsJson = await dws.json();
 
   await page.reload();
+  await selectWorkspace(page, wsId);
   await openChat(page);
   await selectChatContext(page, "project:" + projectId);
   await page.getByRole("textbox", { name: "Message" }).fill("Track M41.1 governed MCP mutation.");
@@ -838,7 +861,7 @@ test("extracts, clarifies, and persists engineering requirements across reload",
   await page.getByRole("button", { name: "Create account", exact: true }).click();
   await expect(signedInControl(page)).toBeVisible();
 
-  const workspace = await page.request.post(api + "/workspaces", { headers, data: { name: "M42 Reqs UI" } });
+  const workspace = await createFixtureWorkspace(page, "M42 Reqs UI");
   expect(workspace.status()).toBe(201);
   const wsId = (await workspace.json()).id;
   const base = api + "/workspaces/" + wsId;
@@ -877,7 +900,7 @@ test("generates, inspects topology, and invalidates architecture candidates acro
   await page.getByRole("button", { name: "Create account", exact: true }).click();
   await expect(signedInControl(page)).toBeVisible();
 
-  const workspace = await page.request.post(api + "/workspaces", { headers, data: { name: "M43 Arch UI" } });
+  const workspace = await createFixtureWorkspace(page, "M43 Arch UI");
   expect(workspace.status()).toBe(201);
   const wsId = (await workspace.json()).id;
   const base = api + "/workspaces/" + wsId;
@@ -931,7 +954,7 @@ test("enumerates, inspects DAG, and invalidates pipeline candidates across requi
   await page.getByRole("button", { name: "Create account", exact: true }).click();
   await expect(signedInControl(page)).toBeVisible();
 
-  const workspace = await page.request.post(api + "/workspaces", { headers, data: { name: "M44 Pipe UI" } });
+  const workspace = await createFixtureWorkspace(page, "M44 Pipe UI");
   expect(workspace.status()).toBe(201);
   const wsId = (await workspace.json()).id;
   const base = api + "/workspaces/" + wsId;
@@ -990,7 +1013,7 @@ test("evaluates compatibility, re-ranks with preference profile, and invalidates
   await page.getByRole("button", { name: "Create account", exact: true }).click();
   await expect(signedInControl(page)).toBeVisible();
 
-  const workspace = await page.request.post(api + "/workspaces", { headers, data: { name: "M45 Eval UI" } });
+  const workspace = await createFixtureWorkspace(page, "M45 Eval UI");
   expect(workspace.status()).toBe(201);
   const wsId = (await workspace.json()).id;
   const base = api + "/workspaces/" + wsId;
@@ -1055,7 +1078,7 @@ test("compiles, inspects diff, exports bundle, and invalidates artifacts across 
   await page.getByRole("button", { name: "Create account", exact: true }).click();
   await expect(signedInControl(page)).toBeVisible();
 
-  const workspace = await page.request.post(api + "/workspaces", { headers, data: { name: "M46 Art UI" } });
+  const workspace = await createFixtureWorkspace(page, "M46 Art UI");
   expect(workspace.status()).toBe(201);
   const wsId = (await workspace.json()).id;
   const base = api + "/workspaces/" + wsId;
@@ -1117,7 +1140,7 @@ test("estimates cost, updates scenario, persists across reload, and marks stale 
   await page.getByRole("button", { name: "Create account", exact: true }).click();
   await expect(signedInControl(page)).toBeVisible();
 
-  const workspace = await page.request.post(api + "/workspaces", { headers, data: { name: "M47 Cost UI" } });
+  const workspace = await createFixtureWorkspace(page, "M47 Cost UI");
   expect(workspace.status()).toBe(201);
   const wsId = (await workspace.json()).id;
   const base = api + "/workspaces/" + wsId;
@@ -1183,7 +1206,7 @@ test("compares alternatives, updates preference and scenario, selects design, ex
   await page.getByRole("button", { name: "Create account", exact: true }).click();
   await expect(signedInControl(page)).toBeVisible();
 
-  const workspace = await page.request.post(api + "/workspaces", { headers, data: { name: "M48 Compare UI" } });
+  const workspace = await createFixtureWorkspace(page, "M48 Compare UI");
   expect(workspace.status()).toBe(201);
   const wsId = (await workspace.json()).id;
   const base = api + "/workspaces/" + wsId;
@@ -1251,7 +1274,7 @@ test("runs end-to-end recommendation workflow, selects design, persists across r
   await page.getByRole("button", { name: "Create account", exact: true }).click();
   await expect(signedInControl(page)).toBeVisible();
 
-  const workspace = await page.request.post(api + "/workspaces", { headers, data: { name: "M49 Workflow UI" } });
+  const workspace = await createFixtureWorkspace(page, "M49 Workflow UI");
   expect(workspace.status()).toBe(201);
   const wsId = (await workspace.json()).id;
   const base = api + "/workspaces/" + wsId;
@@ -1305,7 +1328,7 @@ test("executes governed GitHub proposal, approval, PR, and Actions receipt in UI
   await page.getByRole("button", { name: "Create account", exact: true }).click();
   await expect(signedInControl(page)).toBeVisible();
 
-  const workspace = await page.request.post(api + "/workspaces", { headers, data: { name: "M50 GitHub UI" } });
+  const workspace = await createFixtureWorkspace(page, "M50 GitHub UI");
   expect(workspace.status()).toBe(201);
   const wsId = (await workspace.json()).id;
   const base = api + "/workspaces/" + wsId;
@@ -1349,7 +1372,7 @@ test("executes governed Jenkins proposal, approval, build, and log/test evidence
   await page.getByRole("button", { name: "Create account", exact: true }).click();
   await expect(signedInControl(page)).toBeVisible();
 
-  const workspace = await page.request.post(api + "/workspaces", { headers, data: { name: "M51 Jenkins UI" } });
+  const workspace = await createFixtureWorkspace(page, "M51 Jenkins UI");
   expect(workspace.status()).toBe(201);
   const wsId = (await workspace.json()).id;
   const base = api + "/workspaces/" + wsId;
@@ -1392,7 +1415,7 @@ test("provisions self-service connection and quarantined custom MCP in Connectio
   await page.getByRole("button", { name: "Create account", exact: true }).click();
   await expect(signedInControl(page)).toBeVisible();
 
-  const workspace = await page.request.post(api + "/workspaces", { headers, data: { name: "M51.1 Connections UI" } });
+  const workspace = await createFixtureWorkspace(page, "M51.1 Connections UI");
   expect(workspace.status()).toBe(201);
   const wsId = (await workspace.json()).id;
 
@@ -1429,7 +1452,7 @@ test("M52 GitLab CI/CD and Azure Pipelines self-service connections and governed
   await page.getByRole("button", { name: "Create account", exact: true }).click();
   await expect(signedInControl(page)).toBeVisible();
 
-  const workspace = await page.request.post(api + "/workspaces", { headers, data: { name: "M52 4-Provider CI" } });
+  const workspace = await createFixtureWorkspace(page, "M52 4-Provider CI");
   expect(workspace.status()).toBe(201);
   const wsId = (await workspace.json()).id;
   const projectRes = await page.request.post(`${api}/workspaces/${wsId}/projects/onboard-url`, {
@@ -1473,7 +1496,7 @@ test("M53 Docker and Podman container build, digest verification and registry co
   await page.getByRole("button", { name: "Create account", exact: true }).click();
   await expect(signedInControl(page)).toBeVisible();
 
-  const workspace = await page.request.post(api + "/workspaces", { headers, data: { name: "M53 Containers UI" } });
+  const workspace = await createFixtureWorkspace(page, "M53 Containers UI");
   expect(workspace.status()).toBe(201);
   const wsId = (await workspace.json()).id;
   const projectRes = await page.request.post(`${api}/workspaces/${wsId}/projects/onboard-url`, {
@@ -1513,7 +1536,7 @@ test("M54 tool readiness, enrolled Local Agent device, and governed tool install
   await page.getByRole("button", { name: "Create account", exact: true }).click();
   await expect(signedInControl(page)).toBeVisible();
 
-  const workspace = await page.request.post(api + "/workspaces", { headers, data: { name: "M54 Tools UI" } });
+  const workspace = await createFixtureWorkspace(page, "M54 Tools UI");
   expect(workspace.status()).toBe(201);
   const wsId = (await workspace.json()).id;
   const projectRes = await page.request.post(`${api}/workspaces/${wsId}/projects/onboard-url`, {
@@ -1564,7 +1587,7 @@ test("M55 governed SSH connection, pinned host key, and remote engineering opera
   await page.getByRole("button", { name: "Create account", exact: true }).click();
   await expect(signedInControl(page)).toBeVisible();
 
-  const workspace = await page.request.post(api + "/workspaces", { headers, data: { name: "M55 SSH UI" } });
+  const workspace = await createFixtureWorkspace(page, "M55 SSH UI");
   expect(workspace.status()).toBe(201);
   const wsId = (await workspace.json()).id;
   const projectRes = await page.request.post(`${api}/workspaces/${wsId}/projects/onboard-url`, {
@@ -1612,7 +1635,7 @@ test("M56 governed OpenTofu plan, approval, apply, and verified state serial", a
   await page.getByRole("button", { name: "Create account", exact: true }).click();
   await expect(signedInControl(page)).toBeVisible();
 
-  const workspace = await page.request.post(api + "/workspaces", { headers, data: { name: "M56 IaC UI" } });
+  const workspace = await createFixtureWorkspace(page, "M56 IaC UI");
   expect(workspace.status()).toBe(201);
   const wsId = (await workspace.json()).id;
   const projectRes = await page.request.post(`${api}/workspaces/${wsId}/projects/onboard-url`, {
@@ -1642,7 +1665,7 @@ test("M57 verifies AWS scope and approves a graceful stop from chat", async ({ p
   await page.getByLabel("Password").fill("disposable-m57-browser-password");
   await page.getByRole("button", { name: "Create account", exact: true }).click();
   await expect(signedInControl(page)).toBeVisible();
-  const workspace = await page.request.post(api + "/workspaces", { headers, data: { name: "M57 AWS UI" } });
+  const workspace = await createFixtureWorkspace(page, "M57 AWS UI");
   expect(workspace.status()).toBe(201);
   const id = (await workspace.json()).id;
   const project = await page.request.post(api + "/workspaces/" + id + "/projects/onboard-url", {
@@ -1697,7 +1720,11 @@ test("M57 verifies AWS scope and approves a graceful stop from chat", async ({ p
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(page.getByText("Instance type t3.micro · stopped.", { exact: true })).toBeVisible();
   await openSummary(page, null, 'summary:text-matches("^Activity")');
-  await expect(page.getByText("aws.ec2.instance.inspect · allowed", { exact: true })).toBeVisible();
+  await expect(page.getByText("Finished: invoke connector read", { exact: true })).toBeVisible();
+  const chatAudit = await (await page.request.get(api + "/workspaces/" + id + "/audit")).json();
+  expect(chatAudit).toEqual(expect.arrayContaining([
+    expect.objectContaining({ action: "aws.ec2.instance.inspect", decision: "allowed" }),
+  ]));
   await capture(page, "m57-chat-first-desktop");
   await page.reload();
   await openSummary(page, "Response options");
@@ -1754,7 +1781,7 @@ test("M58 verifies exact Azure read grants and governs VM deallocation from chat
   await page.getByLabel("Password").fill("disposable-m58-browser-password");
   await page.getByRole("button", { name: "Create account", exact: true }).click();
   await expect(signedInControl(page)).toBeVisible();
-  const workspace = await page.request.post(api + "/workspaces", { headers, data: { name: "M58 Azure UI" } });
+  const workspace = await createFixtureWorkspace(page, "M58 Azure UI");
   expect(workspace.status()).toBe(201);
   const id = (await workspace.json()).id;
   const project = await page.request.post(api + "/workspaces/" + id + "/projects/onboard-url", {
@@ -1839,7 +1866,7 @@ test("M59 verifies exact GCP reads and governs instance stop from chat", async (
   await page.getByLabel("Password").fill("disposable-m59-browser-password");
   await page.getByRole("button", { name: "Create account", exact: true }).click();
   await expect(signedInControl(page)).toBeVisible();
-  const workspace = await page.request.post(api + "/workspaces", { headers, data: { name: "M59 GCP UI" } });
+  const workspace = await createFixtureWorkspace(page, "M59 GCP UI");
   expect(workspace.status()).toBe(201);
   const id = (await workspace.json()).id;
   const project = await page.request.post(api + "/workspaces/" + id + "/projects/onboard-url", {
@@ -1923,7 +1950,7 @@ test("M60 governs a Kubernetes Deployment rolling restart from chat", async ({ p
   await page.getByLabel("Password").fill("disposable-m60-browser-password");
   await page.getByRole("button", { name: "Create account", exact: true }).click();
   await expect(signedInControl(page)).toBeVisible();
-  const workspace = await page.request.post(api + "/workspaces", { headers, data: { name: "M60 Kube UI" } });
+  const workspace = await createFixtureWorkspace(page, "M60 Kube UI");
   expect(workspace.status()).toBe(201);
   const id = (await workspace.json()).id;
   const project = await page.request.post(api + "/workspaces/" + id + "/projects/onboard-url", {
@@ -1991,7 +2018,7 @@ test("M60 Helm chart generation and release plan render accurately", async ({ pa
   await page.getByLabel("Password").fill("disposable-m60-browser-password");
   await page.getByRole("button", { name: "Create account", exact: true }).click();
   await expect(signedInControl(page)).toBeVisible();
-  const workspace = await page.request.post(api + "/workspaces", { headers, data: { name: "M60 Helm UI" } });
+  const workspace = await createFixtureWorkspace(page, "M60 Helm UI");
   const id = (await workspace.json()).id;
   const project = await page.request.post(api + "/workspaces/" + id + "/projects/onboard-url", {
     headers, data: { url: "https://github.com/fixture/runtime-manifest" },
@@ -2018,7 +2045,7 @@ test("M60 GitOps drift comparison classifies material drift", async ({ page }) =
   await page.getByLabel("Password").fill("disposable-m60-browser-password");
   await page.getByRole("button", { name: "Create account", exact: true }).click();
   await expect(signedInControl(page)).toBeVisible();
-  const workspace = await page.request.post(api + "/workspaces", { headers, data: { name: "M60 GitOps UI" } });
+  const workspace = await createFixtureWorkspace(page, "M60 GitOps UI");
   const id = (await workspace.json()).id;
   const project = await page.request.post(api + "/workspaces/" + id + "/projects/onboard-url", {
     headers, data: { url: "https://github.com/fixture/runtime-manifest" },
@@ -2055,7 +2082,7 @@ test("M61 repository-to-deployment workflow verifies real application health and
   await page.getByLabel("Password").fill("disposable-m61-browser-password");
   await page.getByRole("button", { name: "Create account", exact: true }).click();
   await expect(signedInControl(page)).toBeVisible();
-  const workspace = await page.request.post(api + "/workspaces", { headers, data: { name: "M61 Browser" } });
+  const workspace = await createFixtureWorkspace(page, "M61 Browser");
   expect(workspace.status()).toBe(201);
   const id = (await workspace.json()).id;
   const project = await page.request.post(api + "/workspaces/" + id + "/projects/onboard-url", {

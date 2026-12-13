@@ -390,7 +390,7 @@ def run_workflow(native):
     native.click(None, "button[aria-label='Send']")
     native.sees("Reviewed Mage proposal prepared", 55)
     native.click(None, ".conversation-evidence > summary")
-    native.sees("mage.pipeline.inspect · allowed")
+    native.sees("Finished: invoke connector read")
     native.element("[role=dialog][aria-label='Approval required']")
     native.screenshot("approval-popup")
     native.click("Review proposal")

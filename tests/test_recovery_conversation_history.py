@@ -19,6 +19,7 @@ def test_saved_prompt_survives_stream_failure_and_history_is_private(tmp_path, m
             })
             assert created.status_code == 201
         base = "/workspaces/" + owner.post("/workspaces", json={"name": "History"}).json()["id"]
+        assert owner.put(base + "/model", json={"provider": "local"}).status_code == 200
         interrupted_turn = owner.post(base + "/chat", json={"question": "Review 100% uptime", "new_conversation": True})
         assert "event: conversation_saved" in interrupted_turn.text
         assert "event: error" in interrupted_turn.text and "event: done" not in interrupted_turn.text
@@ -33,7 +34,9 @@ def test_saved_prompt_survives_stream_failure_and_history_is_private(tmp_path, m
         assert outsider.get(base + "/conversation-history").status_code == 404
         assert outsider.get(route).status_code == 404
 
-        monkeypatch.setattr(models, "stream_model", lambda *_args, **_options: iter(["Verified fixture reply"]))
+        def completed(*_args, **_options):
+            yield "Verified fixture reply"
+        monkeypatch.setattr(models, "stream_model", completed)
         complete = owner.post(base + "/chat", json={"question": "Follow up", "conversation_id": first["id"]})
         assert "event: done" in complete.text
         newest = owner.get(route, params={"limit": 2}).json()

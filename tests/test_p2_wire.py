@@ -60,8 +60,10 @@ def test_sdk_schema_measurements_preserve_bounded_capabilities(tmp_path, objecti
         assert result.answer == "Controlled engineering answer"
         assert len(requests) == len(script) + 1
         if objective == "revoked":
-            assert any('"status":"blocked"' in value for value in outputs)
-            assert not ctx.tool_log
+            assert any(json.loads(value).get("status") == "blocked" for value in outputs)
+            assert len(ctx.tool_log) == 1
+            assert ctx.tool_log[0]["tool_name"] == "retrieve_repository_evidence"
+            assert ctx.tool_log[0]["allowed"] is False
         if objective == "injection":
             assert any("not a valid tool" in value for value in outputs)
             assert not ctx.tool_log

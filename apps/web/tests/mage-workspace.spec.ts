@@ -1,4 +1,4 @@
-import { openChat, openSummary, selectChatContext, signedInControl } from "./workspace-navigation";
+import { openChat, openSummary, selectChatContext, selectWorkspace, signedInControl } from "./workspace-navigation";
 import { expect, Page, test } from "@playwright/test";
 import { resolve } from "node:path";
 
@@ -49,12 +49,14 @@ test("governs a Mage pipeline run: connect, agent prepare, approve, worker, rece
   const workspace = await page.request.post(api + "/workspaces", { headers, data: { name: "M61.1 Mage fixture" } });
   expect(workspace.status()).toBe(201);
   const base = api + "/workspaces/" + (await workspace.json()).id;
+  expect((await page.request.put(base + "/model", { headers, data: { provider: "local" } })).status()).toBe(200);
   const project = await page.request.post(base + "/projects/onboard-url", {
     headers, data: { url: "https://github.com/fixture/runtime-manifest" },
   });
   expect(project.status()).toBe(200);
   const projectId = (await project.json()).project_id;
   await page.reload();
+  await selectWorkspace(page, (await workspace.json()).id);
 
   // Connections: configure, verify, discover, grant read + execution.
   await page.getByRole("button", { name: "Connectors", exact: true }).click();

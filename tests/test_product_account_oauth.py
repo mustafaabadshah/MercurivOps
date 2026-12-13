@@ -108,6 +108,7 @@ def test_callback_owner_pkce_replay_refresh_and_disconnect(isolated, provider, m
         data = owner.get(resource)
         assert data.status_code == 200 and data.json()[0]["name"] == "fixture/web"
     if provider == "gitlab":
+        assert owner.put(base + "/model", json={"provider": "local"}).status_code == 200
         discovered = {}
         steps = [
             AIMessage(content="", tool_calls=[{"id": "oauth-discovery", "name": "discover_connector_reads",

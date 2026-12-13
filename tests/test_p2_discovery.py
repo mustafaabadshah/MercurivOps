@@ -120,3 +120,24 @@ def test_native_skill_reader_is_scoped_and_repository_instructions_stay_data(tmp
     assert result.answer == "Controlled answer"
     assert "grants no access" in observed[1]["tool_outputs"][0]
     assert observed[-1]["tool_outputs"][-1] == "Error: Path traversal not allowed: /../../AGENTS.md"
+
+
+def test_revoked_connector_discovery_and_invocation_retain_denial_contracts():
+    from types import SimpleNamespace
+
+    receipts, invoked = [], []
+    ctx = ToolRuntimeContext(workspace_id="p2", audit_fn=lambda name, receipt: receipts.append((name, receipt)))
+    ctx.connector_reads["knowledge.evidence.search"] = SimpleNamespace(
+        available=lambda: False, operation=SimpleNamespace(contract=SimpleNamespace(mutates_state=False)))
+    disclosure = ProgressiveTools(ctx, build_governed_tools(ctx))
+    for name, arguments in (("discover_connector_reads", {}),
+                            ("invoke_connector_read", {"capability_id": "knowledge.evidence.search", "arguments": {}})):
+        response = disclosure.wrap_tool_call(SimpleNamespace(tool_call={"name": name, "args": arguments, "id": name}),
+                                             lambda request: invoked.append(request))
+        result = json.loads(response.content)
+        assert result["status"] == "blocked"
+        if name == "discover_connector_reads":
+            assert result["capabilities"] == []
+    assert not invoked
+    assert [name for name, _ in receipts] == ["discover_connector_reads", "knowledge.evidence.search"]
+    assert all(not receipt["allowed"] for _, receipt in receipts)

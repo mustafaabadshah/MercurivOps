@@ -1,6 +1,7 @@
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { expect, test } from "@playwright/test";
+import { selectWorkspace } from "./workspace-navigation";
 
 const api = "http://127.0.0.1:8100/api/v1";
 const headers = { Origin: "http://127.0.0.1:3100" };
@@ -10,8 +11,14 @@ test.skip(process.env.MERCURIVOPS_BROWSER_TEST !== "1", "Requires the isolated F
 test("connects a GitLab account through the callback, uses it in Chat, and disconnects it", async ({ page }) => {
   expect((await page.request.post(api + "/auth/register", { headers,
     data: { email: "browser-account@example.test", password: "disposable-browser-account-password" } })).status()).toBe(201);
-  expect((await page.request.post(api + "/workspaces", { headers, data: { name: "Account fixture" } })).status()).toBe(201);
+  const workspace = await page.request.post(api + "/workspaces", { headers, data: { name: "Account fixture" } });
+  expect(workspace.status()).toBe(201);
+  const workspaceId = (await workspace.json()).id;
+  expect((await page.request.put(api + "/workspaces/" + workspaceId + "/model", {
+    headers, data: { provider: "local" },
+  })).status()).toBe(200);
   await page.goto("/");
+  await selectWorkspace(page, workspaceId);
   await page.getByRole("button", { name: "Connectors", exact: true }).click();
   await page.getByRole("button", { name: "Connect GitLab", exact: true }).click();
   await page.getByRole("button", { name: "Continue to GitLab", exact: true }).click();

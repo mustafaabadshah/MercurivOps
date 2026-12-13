@@ -2306,7 +2306,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             if conversation_id:
                 yield event("conversation_saved", {"conversation_id": conversation_id})
             if use_cognitive_runtime:
-                yield event("status", {"stage": "Agent running", "engine": "deepagents"})
+                yield event("status", {"stage": "Agent run requested", "engine": "deepagents"})
                 thread_id = body.thread_id or (
                     digest(f"{workspace_id}:{fields['user_id']}:{conversation_id}")
                     if conversation_id and (production_persistence or body.aws_connection_id or body.azure_connection_id or body.gcp_connection_id or body.kube_connection_id)
