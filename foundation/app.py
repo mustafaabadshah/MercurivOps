@@ -7,7 +7,7 @@ import secrets
 import sys
 import threading
 import time
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, closing
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Literal
@@ -49,8 +49,9 @@ from foundation.account_routes import (
     read_gitlab_projects,
 )
 from foundation.agent_runtime import DEEPAGENTS_AVAILABLE, MercurivOpsAgentRuntime
+from foundation.agent_runtime.allowance import DirectExecution, describe_allowance
 from foundation.agent_runtime.checkpointer import TenantCheckpointError
-from foundation.agent_runtime.events import RunControl, stream_call
+from foundation.agent_runtime.events import RunCancelled, RunControl, stream_call
 from foundation.agent_runtime.persistence import PostgresExecutionStore, RecoveryRequired, ThreadBusy
 from foundation.agent_runtime.tool_adapter import ConnectorOffer, ToolRuntimeContext
 from foundation.authorization import Principal, authorize, connection_visible, current_membership
@@ -129,6 +130,7 @@ from foundation.store import (
     Repository,
     RequirementsProfileRecord,
     ResourceGrantRecord,
+    RunAllowance,
     SelfServiceConnectionRecord,
     Session,
     SshConnectionRecord,
@@ -1045,6 +1047,17 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             raise HTTPException(404, "Repository not found.")
         return repo
 
+    def runtime_model_authority(session, workspace_id, task_type, provider, model, credential, **scope):
+        principal_allowed = runtime_authority(session, workspace_id, **scope)
+        def permitted():
+            if not principal_allowed():
+                return False
+            with factory() as current:
+                resolved, current_key = workspace_model_resolution(current, workspace_id, task_type, required=False)
+                return (resolved.ready and resolved.effective_provider == provider and resolved.effective_model == model
+                        and hmac.compare_digest((current_key or "").encode(), (credential or "").encode()))
+        return permitted
+
     def github_user_token(session, db=None, workspace_id=None):
         if db is not None and workspace_id:
             row = db.get(SelfServiceConnectionRecord, account_key(workspace_id, session.user_id, "github"))
@@ -1630,7 +1643,9 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         rows = db.scalars(select(AgentRun).where(
             AgentRun.workspace_id == workspace_id, AgentRun.user_id == session.user_id,
             AgentRun.conversation_id == conversation_id,
-        ).order_by(AgentRun.created_at.desc(), AgentRun.id.desc()).limit(30))
+        ).order_by(AgentRun.id.in_(select(GraphThread.active_run_id).where(GraphThread.workspace_id == workspace_id,
+            GraphThread.user_id == session.user_id, GraphThread.conversation_id == conversation_id)).desc(),
+            AgentRun.created_at.desc(), AgentRun.id.desc()).limit(30))
         return [{"id": row.id, "status": row.status, "created_at": row.created_at} for row in rows]
 
     @router.post("/workspaces/{workspace_id}/conversations/{conversation_id}/runs/{run_id}/recover")
@@ -1646,7 +1661,10 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         if not production_persistence and row.status != "COMPLETED":
             raise HTTPException(409, "Durable graph recovery is unavailable in development mode.")
         if production_persistence:
-            deep_runtime.execution_store.reconcile(row.thread_id, workspace_id, session.user_id, conversation_id)
+            if row.thread_id:
+                deep_runtime.execution_store.reconcile(row.thread_id, workspace_id, session.user_id, conversation_id)
+            else:
+                deep_runtime.execution_store.reconcile_direct(row.id, workspace_id, session.user_id, conversation_id)
         db.refresh(row)
         if row.status == "COMPLETED" and row.result_json:
             answer = json.loads(row.result_json)["answer"]
@@ -1669,7 +1687,8 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
     def run_events(workspace_id: str, conversation_id: str, run_id: str, after: int = Query(default=0, ge=0),
                    session=Depends(auth), db=Depends(get_db)):
         membership(db, session, workspace_id)
-        owned_conversation(db, session, workspace_id, conversation_id)
+        if conversation_id is not None:
+            owned_conversation(db, session, workspace_id, conversation_id)
         row = db.get(AgentRun, run_id)
         if row is None or (row.workspace_id, row.user_id, row.conversation_id) != (workspace_id, session.user_id, conversation_id):
             raise HTTPException(404, "Run not found.")
@@ -1684,7 +1703,8 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
     @router.post("/workspaces/{workspace_id}/conversations/{conversation_id}/runs/{run_id}/cancel")
     def cancel_run(workspace_id: str, conversation_id: str, run_id: str, session=Depends(auth), db=Depends(get_db)):
         membership(db, session, workspace_id)
-        owned_conversation(db, session, workspace_id, conversation_id)
+        if conversation_id is not None:
+            owned_conversation(db, session, workspace_id, conversation_id)
         live = active_graph_controls.get(run_id)
         row = db.get(AgentRun, run_id)
         if row is None:
@@ -1707,6 +1727,41 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         if live and live[:3] == (workspace_id, session.user_id, conversation_id):
             live[3].request_cancel()
         return {"status": "CANCELLED" if row.status == "CANCELLED" else "CANCELLATION_REQUESTED"}
+
+    @router.get("/workspaces/{workspace_id}/conversations/{conversation_id}/runs/{run_id}/allowance")
+    def run_allowance(workspace_id: str, conversation_id: str, run_id: str, session=Depends(auth), db=Depends(get_db)):
+        membership(db, session, workspace_id)
+        if conversation_id is not None:
+            owned_conversation(db, session, workspace_id, conversation_id)
+        attempt = db.get(AgentRun, run_id)
+        if attempt is None or (attempt.workspace_id, attempt.user_id, attempt.conversation_id) != (workspace_id, session.user_id, conversation_id):
+            raise HTTPException(404, "Run not found.")
+        row = db.get(RunAllowance, attempt.allowance_root_id) if attempt.allowance_root_id else None
+        if row is None:
+            return {"state": "NOT_AVAILABLE", "reason": "Historical/development run has no qualified durable allowance."}
+        return describe_allowance(row)
+
+    def owned_agent_run(db, session, workspace_id, run_id):
+        membership(db, session, workspace_id)
+        row = db.get(AgentRun, run_id)
+        if row is None or (row.workspace_id, row.user_id) != (workspace_id, session.user_id):
+            raise HTTPException(404, "Run not found.")
+        return row
+
+    @router.get("/workspaces/{workspace_id}/agent/runs/{run_id}/events")
+    def agent_events(workspace_id: str, run_id: str, after: int = Query(default=0, ge=0), session=Depends(auth), db=Depends(get_db)):
+        row = owned_agent_run(db, session, workspace_id, run_id)
+        return run_events(workspace_id, row.conversation_id, run_id, after, session, db)
+
+    @router.get("/workspaces/{workspace_id}/agent/runs/{run_id}/allowance")
+    def agent_allowance(workspace_id: str, run_id: str, session=Depends(auth), db=Depends(get_db)):
+        row = owned_agent_run(db, session, workspace_id, run_id)
+        return run_allowance(workspace_id, row.conversation_id, run_id, session, db)
+
+    @router.post("/workspaces/{workspace_id}/agent/runs/{run_id}/cancel")
+    def agent_cancel(workspace_id: str, run_id: str, session=Depends(auth), db=Depends(get_db)):
+        row = owned_agent_run(db, session, workspace_id, run_id)
+        return cancel_run(workspace_id, row.conversation_id, run_id, session, db)
 
     @router.get("/workspaces/{workspace_id}/conversation-history")
     def search_conversations(workspace_id: str, q: str = Query(default="", max_length=100),
@@ -2262,7 +2317,8 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                     actor_id=fields["user_id"],
                     conversation_id=conversation_id,
                     project_id=active_project_id,
-                    authority_fn=runtime_authority(session, workspace_id, project_id=active_project_id, repository_id=body.repository_id, expected_role=member.role),
+                    authority_fn=runtime_model_authority(session, workspace_id, effective_task, provider, resolved_model, key,
+                        project_id=active_project_id, repository_id=body.repository_id, expected_role=member.role),
                     actor_role=member.role,
                     repository_id=body.repository_id,
                     repository_name=repo.name if repo else None,
@@ -2278,6 +2334,8 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 )
                 control = RunControl()
                 ctx.run_control = control
+                ctx.model_identity = resolution.public()
+                control.authority_check = ctx.authority_fn
                 active_graph_controls[control.run_id] = (workspace_id, fields["user_id"], conversation_id, control)
                 def invoke_agent():
                     try:
@@ -2373,57 +2431,103 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 "fallback_used": False,
             })
             yield event("evidence", [{k: v for k, v in item.items() if k != "excerpt"} for item in evidence])
-            parts = []
-            try:
+            control = RunControl()
+            primary_authority = runtime_model_authority(session, workspace_id, effective_task, provider, resolved_model, key,
+                project_id=active_project_id, repository_id=body.repository_id, expected_role=member.role)
+            control.authority_check = primary_authority
+            active_graph_controls[control.run_id] = (workspace_id, fields["user_id"], conversation_id, control)
+
+            def fallback_authority():
+                if not primary_authority():
+                    return False
+                with factory() as current:
+                    saved = current.get(WorkspaceRoute, (workspace_id, effective_task))
+                    if saved is None or saved.fallback_provider != fallback_provider:
+                        return False
+                    _adapter, saved_key = resolve_provider_key(current, workspace_id, fallback_provider)
+                    selected = resolve_model(fallback_provider, saved.fallback_model, api_key=saved_key)
+                    return selected.ready and selected.effective_model == fallback_model and hmac.compare_digest(
+                        (saved_key or "").encode(), (fallback_key or "").encode())
+
+            def invoke_direct():
+                execution = None
+                parts = []
                 try:
-                    for chunk in models.stream_model(question, history, evidence, key, **options):
-                        parts.append(chunk)
-                        yield event("delta", chunk)
-                except models.ProviderError as primary_error:
-                    if parts or not fallback_provider:
-                        raise primary_error
-                    fb_options = {"provider": fallback_provider, "model": fallback_model}
-                    if body.mode not in {"ask", "auto"}:
-                        fb_options["mode"] = effective_mode
-                    if body.task_type not in {"chat", "auto"}:
-                        fb_options["task_type"] = effective_task
-                    yield event("meta", {
-                        "model_resolution": {**fb_resolution.public(),
-                                             "requested_provider": provider, "requested_model": model},
-                        "provider": fallback_provider,
-                        "model": fallback_model or "",
-                        "mode": effective_mode,
-                        "task_type": effective_task,
-                        "fallback_used": True,
-                    })
-                    for chunk in models.stream_model(question, history, evidence, fallback_key, **fb_options):
-                        parts.append(chunk)
-                        yield event("delta", chunk)
-                with factory.begin() as writer:
-                    persist_reply(writer, "".join(parts))
-                    writer.add_all([
-                        UsageEvent(
-                            workspace_id=workspace_id,
-                            category="chat_turn",
-                            units=max(1, len("".join(parts)) // 4),
-                            detail=f"{provider}:{effective_task}",
-                            recorded_at=now(),
-                        ),
-                        AgentRun(
-                            id=identifier(),
-                            workspace_id=workspace_id,
-                            use_case_id="DX-01",
-                            agent_role=agents.role_for_task(effective_task),
-                            autonomy_level="L0",
-                            status="completed",
-                            summary=f"{effective_mode}/{effective_task} via {provider}",
-                            created_at=now(),
-                        ),
-                    ])
+                    control.check()
+                    execution = DirectExecution(factory, control, workspace_id=workspace_id, user_id=fields["user_id"],
+                        conversation_id=conversation_id, role=member.role, durable=production_persistence,
+                        postgres_dsn=deep_runtime.execution_store.dsn if production_persistence else None)
+                    control.deadline_check = execution.check_deadline
+                    control.emit("run_started", {"delivery": "direct"})
+                    capacity = len(json.dumps({"question": question, "history": history, "evidence": evidence}, ensure_ascii=False).encode()) + 16384
+                    def attempt(selected_provider, selected_key, selected_options, identity):
+                        control.check(force=True)
+                        reservation = execution.allowance.reserve(capacity, identity) if execution.allowance else None
+                        complete = False
+                        try:
+                            with closing(models.stream_model(question, history, evidence, selected_key, **selected_options)) as chunks:
+                                for chunk in chunks:
+                                    control.check()
+                                    parts.append(chunk)
+                                    control.delta(chunk)
+                            complete = True
+                        finally:
+                            if reservation:
+                                execution.allowance.settle(reservation, {"input_tokens": 0, "output_tokens": 0}
+                                    if selected_provider == "local" and complete else None)
+                    try:
+                        attempt(provider, key, options, resolution.public())
+                    except models.ProviderError:
+                        if parts or not fallback_provider:
+                            raise
+                        control.authority_check = fallback_authority
+                        control.check()
+                        fb_options = {**options, "provider": fallback_provider, "model": fallback_model}
+                        identity = {**fb_resolution.public(), "requested_provider": provider, "requested_model": model}
+                        control.emit("model_selected", {"model_resolution": identity, "provider": fallback_provider,
+                            "model": fallback_model or "", "mode": effective_mode, "task_type": effective_task, "fallback_used": True})
+                        attempt(fallback_provider, fallback_key, fb_options, identity)
+                    control.flush_text()
+                    answer = "".join(parts)
+                    if not github.safe_text(answer):
+                        answer = "Sensitive model output was withheld."
+                    with factory.begin() as writer:
+                        persist_reply(writer, answer, control.run_id)
+                        execution.finish(writer, "COMPLETED", answer)
+                        writer.add(UsageEvent(workspace_id=workspace_id, category="chat_turn", units=max(1, len(answer) // 4),
+                            detail=f"estimated_characters:{provider}:{effective_task}", recorded_at=now()))
+                    control.emit("response_snapshot", {"text": answer})
+                    control.emit("run_completed", {})
+                except RunCancelled as exc:
+                    if execution:
+                        with factory.begin() as writer:
+                            persist_reply(writer, str(exc), control.run_id)
+                            execution.finish(writer, "CANCELLED", str(exc))
+                    control.emit("response_snapshot", {"text": str(exc)})
+                    control.emit("run_cancelled", {})
+                except BaseException:
+                    if execution:
+                        with factory.begin() as writer:
+                            execution.finish(writer, "UNKNOWN")
+                    control.emit("run_failed", {"reason": "Response incomplete; inspect saved run state before retrying."})
+                    raise
+                finally:
+                    if execution:
+                        execution.close()
+                    active_graph_controls.pop(control.run_id, None)
+
+            def direct_event(item):
+                if item["type"] == "response_delta":
+                    return event("delta", item["payload"]["text"])
+                if item["type"] == "model_selected":
+                    return event("meta", item["payload"])
+                return event("runtime", item)
+            try:
+                yield from stream_call(invoke_direct, control, direct_event)
             except models.ProviderError as error:
                 yield event("error", str(error))
                 return
-            except (httpx.HTTPError, ValueError, IntegrityError, TypeError, AttributeError):
+            except (httpx.HTTPError, ValueError, IntegrityError, TypeError, AttributeError, PermissionError, RuntimeError):
                 yield event("error", "The response could not be completed or saved.")
                 return
             yield event("done", {"conversation_id": conversation_id})
@@ -2484,7 +2588,10 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         ctx = ToolRuntimeContext(
             workspace_id=workspace_id,
             actor_id=session.user_id,
-            authority_fn=runtime_authority(session, workspace_id, project_id=body.project_id, repository_id=body.repository_id, expected_role=member.role),
+            authority_fn=runtime_model_authority(session, workspace_id, "chat", provider, model, key,
+                project_id=body.project_id, repository_id=body.repository_id, expected_role=member.role),
+            model_identity=resolution.public(),
+            run_control=RunControl(),
             project_id=body.project_id,
             actor_role=member.role,
             repository_id=body.repository_id,
@@ -2521,6 +2628,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         return {
             "thread_id": res.thread_id,
             "runtime_engine": res.runtime_engine,
+            "run_id": res.run_id, "cancelled": res.cancelled,
             "model_resolution": resolution.public(),
             "answer": res.answer,
             "interrupted": res.interrupted,
@@ -2586,7 +2694,10 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         ctx = ToolRuntimeContext(
             workspace_id=workspace_id,
             actor_id=session.user_id,
-            authority_fn=runtime_authority(session, workspace_id, project_id=body.project_id, repository_id=body.repository_id, expected_role=member.role),
+            authority_fn=runtime_model_authority(session, workspace_id, "chat", provider, model, key,
+                project_id=body.project_id, repository_id=body.repository_id, expected_role=member.role),
+            model_identity=resolution.public(),
+            run_control=RunControl(),
             project_id=body.project_id,
             conversation_id=conversation_id,
             actor_role=member.role,
@@ -2625,6 +2736,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         return {
             "thread_id": res.thread_id,
             "runtime_engine": res.runtime_engine,
+            "run_id": res.run_id, "cancelled": res.cancelled,
             "model_resolution": resolution.public(),
             "answer": res.answer,
             "interrupted": res.interrupted,

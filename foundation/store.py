@@ -371,6 +371,7 @@ class AgentRun(Base):
     thread_id: Mapped[str | None] = mapped_column(default=None, index=True)
     result_json: Mapped[str | None] = mapped_column(default=None)
     cancel_requested: Mapped[bool] = mapped_column(default=False)
+    allowance_root_id: Mapped[str | None] = mapped_column(ForeignKey("agent_runs.id"), default=None)
 
 
 class GraphRunEvent(Base):
@@ -396,6 +397,37 @@ class GraphThread(Base):
     active_run_id: Mapped[str | None] = mapped_column(ForeignKey("agent_runs.id"))
     generation: Mapped[int]
     status: Mapped[str]
+    allowance_run_id: Mapped[str | None] = mapped_column(ForeignKey("agent_runs.id"), default=None)
+
+
+class RunAllowance(Base):
+    __tablename__ = "run_allowances"
+    root_run_id: Mapped[str] = mapped_column(ForeignKey("agent_runs.id"), primary_key=True)
+    limits_json: Mapped[str]
+    consumed_units: Mapped[int] = mapped_column(default=0)
+    reserved_units: Mapped[int] = mapped_column(default=0)
+    model_calls: Mapped[int] = mapped_column(default=0)
+    tool_calls: Mapped[int] = mapped_column(default=0)
+    delegations: Mapped[int] = mapped_column(default=0)
+    reserved_cost_micros: Mapped[int] = mapped_column(BigInteger, default=0)
+    estimated_cost_micros: Mapped[int] = mapped_column(BigInteger, default=0)
+    deadline_at: Mapped[int] = mapped_column(BigInteger)
+    state: Mapped[str] = mapped_column(default="ACTIVE")
+
+
+class ModelReservation(Base):
+    __tablename__ = "model_reservations"
+    id: Mapped[str] = mapped_column(primary_key=True)
+    root_run_id: Mapped[str] = mapped_column(ForeignKey("run_allowances.root_run_id"))
+    attempt_id: Mapped[str] = mapped_column(ForeignKey("agent_runs.id"))
+    generation: Mapped[int | None]
+    state: Mapped[str]
+    capacity_units: Mapped[int]
+    capacity_cost_micros: Mapped[int] = mapped_column(BigInteger)
+    actual_input: Mapped[int | None]
+    actual_output: Mapped[int | None]
+    identity_json: Mapped[str]
+    created_at: Mapped[int] = mapped_column(BigInteger)
 
 
 class GraphPlanConsumption(Base):
@@ -1247,10 +1279,13 @@ def ensure_schema_columns(engine):
             ("conversation_id", "VARCHAR REFERENCES conversations(id)"),
             ("thread_id", "VARCHAR"), ("result_json", "VARCHAR"),
             ("cancel_requested", "BOOLEAN NOT NULL DEFAULT FALSE"),
+            ("allowance_root_id", "VARCHAR REFERENCES agent_runs(id)"),
         ):
             if run_cols is not None and name not in run_cols:
                 conn.exec_driver_sql(f"ALTER TABLE agent_runs ADD COLUMN {name} {ddl}")
         chat_cols = {column["name"] for column in inspect(conn).get_columns("chat_messages")}
+        if inspect(conn).has_table("graph_threads") and "allowance_run_id" not in {column["name"] for column in inspect(conn).get_columns("graph_threads")}:
+            conn.exec_driver_sql("ALTER TABLE graph_threads ADD COLUMN allowance_run_id VARCHAR REFERENCES agent_runs(id)")
         if "run_id" not in chat_cols:
             conn.exec_driver_sql("ALTER TABLE chat_messages ADD COLUMN run_id VARCHAR REFERENCES agent_runs(id)")
         conn.exec_driver_sql("CREATE UNIQUE INDEX IF NOT EXISTS uq_chat_message_run ON chat_messages(run_id)")

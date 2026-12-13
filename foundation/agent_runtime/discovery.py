@@ -26,6 +26,7 @@ class ProgressiveTools(AgentMiddleware):
         self.disclosed = []
         self.lock = threading.RLock()
         self.measurements = []
+        self.filtered_by_context = False
 
         @tool
         def discover_agent_tools(query: Annotated[str, Field(max_length=200)] = "",
@@ -50,7 +51,7 @@ class ProgressiveTools(AgentMiddleware):
 
     def check_authority(self):
         if self.ctx.run_control:
-            self.ctx.run_control.check()
+            self.ctx.run_control.check(force=True)
         if self.ctx.current_kill_switch() == "emergency_halt" or (
             self.ctx.authority_fn is not None and not self.ctx.authority_fn()
         ):
@@ -68,7 +69,7 @@ class ProgressiveTools(AgentMiddleware):
                 result.pop(name, None)
         return result
 
-    def wrap_model_call(self, request, handler):
+    def prepare_model_request(self, request):
         self.check_authority()
         available = self.available()
         with self.lock:
@@ -81,7 +82,11 @@ class ProgressiveTools(AgentMiddleware):
         schemas = [convert_to_openai_tool(item) for item in offered]
         self.measurements.append({"names": [item["function"]["name"] for item in schemas],
                                   "schema_bytes": len(json.dumps(schemas, ensure_ascii=False).encode("utf-8"))})
-        return handler(request.override(tools=offered))
+        return request.override(tools=offered)
+
+    def wrap_model_call(self, request, handler):
+        self.check_authority()
+        return handler(request if self.filtered_by_context else self.prepare_model_request(request))
 
     def wrap_tool_call(self, request, handler):
         self.check_authority()

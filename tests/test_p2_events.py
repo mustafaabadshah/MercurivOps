@@ -129,3 +129,13 @@ def test_generation_cancellation_closes_provider_consumer_before_confirmation(tm
     assert any(e["type"] == "response_delta" for e in events)
     assert not any("Must not" in str(e) for e in events)
     assert events[-1]["type"] == "run_cancelled"
+
+
+def test_canonical_answer_excludes_private_reasoning_blocks(tmp_path):
+    from langchain_core.messages import AIMessage
+
+    model = RequestOracleModel(script=[AIMessage(content=[{"type": "thinking", "thinking": "PRIVATE_REASONING_FIXTURE"},
+                                                        {"type": "text", "text": "Public evidence summary"}])])
+    result = MercurivOpsAgentRuntime(checkpoint_db_path=tmp_path / "private.sqlite3").run_turn(
+        question="Explain", thread_id="private", ctx=ToolRuntimeContext(workspace_id="events"), chat_model=model)
+    assert result.answer == "Public evidence summary"

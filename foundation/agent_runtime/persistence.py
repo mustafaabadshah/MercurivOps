@@ -14,9 +14,10 @@ from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from psycopg.rows import dict_row
 from sqlalchemy import select, update
 
+from foundation.agent_runtime.allowance import DurableAllowance, initialize_allowance
 from foundation.agent_runtime.checkpointer import TenantCheckpointError
 from foundation.authorization import current_membership
-from foundation.store import AgentRun, Conversation, GraphRunEvent, GraphThread
+from foundation.store import AgentRun, Conversation, GraphRunEvent, GraphThread, ModelReservation, RunAllowance
 
 
 class ThreadBusy(RuntimeError):
@@ -38,7 +39,9 @@ def coordinated_turn(method):
             result = method(self, **kwargs)
             execution.finish(result)
             if kwargs["ctx"].run_control:
-                kwargs["ctx"].run_control.emit("run_cancelled" if result.cancelled else "approval_required" if result.interrupted else "run_completed", {})
+                reason = result.interrupt_payload.get("reason") if isinstance(result.interrupt_payload, dict) else None
+                kind = "run_cancelled" if result.cancelled else "run_interrupted" if result.interrupted and reason else "approval_required" if result.interrupted else "run_completed"
+                kwargs["ctx"].run_control.emit(kind, {"reason": reason} if reason else {})
             return result
     return execute
 
@@ -143,6 +146,21 @@ class PostgresExecutionStore:
                     row.status = "UNKNOWN"
                     run = db.get(AgentRun, row.active_run_id)
                     run.status, run.summary = "UNKNOWN", "deepagents unknown"
+                    db.execute(update(ModelReservation).where(ModelReservation.attempt_id == run.id,
+                        ModelReservation.state == "RESERVED").values(state="UNCERTAIN"))
+
+    def reconcile_direct(self, run_id, workspace_id, user_id, conversation_id):
+        key = int.from_bytes(hashlib.sha256(("direct:" + run_id).encode()).digest()[:8], "big", signed=True)
+        with psycopg.connect(self.dsn, autocommit=True, connect_timeout=5) as connection:
+            claimed = connection.execute("SELECT pg_try_advisory_lock(%s)", (key,)).fetchone()[0]
+            with self.factory.begin() as db:
+                row = db.get(AgentRun, run_id)
+                if row is None or row.thread_id or (row.workspace_id, row.user_id, row.conversation_id) != (workspace_id, user_id, conversation_id):
+                    raise TenantCheckpointError("Run not found.")
+                if claimed and row.status == "ACTIVE":
+                    row.status, row.summary = "UNKNOWN", "direct model unknown"
+                    db.execute(update(ModelReservation).where(ModelReservation.attempt_id == row.id,
+                        ModelReservation.state == "RESERVED").values(state="UNCERTAIN"))
 
     @contextmanager
     def execution(self, thread_id, ctx, *, resume=False):
@@ -191,6 +209,11 @@ class PostgresExecutionStore:
                     )
                     db.add(thread)
                 elif resume:
+                    if not thread.allowance_run_id:
+                        raise RecoveryRequired("This historical run predates durable allowances; review is required before further model work.")
+                    allowance = db.get(RunAllowance, thread.allowance_run_id)
+                    if allowance is None or allowance.state != "ACTIVE" or allowance.deadline_at <= int(time.time()):
+                        raise RecoveryRequired("The whole-run allowance needs review before resuming.")
                     checkpoint = saver.get_tuple({"configurable": {"thread_id": thread_id}})
                     if thread.status not in {"ACTIVE", "UNKNOWN", "INTERRUPTED"}:
                         raise RecoveryRequired("The run is not available for resume.")
@@ -198,6 +221,8 @@ class PostgresExecutionStore:
                         value[1] == "__interrupt__" for value in (checkpoint.pending_writes or [])
                     ):
                         raise RecoveryRequired("Recovery needs review before another attempt.")
+                    db.execute(update(ModelReservation).where(ModelReservation.root_run_id == thread.allowance_run_id,
+                        ModelReservation.state == "RESERVED").values(state="UNCERTAIN"))
                 elif thread.status not in {"CREATED", "COMPLETED"}:
                     raise RecoveryRequired("Resume or review the unfinished run first.")
                 run_id = ctx.run_control.run_id if ctx.run_control else secrets.token_hex(16)
@@ -209,13 +234,20 @@ class PostgresExecutionStore:
                     conversation_id=ctx.conversation_id, thread_id=thread_id,
                     use_case_id="DX-01", agent_role="supervisor", autonomy_level=ctx.max_autonomy,
                     status="ACTIVE", summary="deepagents active", created_at=int(time.time()),
+                    allowance_root_id=thread.allowance_run_id if resume else run_id,
                 ))
                 db.flush()
+                if not resume:
+                    thread.allowance_run_id = run_id
+                    initialize_allowance(db, run_id)
+                root_id = thread.allowance_run_id
                 thread.active_run_id = run_id
                 thread.generation = generation
                 thread.status = "ACTIVE"
             token = self._current.set(saver)
             execution = Execution(self.factory, thread_id, run_id, generation)
+            ctx.allowance = DurableAllowance(self.factory, root_id, run_id, thread_id=thread_id,
+                                             generation=generation, expected_role=ctx.actor_role)
             if ctx.run_control:
                 ctx.run_control.persist = execution.append_event
                 ctx.run_control.cancel_check = execution.cancellation_requested

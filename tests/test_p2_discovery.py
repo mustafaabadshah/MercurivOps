@@ -114,7 +114,7 @@ def test_revocation_removes_stale_disclosure_and_call():
 
 
 def test_native_skill_reader_is_scoped_and_repository_instructions_stay_data(tmp_path):
-    script = [call("read_file", {"file_path": "/ci-investigation/SKILL.md"}),
+    script = [call("read_file", {"file_path": "/skills/ci-investigation/SKILL.md"}),
               call("read_file", {"file_path": "/../../AGENTS.md"}, key="two")]
     result, observed, _ = run(tmp_path, script)
     assert result.answer == "Controlled answer"

@@ -337,9 +337,12 @@ export function useConversation(base: string, onProject: (project: Project) => v
         switch (event.type) {
           case "runtime": {
             if (event.sequence <= lastSequence) break;
-            lastSequence = event.sequence; liveGraph = true;
+            lastSequence = event.sequence;
             if (["run_started", "run_resumed"].includes(event.kind)) {
+              liveGraph = event.payload.delivery !== "direct";
               setActiveRun(event.runId); runConversation.current = id || "";
+            } else if (event.kind === "response_snapshot" && typeof event.payload.text === "string") {
+              reply = event.payload.text; setAnswer(reply);
             } else if (event.kind === "response_delta" && typeof event.payload.text === "string") {
               reply += event.payload.text; setAnswer(reply);
             } else if (["tool_started", "tool_completed", "tool_failed"].includes(event.kind)) {
@@ -376,7 +379,7 @@ export function useConversation(base: string, onProject: (project: Project) => v
           case "plan": setActivity(items => [...items, { kind: "plan", text: `Plan ${event.digest.slice(0, 12)} · approval required` }]); break;
           case "interrupt": {
             const text = event.reason === "provider_rate_limit" ? "Model provider paused this run."
-              : event.reason === "turn_budget_exhausted" ? "The run reached its resource limit."
+              : ["turn_budget_exhausted", "whole_run_allowance_exhausted"].includes(event.reason || "") ? "The run reached its resource limit."
                 : "The run paused for review.";
             setActivity(items => [...items, { kind: "interrupt", text }]);
             break;

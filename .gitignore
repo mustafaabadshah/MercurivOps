@@ -30,6 +30,7 @@ next-env.d.ts
 *.db
 *.db-*
 *.log
+!/tests/fixtures/p2/repository/ci.log
 *.pfx
 *.p12
 id_rsa*

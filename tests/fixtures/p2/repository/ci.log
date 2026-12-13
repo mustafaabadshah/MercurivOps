@@ -1,0 +1,4 @@
+Controlled snapshot, not a live CI run.
+Collecting tests/test_app.py
+app.py:1: import requests
+ModuleNotFoundError: No module named 'requests'

@@ -29,6 +29,7 @@ def test_sdk_schema_measurements_preserve_bounded_capabilities(tmp_path, objecti
         def respond(request, *, requests=requests, outputs=outputs, script=script, ctx=ctx):
             assert request.url == "https://p2-provider.invalid/v1/chat/completions"
             body = json.loads(request.content)
+            assert body.get("max_completion_tokens", body.get("max_tokens")) == 4096
             schemas = body.get("tools", [])
             names = [item["function"]["name"] for item in schemas]
             requests.append({"names": names, "schema_bytes": len(json.dumps(schemas, ensure_ascii=False).encode()),

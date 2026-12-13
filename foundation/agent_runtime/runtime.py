@@ -23,7 +23,9 @@ from foundation.agent_runtime.adaptive_harness import (
     build_system_prompt_for_profile,
     select_harness_profile,
 )
+from foundation.agent_runtime.allowance import AllowanceExceeded
 from foundation.agent_runtime.checkpointer import SqliteCheckpointSaver
+from foundation.agent_runtime.context import native_summarization, trusted_skill_files
 from foundation.agent_runtime.discovery import ProgressiveTools
 from foundation.agent_runtime.events import CancellationCallback, RunCancelled
 from foundation.agent_runtime.model_adapter import build_chat_model
@@ -109,6 +111,15 @@ class MercurivOpsAgentRuntime:
             raise RuntimeError("deepagents SDK is not installed in the active Python environment.")
 
         llm = chat_model or build_chat_model(provider=provider, model=model, api_key=api_key)
+        if ctx.run_control and ctx.authority_fn:
+            ctx.run_control.authority_check = ctx.authority_fn
+        if ctx.run_control and budget:
+            ctx.run_control.deadline_check = budget.check_deadline
+        if budget:
+            budget.identity.setdefault("requested_provider", provider)
+            budget.identity.setdefault("requested_model", model)
+            budget.identity = {**budget.identity, "effective_provider": provider,
+                "effective_model": getattr(llm, "model_name", None) or getattr(llm, "model", None) or llm._llm_type}
         ctx.turn_budget = budget
         governed = build_governed_tools(ctx)
         disclosure = ProgressiveTools(ctx, governed, broad=harness_profile == "BASELINE_LEGACY")
@@ -121,13 +132,15 @@ class MercurivOpsAgentRuntime:
         else:
             prompt = SUPERVISOR_SYSTEM_PROMPT
             subagents = build_specialist_subagents(governed)
+        from deepagents.backends import StateBackend
+        backend = StateBackend()
+        summary = native_summarization(llm, backend, budget, disclosure) if budget else None
+        shared_middleware = ([summary] if summary else []) + ([budget] if budget else []) + [disclosure]
         if budget:
             for specialist in subagents:
-                specialist["middleware"] = [budget, disclosure]
-        from deepagents.backends import FilesystemBackend
-        skill_root = Path(__file__).parent / "skills"
+                specialist["middleware"] = shared_middleware
         permissions = (
-            [FilesystemPermission(operations=["read"], paths=["/*/SKILL.md"], mode="allow"),
+            [FilesystemPermission(operations=["read"], paths=["/skills/*/SKILL.md"], mode="allow"),
              FilesystemPermission(operations=["read", "write"], paths=["/**"], mode="deny")]
             if FilesystemPermission is not None
             else None
@@ -136,10 +149,10 @@ class MercurivOpsAgentRuntime:
             model=llm,
             tools=list(governed.values()),
             system_prompt=prompt,
-            middleware=([budget] if budget else []) + [disclosure],
+            middleware=shared_middleware,
             subagents=subagents,
-            backend=FilesystemBackend(root_dir=skill_root, virtual_mode=True),
-            skills=["/"],
+            backend=backend,
+            skills=["/skills/"],
             permissions=permissions,
             interrupt_on={"execute_governed_plan_step": True},
             checkpointer=self.checkpointer,
@@ -165,7 +178,13 @@ class MercurivOpsAgentRuntime:
                         if target and target not in delegations:
                             delegations.append(str(target))
                 if msg.content:
-                    answer = msg.content if isinstance(msg.content, str) else str(msg.content)
+                    if isinstance(msg.content, str):
+                        answer = msg.content
+                    elif isinstance(msg.content, list):
+                        public = "".join(block if isinstance(block, str) else block.get("text", "")
+                            if isinstance(block, dict) and block.get("type") == "text" else "" for block in msg.content)
+                        if public:
+                            answer = public
             elif isinstance(msg, ToolMessage) and not answer:
                 # Fallback only if model ended on tool output
                 answer = ""
@@ -259,7 +278,8 @@ class MercurivOpsAgentRuntime:
             provider=provider,
             model=model,
             api_key=api_key,
-            budget=TurnBudget(provider, self.reliability),
+            budget=TurnBudget(provider, self.reliability, durable=ctx.allowance, identity=ctx.model_identity,
+                              control=ctx.run_control, authority_fn=ctx.authority_fn),
             harness_profile=harness_profile,
         )
         prior_messages = []
@@ -276,15 +296,16 @@ class MercurivOpsAgentRuntime:
 
         config = {"configurable": {"thread_id": thread_id}}
         try:
-            state = self._invoke_graph(graph, {"messages": prior_messages}, config, ctx)
+            state = self._invoke_graph(graph, {"messages": prior_messages, "files": trusted_skill_files()}, config, ctx)
         except Exception as exc:
             if isinstance(exc, RunCancelled):
-                ctx.run_control.emit("run_cancelled", {})
+                if not self.execution_store:
+                    ctx.run_control.emit("run_cancelled", {})
                 return AgentTurnResult(answer=str(exc), thread_id=thread_id, runtime_engine="deepagents", cancelled=True)
-            if isinstance(exc, TurnBudgetExceeded):
+            if isinstance(exc, (TurnBudgetExceeded, AllowanceExceeded)):
                 return AgentTurnResult(
                     answer=str(exc), thread_id=thread_id, runtime_engine="deepagents",
-                    interrupted=True, interrupt_payload={"reason": "turn_budget_exhausted"},
+                    interrupted=True, interrupt_payload={"reason": "whole_run_allowance_exhausted" if isinstance(exc, AllowanceExceeded) else "turn_budget_exhausted"},
                     tool_calls=list(ctx.tool_log), status_events=[*status_events, "Turn budget exhausted"],
                 )
             if isinstance(exc, ProviderCooldownError) or self.reliability._is_rate_limit_or_transient(exc):
@@ -306,7 +327,7 @@ class MercurivOpsAgentRuntime:
         result = self._extract_result(state, thread_id=thread_id, ctx=ctx, status_events=status_events)
         if ctx.run_control and not self.execution_store:
             ctx.run_control.emit("approval_required" if result.interrupted else "run_completed", {})
-        result.usage_summary = self.reliability.record_usage(provider, state.get("messages", []))
+        result.usage_summary = dict(ctx.turn_budget.reported_usage)
         return result
 
     @coordinated_turn
@@ -340,17 +361,23 @@ class MercurivOpsAgentRuntime:
             provider=provider,
             model=model,
             api_key=api_key,
-            budget=TurnBudget(provider, self.reliability),
+            budget=TurnBudget(provider, self.reliability, durable=ctx.allowance, identity=ctx.model_identity,
+                              control=ctx.run_control, authority_fn=ctx.authority_fn),
         )
         config = {"configurable": {"thread_id": thread_id}}
         resume_payload = {"decisions": [{"type": decision}]}
         try:
-            state = self._invoke_graph(graph, Command(resume=resume_payload), config, ctx, resume=True)
+            state = self._invoke_graph(graph, Command(resume=resume_payload, update={"files": trusted_skill_files()}), config, ctx, resume=True)
         except RunCancelled as exc:
-            ctx.run_control.emit("run_cancelled", {})
+            if not self.execution_store:
+                ctx.run_control.emit("run_cancelled", {})
             return AgentTurnResult(answer=str(exc), thread_id=thread_id, runtime_engine="deepagents", cancelled=True)
+        except (AllowanceExceeded, TurnBudgetExceeded) as exc:
+            return AgentTurnResult(answer=str(exc), thread_id=thread_id, runtime_engine="deepagents", interrupted=True,
+                interrupt_payload={"reason": "whole_run_allowance_exhausted"}, tool_calls=list(ctx.tool_log))
         status_events.append("Agent invocation finished; inspect recorded tool outcomes")
         result = self._extract_result(state, thread_id=thread_id, ctx=ctx, status_events=status_events)
+        result.usage_summary = dict(ctx.turn_budget.reported_usage)
         if ctx.run_control and not self.execution_store:
             ctx.run_control.emit("approval_required" if result.interrupted else "run_completed", {})
         return result

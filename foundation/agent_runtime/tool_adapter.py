@@ -133,6 +133,8 @@ class ToolRuntimeContext:
     tool_log: list[dict[str, Any]] = field(default_factory=list)
     schema_measurements: list[dict[str, Any]] = field(default_factory=list)
     run_control: Any = None
+    allowance: Any = None
+    model_identity: dict[str, Any] = field(default_factory=dict)
 
     def get_research(self) -> tuple[ResearchService, ResearchBudget]:
         if self.research_service is None:
@@ -1639,7 +1641,8 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
 
         snap = capture_resource_meter(ctx.turn_budget, working_memory=ctx.working_memory)
         ctx.tool_log.append({"tool": "inspect_resource_meter"})
-        return snap.model_dump_json()
+        return json.dumps({**snap.model_dump(mode="json"), "whole_run_allowance": ctx.allowance.snapshot()
+                           if ctx.allowance else {"state": "NOT_AVAILABLE"}})
 
     @tool
     def discover_compact_capabilities(query: str = "", technology: str | None = None, limit: int = 15) -> str:

@@ -34,12 +34,28 @@ class RunControl:
         self.sequence = 0
         self.persist = None
         self.cancel_check = None
+        self.authority_check = None
+        self.deadline_check = None
         self.pending_text = ""
+        self.last_policy_check = 0.0
 
-    def check(self):
-        if self.cancelled.is_set() or (self.cancel_check and self.cancel_check()):
+    def check(self, *, force=False):
+        if self.deadline_check:
+            self.deadline_check()
+        if self.cancelled.is_set():
             self.cancelled.set()
             raise RunCancelled("Cancellation confirmed after in-flight work stopped; accepted external operations require their own receipts.")
+        # Stream-token callbacks poll durable policy at a bounded cadence. Model
+        # and tool admission force a fresh check; no permission cache admits work.
+        now = time.monotonic()
+        with self.lock:
+            if force or now - self.last_policy_check >= .25:
+                if self.authority_check is not None and not self.authority_check():
+                    raise PermissionError("Current run access is unavailable.")
+                if self.cancel_check and self.cancel_check():
+                    self.cancelled.set()
+                    raise RunCancelled("Cancellation confirmed after in-flight work stopped; accepted external operations require their own receipts.")
+                self.last_policy_check = now
 
     def request_cancel(self):
         self.cancelled.set()
@@ -51,7 +67,7 @@ class RunControl:
             self.sequence += 1
             event = {"run_id": self.run_id, "sequence": self.sequence, "type": kind,
                      "timestamp_ms": int(time.time() * 1000), "payload": payload}
-            if self.persist and kind != "response_delta":
+            if self.persist and kind not in {"response_delta", "response_snapshot"}:
                 self.persist(event)
             if self.sink:
                 self.sink(event)
@@ -68,6 +84,7 @@ class RunControl:
             self.pending_text = "[Oversized response line withheld]"
 
     def flush_text(self):
+        self.check(force=True)
         self._public_text(self.pending_text)
         self.pending_text = ""
 
