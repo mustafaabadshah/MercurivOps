@@ -18,12 +18,26 @@ export type Repository = {
 };
 export type Project = { id: string; name: string };
 export type Conversation = {
-  id: string; title: string; repository_id: string | null; project_id: string | null; updated_at: number;
+  id: string; title: string; repository_id: string | null; project_id: string | null; account_resource_id?: string | null; updated_at: number;
 };
 export type Message = { role: string; content: string };
 export type Evidence = { path: string; commit: string; url?: string };
-export type Context = { repository_id: string | null; project_id: string | null };
-export const generalContext: Context = { repository_id: null, project_id: null };
+export type Context = { repository_id: string | null; project_id: string | null; account_resource_id?: string | null };
+export const generalContext: Context = { repository_id: null, project_id: null, account_resource_id: null };
+export type AccountResource = {
+  context_key: string;
+  connection_id: string;
+  account: string;
+  external_account_id?: string | null;
+  installation_id: number;
+  repository_id: number;
+  resource_id: string;
+  repository_name: string;
+  grant_id: string;
+  subject_scope: string;
+  project_id?: string | null;
+  is_owner: boolean;
+};
 
 export async function request(path: string, body?: object, method = "POST", signal?: AbortSignal) {
   const response = await workspaceFetch(api + path, {

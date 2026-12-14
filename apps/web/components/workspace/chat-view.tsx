@@ -2,7 +2,7 @@
 
 import { FormEvent, ReactNode, useEffect, useRef, useState } from "react";
 import MarkdownBody from "../../app/markdown";
-import { Context, failureMessage, generalContext, load, post, Project, Repository } from "../../lib/workspace-api";
+import { AccountResource, Context, failureMessage, generalContext, load, post, Project, Repository } from "../../lib/workspace-api";
 import { AccountChoice, buildChatToolGroups, ChatTools, ConnectorInstanceChoice } from "./chat-tools";
 import { useConversation } from "./use-conversation";
 import { WorkspaceIcon } from "./workspace-icon";
@@ -20,18 +20,27 @@ function progressText(activity: ReturnType<typeof useConversation>["activity"], 
   return "Working on your request…";
 }
 
-export function ContextPicker({ value, choose, repositories, projects, disabled, label = "Chat context" }: {
+export function ContextPicker({ value, choose, repositories, projects, accountResources = [], disabled, label = "Chat context" }: {
   value: Context; choose: (context: Context) => void; repositories: Repository[]; projects: Project[];
-  disabled?: boolean; label?: string;
+  accountResources?: AccountResource[]; disabled?: boolean; label?: string;
 }) {
   return <label className="context-picker"><span className="sr-only">{label}</span>
-    <select disabled={disabled} value={value.repository_id ? "repo:" + value.repository_id
+    <select disabled={disabled} value={value.account_resource_id ? "acct:" + value.account_resource_id
+      : value.repository_id ? "repo:" + value.repository_id
       : value.project_id ? "project:" + value.project_id : ""} onChange={event => {
         const key = event.target.value;
-        choose(key.startsWith("repo:") ? { ...generalContext, repository_id: key.slice(5) }
+        choose(key.startsWith("acct:") ? { ...generalContext, account_resource_id: key.slice(5) }
+          : key.startsWith("repo:") ? { ...generalContext, repository_id: key.slice(5) }
           : key.startsWith("project:") ? { ...generalContext, project_id: key.slice(8) } : generalContext);
       }}>
       <option value="">General workspace</option>
+      {accountResources.length > 0 && <optgroup label="Connected repositories">
+        {accountResources.map(item => (
+          <option key={item.context_key} value={"acct:" + item.context_key}>
+            {item.repository_name} ({item.account})
+          </option>
+        ))}
+      </optgroup>}
       {projects.length > 0 && <optgroup label="Projects">
         {projects.map(project => <option key={project.id} value={"project:" + project.id}>{project.name}</option>)}
       </optgroup>}
@@ -66,9 +75,13 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
   useEffect(() => { void refreshReadiness(); }, [base, task]);
   const [accounts, setAccounts] = useState<AccountChoice[]>([]);
   const [instances, setInstances] = useState<ConnectorInstanceChoice[]>([]);
+  const [accountResources, setAccountResources] = useState<AccountResource[]>([]);
   const [inventoryLoaded, setInventoryLoaded] = useState(false);
+  const [newProjectName, setNewProjectName] = useState("");
+  const [associating, setAssociating] = useState(false);
   const projectId = chat.context.project_id;
   const repositoryId = chat.context.repository_id;
+  const accountResourceId = chat.context.account_resource_id ?? null;
 
   useEffect(() => {
     let current = true;
@@ -76,19 +89,22 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
     Promise.all([
       load<{ connections: AccountChoice[] }>(base + "/connections/v31"),
       load<ConnectorInstanceChoice[]>(base + "/connectors/instances?include_all=true"),
-    ]).then(([accountResult, instanceResult]) => {
+      load<{ resources: AccountResource[] }>(base + "/account-resources").catch(() => ({ resources: [] })),
+    ]).then(([accountResult, instanceResult, resourceResult]) => {
       if (!current) return;
       setAccounts(accountResult.connections ?? []);
       setInstances(instanceResult ?? []);
+      setAccountResources(resourceResult.resources ?? []);
       setInventoryLoaded(true);
     }).catch(() => {
       if (!current) return;
       setAccounts([]);
       setInstances([]);
+      setAccountResources([]);
       setInventoryLoaded(true);
     });
     return () => { current = false; };
-  }, [base, projectId, repositoryId]);
+  }, [base, projectId, repositoryId, accountResourceId]);
 
   const projectAccounts = accounts.filter(item => item.project_id === projectId && item.status === "CONNECTED");
   const awsChoices = projectAccounts.filter(item => item.provider_id === "aws" && item.aws_role);
@@ -114,7 +130,7 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
     try {
       const current = await post<ModelReadiness>(base + "/model/readiness", {
         question: question.trim(), task_type: task, mode,
-        agent: Boolean(projectId || repositoryId || ["plan", "execute", "autopilot"].includes(mode)),
+        agent: Boolean(projectId || repositoryId || accountResourceId || ["plan", "execute", "autopilot"].includes(mode)),
       });
       setReadiness(current);
       if (!current.ready_to_attempt) { setSetup(true); return; }
@@ -201,8 +217,31 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
           <summary title="Project context" aria-label="Project context"><WorkspaceIcon name="plus" /></summary>
           <div className="conversation-options-panel stack">
             <strong>Chat context</strong>
-            <ContextPicker value={chat.context} choose={context => { chat.reset(context); if (contextMenu.current) contextMenu.current.open = false; }}
-              repositories={repositories} projects={projects} disabled={chat.busy || Boolean(chat.active)} />
+            <ContextPicker value={chat.context} choose={context => { void chat.updateContext(context); if (contextMenu.current) contextMenu.current.open = false; }}
+              repositories={repositories} projects={projects} accountResources={accountResources} disabled={chat.busy} />
+            {accountResourceId && (() => {
+              const selectedRes = accountResources.find(item => item.context_key === accountResourceId);
+              if (!selectedRes) return null;
+              return <div className="stack">
+                <input type="text" placeholder="Optional new project name" value={newProjectName}
+                  disabled={associating} onChange={e => setNewProjectName(e.target.value)} />
+                <button type="button" className="ghost" disabled={associating || !newProjectName.trim()} onClick={async () => {
+                  setAssociating(true);
+                  try {
+                    const created = await post<Project>(base + "/projects", { name: newProjectName.trim() });
+                    await post(`${base}/projects/${encodeURIComponent(created.id)}/sources/account-repository`, {
+                      connection_id: selectedRes.connection_id,
+                      resource_id: selectedRes.resource_id,
+                      label: selectedRes.repository_name,
+                    });
+                    setNewProjectName("");
+                    await chat.updateContext({ ...generalContext, project_id: created.id });
+                    if (contextMenu.current) contextMenu.current.open = false;
+                  } catch (err) { setReadinessError(failureMessage(err)); }
+                  finally { setAssociating(false); }
+                }}>Save to new project</button>
+              </div>;
+            })()}
           </div>
         </details>
         <ChatTools projectId={projectId ?? ""} openConnections={openConnections}

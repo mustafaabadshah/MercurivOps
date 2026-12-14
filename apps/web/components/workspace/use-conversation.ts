@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Context, Conversation, Evidence, failureMessage, generalContext, load, Message, post, Project } from "../../lib/workspace-api";
+import { Context, Conversation, Evidence, failureMessage, generalContext, load, Message, post, Project, put } from "../../lib/workspace-api";
 import { webClient } from "../../lib/web-client";
 
 type Activity = { kind: string; text: string; callId?: string };
@@ -65,7 +65,11 @@ export function useConversation(base: string, onProject: (project: Project) => v
       if (saved) {
         activeTitle.current = saved.title;
         setActive(saved.id);
-        setContext({ repository_id: saved.repository_id, project_id: saved.project_id });
+        setContext({
+          repository_id: saved.repository_id,
+          project_id: saved.project_id,
+          account_resource_id: saved.account_resource_id ?? null,
+        });
         setAwsConnection(readSaved("aws", saved.id));
         setAzureConnection(readSaved("azure", saved.id));
         setGcpConnection(readSaved("gcp", saved.id));
@@ -206,8 +210,33 @@ export function useConversation(base: string, onProject: (project: Project) => v
 
   function open(item: Conversation) {
     if (busy) return;
-    clear({ repository_id: item.repository_id, project_id: item.project_id }, item.id, false);
+    clear({
+      repository_id: item.repository_id,
+      project_id: item.project_id,
+      account_resource_id: item.account_resource_id ?? null,
+    }, item.id, false);
     activeTitle.current = item.title;
+  }
+
+  async function updateContext(next: Context) {
+    if (busy) return;
+    if (!active) {
+      clear(next, null, false);
+      return;
+    }
+    const updated = await put<Conversation>(
+      base + "/conversations/" + encodeURIComponent(active) + "/context",
+      {
+        repository_id: next.repository_id ?? null,
+        project_id: next.project_id ?? null,
+        account_resource_id: next.account_resource_id ?? null,
+      },
+    );
+    setContext({
+      repository_id: updated.repository_id,
+      project_id: updated.project_id,
+      account_resource_id: updated.account_resource_id ?? null,
+    });
   }
 
   function includeKey(key: string) {
@@ -430,6 +459,7 @@ export function useConversation(base: string, onProject: (project: Project) => v
     kubeConnection, chooseKubeConnection,
     excluded, setConnectionEnabled, reconcileInventory,
     loadEarlier, loadingEarlier, hasEarlier: messageCursor !== null,
+    updateContext,
     reset: (next = generalContext) => clear(next, null, false),
     showEarlier: () => clear(context, null, true),
   };

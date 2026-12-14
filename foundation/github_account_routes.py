@@ -57,8 +57,7 @@ def install_github_account_routes(router, *, app, factory, broker, auth, members
     def grant_for(db, session, row, view, resource):
         for stored in db.scalars(select(ResourceGrantRecord).where(
             ResourceGrantRecord.workspace_id == row.workspace_id, ResourceGrantRecord.connection_id == row.id,
-            ResourceGrantRecord.actor_id == session.user_id, ResourceGrantRecord.resource_id == resource,
-            ResourceGrantRecord.status == "ACTIVE",
+            ResourceGrantRecord.resource_id == resource, ResourceGrantRecord.status == "ACTIVE",
         ).execution_options(populate_existing=True)):
             grant = ResourceGrantView.model_validate_json(stored.grant_json)
             if check_resource_authority(db, actor_id=session.user_id, workspace_id=row.workspace_id,
@@ -175,7 +174,8 @@ def install_github_account_routes(router, *, app, factory, broker, auth, members
         # An explicit new selection creates a fresh source. Revoked grants and their derived shares stay revoked.
         grant_id = "rg_gh_" + uuid.uuid4().hex
         grant = ResourceGrantView(grant_id=grant_id, connection_id=connection_id, workspace_id=workspace_id,
-            actor_id=session.user_id, provider_id="github", resource_id=resource, permitted_operations=[READ],
+            actor_id=session.user_id, provider_id="github", resource_id=resource,
+            resource_label=repository.full_name, permitted_operations=[READ],
             granted_by=session.user_id, subject_scope="USER")
         db.add(ResourceGrantRecord(id=grant_id, connection_id=connection_id, workspace_id=workspace_id,
             actor_id=session.user_id, resource_id=resource, status="ACTIVE", grant_json=grant.model_dump_json(),
@@ -196,24 +196,46 @@ def install_github_account_routes(router, *, app, factory, broker, auth, members
         with factory() as db:
             membership(db, session, workspace_id)
             result = []
-            for grant in db.scalars(select(ResourceGrantRecord).where(
-                ResourceGrantRecord.workspace_id == workspace_id, ResourceGrantRecord.actor_id == session.user_id,
+            seen: set[tuple[str, int, int]] = set()
+            for grant_row in db.scalars(select(ResourceGrantRecord).where(
+                ResourceGrantRecord.workspace_id == workspace_id,
                 ResourceGrantRecord.status == "ACTIVE",
-            ).order_by(ResourceGrantRecord.id)):
-                parts = grant.resource_id.split(":")
-                if (len(parts) != 3 or parts[0] != "github-repository" or grant.project_id not in {None, project_id}
+            ).order_by(ResourceGrantRecord.id).execution_options(populate_existing=True)):
+                parts = grant_row.resource_id.split(":")
+                if (len(parts) != 3 or parts[0] != "github-repository"
+                        or (project_id is not None and grant_row.project_id not in {None, project_id})
                         or not all(part.isascii() and part.isdigit() for part in parts[1:])):
                     continue
+                inst_id, repo_id = int(parts[1]), int(parts[2])
+                if (grant_row.connection_id, inst_id, repo_id) in seen:
+                    continue
                 try:
-                    row, view = account(db, session, workspace_id, grant.connection_id)
-                    grant_for(db, session, row, view, grant.resource_id)
+                    row, view = account(db, session, workspace_id, grant_row.connection_id)
+                    grant_view = grant_for(db, session, row, view, grant_row.resource_id)
                 except HTTPException:
                     continue
-                result.append({"connection_id": row.id, "account": view.display_name,
-                    "installation_id": int(parts[1]), "repository_id": int(parts[2])})
+                seen.add((row.id, inst_id, repo_id))
+                result.append({
+                    "context_key": f"{row.id}:{grant_row.resource_id}",
+                    "connection_id": row.id,
+                    "account": view.display_name,
+                    "external_account_id": view.external_account_id,
+                    "installation_id": inst_id,
+                    "repository_id": repo_id,
+                    "resource_id": grant_row.resource_id,
+                    "repository_name": grant_view.resource_label or f"installation:{inst_id}/repo:{repo_id}",
+                    "grant_id": grant_view.grant_id,
+                    "subject_scope": grant_view.subject_scope,
+                    "project_id": grant_view.project_id,
+                    "is_owner": row.owner_id == session.user_id,
+                })
                 if len(result) == 50:
                     break
             return result
+
+    @router.get("/workspaces/{workspace_id}/account-resources")
+    def list_account_resources(workspace_id: str, project_id: str | None = None, session=authenticated):
+        return {"resources": resources(session, workspace_id, project_id)}
 
     def agent_read(session, workspace_id, arguments, control=None, project_id=None):
         if control:

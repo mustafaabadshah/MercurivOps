@@ -233,6 +233,7 @@ class Conversation(Base):
     user_id: Mapped[str]
     repository_id: Mapped[str | None]
     project_id: Mapped[str | None]
+    account_resource_id: Mapped[str | None] = mapped_column(default=None)
     title: Mapped[str]
     updated_at: Mapped[int]
 
@@ -491,6 +492,8 @@ class ProjectSourceRecord(Base):
     label: Mapped[str]
     provider: Mapped[str | None] = mapped_column(default=None)
     commit_sha: Mapped[str | None] = mapped_column(default=None)
+    connection_id: Mapped[str | None] = mapped_column(default=None)
+    resource_id: Mapped[str | None] = mapped_column(default=None)
     local_grant_id: Mapped[str | None] = mapped_column(ForeignKey("local_directory_grants.id"), default=None)
     snapshot_json: Mapped[str] = mapped_column(default="[]")
     maturity: Mapped[str] = mapped_column(default="T3")

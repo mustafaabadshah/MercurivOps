@@ -3,7 +3,7 @@ import os
 
 from sqlalchemy import BigInteger, SmallInteger, String, inspect, text
 
-SCHEMA_REVISION = "p2_002"
+SCHEMA_REVISION = "p3_001"
 
 
 class PersistenceUnavailable(RuntimeError):

@@ -109,3 +109,61 @@ test("connects a GitLab account through the callback, uses it in Chat, and disco
   await page.getByRole("button", { name: /^Tools/ }).click();
   await expect(page.getByRole("checkbox", { name: /fixture-engineer.*Project list/ })).toHaveCount(0);
 });
+
+test("uses connected GitHub repository context in Chat, shares, creates optional project, and revokes", async ({ page }) => {
+  expect((await page.request.post(api + "/auth/register", { headers,
+    data: { email: "browser-context@example.test", password: "disposable-browser-account-password" } })).status()).toBe(201);
+  const workspace = await page.request.post(api + "/workspaces", { headers, data: { name: "Context fixture" } });
+  expect(workspace.status()).toBe(201);
+  const workspaceId = (await workspace.json()).id;
+  expect((await page.request.put(api + "/workspaces/" + workspaceId + "/model", {
+    headers, data: { provider: "local" },
+  })).status()).toBe(200);
+  await page.goto("/");
+  await selectWorkspace(page, workspaceId);
+  await page.getByRole("button", { name: "Connectors", exact: true }).click();
+  await page.getByRole("button", { name: "Connect GitHub", exact: true }).click();
+  await page.getByRole("button", { name: "Continue to GitHub", exact: true }).click();
+  const authorization = new URL((await page.getByRole("link", { name: "Open GitHub sign-in" }).getAttribute("href"))!);
+  const callback = new URL(authorization.searchParams.get("redirect_uri")!);
+  callback.searchParams.set("state", authorization.searchParams.get("state")!);
+  callback.searchParams.set("code", "controlled-browser-callback");
+  expect((await page.request.get(callback.href)).status()).toBe(200);
+
+  const accounts = page.getByRole("region", { name: "Connected accounts" });
+  await accounts.getByRole("button", { name: "Manage", exact: true }).click();
+  const repoRegion = page.getByRole("region", { name: "GitHub repository access" });
+  await repoRegion.getByLabel("GitHub account or organization").selectOption("9");
+  await repoRegion.getByRole("button", { name: "Allow read access" }).click();
+  await expect(repoRegion.getByText("Read granted", { exact: true })).toBeVisible();
+
+  // Exercise sharing UI (Organization scope + revoke)
+  await repoRegion.getByLabel("Authorized repository").selectOption("github-repository:9:31");
+  await repoRegion.getByLabel("Sharing scope").selectOption("ORGANIZATION");
+  await repoRegion.getByRole("button", { name: "Share access", exact: true }).click();
+  await expect(repoRegion.getByText(/ORGANIZATION: workspace:/)).toBeVisible();
+  await repoRegion.locator("li", { hasText: /ORGANIZATION: workspace:/ }).getByRole("button", { name: "Revoke share", exact: true }).click();
+  await expect(repoRegion.getByText(/ORGANIZATION: workspace:/)).toHaveCount(0);
+
+  // Use connected repository in General Chat without a project, then save to optional project
+  await page.getByRole("button", { name: "New chat", exact: true }).click();
+  await page.getByLabel("Project context").click();
+  const ctxSelect = page.getByLabel("Chat context");
+  await expect(ctxSelect).toContainText("fixture/repository");
+  const optValue = await ctxSelect.locator("option", { hasText: "fixture/repository" }).first().getAttribute("value");
+  await ctxSelect.selectOption(optValue!);
+
+  await page.getByLabel("Project context").click();
+  await page.getByPlaceholder("Optional new project name").fill("P3 Context Project");
+  await page.getByRole("button", { name: "Save to new project", exact: true }).click();
+  await page.waitForTimeout(300);
+  await page.reload();
+  await selectWorkspace(page, workspaceId);
+  await page.getByRole("button", { name: "Projects", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "P3 Context Project" })).toBeVisible();
+
+  if (process.env.MERCURIVOPS_UI_EVIDENCE) {
+    await mkdir(process.env.MERCURIVOPS_UI_EVIDENCE, { recursive: true });
+    await page.screenshot({ path: resolve(process.env.MERCURIVOPS_UI_EVIDENCE, "p3-contextual-chat.png"), animations: "disabled" });
+  }
+});

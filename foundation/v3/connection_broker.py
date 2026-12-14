@@ -93,6 +93,7 @@ class SelfServiceConnectionView(BaseModel):
     kube_identity: KubeIdentity | None = None
     endpoints: list[str] = Field(default_factory=list)
     credential_version: int | None = Field(default=None, ge=1)
+    recovery_generation: int | None = Field(default=None, ge=1)
 
 
 class ResourceGrantView(BaseModel):
@@ -104,13 +105,14 @@ class ResourceGrantView(BaseModel):
     actor_id: str
     provider_id: str
     resource_id: str
+    resource_label: str | None = None
     permitted_operations: list[str] = Field(default_factory=list)
     revision: int = 1
     status: Literal["ACTIVE", "REVOKED", "EXPIRED"] = "ACTIVE"
     expires_at: int | None = None
     granted_by: str | None = None
     source_grant_id: str | None = None
-    subject_scope: Literal["USER", "PROJECT"] = "PROJECT"
+    subject_scope: Literal["USER", "PROJECT", "ORGANIZATION"] = "PROJECT"
 
 
 class OAuthSetupTransaction(BaseModel):
@@ -165,8 +167,10 @@ class UniversalCredentialBroker:
         raw_key = None if production else broker_key(Path(vault_dir) / "broker.key") if vault_dir else Fernet.generate_key()
         self._fernet = Fernet(raw_key) if raw_key is not None else None
         self._records_path: Path | None = Path(vault_dir) / "broker_records.json" if vault_dir else None
+        self._generation_path: Path | None = Path(vault_dir) / "recovery_generation.json" if vault_dir else None
         self._lock = threading.RLock()
         self._loaded_digest = None
+        self._recovery_generation: int = 1 if production else self._load_recovery_generation()
         self._records: dict[str, dict[str, Any]] = {} if production else self._load_records()
 
     def security_status(self):
@@ -241,9 +245,46 @@ class UniversalCredentialBroker:
         self._loaded_digest = hashlib.sha256(raw).hexdigest()
         return loaded
 
+    def _load_recovery_generation(self) -> int:
+        if self._generation_path is None or not self._generation_path.is_file():
+            return 1
+        try:
+            data = json.loads(self._generation_path.read_bytes().decode("utf-8"))
+            gen = int(data.get("generation", 1))
+            return gen if gen >= 1 else 1
+        except (ValueError, OSError, TypeError):
+            raise PermissionError("Recovery generation authority is unreadable.") from None
+
+    def recovery_generation(self) -> int:
+        self._require_configured_backend()
+        with self._lock, self._file_lock():
+            if self._generation_path is not None:
+                self._recovery_generation = self._load_recovery_generation()
+            return self._recovery_generation
+
+    def advance_recovery_generation(self, *, reason: str = "restore") -> int:
+        """Advance out-of-database recovery generation so restored stale credentials fail closed."""
+        self._require_configured_backend()
+        with self._lock, self._file_lock():
+            if self._generation_path is not None:
+                self._recovery_generation = self._load_recovery_generation()
+            self._recovery_generation += 1
+            if self._generation_path is not None:
+                self._generation_path.parent.mkdir(parents=True, exist_ok=True)
+                tmp = self._generation_path.with_suffix(".json.tmp")
+                tmp.write_bytes(json.dumps({
+                    "generation": self._recovery_generation,
+                    "reason": reason,
+                    "updated_at": int(time.time()),
+                }).encode("utf-8"))
+                tmp.replace(self._generation_path)
+            return self._recovery_generation
+
     def _reload(self) -> None:
         """Refresh only when the durable store's content changed, so a running worker sees
         cross-process revocation/rotation while preserving in-process state."""
+        if self._generation_path is not None:
+            self._recovery_generation = self._load_recovery_generation()
         if self._records_path is None:
             return
         raw = self._read_store()
@@ -291,8 +332,10 @@ class UniversalCredentialBroker:
             self._reload()
             cred_ref = f"cred_{uuid.uuid4().hex}"
             aad = self._aad_digest(workspace_id, owner_id, connection_id, provider_id)
+            gen = self._recovery_generation
             payload = json.dumps({"aad": aad, "version": 1, "secret": plaintext_secret,
-                                  "purpose": purpose, "expires_at": expires_at}).encode("utf-8")
+                                  "purpose": purpose, "expires_at": expires_at,
+                                  "recovery_generation": gen}).encode("utf-8")
             ciphertext = self._fernet.encrypt(payload).decode("ascii")
             self._records[cred_ref] = {
                 "credential_ref": cred_ref,
@@ -306,6 +349,7 @@ class UniversalCredentialBroker:
                 "revoked": False,
                 "purpose": purpose,
                 "expires_at": expires_at,
+                "recovery_generation": gen,
             }
             self._persist()
             return cred_ref
@@ -332,11 +376,16 @@ class UniversalCredentialBroker:
                 raise PermissionError("Stale credential rotation denied.")
             if not new_plaintext_secret.strip() or rec.get("purpose", "execution") != "execution":
                 raise PermissionError("Credential rotation is unavailable for this purpose.")
+            if int(rec.get("recovery_generation", 1)) < self._recovery_generation:
+                raise PermissionError("RESTORE_QUARANTINED: Credential belongs to a stale recovery generation.")
             next_ver = int(rec["version"]) + 1
+            gen = self._recovery_generation
             payload = json.dumps({"aad": rec["aad"], "version": next_ver, "secret": new_plaintext_secret,
-                                  "purpose": rec.get("purpose", "execution"), "expires_at": rec.get("expires_at")}).encode("utf-8")
+                                  "purpose": rec.get("purpose", "execution"), "expires_at": rec.get("expires_at"),
+                                  "recovery_generation": gen}).encode("utf-8")
             rec["ciphertext"] = self._fernet.encrypt(payload).decode("ascii")
             rec["version"] = next_ver
+            rec["recovery_generation"] = gen
             self._persist()
             return next_ver
 
@@ -375,6 +424,8 @@ class UniversalCredentialBroker:
             expected_aad = self._aad_digest(workspace_id, owner_id, connection_id, provider_id)
             if rec["workspace_id"] != workspace_id or rec["connection_id"] != connection_id or rec["aad"] != expected_aad:
                 raise PermissionError("Tenant or connection AAD mismatch: credential substitution blocked.")
+            if int(rec.get("recovery_generation", 1)) < self._recovery_generation:
+                raise PermissionError("RESTORE_QUARANTINED: Credential belongs to a stale recovery generation.")
             return int(rec["version"])
 
     def resolve_for_execution(
@@ -405,12 +456,16 @@ class UniversalCredentialBroker:
                 or (expected_version is not None and (type(expected_version) is not int or rec["version"] != expected_version))
                 or (rec.get("expires_at") is not None and int(time.time()) >= rec["expires_at"])):
             raise PermissionError("Credential purpose, version or expiry prevents resolution.")
+        if int(rec.get("recovery_generation", 1)) < self._recovery_generation:
+            raise PermissionError("RESTORE_QUARANTINED: Credential belongs to a stale recovery generation and must be reconciled or reconnected.")
         try:
             data = json.loads(self._fernet.decrypt(rec["ciphertext"].encode("ascii")).decode("utf-8"))
         except (InvalidToken, ValueError):
             raise PermissionError("Credential decryption failed.") from None
         if data.get("version") != rec["version"]:
             raise PermissionError("Authenticated credential version mismatch: stale ciphertext substitution blocked.")
+        if int(data.get("recovery_generation", 1)) != int(rec.get("recovery_generation", 1)):
+            raise PermissionError("RESTORE_QUARANTINED: Authenticated recovery generation mismatch.")
         if (data.get("aad") != expected_aad
                 or data.get("purpose", "execution") != purpose or data.get("expires_at") != rec.get("expires_at")):
             raise PermissionError("Authenticated credential metadata mismatch.")
@@ -452,8 +507,17 @@ def compute_effective_authority(
         return False, "Personal connection cannot be accessed by another user."
     if grant is None or grant.status != "ACTIVE" or grant.workspace_id != workspace_id or grant.connection_id != connection.connection_id:
         return False, "No active resource grant covers this operation."
-    if grant.actor_id != actor_id:
-        return False, "Resource grant belongs to a different actor."
+    if grant.subject_scope == "USER":
+        if grant.actor_id != actor_id:
+            return False, "Resource grant belongs to a different actor."
+    elif grant.subject_scope == "PROJECT":
+        if connection.ownership_scope == "PERSONAL" or not grant.project_id or grant.actor_id != f"project:{grant.project_id}":
+            return False, "Invalid or unauthorized project-scoped resource grant."
+    elif grant.subject_scope == "ORGANIZATION":
+        if connection.ownership_scope != "ORGANIZATION" or grant.actor_id != f"workspace:{workspace_id}":
+            return False, "Invalid or unauthorized organization-scoped resource grant."
+    else:
+        return False, "Unsupported grant subject scope."
     if grant.expires_at is not None and int(time.time()) >= grant.expires_at:
         return False, "Resource grant expired."
     if operation_id not in grant.permitted_operations:

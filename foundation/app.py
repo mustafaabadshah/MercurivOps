@@ -626,6 +626,7 @@ class ChatInput(BaseModel):
     question: str = Field(min_length=1, max_length=3000)
     repository_id: str | None = Field(default=None, max_length=32)
     project_id: str | None = Field(default=None, max_length=64)
+    account_resource_id: str | None = Field(default=None, max_length=200)
     conversation_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
     new_conversation: bool = False
     mode: str = Field(default="auto", pattern=r"^(auto|ask|plan|execute|autopilot)$")
@@ -1623,7 +1624,36 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
 
     def describe_conversation(row):
         return {"id": row.id, "title": row.title, "repository_id": row.repository_id,
-                "project_id": row.project_id, "updated_at": row.updated_at}
+                "project_id": row.project_id, "account_resource_id": row.account_resource_id,
+                "updated_at": row.updated_at}
+
+    class ConversationContextBody(BaseModel):
+        repository_id: str | None = Field(default=None, max_length=32)
+        project_id: str | None = Field(default=None, max_length=64)
+        account_resource_id: str | None = Field(default=None, max_length=200)
+
+    @router.put("/workspaces/{workspace_id}/conversations/{conversation_id}/context")
+    def update_conversation_context(workspace_id: str, conversation_id: str, body: ConversationContextBody,
+                                    session=Depends(auth), db=Depends(get_db)):
+        membership(db, session, workspace_id)
+        row = owned_conversation(db, session, workspace_id, conversation_id)
+        chosen = sum(1 for item in (body.repository_id, body.project_id, body.account_resource_id) if item)
+        if chosen > 1:
+            raise HTTPException(422, "Select only one context (repository, project, or connected repository).")
+        if body.repository_id:
+            repository(db, session, workspace_id, body.repository_id)
+        elif body.project_id:
+            project_in_workspace(db, workspace_id, body.project_id)
+        elif body.account_resource_id:
+            if not any(item["context_key"] == body.account_resource_id
+                       for item in github_accounts.resources(session, workspace_id)):
+                raise HTTPException(403, "Selected repository access is unavailable.")
+        row.repository_id = body.repository_id
+        row.project_id = body.project_id
+        row.account_resource_id = body.account_resource_id
+        row.updated_at = now()
+        db.commit()
+        return describe_conversation(row)
 
     @router.get("/workspaces/{workspace_id}/conversations/{conversation_id}")
     def get_conversation(workspace_id: str, conversation_id: str, session=Depends(auth), db=Depends(get_db)):
@@ -2073,10 +2103,14 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                          or body.new_conversation or body.conversation_id):
             raise HTTPException(403, "API tokens support question-and-answer chat only.")
         if body.conversation_id:
-            if body.new_conversation or body.repository_id or body.project_id:
+            if body.new_conversation or body.repository_id or body.project_id or body.account_resource_id:
                 raise HTTPException(422, "An existing conversation already has a chat context.")
             conversation = owned_conversation(db, session, workspace_id, body.conversation_id)
-            body = body.model_copy(update={"repository_id": conversation.repository_id, "project_id": conversation.project_id})
+            body = body.model_copy(update={
+                "repository_id": conversation.repository_id,
+                "project_id": conversation.project_id,
+                "account_resource_id": conversation.account_resource_id,
+            })
         ctrl = workspace_control(db, workspace_id)
         if ctrl["kill_switch_state"] == "emergency_halt":
             raise HTTPException(423, "Global emergency halt is active; all agent actions are blocked.")
@@ -2095,9 +2129,25 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         docs_list = []
         onboarded_url_info = None
         active_project_id = body.project_id
-        if body.repository_id and active_project_id:
-            raise HTTPException(422, "Select either a repository or a project.")
-        if body.repository_id:
+        active_account_resource_id = body.account_resource_id
+        if sum(1 for item in (body.repository_id, active_project_id, active_account_resource_id) if item) > 1:
+            raise HTTPException(422, "Select either a repository, a project, or a connected account repository.")
+        if active_account_resource_id:
+            matched_resource = next(
+                (item for item in github_accounts.resources(session, workspace_id)
+                 if item["context_key"] == active_account_resource_id),
+                None,
+            )
+            if matched_resource is None:
+                raise HTTPException(403, "Selected connected repository access is unavailable or revoked.")
+            repo = SimpleNamespace(
+                name=matched_resource["repository_name"],
+                commit="HEAD",
+                connection_id=matched_resource["connection_id"],
+                installation_id=matched_resource["installation_id"],
+                repository_id=matched_resource["repository_id"],
+            )
+        elif body.repository_id:
             repo = repository(db, session, workspace_id, body.repository_id)
             current_grant(github_user_token(session, db, workspace_id), repo)
             if not repo.commit or repo.needs_index:
@@ -2110,7 +2160,11 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         elif active_project_id:
             project = project_in_workspace(db, workspace_id, active_project_id)
             source = db.get(ProjectSourceRecord, project.active_source_id) if project.active_source_id else None
-            if source and project_source_access(db, source, workspace_id, project.id):
+            if source and source.source_type == "github_account_repository":
+                if not project_source_access(db, source, workspace_id, project.id, actor_id=session.user_id):
+                    raise HTTPException(403, "Project repository access is unavailable or revoked.")
+                repo = SimpleNamespace(name=source.label, commit=source.commit_sha or "HEAD")
+            elif source and project_source_access(db, source, workspace_id, project.id, actor_id=session.user_id):
                 snapshot = json.loads(source.snapshot_json or "[]")
                 docs_list = [SimpleNamespace(path=item["path"], blob=item.get("blob", ""), text=item["text"])
                              for item in snapshot]
@@ -2261,6 +2315,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                     writer.add(Conversation(
                         id=conversation_id, workspace_id=workspace_id, user_id=fields["user_id"],
                         repository_id=body.repository_id, project_id=active_project_id,
+                        account_resource_id=active_account_resource_id,
                         title=" ".join(question.split())[:100], updated_at=now(),
                     ))
                 else:
@@ -2286,6 +2341,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 body.use_agent_runtime
                 or body.repository_id is not None
                 or active_project_id is not None
+                or active_account_resource_id is not None
                 or onboarded_url_info is not None
                 or gitlab_account_connector.CAPABILITY_ID in connector_reads
                 or github_account_connector.CAPABILITY_ID in connector_reads
@@ -4649,16 +4705,39 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                     "label": s.label,
                     "provider": s.provider,
                     "commit_sha": s.commit_sha,
+                    "connection_id": s.connection_id,
+                    "resource_id": s.resource_id,
                     "maturity": s.maturity,
                     "stale": s.stale,
-                    "selectable": selectable_project_source(db, s),
+                    "selectable": selectable_project_source(db, s, actor_id=session.user_id),
                 }
                 for s in sources
             ],
         }
 
-    def project_source_access(db, source, workspace_id, project_id):
+    def project_source_access(db, source, workspace_id, project_id, actor_id=None):
         if source.workspace_id != workspace_id or source.project_id != project_id:
+            return False
+        if source.source_type == "github_account_repository":
+            if not source.connection_id or not source.resource_id or source.stale:
+                return False
+            conn_row = db.get(SelfServiceConnectionRecord, source.connection_id, populate_existing=True)
+            if not conn_row or conn_row.workspace_id != workspace_id or conn_row.status != "CONNECTED":
+                return False
+            conn_view = SelfServiceConnectionView.model_validate_json(conn_row.connection_json)
+            grants = db.scalars(select(ResourceGrantRecord).where(
+                ResourceGrantRecord.workspace_id == workspace_id,
+                ResourceGrantRecord.connection_id == source.connection_id,
+                ResourceGrantRecord.resource_id == source.resource_id,
+                ResourceGrantRecord.status == "ACTIVE",
+            ).execution_options(populate_existing=True)).all()
+            if actor_id is None:
+                return bool(grants)
+            for stored in grants:
+                gv = ResourceGrantView.model_validate_json(stored.grant_json)
+                if check_resource_authority(db, actor_id=actor_id, workspace_id=workspace_id,
+                        connection=conn_view, grant=gv, operation_id="github.account.repository.read")[0]:
+                    return True
             return False
         if source.source_type != "local_directory":
             return True
@@ -4690,12 +4769,86 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             return None
         return next(iter(matching)) if len(matching) == 1 else None
 
-    def selectable_project_source(db, source):
+    def selectable_project_source(db, source, actor_id=None):
+        if source.source_type == "github_account_repository":
+            return project_source_access(db, source, source.workspace_id, source.project_id, actor_id=actor_id)
         if source.source_type == "local_directory":
             return (source.local_grant_id is not None and not source.stale
                     and project_source_access(db, source, source.workspace_id, source.project_id))
         return (source.source_type == "git_repository" and source.provider == "github"
                 and not source.stale and bool(source.commit_sha and len(source.commit_sha) == 40))
+
+    class ProjectAccountRepoBody(BaseModel):
+        connection_id: str = Field(min_length=1, max_length=64)
+        resource_id: str = Field(min_length=1, max_length=256)
+        label: str | None = Field(default=None, max_length=200)
+
+    @router.post("/workspaces/{workspace_id}/projects/{project_id}/sources/account-repository", status_code=201)
+    def associate_project_account_repository(workspace_id: str, project_id: str, body: ProjectAccountRepoBody,
+                                             session=Depends(auth), db=Depends(get_db)):
+        membership(db, session, workspace_id)
+        enforce_control(db, workspace_id, mutating=True)
+        project = project_in_workspace(db, workspace_id, project_id)
+        matched = next(
+            (item for item in github_accounts.resources(session, workspace_id)
+             if item["connection_id"] == body.connection_id and item["resource_id"] == body.resource_id),
+            None,
+        )
+        if matched is None:
+            raise HTTPException(403, "Authorize this repository on your connected account before associating it with a project.")
+        existing = db.scalar(select(ProjectSourceRecord).where(
+            ProjectSourceRecord.workspace_id == workspace_id,
+            ProjectSourceRecord.project_id == project_id,
+            ProjectSourceRecord.source_type == "github_account_repository",
+            ProjectSourceRecord.connection_id == body.connection_id,
+            ProjectSourceRecord.resource_id == body.resource_id,
+        ))
+        if existing is not None:
+            existing.stale = False
+            existing.label = body.label or matched["repository_name"]
+            existing.updated_at = now()
+            project.active_source_id = existing.id
+            project.updated_at = now()
+            db.commit()
+            return {"source_id": existing.id, "project_id": project.id, "active_source_id": project.active_source_id,
+                    "connection_id": existing.connection_id, "resource_id": existing.resource_id, "label": existing.label}
+        src = ProjectSourceRecord(
+            id=f"ps_{secrets.token_hex(8)}",
+            project_id=project.id,
+            workspace_id=workspace_id,
+            source_type="github_account_repository",
+            label=body.label or matched["repository_name"],
+            provider="github",
+            connection_id=body.connection_id,
+            resource_id=body.resource_id,
+            maturity="T4",
+            stale=False,
+            created_at=now(),
+            updated_at=now(),
+        )
+        db.add(src)
+        project.active_source_id = src.id
+        project.updated_at = now()
+        record_audit(db, workspace_id, session.user_id, "project.source.associate_account_repo", project.id, "allow", src.id)
+        db.commit()
+        return {"source_id": src.id, "project_id": project.id, "active_source_id": project.active_source_id,
+                "connection_id": src.connection_id, "resource_id": src.resource_id, "label": src.label}
+
+    @router.delete("/workspaces/{workspace_id}/projects/{project_id}/sources/{source_id}")
+    def detach_project_source(workspace_id: str, project_id: str, source_id: str,
+                              session=Depends(auth), db=Depends(get_db)):
+        membership(db, session, workspace_id)
+        project = project_in_workspace(db, workspace_id, project_id)
+        src = db.get(ProjectSourceRecord, source_id)
+        if not src or src.workspace_id != workspace_id or src.project_id != project_id:
+            raise HTTPException(404, "Project source not found.")
+        if project.active_source_id == src.id:
+            project.active_source_id = None
+            project.updated_at = now()
+        db.delete(src)
+        record_audit(db, workspace_id, session.user_id, "project.source.detach", project.id, "allow", source_id)
+        db.commit()
+        return {"detached": True, "source_id": source_id, "project_id": project_id, "active_source_id": project.active_source_id}
 
     @router.post("/workspaces/{workspace_id}/projects/{project_id}/sources/{source_id}/select")
     def select_project_source(workspace_id: str, project_id: str, source_id: str, session=Depends(auth), db=Depends(get_db)):
@@ -11004,7 +11157,8 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         return {"connection_id": connection_id, "status": "REVOKED"}
 
     class ConnectionShareBody(BaseModel):
-        grantee_user_id: str = Field(min_length=1)
+        subject_scope: Literal["USER", "PROJECT", "ORGANIZATION"] = "USER"
+        grantee_user_id: str | None = None
         project_id: str | None = None
         resource_id: str = Field(min_length=1, max_length=512)
         permitted_operations: list[str] = Field(min_length=1)
@@ -11038,9 +11192,18 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             raise HTTPException(403, "Only the connection owner may share it.")
         if row.status != "CONNECTED":
             raise HTTPException(409, "Only a connected account can be shared.")
-        if current_membership(db, body.grantee_user_id, workspace_id) is None:
-            raise HTTPException(404, "Grantee is not a workspace member.")
         target_project_id = body.project_id if body.project_id is not None else row.project_id
+        if body.subject_scope == "USER":
+            if not body.grantee_user_id or current_membership(db, body.grantee_user_id, workspace_id) is None:
+                raise HTTPException(404, "Grantee is not a workspace member.")
+            grant_actor_id = body.grantee_user_id
+        elif body.subject_scope == "PROJECT":
+            if not target_project_id:
+                raise HTTPException(422, "Select a project for project-scoped sharing.")
+            grant_actor_id = f"project:{target_project_id}"
+        else:
+            target_project_id = None
+            grant_actor_id = f"workspace:{workspace_id}"
         if target_project_id is not None:
             project_in_workspace(db, workspace_id, target_project_id)
         source = _owner_active_source_grant(db, row, body.resource_id)
@@ -11053,7 +11216,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             raise HTTPException(403, "Requested operations exceed the owner active grant.")
         view = SelfServiceConnectionView.model_validate_json(row.connection_json)
         desired_scope = view.ownership_scope
-        if target_project_id is not None and target_project_id != row.project_id:
+        if body.subject_scope == "ORGANIZATION" or (target_project_id is not None and target_project_id != row.project_id):
             desired_scope = "ORGANIZATION"
         elif desired_scope == "PERSONAL":
             desired_scope = "PROJECT"
@@ -11065,7 +11228,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             view.revision = row.revision
             row.connection_json = view.model_dump_json()
         share_id = "rgs_" + digest(
-            f"{connection_id}:{body.grantee_user_id}:{target_project_id}:{body.resource_id}:"
+            f"{connection_id}:{body.subject_scope}:{grant_actor_id}:{target_project_id}:{body.resource_id}:"
             f"{','.join(requested_operations)}:{body.expires_at}"
         )[:32]
         existing = db.get(ResourceGrantRecord, share_id, populate_existing=True)
@@ -11078,19 +11241,20 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         grant = ResourceGrantView(
             grant_id=share_id, connection_id=connection_id, workspace_id=workspace_id,
             project_id=target_project_id, organization_id=view.organization_id,
-            actor_id=body.grantee_user_id, provider_id=row.provider_id, resource_id=body.resource_id,
+            actor_id=grant_actor_id, provider_id=row.provider_id, resource_id=body.resource_id,
+            resource_label=source.resource_label,
             permitted_operations=requested_operations, expires_at=min(
                 value for value in (body.expires_at, source.expires_at) if value is not None
             ) if source.expires_at is not None or body.expires_at is not None else None,
-            granted_by=session.user_id, source_grant_id=source.grant_id, subject_scope="USER",
+            granted_by=session.user_id, source_grant_id=source.grant_id, subject_scope=body.subject_scope,
         )
         db.add(ResourceGrantRecord(
             id=share_id, connection_id=connection_id, workspace_id=workspace_id,
-            project_id=target_project_id, actor_id=body.grantee_user_id, resource_id=body.resource_id,
+            project_id=target_project_id, actor_id=grant_actor_id, resource_id=body.resource_id,
             status="ACTIVE", grant_json=grant.model_dump_json(), updated_at=now(),
         ))
         record_audit(db, workspace_id, session.user_id, "connection.v31.share", share_id, "allowed",
-                     f"{body.grantee_user_id}:{view.ownership_scope}:{body.resource_id}")
+                     f"{grant_actor_id}:{view.ownership_scope}:{body.resource_id}")
         db.commit()
         return grant.model_dump(mode="json")
 

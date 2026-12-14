@@ -172,7 +172,6 @@ def connection_visible(db, row, user_id):
         select(ResourceGrantRecord)
         .where(
             ResourceGrantRecord.connection_id == row.id,
-            ResourceGrantRecord.actor_id == user_id,
             ResourceGrantRecord.workspace_id == row.workspace_id,
             ResourceGrantRecord.status == "ACTIVE",
         )
@@ -278,6 +277,8 @@ def authorize_grant(
             return False, "RESOURCE_UNAVAILABLE"
     if current.ownership_scope == "PROJECT" and current.project_id is not None and effective.project_id != current.project_id:
         return False, "PROJECT_SCOPE_MISMATCH"
+    if effective.subject_scope == "ORGANIZATION" and current.ownership_scope != "ORGANIZATION":
+        return False, "ORG_SCOPE_MISMATCH"
     source = None
     if actor_id != row.owner_id and effective.source_grant_id is None and effective.granted_by != row.owner_id:
         return False, "EXPLICIT_OWNER_GRANT_REQUIRED"

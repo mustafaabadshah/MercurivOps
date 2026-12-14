@@ -10,6 +10,23 @@ The reference direction uses verified GitHub App user tokens for read-only engin
 
 Only existing dependencies, controlled fixtures, disposable local databases, local builds/tests and local commits are authorized. External registration/consent, private repository access, live models, paid usage, external writes, new installations/downloads, remotes and push remain outside scope. Independent security/architecture review and all inherited release gates remain open.
 
+## December 14 final continuation after 69cd376 (Gemini Hydrogen)
+
+Verdict: `P3_PARTIAL_CONTINUATION_REQUIRED` (P4 remains `NOT STARTED`).
+
+Implemented after `69cd376`:
+- **Workstream A (Contextual Chat & Optional Project Association)**: Added additive Alembic migration `p3_001` (`migrations/versions/p3_001_account_context.py`, updating `foundation/persistence.py` `SCHEMA_REVISION = "p3_001"`) with `conversations.account_resource_id`, `project_sources.connection_id`, and `project_sources.resource_id`. Added `GET /workspaces/{workspace_id}/account-resources`, `PUT /workspaces/{workspace_id}/conversations/{conversation_id}/context`, `POST /workspaces/{workspace_id}/projects/{project_id}/sources/account-repository`, and `DELETE /workspaces/{workspace_id}/projects/{project_id}/sources/{source_id}` (detaching without revoking underlying connections or grants). Updated `ChatInput` / `chat()` / `project_source_access` to re-verify current grant and connection authority on every turn and reload.
+- **Workstream B (Personal, Project & Organization Sharing)**: Extended `ConnectionShareBody`, `share_v31_connection`, `ResourceGrantView`, `compute_effective_authority`, `authorize_grant`, `connection_visible`, and `github_account_routes` to support `USER`, `PROJECT`, and `ORGANIZATION` sharing scopes while keeping personal connections private by default and invalidating derived shares on source-grant revocation.
+- **Workstream C (Restore-Generation Protection)**: Added out-of-DB `recovery_generation.json` and `advance_recovery_generation()` to `UniversalCredentialBroker`, binding `recovery_generation` into authenticated Fernet payloads and failing closed (`RESTORE_QUARANTINED`) when stale credentials are resolved or rotated after a snapshot restore epoch bump. Added `tests/test_p3_postgres_lifecycle.py` for PostgreSQL revoke-during-refresh and restore quarantine.
+- **Workstream G (Shared Web UI)**: Extended `workspace-api.ts`, `use-conversation.ts`, `chat-view.tsx` (`ContextPicker` with account-qualified `Connected repositories` and `Save to new project`), and `github-account-resources.tsx` (`Share repository access` for `USER`/`PROJECT`/`ORGANIZATION` scopes and `Revoke share`).
+
+Executed verification on final source:
+- `.\scripts\verify.ps1 -Mode preflight`: **PASS** (`ruff check`, `py_compile server.py`, `node --check web/app.js`, `tsc --noEmit`).
+- `npm --prefix apps/web run build`: **PASS** (Next.js 16.5.0 production build).
+- `node run-browser-tests.mjs --backend account-workspace.spec.ts`: **3 passed (20.3s)** (GitHub repository access/revoke, GitLab OAuth/Chat/disconnect, and contextual GitHub Chat + `ORGANIZATION` share/revoke + `Save to new project` + reload).
+- `.\scripts\verify.ps1 -Mode focused` across 8 suites (`test_p3_continuation_acceptance.py`, `test_p3_engineering.py`, `test_p3_github_account_routes.py`, `test_p3_multiple_accounts.py`, `test_p3_account_lifecycle.py`, `test_p3_github_reads.py`, `test_product_account_oauth.py`, `test_r11_data_foundation.py`): **57 passed in 79.68s** (including Alembic `p3_001` fresh/repeat/upgrade/drift tests and deterministic concurrent revocation barrier).
+- **Not run in this session**: PostgreSQL lifecycle/acceptance (`test_p3_postgres_lifecycle.py`, full `verify.ps1 -Mode acceptance` with PostgreSQL) — Docker daemon was stopped (`MERCURIVOPS_TEST_POSTGRES` unset); packaged Windows Tauri native build/journey on the updated frontend inputs.
+
 ## December 14 continuation after a5196b8
 
 Continuation after `a5196b8`: the typed GitHub account capability is now integrated with existing progressive disclosure and the connector gateway. It lists current canonical grants and reads repository metadata, branches, commits, pinned files, pull requests, workflows, runs, jobs, checks and bounded job logs. Provider identity and current authority are rechecked during network reads. Signed log destinations are restricted, public-DNS pinned, fetched without provider Authorization and never returned to the model. Additional redirects are refused. Unknown download hosts remain denied pending live qualification.
