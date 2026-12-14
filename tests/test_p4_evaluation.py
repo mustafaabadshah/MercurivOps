@@ -29,6 +29,10 @@ def test_p4_eight_scenario_evaluation_and_accounting(tmp_path):
 def test_p4_live_model_requires_explicit_authorization(tmp_path):
     with pytest.raises(PermissionError, match="explicit owner authorization"):
         run_p4_evaluation_suite(tmp_dir=tmp_path, live_model=True, authorize_live_model=False, provider="omniroute")
+    with pytest.raises(ValueError, match="Pin an explicit effective model"):
+        run_p4_evaluation_suite(tmp_dir=tmp_path, live_model=True, authorize_live_model=True, provider="omniroute", model=None, max_cost_usd=1.0)
+    with pytest.raises(PermissionError, match="max_cost_usd > 0"):
+        run_p4_evaluation_suite(tmp_dir=tmp_path, live_model=True, authorize_live_model=True, provider="omniroute", model="gpt-4o-mini", max_cost_usd=0.0)
 
 
 def test_p4_secondary_toolkit_provider_independence_without_live_activation():

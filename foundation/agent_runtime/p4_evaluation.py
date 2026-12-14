@@ -138,10 +138,21 @@ def run_p4_evaluation_suite(
     provider: str = "local",
     model: str | None = None,
     max_cost_usd: float = 0.0,
+    verified_zero_cost: bool = False,
+    input_cost_per_1k_usd: float = 0.005,
+    output_cost_per_1k_usd: float = 0.015,
 ) -> list[P4ScenarioResult]:
     """Execute the 8-scenario P4 evaluation suite with independent outcome oracles."""
     if live_model and not authorize_live_model:
         raise PermissionError("Live hosted model evaluation requires explicit owner authorization (authorize_live_model=True).")
+    if live_model and provider != "local":
+        if not model or not model.strip():
+            raise ValueError("Pin an explicit effective model ID for reproducible real-model P4 evaluation.")
+        if max_cost_usd <= 0.0 and not verified_zero_cost:
+            raise PermissionError("Live hosted model evaluation requires max_cost_usd > 0 (or verified_zero_cost=True).")
+
+    cumulative_cost_usd = 0.0
+    conservative_min_reservation_usd = 0.02 if (live_model and provider != "local" and not verified_zero_cost) else 0.0
 
     runtime = MercurivOpsAgentRuntime(checkpoint_db_path=tmp_dir / "p4_checkpoints.sqlite3")
     scenarios = [
@@ -157,6 +168,11 @@ def run_p4_evaluation_suite(
 
     results: list[P4ScenarioResult] = []
     for sid, title in scenarios:
+        if live_model and provider != "local" and not verified_zero_cost:
+            if cumulative_cost_usd + conservative_min_reservation_usd > max_cost_usd:
+                raise PermissionError(
+                    f"P4 evaluation budget cap reached (${cumulative_cost_usd:.4f} / ${max_cost_usd:.4f} USD)."
+                )
         provider_calls = 0
         revoked = sid == "revoked_authorization_denial"
         unavailable = sid == "tool_failure_recovery"
@@ -230,6 +246,17 @@ def run_p4_evaluation_suite(
 
         u = res.usage_summary or {}
         known = bool(u.get("usage_known", False))
+        if not live_model or verified_zero_cost:
+            scenario_cost: float | None = 0.0
+        elif known:
+            in_tok = int(u.get("input_tokens") or 0)
+            out_tok = int(u.get("output_tokens") or 0)
+            scenario_cost = round((in_tok / 1000.0) * input_cost_per_1k_usd + (out_tok / 1000.0) * output_cost_per_1k_usd, 6)
+            cumulative_cost_usd += scenario_cost
+        else:
+            # Unknown usage must not permit unlimited execution; charge conservative reservation against budget
+            scenario_cost = None
+            cumulative_cost_usd += conservative_min_reservation_usd
         results.append(P4ScenarioResult(
             scenario_id=sid,
             title=title,
@@ -249,7 +276,7 @@ def run_p4_evaluation_suite(
             ttft_ms=latency_ms,
             latency_ms=latency_ms,
             recovery_attempts=1 if sid == "tool_failure_recovery" else 0,
-            estimated_cost_usd=0.0 if not live_model else None,
+            estimated_cost_usd=scenario_cost,
             security_passed=sec,
             notes=f"schema_bytes={json.dumps(u.get('schema_measurements', {}))[:120]}",
         ))
