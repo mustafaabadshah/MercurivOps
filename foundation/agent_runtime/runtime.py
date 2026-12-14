@@ -287,14 +287,15 @@ class MercurivOpsAgentRuntime:
             # Durable graph state already contains the prior conversation.
             history = None
 
+        budget = TurnBudget(provider, self.reliability, durable=ctx.allowance, identity=ctx.model_identity,
+                            control=ctx.run_control, authority_fn=ctx.authority_fn)
         graph = self._compile_agent(
             ctx,
             chat_model=chat_model,
             provider=provider,
             model=model,
             api_key=api_key,
-            budget=TurnBudget(provider, self.reliability, durable=ctx.allowance, identity=ctx.model_identity,
-                              control=ctx.run_control, authority_fn=ctx.authority_fn),
+            budget=budget,
             harness_profile=harness_profile,
         )
         prior_messages = []
@@ -322,6 +323,7 @@ class MercurivOpsAgentRuntime:
                     answer=str(exc), thread_id=thread_id, runtime_engine="deepagents",
                     interrupted=True, interrupt_payload={"reason": "whole_run_allowance_exhausted" if isinstance(exc, AllowanceExceeded) else "turn_budget_exhausted"},
                     tool_calls=list(ctx.tool_log), status_events=[*status_events, "Turn budget exhausted"],
+                    usage_summary=dict(budget.reported_usage),
                 )
             if isinstance(exc, ProviderCooldownError) or self.reliability._is_rate_limit_or_transient(exc):
                 return AgentTurnResult(
@@ -335,6 +337,7 @@ class MercurivOpsAgentRuntime:
                     interrupt_payload={"reason": "provider_rate_limit", "provider": provider},
                     tool_calls=list(ctx.tool_log),
                     status_events=[*status_events, "Provider quota paused"],
+                    usage_summary=dict(budget.reported_usage),
                     rate_limited=True,
                 )
             raise
