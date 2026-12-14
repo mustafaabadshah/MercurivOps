@@ -1,6 +1,6 @@
 # Current product and engineering index
 
-Working architecture: **v4.1**, targeted consolidation of v4 with agent-native product principles. P1, P2, and P3 are accepted locally, retaining their PostgreSQL-backed and controlled web/native evidence. **P3.1/P3.2** (Composio Sessions API & autonomous managed harness) are locally verified, and **P3-L** has functional live staging evidence (`5ab1ded`) with production gates open. **P4** evaluation harness (`foundation/agent_runtime/p4_evaluation.py`) is ready; live-model benchmarking requires explicit owner model/budget authorization.
+Working architecture: **v4.1**, targeted consolidation of v4 with agent-native product principles. P1, P2, and P3 are accepted locally, retaining their PostgreSQL-backed and controlled web/native evidence. **P3.1/P3.2** (Composio Sessions API & autonomous managed harness) are locally verified, and **P3-L** has functional live staging evidence (`5ab1ded`) with production gates open. **P4** evaluation harness (`foundation/agent_runtime/p4_evaluation.py`) is ready with `$0` budget enforcement (`P4_BLOCKED_AUTHORIZATION_OR_BUDGET` pending free-tier key); independent locally testable **P5** governed recovery work (`foundation/v3/mage_worker.py`) proceeds in parallel under the `$0` strategy.
 
 | Authority | Current source |
 |---|---|

@@ -30,7 +30,10 @@
 7. `revoked_authorization_denial` — Zero provider calls when authorization is revoked.
 8. `evidence_vs_assumption` — Reporting missing/unobserved files honestly (`usage_known=False` when usage metadata is absent).
 
-## 4. Real-Model Evaluation Authorization Gate
+## 4. Zero-Cost & Roadmap Adjustment
+- **P4 Real-Model Gate (`$0` Budget)**: `GROQ_API_KEY`, `GEMINI_API_KEY`, and `OPENROUTER_API_KEY` are currently unset, and local OmniRoute/Ollama are unavailable. For Groq Free Plan, `llama-3.3-70b-versatile` is no longer on the free tier; use `openai/gpt-oss-20b` or `openai/gpt-oss-120b` once `GROQ_API_KEY` is provided.
+- **Independent P5 Continuity**: While P4 real-model qualification remains open under the `$0` spending constraint, independent locally testable P5 governed-operation recovery work (`reconcile_stale_mage_dispatch` in `foundation/v3/mage_worker.py`) may proceed without declaring P4 complete or P5 fully accepted.
+
 Live hosted LLM execution (`live_model=True`) is blocked by `PermissionError` unless `authorize_live_model=True` is explicitly provided with an owner-approved provider/model and spending cap:
 ```powershell
 .\.venv-agent\Scripts\python.exe -c "from pathlib import Path; from foundation.agent_runtime.p4_evaluation import run_p4_evaluation_suite; print(run_p4_evaluation_suite(Path('artifacts/p4'), live_model=True, authorize_live_model=True, provider='<approved_provider>', model='<approved_model>', max_cost_usd=1.0))"

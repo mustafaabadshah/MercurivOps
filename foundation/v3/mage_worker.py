@@ -134,6 +134,49 @@ def pending_mage_operation_ids(db, *, reconcile: bool = False) -> list[str]:
     )))
 
 
+def reconcile_stale_mage_dispatch(
+    db,
+    *,
+    adapter,
+    broker,
+    operation_id: str,
+    worker_id: str,
+    stale_after_seconds: int = 120,
+    ts: int | None = None,
+) -> dict[str, str]:
+    """Atomically fence and reconcile a stale DISPATCHING Mage operation without duplicate dispatch."""
+    now_ts = int(time.time()) if ts is None else ts
+    cutoff = now_ts - max(1, int(stale_after_seconds))
+    claimed = db.execute(
+        update(MageOperationRecord)
+        .where(
+            MageOperationRecord.id == operation_id,
+            MageOperationRecord.state == "DISPATCHING",
+            MageOperationRecord.updated_at <= cutoff,
+        )
+        .values(state="RECONCILIATION_REQUIRED", updated_at=now_ts)
+    )
+    db.commit()
+    if not claimed.rowcount:
+        return {"status": "NOT_STALE_OR_CLAIMED"}
+    op = db.get(MageOperationRecord, operation_id, populate_existing=True)
+    if op is None:
+        return {"status": "MISSING"}
+    if op.receipt_json and op.receipt_json != "{}":
+        prior = MageRunReceipt.model_validate_json(op.receipt_json)
+        if prior.provider_run_id:
+            return run_mage_operation(
+                db,
+                adapter=adapter,
+                broker=broker,
+                operation_id=operation_id,
+                worker_id=worker_id,
+                reconcile=True,
+                ts=now_ts,
+            )
+    return {"status": "RECONCILIATION_REQUIRED", "fenced_by": worker_id}
+
+
 def enqueue_mage_operation(db, proposal_row: MageProposalRecord, operation_id: str, credential_ref: str, ts: int,
                            *, credential_version: int | None = None) -> None:
     db.add(MageOperationRecord(

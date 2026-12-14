@@ -54,7 +54,7 @@ PROVIDERS = {
         "max_completion_tokens",
         default_model="llama-3.3-70b-versatile",
         capabilities=("streaming", "tools", "fast"),
-        supported_models=("llama-3.3-70b-versatile", "llama-3.1-8b-instant", "openai/gpt-oss-120b", "qwen/qwen3-32b"),
+        supported_models=("llama-3.3-70b-versatile", "llama-3.1-8b-instant", "openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3-32b"),
     ),
     "gemini": Provider(
         "Google Gemini",
