@@ -54,7 +54,7 @@ export type ChatEvent =
   | { type: "status"; stage: string }
   | { type: "meta"; provider?: string; model?: string }
   | { type: "plan"; digest: string }
-  | { type: "interrupt"; reason?: string }
+  | { type: "interrupt"; reason?: string; thread_id?: string; payload?: Record<string, unknown> }
   | { type: "conversation_saved"; conversationId: string }
   | { type: "done"; conversationId: string }
   | { type: "error"; message: string }
@@ -96,7 +96,8 @@ export function parseChatEvent(event: string, payload: unknown): ChatEvent {
       const nested = record(data.payload);
       const reason = typeof data.reason === "string" ? data.reason
         : typeof nested.reason === "string" ? nested.reason : undefined;
-      return { type: "interrupt", reason };
+      const thread_id = typeof data.thread_id === "string" ? data.thread_id : undefined;
+      return { type: "interrupt", reason, thread_id, payload: Object.keys(nested).length ? nested : undefined };
     }
     case "conversation_saved":
     case "done":

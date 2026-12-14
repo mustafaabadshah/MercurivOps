@@ -167,3 +167,41 @@ test("uses connected GitHub repository context in Chat, shares, creates optional
     await page.screenshot({ path: resolve(process.env.MERCURIVOPS_UI_EVIDENCE, "p3-contextual-chat.png"), animations: "disabled" });
   }
 });
+
+test("triggers in-chat AUTH_REQUIRED interrupt for unconnected GitHub CI and resumes after authorization", async ({ page }) => {
+  expect((await page.request.post(api + "/auth/register", { headers,
+    data: { email: "browser-composio@example.test", password: "disposable-browser-account-password" } })).status()).toBe(201);
+  const workspace = await page.request.post(api + "/workspaces", { headers, data: { name: "Composio CI fixture" } });
+  expect(workspace.status()).toBe(201);
+  const workspaceId = (await workspace.json()).id;
+  expect((await page.request.put(api + "/workspaces/" + workspaceId + "/model", {
+    headers, data: { provider: "local" },
+  })).status()).toBe(200);
+  await page.goto("/");
+  await selectWorkspace(page, workspaceId);
+
+  await page.getByRole("textbox", { name: "Message" }).fill("Investigate why my latest GitHub CI run failed");
+  const chatResponsePromise = page.waitForResponse(r => r.url().endsWith("/chat") && r.request().method() === "POST");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  const chatSse = await (await chatResponsePromise).text();
+  const attemptMatch = chatSse.match(/"attempt_id":\s*"([^"]+)"/);
+  expect(attemptMatch).toBeTruthy();
+  const attemptId = attemptMatch![1];
+
+  const authCard = page.getByRole("region", { name: "In-chat authorization required" });
+  await expect(authCard).toBeVisible();
+  const authHref = await authCard.getByRole("link", { name: "Authorize github" }).getAttribute("href");
+  expect(authHref).toContain("https://backend.composio.dev/connect/");
+
+  const comp = await page.request.post(`${api}/workspaces/${workspaceId}/managed-integrations/attempts/${attemptId}/complete`, { headers });
+  expect(comp.status()).toBe(200);
+  const connId = (await comp.json()).connection_id;
+  const grant = await page.request.post(`${api}/workspaces/${workspaceId}/managed-integrations/${connId}/repositories/grant`, {
+    headers,
+    data: { installation_id: 9, repository_id: 31, repository_full_name: "fixture/repository" },
+  });
+  expect(grant.status()).toBe(201);
+
+  await authCard.getByRole("button", { name: "Continue investigation", exact: true }).click();
+  await expect(page.getByRole("log").getByText(/CI Investigation for fixture\/repository/)).toBeVisible();
+});

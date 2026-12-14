@@ -357,6 +357,7 @@ from foundation.v3.cloud_governance import (
     price_reviewed_stop,
     require_native_ownership,
 )
+from foundation.v3.composio_routes import install_composio_routes
 from foundation.v3.connector_contract import (
     ConnectionView,
     ConnectorHealth,
@@ -2364,6 +2365,43 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 yield event("project", {"project_id": active_project_id, "name": repo.name if repo else "project"})
             if conversation_id:
                 yield event("conversation_saved", {"conversation_id": conversation_id})
+            managed_available = getattr(app.state, "composio_transport", None) is not None or bool(os.getenv("COMPOSIO_API_KEY", "").strip())
+            wants_github_ci = any(tok in question.lower() for tok in ("github", "ci run", "ci failure", "workflow"))
+            if (managed_available and wants_github_ci
+                    and github_account_connector.CAPABILITY_ID not in connector_reads
+                    and not body.repository_id and not active_account_resource_id):
+                int_thread_id = body.thread_id or digest(f"{workspace_id}:{fields['user_id']}:{conversation_id or identifier()}")
+                int_run_id = identifier()
+                with factory.begin() as writer:
+                    req = composio_routes.create_in_chat_auth_requirement(
+                        writer,
+                        workspace_id=workspace_id,
+                        user_id=fields["user_id"],
+                        session_id=session.id,
+                        toolkit="github",
+                        run_id=int_run_id,
+                        thread_id=int_thread_id,
+                        conversation_id=conversation_id,
+                    )
+                    writer.add(AgentRun(
+                        id=int_run_id,
+                        workspace_id=workspace_id,
+                        user_id=fields["user_id"],
+                        conversation_id=conversation_id,
+                        thread_id=int_thread_id,
+                        use_case_id="DX-01",
+                        agent_role="supervisor",
+                        autonomy_level=ctrl["max_autonomy"],
+                        status="INTERRUPTED",
+                        result_json=json.dumps({"interrupt": req.model_dump(mode="json")}),
+                        summary="managed auth required (github)",
+                        created_at=now(),
+                    ))
+                    persist_reply(writer, req.message, int_run_id)
+                yield event("status", {"stage": "Authorization required", "engine": "deepagents"})
+                yield event("interrupt", {"thread_id": int_thread_id, "payload": req.model_dump(mode="json")})
+                yield event("done", {"provider": provider, "model": resolved_model, "interrupted": True})
+                return
             if use_cognitive_runtime:
                 yield event("status", {"stage": "Agent run requested", "engine": "deepagents"})
                 thread_id = body.thread_id or (
@@ -7922,6 +7960,9 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                           credential_store_configured=bool(broker_dir), seal=seal, unseal=unseal, audit=record_audit)
     github_accounts = install_github_account_routes(router, app=app, factory=factory, broker=credential_broker, auth=auth,
                           membership=membership, get_db=get_db, enforce_control=enforce_control, audit=record_audit)
+    composio_routes = install_composio_routes(router, app=app, factory=factory, auth=auth,
+                          membership=membership, get_db=get_db, enforce_control=enforce_control,
+                          audit=record_audit, owned_conversation=owned_conversation)
 
     def scoped_operation(db, model, operation_id, workspace_id, project_id):
         row = db.get(model, operation_id)

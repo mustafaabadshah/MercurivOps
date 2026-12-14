@@ -1,0 +1,130 @@
+"""Controlled P3.1 Composio managed integration, in-chat auth interrupt, and resume verification."""
+import json
+
+import pytest
+
+from foundation.v3.composio_adapter import (
+    ComposioDenied,
+    ComposioSessionAdapter,
+    build_stateful_composio_harness,
+    composio_user_id,
+)
+from tests.test_product_account_oauth import isolated as isolated
+
+
+def test_composio_adapter_excludes_meta_tools_and_enforces_repo_and_user_identity():
+    transport, state = build_stateful_composio_harness()
+    adapter = ComposioSessionAdapter(transport=transport)
+
+    # Meta-tools and non-allowlisted toolkits are blocked
+    with pytest.raises(ComposioDenied):
+        adapter.create_session(workspace_id="ws1", user_id="u1", toolkits=["slack"])
+    with pytest.raises(ComposioDenied):
+        adapter.create_session(workspace_id="ws1", user_id="u1", tools_allowlist=["COMPOSIO_MANAGE_CONNECTIONS"])
+
+    sess = adapter.create_session(workspace_id="ws1", user_id="u1")
+    assert sess["composio_user_id"] == composio_user_id("ws1", "u1")
+
+    link = adapter.create_connect_link(
+        workspace_id="ws1", user_id="u1", toolkit="github", callback_url="http://127.0.0.1:8100/cb"
+    )
+    acc_id = link["pending_account_id"]
+
+    # Cross-tenant verification is denied
+    with pytest.raises(ComposioDenied):
+        adapter.verify_connected_account(workspace_id="ws2", user_id="u1", connected_account_id=acc_id)
+
+    # Mismatched repository argument is blocked before calling vendor
+    with pytest.raises(ComposioDenied):
+        adapter.execute_governed_tool(
+            workspace_id="ws1",
+            user_id="u1",
+            connected_account_id=acc_id,
+            tool_slug="GITHUB_LIST_WORKFLOW_RUNS_FOR_A_REPOSITORY",
+            arguments={"owner": "other", "repo": "secret"},
+            authorized_repository_full_name="fixture/repository",
+        )
+    assert state["tool_calls"] == []
+
+    # Meta-tool execution is blocked
+    with pytest.raises(ComposioDenied):
+        adapter.execute_governed_tool(
+            workspace_id="ws1",
+            user_id="u1",
+            connected_account_id=acc_id,
+            tool_slug="COMPOSIO_RAW_HTTP",
+            arguments={},
+            authorized_repository_full_name="fixture/repository",
+        )
+
+
+def test_in_chat_auth_interrupt_resume_replay_and_revocation(isolated):
+    app, owner, other, _browser, base = isolated
+    transport, state = build_stateful_composio_harness()
+    app.state.composio_transport = transport
+    assert owner.put(base + "/model", json={"provider": "local"}).status_code == 200
+
+    # 1. Unconnected user asks in Chat -> receives AUTH_REQUIRED interrupt, no tool calls executed
+    chat_resp = owner.post(base + "/chat", json={
+        "question": "Investigate why my latest GitHub CI run failed",
+        "new_conversation": True,
+        "mode": "auto",
+    })
+    assert chat_resp.status_code == 200
+    body_text = chat_resp.text
+    assert "event: interrupt" in body_text
+    assert "AUTH_REQUIRED" in body_text
+    assert state["tool_calls"] == []
+
+    # Parse interrupt payload and conversation ID
+    conv_id = owner.get(base + "/conversations").json()[0]["id"]
+    interrupt_line = next(ln for ln in body_text.splitlines() if ln.startswith("data: ") and "AUTH_REQUIRED" in ln)
+    interrupt_data = json.loads(interrupt_line[6:])
+    thread_id = interrupt_data["thread_id"]
+    attempt_id = interrupt_data["payload"]["attempt_id"]
+
+    # 2. Cross-tenant / foreign user cannot complete the attempt
+    assert other.post(f"{base}/managed-integrations/attempts/{attempt_id}/complete").status_code in (403, 404)
+
+    # 3. Owner completes Connect Link; replay is rejected (409)
+    comp = owner.post(f"{base}/managed-integrations/attempts/{attempt_id}/complete")
+    assert comp.status_code == 200 and comp.json()["status"] == "connected"
+    conn_id = comp.json()["connection_id"]
+    assert owner.post(f"{base}/managed-integrations/attempts/{attempt_id}/complete").status_code == 409
+
+    # 4. Resuming before granting a repository fails with 409 RESOURCE_GRANT_REQUIRED
+    pre_grant_resume = owner.post(f"{base}/conversations/{conv_id}/resume-managed", json={"thread_id": thread_id})
+    assert pre_grant_resume.status_code == 409
+
+    # 5. Grant repository access and resume the interrupted run
+    grant_resp = owner.post(f"{base}/managed-integrations/{conn_id}/repositories/grant", json={
+        "installation_id": 9,
+        "repository_id": 31,
+        "repository_full_name": "fixture/repository",
+    })
+    assert grant_resp.status_code == 201
+    res_id = grant_resp.json()["resource_id"]
+    grant_id = grant_resp.json()["grant_id"]
+
+    resumed = owner.post(f"{base}/conversations/{conv_id}/resume-managed", json={
+        "thread_id": thread_id,
+        "connection_id": conn_id,
+        "resource_id": res_id,
+    })
+    assert resumed.status_code == 200
+    data = resumed.json()
+    assert data["status"] == "COMPLETED"
+    assert "run 842" in data["answer"] and "pytest" in data["answer"]
+    assert [c["slug"] for c in state["tool_calls"]] == [
+        "GITHUB_LIST_WORKFLOW_RUNS_FOR_A_REPOSITORY",
+        "GITHUB_LIST_JOBS_FOR_A_WORKFLOW_RUN",
+    ]
+
+    # 6. Revoking the grant blocks subsequent managed tool execution
+    assert owner.post(f"{base}/connections/v31/{conn_id}/shares/{grant_id}/revoke").status_code == 200
+    blocked = owner.post(f"{base}/managed-integrations/{conn_id}/execute", json={
+        "tool_slug": "GITHUB_LIST_WORKFLOW_RUNS_FOR_A_REPOSITORY",
+        "resource_id": res_id,
+        "arguments": {"owner": "fixture", "repo": "repository"},
+    })
+    assert blocked.status_code == 403

@@ -478,6 +478,8 @@ def main():
         application.app.state.account_oauth_transport = httpx.MockTransport(account_provider_fixture)
         from test_p3_github_reads import provider as github_read_fixture
         application.app.state.github_account_transport = github_read_fixture("browser-github-controlled")[2].transport
+        from foundation.v3.composio_adapter import build_stateful_composio_harness
+        application.app.state.composio_transport, _ = build_stateful_composio_harness()
     add_cloud_stop_fixture_routes(application, cloud_state)
     add_azure_fixture_routes(application, azure_state)
     add_gcp_fixture_routes(application, gcp_state)

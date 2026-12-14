@@ -181,6 +181,21 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
       </li>)}</ul>
     </details>}
     {chat.error && <p className="banner error" role="alert">{chat.error}</p>}
+    {chat.managedInterrupt && <section className="card stack" role="region" aria-label="In-chat authorization required">
+      <strong>Connect {chat.managedInterrupt.payload.provider_id}</strong>
+      <p className="muted">{chat.managedInterrupt.payload.message}</p>
+      <div className="row">
+        {chat.managedInterrupt.payload.authorize_url && (
+          <a className="primary" href={chat.managedInterrupt.payload.authorize_url} target="_blank" rel="noreferrer">
+            Authorize {chat.managedInterrupt.payload.provider_id}
+          </a>
+        )}
+        <button type="button" className="ghost" onClick={openConnections}>Open Connectors</button>
+        <button type="button" disabled={chat.busy} onClick={() => void chat.resumeManaged()}>
+          Continue investigation
+        </button>
+      </div>
+    </section>}
     <ApprovalReview>{operationPanel}</ApprovalReview>
     {canSuggest && <details className="chat-suggestions">
       <summary>Suggested next steps</summary>

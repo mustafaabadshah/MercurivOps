@@ -43,6 +43,10 @@ export function useConversation(base: string, onProject: (project: Project) => v
   const [draft, setDraft] = useState("");
   const [activeRun, setActiveRun] = useState("");
   const [cancelRequested, setCancelRequested] = useState(false);
+  const [managedInterrupt, setManagedInterrupt] = useState<{
+    thread_id: string;
+    payload: { requirement: string; provider_id: string; toolkit: string; authorize_url?: string; attempt_id?: string; message: string };
+  } | null>(null);
   const runConversation = useRef("");
   const [hydrated, setHydrated] = useState(false);
   const stream = useRef<AbortController | null>(null);
@@ -407,7 +411,23 @@ export function useConversation(base: string, onProject: (project: Project) => v
           case "status": setActivity(items => [...items, { kind: "status", text: event.stage }]); break;
           case "plan": setActivity(items => [...items, { kind: "plan", text: `Plan ${event.digest.slice(0, 12)} · approval required` }]); break;
           case "interrupt": {
-            const text = event.reason === "provider_rate_limit" ? "Model provider paused this run."
+            const payload = (event as unknown as { thread_id?: string; payload?: { requirement?: string; provider_id?: string; toolkit?: string; authorize_url?: string; attempt_id?: string; message?: string } }).payload;
+            const threadId = (event as unknown as { thread_id?: string }).thread_id;
+            if (payload?.requirement && threadId) {
+              setManagedInterrupt({
+                thread_id: threadId,
+                payload: {
+                  requirement: payload.requirement,
+                  provider_id: payload.provider_id || "github",
+                  toolkit: payload.toolkit || "github",
+                  authorize_url: payload.authorize_url,
+                  attempt_id: payload.attempt_id,
+                  message: payload.message || "Authorization required.",
+                },
+              });
+            }
+            const text = payload?.message ? payload.message
+              : event.reason === "provider_rate_limit" ? "Model provider paused this run."
               : ["turn_budget_exhausted", "whole_run_allowance_exhausted"].includes(event.reason || "") ? "The run reached its resource limit."
                 : "The run paused for review.";
             setActivity(items => [...items, { kind: "interrupt", text }]);
@@ -452,6 +472,28 @@ export function useConversation(base: string, onProject: (project: Project) => v
     } catch (error) { setError(failureMessage(error)); }
   }
 
+  async function resumeManaged(connectionId?: string, resourceId?: string) {
+    if (!active || !managedInterrupt || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const result = await post<{ answer: string }>(
+        `${base}/conversations/${encodeURIComponent(active)}/resume-managed`,
+        {
+          thread_id: managedInterrupt.thread_id,
+          ...(connectionId ? { connection_id: connectionId } : {}),
+          ...(resourceId ? { resource_id: resourceId } : {}),
+        },
+      );
+      setManagedInterrupt(null);
+      setMessages(items => [...items, { role: "assistant", content: result.answer }]);
+    } catch (failure) {
+      setError(failureMessage(failure));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return {
     recent, active, navigationVersion, title: activeTitle.current, context, messages, pendingQuestion, answer, evidence, activity, model, error, ready, busy, open, send, draft, setDraft,
     activeRun, cancelRequested, stop,
@@ -459,7 +501,7 @@ export function useConversation(base: string, onProject: (project: Project) => v
     kubeConnection, chooseKubeConnection,
     excluded, setConnectionEnabled, reconcileInventory,
     loadEarlier, loadingEarlier, hasEarlier: messageCursor !== null,
-    updateContext,
+    updateContext, managedInterrupt, resumeManaged,
     reset: (next = generalContext) => clear(next, null, false),
     showEarlier: () => clear(context, null, true),
   };
