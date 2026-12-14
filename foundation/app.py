@@ -11218,6 +11218,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         if row.owner_id != session.user_id:
             raise HTTPException(403, "Only connection owner may revoke personal or owned connections.")
         view = SelfServiceConnectionView.model_validate_json(row.connection_json)
+        old_cred_ref = row.credential_ref
         if row.credential_ref and view.auth_strategy != "composio_managed":
             credential_broker.revoke_secret(row.credential_ref, workspace_id=workspace_id, owner_id=session.user_id)
         if view.auth_strategy == "composio_managed":
@@ -11233,7 +11234,24 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         db.execute(update(ResourceGrantRecord).where(ResourceGrantRecord.connection_id == connection_id).values(status="REVOKED", updated_at=now()))
         record_audit(db, workspace_id, session.user_id, "connection.v31.revoke", connection_id, "allowed", "revoked")
         db.commit()
-        return {"connection_id": connection_id, "status": "REVOKED"}
+
+        upstream_status = "not_applicable"
+        if view.auth_strategy == "composio_managed" and old_cred_ref:
+            from foundation.v3.composio_adapter import ComposioSessionAdapter, ComposioUnavailable
+            try:
+                adapter = ComposioSessionAdapter(transport=getattr(app.state, "composio_transport", None))
+                up_res = adapter.disconnect_account(
+                    workspace_id=workspace_id,
+                    user_id=session.user_id,
+                    connected_account_id=old_cred_ref,
+                )
+                upstream_status = str(up_res.get("status") or "revoked")
+                record_audit(db, workspace_id, session.user_id, "connection.v31.upstream_revoke", connection_id, "allowed", upstream_status)
+            except ComposioUnavailable:
+                upstream_status = "unavailable"
+                record_audit(db, workspace_id, session.user_id, "connection.v31.upstream_revoke", connection_id, "unavailable", "upstream_unavailable")
+            db.commit()
+        return {"connection_id": connection_id, "status": "REVOKED", "upstream_revocation": upstream_status}
 
     class ConnectionShareBody(BaseModel):
         subject_scope: Literal["USER", "PROJECT", "ORGANIZATION"] = "USER"

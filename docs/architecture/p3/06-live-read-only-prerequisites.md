@@ -21,35 +21,40 @@ This checklist establishes prerequisites, not live acceptance or a claim that ma
 
 ---
 
-## Composio Managed Integration — P3-L Owner Setup Guide (9 Steps)
+## Composio Managed Integration — P3-L Owner Setup Guide
 
-> **Security notice:** A Composio API key was previously pasted into chat; **rotate/revoke that key in the Composio dashboard** before enabling live P3-L traffic. Never paste secrets into chat, Git, or artifacts.
+> **Security & Key Rotation Notice:** A Composio API key was previously pasted in chat and `DEEPSEEK_API_KEY` is currently present in the local environment (`COMPOSIO_API_KEY` is unset). **Rotate/revoke both the chat-exposed Composio key and DeepSeek key** before enabling live P3-L or P4 traffic. Never paste secrets into chat, Git, or artifacts.
 
-### Pricing & Plan Tiers (Composio, verified from `docs.composio.dev`)
-- **Hobby (`$0/mo`, Free)**: 20K tool calls/month, up to 1,000 connected users — suitable for initial P3-L owner-authorized read-only qualification.
-- **Pro (`$29/mo`)** / **Enterprise**: Higher tool-call quotas, custom SLAs, and organization governance.
+### 1. Plan Limits & Pricing (Composio Platform)
+- **Hobby (`$0/mo`, Free, hard-capped — recommended for initial P3-L)**: 100,000 total tool calls/month (up to 20,000 on Composio-managed apps), 50,000 trigger events/month, 2,000 req/min, up to 3 team members. Usage pauses at cap without overage billing.
+- **Pro (`$29/mo`)**: 100,000 tool calls/month included (`$0.0003`/call overage), 10,000 req/min, unlimited team members.
 
-### 9-Step Configuration Checklist
+### 2. GitHub Permission Boundary (Important)
+- **OAuth `repo` and `public_repo` are NOT strictly read-only**: both scopes can grant write access at the GitHub token level (`public_repo` grants write access to public repositories).
+- Strictly read-only provider-level access requires a **fine-grained GitHub App** (Metadata/Contents/Actions/Checks/Pull Requests: Read-only). Composio's standard `OAUTH2` custom auth config uses OAuth App scopes, and Composio-managed GitHub auth uses Composio's default OAuth scopes.
+- **P3-L Rule**: Because token-level OAuth scopes are broader than read-only, live P3-L qualification is **strictly restricted to an owner-approved synthetic staging repository** (`owner/repo`) with MercurivOps's server-side `ALLOWED_GITHUB_READ_TOOLS` + `ResourceGrantRecord` enforcement. Do **not** authorize private customer or production repositories.
 
-1. **Create / Rotate Composio Project API Key (Required)**
-   - In the Composio dashboard, create a dedicated staging project and generate a new `x-api-key` (rotating any previously exposed key).
-   - Store it only in your secret manager / environment as `COMPOSIO_API_KEY`.
-2. **Create a Read-Only GitHub Auth Config in Composio (Required)**
-   - Under Auth Configs in Composio, create a GitHub Auth Config (`ac_...`) for P3-L read-only qualification.
-   - Store its ID (non-secret identifier) in `COMPOSIO_GITHUB_AUTH_CONFIG_ID`.
-   - *Optional custom GitHub OAuth App*: If you want custom branding or narrower OAuth scopes (`public_repo` / `read:org` instead of default), register a GitHub OAuth App with Authorization callback URL `https://backend.composio.dev/api/v1/auth-apps/add` and bind it to the Auth Config in Composio.
-3. **Configure MercurivOps Base URL & Origins (Required)**
-   - Set `MERCURIVOPS_PUBLIC_API` (HTTPS public backend origin in production, or `http://127.0.0.1:8100` for local qualification) and `MERCURIVOPS_WEB_ORIGIN` (matching frontend origin).
-   - Set `MERCURIVOPS_PERSISTENCE_MODE=production` with PostgreSQL (`MERCURIVOPS_DATABASE`) and `MERCURIVOPS_AUTH_METHODS` (e.g., `local` or `github`).
-4. **Configure Encryption & Credential Authority (Required)**
-   - Set `MERCURIVOPS_ENCRYPTION_KEY` (Fernet key) or `MERCURIVOPS_CREDENTIAL_BACKEND=managed_envelope_v1` with `MERCURIVOPS_KMS_KEY_ID`, `MERCURIVOPS_WORKLOAD_IDENTITY`, `MERCURIVOPS_RECOVERY_AUTHORITY_URL`, and `MERCURIVOPS_CREDENTIAL_STORE_MODE`.
-5. **Verify Toolkit & Read-Only Tool Allowlist (Required, Code-Enforced)**
-   - `foundation/v3/composio_adapter.py` restricts managed toolkits via `ALLOWED_MANAGED_TOOLKITS` (currently `{"github"}`), excludes Composio meta-tools (`EXCLUDED_META_TOOLS`), and enforces read-only GitHub CI tools (`ALLOWED_GITHUB_READ_TOOLS`). Do not expand write/destructive tool slugs until P4/write governance is authorized.
-6. **Configure Model Provider for Live Reasoning (Required for P4 / Optional for P3-L Harness)**
-   - Configure `LLM_BASE_URL` (e.g., OmniRoute `http://localhost:20128/v1` with `model=auto`) or authorized provider env vars (`OMNIROUTE_API_KEY` / `OPENAI_API_KEY`) only when ready for live LLM calls.
-7. **Prepare a Staging GitHub Repository & Failing CI Run (Required)**
-   - Use a disposable/staging GitHub repository (`owner/repo`) with a benign commit and one known failing GitHub Actions run. Enforce organization third-party OAuth App repository restrictions if testing org repos.
-8. **Execute Owner-Authorized P3-L Read-Only Smoke Test**
-   - Sign in to MercurivOps, ask Chat to investigate the failing CI run, complete the Connect Link (`Authorize github`), grant the staging repository, and verify automatic checkpoint continuation produces an evidence-backed diagnosis.
-9. **Revoke Staging Authorization & Verify Denial**
-   - Disconnect/revoke the connection in Connectors (`POST .../connections/v31/{id}/revoke`), confirm subsequent `GET .../attempts/{id}/status` returns `can_auto_resume: false`, and confirm `POST .../managed-integrations/{id}/execute` returns `403`.
+### 3. Configuration Layers (Separated)
+- **Composio-Managed Provider Custody (Required for P3-L)**:
+  - `COMPOSIO_API_KEY` — scoped project `x-api-key` from a dedicated Composio staging project.
+  - `COMPOSIO_GITHUB_AUTH_CONFIG_ID` — non-secret Auth Config ID (`ac_...`) from the Composio Dashboard. *(Optional custom OAuth callback if using your own GitHub OAuth App: `https://backend.composio.dev/api/v1/auth-apps/add`.)*
+  - Redundant direct GitHub OAuth (`GITHUB_APP_CLIENT_ID` / `GITHUB_APP_CLIENT_SECRET`) is **not required** when Composio handles GitHub account custody.
+- **Local Staging Runtime (Required for Local P3-L Qualification Only)**:
+  - `MERCURIVOPS_PERSISTENCE_MODE=test` (or PostgreSQL staging with `MERCURIVOPS_DATABASE`), `MERCURIVOPS_PUBLIC_API=http://127.0.0.1:8100`, `MERCURIVOPS_WEB_ORIGIN=http://127.0.0.1:3000`.
+  - A local `MERCURIVOPS_ENCRYPTION_KEY` (Fernet) is **for local staging only** — it does **not** satisfy production managed credential custody.
+- **Production Infrastructure (Required for Commercial Production, Not Local P3-L)**:
+  - `MERCURIVOPS_PERSISTENCE_MODE=production`, PostgreSQL (`MERCURIVOPS_DATABASE`), HTTPS `MERCURIVOPS_PUBLIC_API` and `MERCURIVOPS_WEB_ORIGIN`, `MERCURIVOPS_AUTH_METHODS`, and `MERCURIVOPS_CREDENTIAL_BACKEND=managed_envelope_v1` (`MERCURIVOPS_KMS_KEY_ID`, `MERCURIVOPS_WORKLOAD_IDENTITY`, `MERCURIVOPS_RECOVERY_AUTHORITY_URL`, `MERCURIVOPS_CREDENTIAL_STORE_MODE`).
+- **Model Provider (Optional for P3-L / Required for P4)**:
+  - Use the controlled fixture model for P3-L if live model calls are not authorized; otherwise configure `LLM_BASE_URL` (e.g. OmniRoute) via environment variables.
+
+### 4. Synthetic Staging Repository & Startup Procedure
+1. Create or designate a disposable public/staging GitHub repository (`owner/repo`) with a benign commit and one known failing GitHub Actions workflow run.
+2. Start backend and frontend in separate terminals (with `COMPOSIO_API_KEY` and `COMPOSIO_GITHUB_AUTH_CONFIG_ID` set in the backend environment only after explicit owner authorization):
+   - Backend: `.\.venv-agent\Scripts\python.exe -m uvicorn foundation.app:create_app --factory --host 127.0.0.1 --port 8100`
+   - Frontend: `npm --prefix apps/web run start -- -p 3000` (after `npm --prefix apps/web run build`)
+3. **First Chat-Based Investigation**:
+   - Sign in at `http://127.0.0.1:3000`, open Chat, and ask: `"Investigate why my latest GitHub CI run failed"`.
+   - Agent discovers `github` -> suspends with `AUTH_REQUIRED` -> click **Authorize github** (Connect Link) -> complete consent -> grant the synthetic staging repository -> automatic continuation resumes the original LangGraph checkpoint and returns an evidence-backed CI diagnosis.
+4. **Disconnect & Revocation Verification**:
+   - Disconnect the account in **Connectors** (`POST /api/v1/workspaces/{ws}/connections/v31/{conn_id}/revoke`).
+   - Verify immediate local denial (`status: "REVOKED"`, `GET .../attempts/{id}/status` returns `can_auto_resume: false`, `POST .../execute` returns `403`) AND `upstream_revocation: "revoked"` (calling Composio `POST /connected_accounts/{id}/revoke` + `DELETE /connected_accounts/{id}?revoke_on_delete=true`). Confirm in the Composio Dashboard that the staging connected account is revoked/removed.

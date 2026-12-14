@@ -103,12 +103,14 @@ def install_composio_routes(
         callback_url: str | None = None,
     ) -> ManagedAuthRequirement:
         cb = callback_url or f"{os.getenv('MERCURIVOPS_PUBLIC_API', 'http://127.0.0.1:8100').rstrip('/')}/api/v1/account-authorization/{toolkit}/callback"
+        auth_cfg = os.getenv(f"COMPOSIO_{toolkit.upper()}_AUTH_CONFIG_ID", "").strip() or None
         try:
             link = _adapter().create_connect_link(
                 workspace_id=workspace_id,
                 user_id=user_id,
                 toolkit=toolkit,
                 callback_url=cb,
+                auth_config_id=auth_cfg,
             )
         except ComposioUnavailable as exc:
             raise HTTPException(503, str(exc)) from None
@@ -579,8 +581,9 @@ def install_composio_routes(
             db.execute(
                 update(AgentRun)
                 .where(AgentRun.id == run.id, AgentRun.status == "RESUMING")
-                .values(status="INTERRUPTED")
+                .values(status="FAILED")
             )
+            audit(db, workspace_id, session.user_id, "managed.run.resume_failed", run.id, "failed", res_id or "error")
             db.commit()
             raise
         run = db.get(AgentRun, run.id, populate_existing=True) or run

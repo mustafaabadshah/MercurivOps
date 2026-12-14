@@ -236,18 +236,31 @@ class ComposioSessionAdapter:
             status="ACTIVE",
         )
 
-    def disconnect_account(self, *, workspace_id: str, user_id: str, connected_account_id: str) -> None:
+    def disconnect_account(self, *, workspace_id: str, user_id: str, connected_account_id: str) -> dict[str, Any]:
+        """Attempt upstream Composio revocation and deletion; never blocks local denial."""
         expected_entity = composio_user_id(workspace_id, user_id)
+        upstream_revoked = False
+        status = "revoked"
         try:
             with self._client() as client:
+                rev = client.post(f"/connected_accounts/{connected_account_id}/revoke")
+                if rev.status_code in (200, 204):
+                    upstream_revoked = True
+                elif rev.status_code == 400:
+                    status = "unsupported"
+                elif rev.status_code not in (404, 409):
+                    rev.raise_for_status()
                 resp = client.delete(
                     f"/connected_accounts/{connected_account_id}",
-                    params={"user_id": expected_entity},
+                    params={"user_id": expected_entity, "revoke_on_delete": "true"},
                 )
-                if resp.status_code not in (200, 204, 404):
+                if resp.status_code in (200, 204):
+                    upstream_revoked = upstream_revoked or status != "unsupported"
+                elif resp.status_code != 404:
                     resp.raise_for_status()
         except httpx.HTTPError as exc:
             raise ComposioUnavailable(sanitize_vendor_error(exc)) from None
+        return {"upstream_revoked": upstream_revoked, "status": status}
 
     def execute_governed_tool(
         self,
@@ -348,6 +361,10 @@ def build_stateful_composio_harness(
             if acc_id in state["revoked_accounts"]:
                 return httpx.Response(200, json={**acc, "status": "REVOKED"})
             return httpx.Response(200, json=acc)
+        if request.method == "POST" and path.endswith("/revoke") and "/connected_accounts/" in path:
+            acc_id = path.rsplit("/", 2)[-2]
+            state["revoked_accounts"].add(acc_id)
+            return httpx.Response(200, json={"status": "REVOKED", "connected_account_id": acc_id})
         if request.method == "DELETE" and "/connected_accounts/" in path:
             acc_id = path.rsplit("/", 1)[-1]
             state["revoked_accounts"].add(acc_id)

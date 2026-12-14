@@ -181,3 +181,79 @@ def test_cancel_suspended_auth_interrupt_makes_zero_provider_calls(isolated, mon
     assert cancelled.status_code == 200
     assert cancelled.json()["status"] == "CANCELLED"
     assert state["tool_calls"] == []
+
+
+def test_upstream_revocation_and_failed_resume_never_replays(isolated, monkeypatch):
+    from foundation.agent_runtime import runtime as runtime_mod
+    from tests.browser_backend import BrowserEngineeringModel
+
+    monkeypatch.setenv("COMPOSIO_GITHUB_AUTH_CONFIG_ID", "ac_readonly_test")
+    monkeypatch.setattr(runtime_mod, "build_chat_model", lambda **_kwargs: BrowserEngineeringModel(script=[]))
+    app, owner, _other, _browser, base = isolated
+    transport, state = build_stateful_composio_harness()
+    app.state.composio_transport = transport
+    assert owner.put(base + "/model", json={"provider": "local"}).status_code == 200
+
+    chat_resp = owner.post(base + "/chat", json={
+        "question": "Investigate why my latest GitHub CI run failed",
+        "new_conversation": True,
+        "mode": "auto",
+    })
+    assert "event: interrupt" in chat_resp.text
+    interrupt_line = next(ln for ln in chat_resp.text.splitlines() if ln.startswith("data: ") and "AUTH_REQUIRED" in ln)
+    interrupt_data = json.loads(interrupt_line[6:])
+    attempt_id = interrupt_data["payload"]["attempt_id"]
+
+    comp = owner.post(f"{base}/managed-integrations/attempts/{attempt_id}/complete")
+    assert comp.status_code == 200
+    conn_id = comp.json()["connection_id"]
+    grant = owner.post(f"{base}/managed-integrations/{conn_id}/repositories/grant", json={
+        "installation_id": 9,
+        "repository_id": 31,
+        "repository_full_name": "fixture/repository",
+    })
+    assert grant.status_code == 201
+
+    # Revoking owner connection revokes both local authority and upstream Composio account
+    rev = owner.post(f"{base}/connections/v31/{conn_id}/revoke")
+    assert rev.status_code == 200
+    assert rev.json()["status"] == "REVOKED"
+    assert rev.json()["upstream_revocation"] == "revoked"
+    assert len(state["revoked_accounts"]) == 1
+
+    # Re-connecting a fresh account and simulating a crash inside resume_turn must move run to FAILED (no replay)
+    chat2 = owner.post(base + "/chat", json={
+        "question": "Investigate why my latest GitHub CI run failed",
+        "new_conversation": True,
+        "mode": "auto",
+    })
+    conv2 = owner.get(base + "/conversations").json()[0]["id"]
+    int2 = json.loads(next(ln for ln in chat2.text.splitlines() if ln.startswith("data: ") and "AUTH_REQUIRED" in ln)[6:])
+    comp2 = owner.post(f"{base}/managed-integrations/attempts/{int2['payload']['attempt_id']}/complete")
+    conn2 = comp2.json()["connection_id"]
+    grant2 = owner.post(f"{base}/managed-integrations/{conn2}/repositories/grant", json={
+        "installation_id": 9,
+        "repository_id": 31,
+        "repository_full_name": "fixture/repository",
+    })
+    res2 = grant2.json()["resource_id"]
+
+    def _boom(*_args, **_kwargs):
+        raise RuntimeError("simulated mid-resume crash")
+
+    monkeypatch.setattr(runtime_mod.MercurivOpsAgentRuntime, "resume_turn", _boom)
+    try:
+        owner.post(f"{base}/conversations/{conv2}/resume-managed", json={
+            "thread_id": int2["thread_id"],
+            "connection_id": conn2,
+            "resource_id": res2,
+        })
+    except RuntimeError:
+        pass
+    # Must NOT replay after crash (409 because status is FAILED, not INTERRUPTED)
+    replay = owner.post(f"{base}/conversations/{conv2}/resume-managed", json={
+        "thread_id": int2["thread_id"],
+        "connection_id": conn2,
+        "resource_id": res2,
+    })
+    assert replay.status_code == 409

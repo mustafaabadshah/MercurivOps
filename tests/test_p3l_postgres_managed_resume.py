@@ -195,8 +195,11 @@ def test_postgres_concurrent_resume_claim_and_revocation_safety(pg, tmp_path, mo
         assert statuses == [200, 409]
         assert len(state["tool_calls"]) == 2
 
-        # Revoking connection blocks any future attempt status auto-resume & execution
-        assert client.post(f"/api/v1/workspaces/{ws_id}/connections/v31/{conn_id}/revoke").status_code == 200
+        # Revoking connection blocks any future attempt status auto-resume & execution and revokes upstream
+        rev_resp = client.post(f"/api/v1/workspaces/{ws_id}/connections/v31/{conn_id}/revoke")
+        assert rev_resp.status_code == 200
+        assert rev_resp.json()["upstream_revocation"] == "revoked"
+        assert len(state["revoked_accounts"]) == 1
         st_revoked = client.get(f"/api/v1/workspaces/{ws_id}/managed-integrations/attempts/{attempt_id}/status")
         assert st_revoked.status_code == 200
         assert st_revoked.json()["can_auto_resume"] is False
