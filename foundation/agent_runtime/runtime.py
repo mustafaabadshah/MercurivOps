@@ -207,6 +207,14 @@ class MercurivOpsAgentRuntime:
                 if not answer:
                     answer = "Execution paused for human approval of the governed plan step."
 
+        usage_summary: dict[str, Any] = {}
+        if ctx.turn_budget is not None:
+            usage_summary.update(ctx.turn_budget.reported_usage)
+            if ctx.turn_budget.reported_usage.get("uncertain_calls", 0) > 0:
+                usage_summary["usage_known"] = False
+        if ctx.schema_measurements is not None:
+            usage_summary["schema_measurements"] = list(ctx.schema_measurements)
+
         return AgentTurnResult(
             answer=answer,
             thread_id=thread_id,
@@ -217,6 +225,7 @@ class MercurivOpsAgentRuntime:
             delegations=delegations,
             drafted_plans=list(ctx.drafted_plans),
             status_events=status_events,
+            usage_summary=usage_summary,
         )
 
     def _invoke_graph(self, graph, payload, config, ctx, *, resume=False):

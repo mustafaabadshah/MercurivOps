@@ -562,7 +562,12 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
             if ctx.managed_auth_fn is None:
                 ctx.record("managed.invoke", {"allowed": False, "reason": req_kind})
                 return json.dumps({"status": "blocked", "requirement": req_kind})
-            req_payload = ctx.managed_auth_fn(toolkit, req_kind, resource_id)
+            try:
+                req_payload = ctx.managed_auth_fn(toolkit, req_kind, resource_id)
+            except Exception as exc:
+                reason = getattr(exc, "detail", None) or str(exc) or "Managed authorization link is unavailable."
+                ctx.record("managed.invoke", {"allowed": False, "reason": str(reason)})
+                return json.dumps({"status": "unavailable", "recoverable": True, "reason": str(reason)})
             resume_val = interrupt(req_payload)
             if isinstance(resume_val, dict) and str(resume_val.get("type", "")).lower() in {"cancel", "cancelled", "reject", "denied"}:
                 ctx.record("managed.invoke", {"allowed": False, "reason": "Authorization cancelled by user."})

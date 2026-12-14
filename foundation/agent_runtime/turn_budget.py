@@ -44,7 +44,19 @@ class TurnBudget(AgentMiddleware):
         self.lock = threading.Lock()
         self.durable, self.identity = durable, identity or {"effective_provider": provider}
         self.control, self.authority_fn = control, authority_fn
-        self.reported_usage = {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0, "uncertain_calls": 0}
+        self.reported_usage = {
+            "input_tokens": 0,
+            "output_tokens": 0,
+            "total_tokens": 0,
+            "cache_read_tokens": 0,
+            "cache_write_tokens": 0,
+            "reasoning_tokens": 0,
+            "model_calls_used": 0,
+            "tool_calls_used": 0,
+            "delegations_used": 0,
+            "uncertain_calls": 0,
+            "usage_known": False,
+        }
 
     def remaining_time(self) -> float:
         remaining = self.deadline - self.clock()
@@ -74,6 +86,7 @@ class TurnBudget(AgentMiddleware):
                 if self.model_calls <= 0:
                     raise TurnBudgetExceeded("Agent turn model-call limit reached.")
                 self.model_calls -= 1
+                self.reported_usage["model_calls_used"] += 1
             reservation = self.durable.reserve(request_capacity(request), self.identity) if self.durable else None
             bounded = request.override(model_settings={**request.model_settings, "max_tokens": OUTPUT_LIMIT})
             try:
@@ -94,9 +107,22 @@ class TurnBudget(AgentMiddleware):
                 if usage is None:
                     self.reported_usage["uncertain_calls"] += 1
                 else:
+                    cache_read = 0
+                    cache_write = 0
+                    reasoning = 0
+                    for item in usages:
+                        in_det = item.get("input_token_details") if isinstance(item.get("input_token_details"), dict) else {}
+                        out_det = item.get("output_token_details") if isinstance(item.get("output_token_details"), dict) else {}
+                        cache_read += int(in_det.get("cache_read") or 0)
+                        cache_write += int(in_det.get("cache_creation") or 0)
+                        reasoning += int(out_det.get("reasoning") or 0)
                     self.reported_usage["input_tokens"] += usage["input_tokens"]
                     self.reported_usage["output_tokens"] += usage["output_tokens"]
                     self.reported_usage["total_tokens"] += usage["input_tokens"] + usage["output_tokens"]
+                    self.reported_usage["cache_read_tokens"] += cache_read
+                    self.reported_usage["cache_write_tokens"] += cache_write
+                    self.reported_usage["reasoning_tokens"] += reasoning
+                    self.reported_usage["usage_known"] = self.reported_usage["uncertain_calls"] == 0
                     self.reliability.record_usage(self.provider, messages)
             if reservation:
                 self.durable.settle(reservation, usage)
@@ -117,8 +143,10 @@ class TurnBudget(AgentMiddleware):
             if self.tool_calls <= 0 or (delegate and self.delegations <= 0):
                 raise TurnBudgetExceeded("Agent turn tool or delegation limit reached.")
             self.tool_calls -= 1
+            self.reported_usage["tool_calls_used"] += 1
             if delegate:
                 self.delegations -= 1
+                self.reported_usage["delegations_used"] += 1
         if self.durable:
             self.durable.charge_tool(delegate=delegate)
         return handler(request)

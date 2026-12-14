@@ -99,11 +99,19 @@ class ComposioSessionAdapter:
         base_url: str = COMPOSIO_API_BASE,
         transport: httpx.BaseTransport | None = None,
         timeout: float = 15.0,
+        allowed_toolkits: frozenset[str] | None = None,
+        allowed_tools_by_toolkit: dict[str, frozenset[str]] | None = None,
     ):
         self._api_key = (api_key if api_key is not None else os.getenv("COMPOSIO_API_KEY", "")).strip()
         self._base_url = base_url.rstrip("/")
         self._transport = transport
         self._timeout = timeout
+        self._allowed_toolkits = allowed_toolkits if allowed_toolkits is not None else ALLOWED_MANAGED_TOOLKITS
+        self._allowed_tools_by_toolkit = (
+            allowed_tools_by_toolkit
+            if allowed_tools_by_toolkit is not None
+            else {"github": ALLOWED_GITHUB_READ_TOOLS}
+        )
 
     def _require_configured(self) -> str:
         if self._transport is not None and not self._api_key:
@@ -133,11 +141,12 @@ class ComposioSessionAdapter:
     ) -> dict[str, Any]:
         selected_toolkits = toolkits or ["github"]
         for tk in selected_toolkits:
-            if tk not in ALLOWED_MANAGED_TOOLKITS:
+            if tk not in self._allowed_toolkits:
                 raise ComposioDenied(f"Toolkit '{tk}' is not in the authorized managed integration allowlist.")
-        allowlist = tools_allowlist or sorted(ALLOWED_GITHUB_READ_TOOLS)
+        allowed_union = frozenset().union(*(self._allowed_tools_by_toolkit.get(tk, frozenset()) for tk in selected_toolkits))
+        allowlist = tools_allowlist or sorted(allowed_union)
         for tool in allowlist:
-            if tool in EXCLUDED_META_TOOLS or tool not in ALLOWED_GITHUB_READ_TOOLS:
+            if tool in EXCLUDED_META_TOOLS or tool not in allowed_union:
                 raise ComposioDenied(f"Tool '{tool}' is excluded from governed managed execution.")
         entity_id = composio_user_id(workspace_id, user_id)
         try:
@@ -171,7 +180,7 @@ class ComposioSessionAdapter:
         callback_url: str,
         auth_config_id: str | None = None,
     ) -> dict[str, str]:
-        if toolkit not in ALLOWED_MANAGED_TOOLKITS:
+        if toolkit not in self._allowed_toolkits:
             raise ComposioDenied(f"Toolkit '{toolkit}' is not authorized.")
         entity_id = composio_user_id(workspace_id, user_id)
         payload: dict[str, Any] = {
@@ -206,7 +215,7 @@ class ComposioSessionAdapter:
         connected_account_id: str,
         toolkit: str = "github",
     ) -> ManagedConnectedAccount:
-        if toolkit not in ALLOWED_MANAGED_TOOLKITS:
+        if toolkit not in self._allowed_toolkits:
             raise ComposioDenied(f"Toolkit '{toolkit}' is not authorized.")
         expected_entity = composio_user_id(workspace_id, user_id)
         try:
@@ -287,7 +296,8 @@ class ComposioSessionAdapter:
         authorized_repository_full_name: str,
     ) -> dict[str, Any]:
         """Execute a single allowlisted read-only tool bound to an authorized repository."""
-        if tool_slug in EXCLUDED_META_TOOLS or tool_slug not in ALLOWED_GITHUB_READ_TOOLS:
+        allowed_all = frozenset().union(*self._allowed_tools_by_toolkit.values()) if self._allowed_tools_by_toolkit else frozenset()
+        if tool_slug in EXCLUDED_META_TOOLS or tool_slug not in allowed_all:
             raise ComposioDenied(f"Tool '{tool_slug}' is blocked by MercurivOps governance.")
         expected_entity = composio_user_id(workspace_id, user_id)
         # Enforce immutable repository target inside arguments
