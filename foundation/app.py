@@ -2334,12 +2334,14 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         def event(label, data):
             return f"event: {label}\ndata: {json.dumps(data)}\n\n"
 
+        managed_available = getattr(app.state, "composio_transport", None) is not None or bool(os.getenv("COMPOSIO_API_KEY", "").strip())
         use_cognitive_runtime = (
             not sdk_chat
             and DEEPAGENTS_AVAILABLE
             and models.stream_model is _ORIG_STREAM_MODEL
             and (
                 body.use_agent_runtime
+                or managed_available
                 or body.repository_id is not None
                 or active_project_id is not None
                 or active_account_resource_id is not None
@@ -2365,50 +2367,14 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 yield event("project", {"project_id": active_project_id, "name": repo.name if repo else "project"})
             if conversation_id:
                 yield event("conversation_saved", {"conversation_id": conversation_id})
-            managed_available = getattr(app.state, "composio_transport", None) is not None or bool(os.getenv("COMPOSIO_API_KEY", "").strip())
-            wants_github_ci = any(tok in question.lower() for tok in ("github", "ci run", "ci failure", "workflow"))
-            if (managed_available and wants_github_ci
-                    and github_account_connector.CAPABILITY_ID not in connector_reads
-                    and not body.repository_id and not active_account_resource_id):
-                int_thread_id = body.thread_id or digest(f"{workspace_id}:{fields['user_id']}:{conversation_id or identifier()}")
-                int_run_id = identifier()
-                with factory.begin() as writer:
-                    req = composio_routes.create_in_chat_auth_requirement(
-                        writer,
-                        workspace_id=workspace_id,
-                        user_id=fields["user_id"],
-                        session_id=session.id,
-                        toolkit="github",
-                        run_id=int_run_id,
-                        thread_id=int_thread_id,
-                        conversation_id=conversation_id,
-                    )
-                    writer.add(AgentRun(
-                        id=int_run_id,
-                        workspace_id=workspace_id,
-                        user_id=fields["user_id"],
-                        conversation_id=conversation_id,
-                        thread_id=int_thread_id,
-                        use_case_id="DX-01",
-                        agent_role="supervisor",
-                        autonomy_level=ctrl["max_autonomy"],
-                        status="INTERRUPTED",
-                        result_json=json.dumps({"interrupt": req.model_dump(mode="json")}),
-                        summary="managed auth required (github)",
-                        created_at=now(),
-                    ))
-                    persist_reply(writer, req.message, int_run_id)
-                yield event("status", {"stage": "Authorization required", "engine": "deepagents"})
-                yield event("interrupt", {"thread_id": int_thread_id, "payload": req.model_dump(mode="json")})
-                yield event("done", {"provider": provider, "model": resolved_model, "interrupted": True})
-                return
             if use_cognitive_runtime:
                 yield event("status", {"stage": "Agent run requested", "engine": "deepagents"})
                 thread_id = body.thread_id or (
                     digest(f"{workspace_id}:{fields['user_id']}:{conversation_id}")
-                    if conversation_id and (production_persistence or body.aws_connection_id or body.azure_connection_id or body.gcp_connection_id or body.kube_connection_id)
+                    if conversation_id and (production_persistence or managed_available or body.aws_connection_id or body.azure_connection_id or body.gcp_connection_id or body.kube_connection_id)
                     else f"{workspace_id}:{body.repository_id or 'ws'}:{identifier()[:8]}"
                 )
+                managed_cbs = _managed_callbacks(session, workspace_id, thread_id, conversation_id) if managed_available else {}
                 ctx = ToolRuntimeContext(
                     workspace_id=workspace_id,
                     actor_id=fields["user_id"],
@@ -2427,6 +2393,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                     local_devices=local_devices_list,
                     connector_reads=connector_reads,
                     excluded_tool_keys={item for item in body.exclude_connection_ids if item} | excluded_connectors,
+                    **managed_cbs,
                     **build_mage_agent_tool_callbacks(db, session, workspace_id, active_project_id or ""),
                 )
                 control = RunControl()
@@ -7960,9 +7927,77 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                           credential_store_configured=bool(broker_dir), seal=seal, unseal=unseal, audit=record_audit)
     github_accounts = install_github_account_routes(router, app=app, factory=factory, broker=credential_broker, auth=auth,
                           membership=membership, get_db=get_db, enforce_control=enforce_control, audit=record_audit)
+
+    def _managed_callbacks(session, workspace_id: str, thread_id: str | None, conversation_id: str | None):
+        def _auth_fn(toolkit: str, req_kind: str, resource_id: str | None):
+            with factory.begin() as writer:
+                req = composio_routes.create_in_chat_auth_requirement(
+                    writer,
+                    workspace_id=workspace_id,
+                    user_id=session.user_id,
+                    session_id=session.id,
+                    toolkit=toolkit,
+                    thread_id=thread_id,
+                    conversation_id=conversation_id,
+                )
+                data = req.model_dump(mode="json")
+                data["requirement"] = req_kind
+                if resource_id:
+                    data["resource_id"] = resource_id
+                return data
+
+        return {
+            "managed_discovery_fn": lambda tech="": composio_routes.managed_discovery_for_user(
+                workspace_id, session.user_id, tech
+            ),
+            "managed_auth_fn": _auth_fn,
+            "managed_execute_fn": lambda toolkit, slug, args, conn_id=None, res_id=None: composio_routes.managed_execute_for_user(
+                workspace_id, session.user_id, toolkit, slug, args, conn_id, res_id
+            ),
+        }
+
+    def _resume_managed_graph(db, *, session, workspace_id: str, conversation, thread_id: str, resume_value: dict):
+        member = membership(db, session, workspace_id)
+        ctrl = workspace_control(db, workspace_id)
+        resolution, key = workspace_model_resolution(db, workspace_id, agent=True)
+        provider, model = resolution.effective_provider, resolution.effective_model
+        connector_reads, excluded_connectors = agent_connector_reads(
+            session.id, workspace_id, conversation.repository_id, conversation.project_id,
+            proposal_mode="ask",
+        )
+        ctx = ToolRuntimeContext(
+            workspace_id=workspace_id,
+            actor_id=session.user_id,
+            authority_fn=runtime_model_authority(
+                session, workspace_id, "chat", provider, model, key,
+                project_id=conversation.project_id, repository_id=conversation.repository_id, expected_role=member.role,
+            ),
+            model_identity=resolution.public(),
+            run_control=RunControl(),
+            project_id=conversation.project_id,
+            conversation_id=conversation.id,
+            actor_role=member.role,
+            repository_id=conversation.repository_id,
+            kill_switch_state=ctrl["kill_switch_state"],
+            max_autonomy=ctrl["max_autonomy"],
+            allow_mutation=False,
+            connector_reads=connector_reads,
+            excluded_tool_keys=excluded_connectors,
+            **_managed_callbacks(session, workspace_id, thread_id, conversation.id),
+        )
+        return deep_runtime.resume_turn(
+            thread_id=thread_id,
+            ctx=ctx,
+            resume_value=resume_value,
+            provider=provider,
+            model=model,
+            api_key=key,
+        )
+
     composio_routes = install_composio_routes(router, app=app, factory=factory, auth=auth,
                           membership=membership, get_db=get_db, enforce_control=enforce_control,
-                          audit=record_audit, owned_conversation=owned_conversation)
+                          audit=record_audit, owned_conversation=owned_conversation,
+                          resume_graph_fn=_resume_managed_graph)
 
     def scoped_operation(db, model, operation_id, workspace_id, project_id):
         row = db.get(model, operation_id)

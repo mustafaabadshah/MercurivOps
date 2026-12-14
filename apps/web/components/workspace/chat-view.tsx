@@ -194,6 +194,9 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
         <button type="button" disabled={chat.busy} onClick={() => void chat.resumeManaged()}>
           Continue investigation
         </button>
+        <button type="button" className="ghost" disabled={chat.busy} onClick={() => void chat.resumeManaged(undefined, undefined, true)}>
+          Cancel
+        </button>
       </div>
     </section>}
     <ApprovalReview>{operationPanel}</ApprovalReview>

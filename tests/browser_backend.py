@@ -85,6 +85,10 @@ class BrowserEngineeringModel(ScriptedToolChatModel):
                         return run_browser_mage_script(messages)
                     if "List my connected GitLab projects" in str(message.content):
                         return run_browser_account_script(messages)
+                    if "Investigate why my latest GitHub CI run failed" in str(message.content) and (
+                        "invoke_managed_tool" in self.bound_tool_names or "discover_agent_tools" in self.bound_tool_names
+                    ):
+                        return run_browser_managed_github_script(messages, self.bound_tool_names)
                     fixture = re.search(r"M407 fixture ([a-f0-9]{32}) ([a-f0-9]{32}) ([a-f0-9]{32})", str(message.content))
                     if fixture:
                         return run_browser_patch_script(messages, *fixture.groups())
@@ -109,6 +113,56 @@ class BrowserEngineeringModel(ScriptedToolChatModel):
             table.append(f"| {item['rationale']} | {item['monthly_estimate']} | {', '.join(item['unknown_costs'])} |")
         sections.append("\n".join(table))
         return ChatResult(generations=[ChatGeneration(message=AIMessage(content="\n\n".join(sections)))])
+
+
+def run_browser_managed_github_script(messages, bound_tool_names=()):
+    results = {item.tool_call_id: json.loads(item.content) for item in messages
+               if isinstance(item, ToolMessage) and item.tool_call_id.startswith("managed-gh-")}
+    if "invoke_managed_tool" not in bound_tool_names:
+        return ChatResult(generations=[ChatGeneration(message=AIMessage(content="", tool_calls=[{
+            "id": "managed-gh-prog",
+            "name": "discover_agent_tools",
+            "args": {"query": "github managed", "names": ["discover_capabilities", "invoke_managed_tool"]},
+        }]))])
+    if "managed-gh-jobs" in results:
+        jobs = (results["managed-gh-jobs"].get("data") or {}).get("jobs") or []
+        failed = next((j for j in jobs if j.get("conclusion") == "failure"), jobs[0] if jobs else {})
+        reply = AIMessage(
+            content=f"CI Investigation for fixture/repository (run 842): job '{failed.get('name', 'pytest')}' failed."
+        )
+    elif "managed-gh-runs" in results:
+        runs_res = results["managed-gh-runs"]
+        if runs_res.get("status") in {"cancelled", "denied"}:
+            reply = AIMessage(content=f"GitHub investigation stopped: {runs_res.get('reason', 'denied')}.")
+        else:
+            runs = (runs_res.get("data") or {}).get("workflow_runs") or []
+            run_id = runs[0]["id"] if runs else 842
+            reply = AIMessage(content="", tool_calls=[{
+                "id": "managed-gh-jobs",
+                "name": "invoke_managed_tool",
+                "args": {
+                    "toolkit": "github",
+                    "tool_slug": "GITHUB_LIST_JOBS_FOR_A_WORKFLOW_RUN",
+                    "arguments": {"owner": "fixture", "repo": "repository", "run_id": run_id},
+                },
+            }])
+    elif "managed-gh-discover" in results:
+        reply = AIMessage(content="", tool_calls=[{
+            "id": "managed-gh-runs",
+            "name": "invoke_managed_tool",
+            "args": {
+                "toolkit": "github",
+                "tool_slug": "GITHUB_LIST_WORKFLOW_RUNS_FOR_A_REPOSITORY",
+                "arguments": {"owner": "fixture", "repo": "repository"},
+            },
+        }])
+    else:
+        reply = AIMessage(content="", tool_calls=[{
+            "id": "managed-gh-discover",
+            "name": "discover_capabilities",
+            "args": {"technology": "github"},
+        }])
+    return ChatResult(generations=[ChatGeneration(message=reply)])
 
 
 def run_browser_account_script(messages):

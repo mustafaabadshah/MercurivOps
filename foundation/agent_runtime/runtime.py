@@ -197,9 +197,15 @@ class MercurivOpsAgentRuntime:
         if interrupted:
             first = interrupts[0]
             interrupt_payload = getattr(first, "value", first)
-            status_events.append("Awaiting human approval for governed mutation")
-            if not answer:
-                answer = "Execution paused for human approval of the governed plan step."
+            if isinstance(interrupt_payload, dict) and interrupt_payload.get("requirement"):
+                msg_text = str(interrupt_payload.get("message") or "Authorization required to continue.")
+                status_events.append(msg_text)
+                if not answer:
+                    answer = msg_text
+            else:
+                status_events.append("Awaiting human approval for governed mutation")
+                if not answer:
+                    answer = "Execution paused for human approval of the governed plan step."
 
         return AgentTurnResult(
             answer=answer,
@@ -337,6 +343,7 @@ class MercurivOpsAgentRuntime:
         thread_id: str,
         ctx: ToolRuntimeContext,
         decision: str = "approve",
+        resume_value: Any = None,
         chat_model: BaseChatModel | None = None,
         provider: str = "local",
         model: str | None = None,
@@ -365,7 +372,7 @@ class MercurivOpsAgentRuntime:
                               control=ctx.run_control, authority_fn=ctx.authority_fn),
         )
         config = {"configurable": {"thread_id": thread_id}}
-        resume_payload = {"decisions": [{"type": decision}]}
+        resume_payload = resume_value if resume_value is not None else {"decisions": [{"type": decision}]}
         try:
             state = self._invoke_graph(graph, Command(resume=resume_payload, update={"files": trusted_skill_files()}), config, ctx, resume=True)
         except RunCancelled as exc:

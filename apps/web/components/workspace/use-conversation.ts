@@ -472,15 +472,16 @@ export function useConversation(base: string, onProject: (project: Project) => v
     } catch (error) { setError(failureMessage(error)); }
   }
 
-  async function resumeManaged(connectionId?: string, resourceId?: string) {
+  async function resumeManaged(connectionId?: string, resourceId?: string, cancel = false) {
     if (!active || !managedInterrupt || busy) return;
     setBusy(true);
     setError("");
     try {
-      const result = await post<{ answer: string }>(
+      const result = await post<{ answer: string; status: string }>(
         `${base}/conversations/${encodeURIComponent(active)}/resume-managed`,
         {
           thread_id: managedInterrupt.thread_id,
+          cancel,
           ...(connectionId ? { connection_id: connectionId } : {}),
           ...(resourceId ? { resource_id: resourceId } : {}),
         },

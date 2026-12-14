@@ -58,13 +58,21 @@ def test_composio_adapter_excludes_meta_tools_and_enforces_repo_and_user_identit
         )
 
 
-def test_in_chat_auth_interrupt_resume_replay_and_revocation(isolated):
+def test_in_chat_auth_interrupt_resume_replay_and_revocation(isolated, monkeypatch):
+    from foundation.agent_runtime import runtime as runtime_mod
+    from tests.browser_backend import BrowserEngineeringModel
+
+    monkeypatch.setattr(
+        runtime_mod,
+        "build_chat_model",
+        lambda **_kwargs: BrowserEngineeringModel(script=[]),
+    )
     app, owner, other, _browser, base = isolated
     transport, state = build_stateful_composio_harness()
     app.state.composio_transport = transport
     assert owner.put(base + "/model", json={"provider": "local"}).status_code == 200
 
-    # 1. Unconnected user asks in Chat -> receives AUTH_REQUIRED interrupt, no tool calls executed
+    # Outcome A: Unconnected user asks in Chat -> real LangGraph interrupt() suspends turn, 0 provider calls
     chat_resp = owner.post(base + "/chat", json={
         "question": "Investigate why my latest GitHub CI run failed",
         "new_conversation": True,
@@ -76,27 +84,26 @@ def test_in_chat_auth_interrupt_resume_replay_and_revocation(isolated):
     assert "AUTH_REQUIRED" in body_text
     assert state["tool_calls"] == []
 
-    # Parse interrupt payload and conversation ID
     conv_id = owner.get(base + "/conversations").json()[0]["id"]
     interrupt_line = next(ln for ln in body_text.splitlines() if ln.startswith("data: ") and "AUTH_REQUIRED" in ln)
     interrupt_data = json.loads(interrupt_line[6:])
     thread_id = interrupt_data["thread_id"]
     attempt_id = interrupt_data["payload"]["attempt_id"]
 
-    # 2. Cross-tenant / foreign user cannot complete the attempt
+    # Outcome E: Cross-tenant / foreign user cannot complete attempt or resume conversation
     assert other.post(f"{base}/managed-integrations/attempts/{attempt_id}/complete").status_code in (403, 404)
+    assert other.post(f"{base}/conversations/{conv_id}/resume-managed", json={"thread_id": thread_id}).status_code == 404
 
-    # 3. Owner completes Connect Link; replay is rejected (409)
+    # Owner completes Connect Link; replay is rejected (409)
     comp = owner.post(f"{base}/managed-integrations/attempts/{attempt_id}/complete")
     assert comp.status_code == 200 and comp.json()["status"] == "connected"
     conn_id = comp.json()["connection_id"]
     assert owner.post(f"{base}/managed-integrations/attempts/{attempt_id}/complete").status_code == 409
 
-    # 4. Resuming before granting a repository fails with 409 RESOURCE_GRANT_REQUIRED
-    pre_grant_resume = owner.post(f"{base}/conversations/{conv_id}/resume-managed", json={"thread_id": thread_id})
-    assert pre_grant_resume.status_code == 409
+    # Resuming before granting a repository fails with 409 RESOURCE_GRANT_REQUIRED
+    assert owner.post(f"{base}/conversations/{conv_id}/resume-managed", json={"thread_id": thread_id}).status_code == 409
 
-    # 5. Grant repository access and resume the interrupted run
+    # Grant repository access and resume the real LangGraph checkpoint
     grant_resp = owner.post(f"{base}/managed-integrations/{conn_id}/repositories/grant", json={
         "installation_id": 9,
         "repository_id": 31,
@@ -120,7 +127,19 @@ def test_in_chat_auth_interrupt_resume_replay_and_revocation(isolated):
         "GITHUB_LIST_JOBS_FOR_A_WORKFLOW_RUN",
     ]
 
-    # 6. Revoking the grant blocks subsequent managed tool execution
+    # Outcome B: Already-connected user asks a new question -> runs autonomously without interrupt
+    state["tool_calls"].clear()
+    chat_connected = owner.post(base + "/chat", json={
+        "question": "Investigate why my latest GitHub CI run failed",
+        "new_conversation": True,
+        "mode": "auto",
+    })
+    assert chat_connected.status_code == 200
+    assert "event: interrupt" not in chat_connected.text
+    assert "pytest" in chat_connected.text
+    assert len(state["tool_calls"]) == 2
+
+    # Outcome D: Revoking the grant blocks subsequent managed tool execution
     assert owner.post(f"{base}/connections/v31/{conn_id}/shares/{grant_id}/revoke").status_code == 200
     blocked = owner.post(f"{base}/managed-integrations/{conn_id}/execute", json={
         "tool_slug": "GITHUB_LIST_WORKFLOW_RUNS_FOR_A_REPOSITORY",
@@ -128,3 +147,37 @@ def test_in_chat_auth_interrupt_resume_replay_and_revocation(isolated):
         "arguments": {"owner": "fixture", "repo": "repository"},
     })
     assert blocked.status_code == 403
+
+
+def test_cancel_suspended_auth_interrupt_makes_zero_provider_calls(isolated, monkeypatch):
+    from foundation.agent_runtime import runtime as runtime_mod
+    from tests.browser_backend import BrowserEngineeringModel
+
+    monkeypatch.setattr(
+        runtime_mod,
+        "build_chat_model",
+        lambda **_kwargs: BrowserEngineeringModel(script=[]),
+    )
+    app, owner, _other, _browser, base = isolated
+    transport, state = build_stateful_composio_harness()
+    app.state.composio_transport = transport
+    assert owner.put(base + "/model", json={"provider": "local"}).status_code == 200
+
+    chat_resp = owner.post(base + "/chat", json={
+        "question": "Investigate why my latest GitHub CI run failed",
+        "new_conversation": True,
+        "mode": "auto",
+    })
+    assert "event: interrupt" in chat_resp.text
+    conv_id = owner.get(base + "/conversations").json()[0]["id"]
+    interrupt_line = next(ln for ln in chat_resp.text.splitlines() if ln.startswith("data: ") and "AUTH_REQUIRED" in ln)
+    thread_id = json.loads(interrupt_line[6:])["thread_id"]
+
+    # Outcome C: Cancel suspended auth checkpoint
+    cancelled = owner.post(f"{base}/conversations/{conv_id}/resume-managed", json={
+        "thread_id": thread_id,
+        "cancel": True,
+    })
+    assert cancelled.status_code == 200
+    assert cancelled.json()["status"] == "CANCELLED"
+    assert state["tool_calls"] == []

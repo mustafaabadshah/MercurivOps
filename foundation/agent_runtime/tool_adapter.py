@@ -10,6 +10,7 @@ from types import SimpleNamespace
 from typing import Any
 
 from langchain_core.tools import tool
+from langgraph.types import interrupt
 
 from foundation import intelligence, models, plans, security_scan, tools
 from foundation.v3 import (
@@ -136,6 +137,9 @@ class ToolRuntimeContext:
     run_control: Any = None
     allowance: Any = None
     model_identity: dict[str, Any] = field(default_factory=dict)
+    managed_discovery_fn: Callable[[str], list[dict[str, Any]]] | None = None
+    managed_auth_fn: Callable[[str, str, str | None], dict[str, Any]] | None = None
+    managed_execute_fn: Callable[[str, str, dict[str, Any], str | None, str | None], dict[str, Any]] | None = None
 
     def get_research(self) -> tuple[ResearchService, ResearchBudget]:
         if self.research_service is None:
@@ -519,21 +523,68 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
                 connector_id=c.capability_id.split(".", 1)[0],
             )
         ]
-        return json.dumps(
+        payload_caps = [
             {
-                "status": "ok",
-                "capabilities": [
-                    {
-                        "capability_id": c.capability_id,
-                        "technology": c.technology,
-                        "mechanism": c.mechanism,
-                        "maturity": c.maturity,
-                        "mutates_state": c.mutates_state,
-                    }
-                    for c in items[:15]
-                ],
+                "capability_id": c.capability_id,
+                "technology": c.technology,
+                "mechanism": c.mechanism,
+                "maturity": c.maturity,
+                "mutates_state": c.mutates_state,
             }
-        )
+            for c in items[:15]
+        ]
+        if ctx.managed_discovery_fn is not None:
+            for item in ctx.managed_discovery_fn(technology.strip().lower()):
+                cap_id = str(item.get("capability_id") or "")
+                if cap_id and not ctx.is_excluded(capability_id=cap_id, connector_id=cap_id.split(".", 1)[0]):
+                    payload_caps.append(item)
+        return json.dumps({"status": "ok", "capabilities": payload_caps[:20]})
+
+    @tool
+    def invoke_managed_tool(
+        toolkit: str,
+        tool_slug: str,
+        arguments: dict[str, Any] | None = None,
+        connection_id: str | None = None,
+        resource_id: str | None = None,
+    ) -> str:
+        """Invoke an allowlisted managed integration tool; suspends via LangGraph interrupt if authorization or grant is needed."""
+        if ctx.current_kill_switch() == "emergency_halt":
+            ctx.record("managed.invoke", {"allowed": False, "reason": "Emergency halt active."})
+            return json.dumps({"status": "blocked", "reason": "Global emergency halt is active."})
+        if ctx.managed_execute_fn is None:
+            return json.dumps({"status": "unavailable", "reason": "Managed integration runtime is not configured."})
+
+        args = arguments or {}
+        outcome = ctx.managed_execute_fn(toolkit, tool_slug, args, connection_id, resource_id)
+        req_kind = outcome.get("requirement")
+        if req_kind in {"AUTH_REQUIRED", "REAUTH_REQUIRED", "ACCOUNT_SELECTION_REQUIRED", "RESOURCE_GRANT_REQUIRED", "ACTION_APPROVAL_REQUIRED"}:
+            if ctx.managed_auth_fn is None:
+                ctx.record("managed.invoke", {"allowed": False, "reason": req_kind})
+                return json.dumps({"status": "blocked", "requirement": req_kind})
+            req_payload = ctx.managed_auth_fn(toolkit, req_kind, resource_id)
+            resume_val = interrupt(req_payload)
+            if isinstance(resume_val, dict) and str(resume_val.get("type", "")).lower() in {"cancel", "cancelled", "reject", "denied"}:
+                ctx.record("managed.invoke", {"allowed": False, "reason": "Authorization cancelled by user."})
+                return json.dumps({"status": "cancelled", "reason": "Authorization was cancelled or denied."})
+            resumed_conn = resume_val.get("connection_id") if isinstance(resume_val, dict) else connection_id
+            resumed_res = resume_val.get("resource_id") if isinstance(resume_val, dict) else resource_id
+            outcome = ctx.managed_execute_fn(
+                toolkit,
+                tool_slug,
+                args,
+                resumed_conn or connection_id,
+                resumed_res or resource_id,
+            )
+            if outcome.get("requirement") or outcome.get("status") in {"denied", "blocked"}:
+                ctx.record(f"managed.{tool_slug}", {"allowed": False, "reason": outcome.get("reason", "Authorization unavailable.")})
+                return json.dumps({"status": "denied", **{k: v for k, v in outcome.items() if k != "status"}})
+
+        if outcome.get("status") in {"denied", "blocked", "unavailable"}:
+            ctx.record(f"managed.{tool_slug}", {"allowed": False, "reason": outcome.get("reason", "Denied.")})
+            return json.dumps(outcome)
+        ctx.record(f"managed.{tool_slug}", {"allowed": True, "reason": "Managed tool executed under canonical grant."})
+        return json.dumps(outcome)
 
     @tool
     def synthesize_pipeline_options(require_kubernetes: bool = False, allow_self_hosted: bool = True) -> str:
@@ -1786,6 +1837,8 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
         available["run_engineering_recommendation"] = run_engineering_recommendation
     if ctx.artifact_evidence_fn is not None:
         available["get_artifact_evidence"] = get_artifact_evidence
+    if ctx.managed_execute_fn is not None:
+        available["invoke_managed_tool"] = invoke_managed_tool
     if ctx.authority_fn is not None:
         def authorize_tool(function):
             @wraps(function)

@@ -64,6 +64,7 @@ class ResumeManagedBody(BaseModel):
     thread_id: str = Field(min_length=1, max_length=128)
     connection_id: str | None = Field(default=None, max_length=64)
     resource_id: str | None = Field(default=None, max_length=256)
+    cancel: bool = False
 
 
 def _digest(raw: str) -> str:
@@ -81,6 +82,7 @@ def install_composio_routes(
     enforce_control,
     audit,
     owned_conversation,
+    resume_graph_fn=None,
 ):
     authenticated, database = Depends(auth), Depends(get_db)
 
@@ -388,6 +390,110 @@ def install_composio_routes(
         db.commit()
         return res
 
+    def managed_discovery_for_user(workspace_id: str, user_id: str, technology: str = "") -> list[dict[str, Any]]:
+        tech = technology.strip().lower()
+        if tech and tech not in {"github", "ci", "cicd", "git"}:
+            return []
+        from foundation.v3.composio_adapter import ALLOWED_GITHUB_READ_TOOLS
+        with factory() as db:
+            conn_rows = db.scalars(select(SelfServiceConnectionRecord).where(
+                SelfServiceConnectionRecord.workspace_id == workspace_id,
+                SelfServiceConnectionRecord.owner_id == user_id,
+                SelfServiceConnectionRecord.provider_id == "github",
+                SelfServiceConnectionRecord.status == "CONNECTED",
+            )).all()
+            managed_conns = [
+                r for r in conn_rows
+                if SelfServiceConnectionView.model_validate_json(r.connection_json).auth_strategy == "composio_managed"
+            ]
+            has_grant = False
+            if managed_conns:
+                conn_ids = [r.id for r in managed_conns]
+                has_grant = db.scalar(select(ResourceGrantRecord).where(
+                    ResourceGrantRecord.workspace_id == workspace_id,
+                    ResourceGrantRecord.connection_id.in_(conn_ids),
+                    ResourceGrantRecord.status == "ACTIVE",
+                )) is not None
+        status = "connected" if has_grant else ("grant_required" if managed_conns else "auth_required")
+        return [
+            {
+                "capability_id": f"composio.github.{slug.lower()}",
+                "toolkit": "github",
+                "tool_slug": slug,
+                "technology": "github",
+                "mechanism": "composio_managed",
+                "status": status,
+                "mutates_state": False,
+            }
+            for slug in sorted(ALLOWED_GITHUB_READ_TOOLS)
+        ]
+
+    def managed_execute_for_user(
+        workspace_id: str,
+        user_id: str,
+        toolkit: str,
+        tool_slug: str,
+        arguments: dict[str, Any],
+        connection_id: str | None = None,
+        resource_id: str | None = None,
+    ) -> dict[str, Any]:
+        if toolkit not in ALLOWED_MANAGED_TOOLKITS:
+            return {"status": "denied", "reason": f"Toolkit '{toolkit}' is not authorized."}
+        with factory() as db:
+            conn_id = connection_id
+            if not conn_id:
+                rows = db.scalars(select(SelfServiceConnectionRecord).where(
+                    SelfServiceConnectionRecord.workspace_id == workspace_id,
+                    SelfServiceConnectionRecord.owner_id == user_id,
+                    SelfServiceConnectionRecord.provider_id == toolkit,
+                    SelfServiceConnectionRecord.status == "CONNECTED",
+                ).order_by(SelfServiceConnectionRecord.updated_at.desc())).all()
+                managed = [
+                    r for r in rows
+                    if SelfServiceConnectionView.model_validate_json(r.connection_json).auth_strategy == "composio_managed"
+                ]
+                if len(managed) > 1:
+                    return {"requirement": "ACCOUNT_SELECTION_REQUIRED", "reason": "Multiple connected accounts exist; select one."}
+                conn_id = managed[0].id if managed else None
+            if not conn_id:
+                return {"requirement": "AUTH_REQUIRED", "reason": "Connect your GitHub account to continue."}
+
+            res_id = resource_id
+            if not res_id:
+                g = db.scalar(select(ResourceGrantRecord).where(
+                    ResourceGrantRecord.workspace_id == workspace_id,
+                    ResourceGrantRecord.connection_id == conn_id,
+                    ResourceGrantRecord.actor_id == user_id,
+                    ResourceGrantRecord.status == "ACTIVE",
+                ))
+                res_id = g.resource_id if g else None
+            if not res_id:
+                return {"requirement": "RESOURCE_GRANT_REQUIRED", "reason": "Select a repository grant to continue."}
+
+            try:
+                row, _view, gv = _authorize_managed_repo(
+                    db, workspace_id=workspace_id, user_id=user_id,
+                    connection_id=conn_id, resource_id=res_id,
+                )
+            except HTTPException as exc:
+                return {"status": "denied", "reason": exc.detail}
+            try:
+                res = _adapter().execute_governed_tool(
+                    workspace_id=workspace_id,
+                    user_id=user_id,
+                    connected_account_id=row.credential_ref,
+                    tool_slug=tool_slug,
+                    arguments=arguments,
+                    authorized_repository_full_name=gv.resource_label or res_id,
+                )
+            except ComposioDenied as exc:
+                return {"status": "denied", "reason": str(exc)}
+            except ComposioUnavailable as exc:
+                return {"status": "unavailable", "reason": str(exc)}
+            audit(db, workspace_id, user_id, "managed.tool.executed", conn_id, "allowed", tool_slug)
+            db.commit()
+            return res
+
     @router.post("/workspaces/{workspace_id}/conversations/{conversation_id}/resume-managed")
     def resume_managed_conversation(
         workspace_id: str,
@@ -408,87 +514,87 @@ def install_composio_routes(
         if run is None or run.status != "INTERRUPTED":
             raise HTTPException(409, "No interrupted run is awaiting authorization on this thread.")
 
-        # Locate active composio_managed connection + active repository grant
-        conn_id = body.connection_id
-        if not conn_id:
-            row = db.scalar(select(SelfServiceConnectionRecord).where(
-                SelfServiceConnectionRecord.workspace_id == workspace_id,
-                SelfServiceConnectionRecord.owner_id == session.user_id,
-                SelfServiceConnectionRecord.provider_id == "github",
-                SelfServiceConnectionRecord.status == "CONNECTED",
-            ).order_by(SelfServiceConnectionRecord.updated_at.desc()))
-            conn_id = row.id if row else None
-        if not conn_id:
-            raise HTTPException(409, "AUTH_REQUIRED: Connect your GitHub account before resuming.")
+        if not body.cancel:
+            # Verify connection & grant before resuming the suspended LangGraph checkpoint
+            conn_id = body.connection_id
+            if not conn_id:
+                rows = db.scalars(select(SelfServiceConnectionRecord).where(
+                    SelfServiceConnectionRecord.workspace_id == workspace_id,
+                    SelfServiceConnectionRecord.owner_id == session.user_id,
+                    SelfServiceConnectionRecord.provider_id == "github",
+                    SelfServiceConnectionRecord.status == "CONNECTED",
+                ).order_by(SelfServiceConnectionRecord.updated_at.desc())).all()
+                managed = [
+                    r for r in rows
+                    if SelfServiceConnectionView.model_validate_json(r.connection_json).auth_strategy == "composio_managed"
+                ]
+                conn_id = managed[0].id if managed else None
+            if not conn_id:
+                raise HTTPException(409, "AUTH_REQUIRED: Connect your GitHub account before resuming.")
 
-        res_id = body.resource_id
-        if not res_id:
-            g = db.scalar(select(ResourceGrantRecord).where(
-                ResourceGrantRecord.workspace_id == workspace_id,
-                ResourceGrantRecord.connection_id == conn_id,
-                ResourceGrantRecord.actor_id == session.user_id,
-                ResourceGrantRecord.status == "ACTIVE",
-            ))
-            res_id = g.resource_id if g else None
-        if not res_id:
-            raise HTTPException(409, "RESOURCE_GRANT_REQUIRED: Select a repository before resuming.")
-
-        row, _view, gv = _authorize_managed_repo(
-            db, workspace_id=workspace_id, user_id=session.user_id,
-            connection_id=conn_id, resource_id=res_id,
-        )
-        repo_name = gv.resource_label or "fixture/repository"
-        owner_name, repo_short = (repo_name.split("/", 1) if "/" in repo_name else ("fixture", repo_name))
-        try:
-            runs_ev = _adapter().execute_governed_tool(
-                workspace_id=workspace_id,
-                user_id=session.user_id,
-                connected_account_id=row.credential_ref,
-                tool_slug="GITHUB_LIST_WORKFLOW_RUNS_FOR_A_REPOSITORY",
-                arguments={"owner": owner_name, "repo": repo_short},
-                authorized_repository_full_name=repo_name,
+            res_id = body.resource_id
+            if not res_id:
+                g = db.scalar(select(ResourceGrantRecord).where(
+                    ResourceGrantRecord.workspace_id == workspace_id,
+                    ResourceGrantRecord.connection_id == conn_id,
+                    ResourceGrantRecord.actor_id == session.user_id,
+                    ResourceGrantRecord.status == "ACTIVE",
+                ))
+                res_id = g.resource_id if g else None
+            if not res_id:
+                raise HTTPException(409, "RESOURCE_GRANT_REQUIRED: Select a repository before resuming.")
+            _authorize_managed_repo(
+                db, workspace_id=workspace_id, user_id=session.user_id,
+                connection_id=conn_id, resource_id=res_id,
             )
-            wf_runs = (runs_ev.get("data") or {}).get("workflow_runs") or []
-            run_id_num = wf_runs[0]["id"] if wf_runs else 842
-            jobs_ev = _adapter().execute_governed_tool(
-                workspace_id=workspace_id,
-                user_id=session.user_id,
-                connected_account_id=row.credential_ref,
-                tool_slug="GITHUB_LIST_JOBS_FOR_A_WORKFLOW_RUN",
-                arguments={"owner": owner_name, "repo": repo_short, "run_id": run_id_num},
-                authorized_repository_full_name=repo_name,
-            )
-        except ComposioDenied as exc:
-            raise HTTPException(403, str(exc)) from None
-        except ComposioUnavailable as exc:
-            raise HTTPException(503, str(exc)) from None
+        else:
+            conn_id = body.connection_id
+            res_id = body.resource_id
 
-        jobs = (jobs_ev.get("data") or {}).get("jobs") or []
-        failed_job = next((j for j in jobs if j.get("conclusion") == "failure"), jobs[0] if jobs else {})
-        diagnosis = (
-            f"CI Investigation for {repo_name} (run {run_id_num}, managed via Composio):\n"
-            f"- Observed evidence: job '{failed_job.get('name', 'pytest')}' failed.\n"
-            f"- Inferred root cause: test execution step failed on run {run_id_num}.\n"
-            f"- Governance: read-only scope verified on {res_id}; same run allowance preserved."
+        if resume_graph_fn is None:
+            raise HTTPException(500, "Agent checkpoint resume handler is not configured.")
+        agent_res = resume_graph_fn(
+            db,
+            session=session,
+            workspace_id=workspace_id,
+            conversation=conv,
+            thread_id=body.thread_id,
+            resume_value={
+                "type": "cancel" if body.cancel else "authorized",
+                "connection_id": conn_id,
+                "resource_id": res_id,
+            },
         )
-        run.status = "COMPLETED"
-        run.result_json = json.dumps({"answer": diagnosis, "resumed": True})
+        run.status = "CANCELLED" if (body.cancel or agent_res.cancelled) else ("INTERRUPTED" if agent_res.interrupted else "COMPLETED")
+        run.result_json = json.dumps({"answer": agent_res.answer, "resumed": True, "tool_calls": agent_res.tool_calls})
         db.add(ChatMessage(
             workspace_id=workspace_id,
             user_id=session.user_id,
             conversation_id=conv.id,
             role="assistant",
-            text=diagnosis,
+            text=agent_res.answer,
         ))
-        audit(db, workspace_id, session.user_id, "managed.run.resumed", run.id, "allowed", res_id)
+        audit(
+            db, workspace_id, session.user_id,
+            "managed.run.cancelled" if body.cancel else "managed.run.resumed",
+            run.id, "allowed", res_id or "cancelled",
+        )
         db.commit()
         return {
-            "status": "COMPLETED",
-            "thread_id": body.thread_id,
+            "status": run.status,
+            "thread_id": agent_res.thread_id,
             "run_id": run.id,
-            "repository": repo_name,
-            "answer": diagnosis,
-            "evidence": [runs_ev, jobs_ev],
+            "answer": agent_res.answer,
+            "tool_calls": agent_res.tool_calls,
+            "interrupted": agent_res.interrupted,
         }
 
-    return type("ComposioRoutes", (), {"create_in_chat_auth_requirement": staticmethod(create_in_chat_auth_requirement)})()
+    return type(
+        "ComposioRoutes",
+        (),
+        {
+            "create_in_chat_auth_requirement": staticmethod(create_in_chat_auth_requirement),
+            "managed_discovery_for_user": staticmethod(managed_discovery_for_user),
+            "managed_execute_for_user": staticmethod(managed_execute_for_user),
+        },
+    )()
