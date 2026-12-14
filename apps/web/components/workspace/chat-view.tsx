@@ -181,7 +181,7 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
       </li>)}</ul>
     </details>}
     {chat.error && <p className="banner error" role="alert">{chat.error}</p>}
-    {chat.managedInterrupt && <section className="card stack" role="region" aria-label="In-chat authorization required">
+    {chat.managedInterrupt && <section className="card stack" role="region" aria-label="In-chat authorization required" data-attempt-id={chat.managedInterrupt.payload.attempt_id || ""}>
       <strong>Connect {chat.managedInterrupt.payload.provider_id}</strong>
       <p className="muted">{chat.managedInterrupt.payload.message}</p>
       <div className="row">

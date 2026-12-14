@@ -11217,12 +11217,15 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             raise HTTPException(404, "Connection not found.")
         if row.owner_id != session.user_id:
             raise HTTPException(403, "Only connection owner may revoke personal or owned connections.")
-        if row.credential_ref:
+        view = SelfServiceConnectionView.model_validate_json(row.connection_json)
+        if row.credential_ref and view.auth_strategy != "composio_managed":
             credential_broker.revoke_secret(row.credential_ref, workspace_id=workspace_id, owner_id=session.user_id)
+        if view.auth_strategy == "composio_managed":
+            row.credential_ref = ""
+            view.credential_ref = ""
         row.status = "REVOKED"
         row.revision += 1
         row.updated_at = now()
-        view = SelfServiceConnectionView.model_validate_json(row.connection_json)
         view.status = "REVOKED"
         view.health_status = "revoked"
         view.revision = row.revision

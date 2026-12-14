@@ -55,7 +55,58 @@ export function useConversation(base: string, onProject: (project: Project) => v
   const repositoryId = context.repository_id;
   const projectId = context.project_id;
   const transcriptPath = (id: string) => base + "/conversations/" + encodeURIComponent(id) + "/messages";
+  const autoResumedAttempt = useRef("");
   useEffect(() => () => stream.current?.abort(), []);
+
+  useEffect(() => {
+    const attemptId = managedInterrupt?.payload?.attempt_id;
+    if (!active || !managedInterrupt || !attemptId || busy) return;
+    const aid = attemptId;
+    if (autoResumedAttempt.current === aid) return;
+    let cancelled = false;
+    let checks = 0;
+
+    async function checkAttempt() {
+      if (cancelled || autoResumedAttempt.current === aid) return;
+      checks += 1;
+      try {
+        const res = await load<{
+          status: string;
+          connection_id?: string | null;
+          grant_ready: boolean;
+          can_auto_resume: boolean;
+        }>(`${base}/managed-integrations/attempts/${encodeURIComponent(aid)}/status`);
+        if (cancelled) return;
+        if (res.status === "cancelled" || res.status === "expired") {
+          autoResumedAttempt.current = aid;
+          return;
+        }
+        if (res.can_auto_resume && res.connection_id) {
+          autoResumedAttempt.current = aid;
+          await resumeManaged(res.connection_id);
+        }
+      } catch {
+        // Manual Continue investigation remains available as recovery fallback.
+      }
+    }
+
+    const onFocus = () => { void checkAttempt(); };
+    window.addEventListener("focus", onFocus);
+    const timer = window.setInterval(() => {
+      if (checks >= 90) {
+        window.clearInterval(timer);
+        return;
+      }
+      void checkAttempt();
+    }, 2000);
+    void checkAttempt();
+
+    return () => {
+      cancelled = true;
+      window.removeEventListener("focus", onFocus);
+      window.clearInterval(timer);
+    };
+  }, [active, base, busy, managedInterrupt]);
 
   useEffect(() => {
     let current = true;

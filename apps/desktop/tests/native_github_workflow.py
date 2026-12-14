@@ -146,6 +146,29 @@ def run_github_workflow(native: Native) -> None:
     assert api("/api/v1" + base + "/account-resources")["resources"] == []
     mark("F native GitHub disconnect and denial verified")
 
+    # 7. Managed Composio in-chat AUTH_REQUIRED -> Connect Link -> grant -> automatic continuation
+    native.click("Chat", "nav[aria-label=Workspace] button")
+    native.click("New chat")
+    native.fill("#workspace-question", "Investigate why my latest GitHub CI run failed")
+    native.click(None, "button[aria-label='Send']")
+    native.sees("Connect github", 20)
+    attempt_id = until(
+        lambda: native.script(
+            "return document.querySelector(\"[aria-label='In-chat authorization required']\")?.getAttribute('data-attempt-id') || null;"
+        ),
+        "managed auth attempt_id on interrupt card",
+    )
+    comp = api(f"/api/v1{base}/managed-integrations/attempts/{attempt_id}/complete", {})
+    conn_id = comp["connection_id"]
+    api(
+        f"/api/v1{base}/managed-integrations/{conn_id}/repositories/grant",
+        {"installation_id": 9, "repository_id": 31, "repository_full_name": "fixture/repository"},
+        expected=201,
+    )
+    native.sees("CI Investigation for fixture/repository", 20)
+    native.screenshot("github-managed-autoresume")
+    mark("G native managed Composio in-chat auth and auto-resume verified")
+
 
 def main() -> None:
     parser = argparse.ArgumentParser()

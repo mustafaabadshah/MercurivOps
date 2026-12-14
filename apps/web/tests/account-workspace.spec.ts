@@ -202,6 +202,7 @@ test("triggers in-chat AUTH_REQUIRED interrupt for unconnected GitHub CI and res
   });
   expect(grant.status()).toBe(201);
 
-  await authCard.getByRole("button", { name: "Continue investigation", exact: true }).click();
-  await expect(page.getByRole("log").getByText(/CI Investigation for fixture\/repository/)).toBeVisible();
+  // Automatic continuation resumes the suspended LangGraph checkpoint without clicking Continue investigation
+  await expect(page.getByRole("log").getByText(/CI Investigation for fixture\/repository/)).toBeVisible({ timeout: 10000 });
+  await expect(authCard).toBeHidden();
 });

@@ -20,6 +20,7 @@ from foundation.store import (
     SelfServiceConnectionRecord,
 )
 from foundation.v3.composio_adapter import (
+    ALLOWED_GITHUB_READ_TOOLS,
     ALLOWED_MANAGED_TOOLKITS,
     ComposioDenied,
     ComposioSessionAdapter,
@@ -183,7 +184,7 @@ def install_composio_routes(
         enforce_control(db, workspace_id, mutating=True)
         attempt = db.get(AccountOAuthAttempt, attempt_id, populate_existing=True)
         if (not attempt or attempt.workspace_id != workspace_id or attempt.user_id != session.user_id
-                or attempt.session_id != session.id or not attempt.provider_id.startswith("composio:")):
+                or not attempt.provider_id.startswith("composio:")):
             raise HTTPException(404, "Managed authorization attempt not found.")
         if attempt.expires <= int(time.time()):
             raise HTTPException(409, "Authorization attempt expired. Start a new connection.")
@@ -553,18 +554,36 @@ def install_composio_routes(
 
         if resume_graph_fn is None:
             raise HTTPException(500, "Agent checkpoint resume handler is not configured.")
-        agent_res = resume_graph_fn(
-            db,
-            session=session,
-            workspace_id=workspace_id,
-            conversation=conv,
-            thread_id=body.thread_id,
-            resume_value={
-                "type": "cancel" if body.cancel else "authorized",
-                "connection_id": conn_id,
-                "resource_id": res_id,
-            },
+        claimed = db.execute(
+            update(AgentRun)
+            .where(AgentRun.id == run.id, AgentRun.status == "INTERRUPTED")
+            .values(status="RESUMING")
         )
+        db.commit()
+        if claimed.rowcount != 1:
+            raise HTTPException(409, "Interrupted run is already being resumed or no longer awaiting authorization.")
+        try:
+            agent_res = resume_graph_fn(
+                db,
+                session=session,
+                workspace_id=workspace_id,
+                conversation=conv,
+                thread_id=body.thread_id,
+                resume_value={
+                    "type": "cancel" if body.cancel else "authorized",
+                    "connection_id": conn_id,
+                    "resource_id": res_id,
+                },
+            )
+        except Exception:
+            db.execute(
+                update(AgentRun)
+                .where(AgentRun.id == run.id, AgentRun.status == "RESUMING")
+                .values(status="INTERRUPTED")
+            )
+            db.commit()
+            raise
+        run = db.get(AgentRun, run.id, populate_existing=True) or run
         run.status = "CANCELLED" if (body.cancel or agent_res.cancelled) else ("INTERRUPTED" if agent_res.interrupted else "COMPLETED")
         run.result_json = json.dumps({"answer": agent_res.answer, "resumed": True, "tool_calls": agent_res.tool_calls})
         db.add(ChatMessage(
@@ -588,6 +607,102 @@ def install_composio_routes(
             "tool_calls": agent_res.tool_calls,
             "interrupted": agent_res.interrupted,
         }
+
+    @router.get("/workspaces/{workspace_id}/managed-integrations/attempts/{attempt_id}/status")
+    def managed_attempt_status(
+        workspace_id: str,
+        attempt_id: str,
+        session=authenticated,
+        db=database,
+    ):
+        membership(db, session, workspace_id)
+        row = db.get(AccountOAuthAttempt, attempt_id, populate_existing=True)
+        if not row or row.workspace_id != workspace_id or row.user_id != session.user_id:
+            raise HTTPException(404, "Managed authorization attempt not found.")
+        now = int(time.time())
+        status_norm = row.status.lower()
+        if status_norm == "pending" and row.expires <= now:
+            row.status = "expired"
+            db.commit()
+            status_norm = "expired"
+        toolkit = row.provider_id.split(":", 1)[1] if ":" in row.provider_id else row.provider_id
+        conn_id = None
+        grant_ready = False
+        if status_norm == "connected":
+            conns = db.scalars(select(SelfServiceConnectionRecord).where(
+                SelfServiceConnectionRecord.workspace_id == workspace_id,
+                SelfServiceConnectionRecord.owner_id == session.user_id,
+                SelfServiceConnectionRecord.provider_id == toolkit,
+                SelfServiceConnectionRecord.status == "CONNECTED",
+            ).order_by(SelfServiceConnectionRecord.updated_at.desc()).execution_options(populate_existing=True)).all()
+            for conn in conns:
+                view = SelfServiceConnectionView.model_validate_json(conn.connection_json)
+                if view.auth_strategy == "composio_managed" and conn.credential_ref:
+                    conn_id = conn.id
+                    grant = db.scalar(select(ResourceGrantRecord).where(
+                        ResourceGrantRecord.workspace_id == workspace_id,
+                        ResourceGrantRecord.connection_id == conn.id,
+                        ResourceGrantRecord.actor_id == session.user_id,
+                        ResourceGrantRecord.status == "ACTIVE",
+                    ).execution_options(populate_existing=True))
+                    if grant is not None:
+                        grant_ready = True
+                    break
+        return {
+            "attempt_id": row.id,
+            "provider_id": toolkit,
+            "status": status_norm,
+            "connection_id": conn_id,
+            "grant_ready": grant_ready,
+            "can_auto_resume": status_norm == "connected" and grant_ready and conn_id is not None,
+        }
+
+    @router.get("/workspaces/{workspace_id}/managed-integrations/catalog")
+    def managed_integrations_catalog(
+        workspace_id: str,
+        session=authenticated,
+        db=database,
+    ):
+        membership(db, session, workspace_id)
+        conns = db.scalars(select(SelfServiceConnectionRecord).where(
+            SelfServiceConnectionRecord.workspace_id == workspace_id,
+            SelfServiceConnectionRecord.owner_id == session.user_id,
+        ).order_by(SelfServiceConnectionRecord.updated_at.desc()).execution_options(populate_existing=True)).all()
+        grants = db.scalars(select(ResourceGrantRecord).where(
+            ResourceGrantRecord.workspace_id == workspace_id,
+            ResourceGrantRecord.actor_id == session.user_id,
+            ResourceGrantRecord.status == "ACTIVE",
+        ).execution_options(populate_existing=True)).all()
+        grant_by_conn: dict[str, list[str]] = {}
+        for g in grants:
+            grant_by_conn.setdefault(g.connection_id, []).append(g.resource_id)
+
+        toolkits = []
+        for toolkit in sorted(ALLOWED_MANAGED_TOOLKITS):
+            tk_conns = []
+            for conn in conns:
+                if conn.provider_id != toolkit:
+                    continue
+                view = SelfServiceConnectionView.model_validate_json(conn.connection_json)
+                if view.auth_strategy != "composio_managed":
+                    continue
+                tk_conns.append({
+                    "connection_id": conn.id,
+                    "display_name": view.display_name,
+                    "status": conn.status,
+                    "external_account_id": view.external_account_id,
+                    "granted_resources": grant_by_conn.get(conn.id, []),
+                })
+            supported_ops = sorted(ALLOWED_GITHUB_READ_TOOLS) if toolkit == "github" else []
+            toolkits.append({
+                "toolkit": toolkit,
+                "auth_strategy": "composio_managed",
+                "required_auth": True,
+                "connected_accounts": tk_conns,
+                "supported_operations": supported_ops,
+                "ready": any(c["status"] == "CONNECTED" and len(c["granted_resources"]) > 0 for c in tk_conns),
+            })
+        return {"toolkits": toolkits}
 
     return type(
         "ComposioRoutes",
