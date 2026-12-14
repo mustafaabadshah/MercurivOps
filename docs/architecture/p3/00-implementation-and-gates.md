@@ -44,6 +44,26 @@ Final qualification evidence (current source):
 - **Packaged Windows Desktop Build & Native Workflow**: `npm --prefix apps/desktop run build` **PASS**; `cargo build --offline --locked --features custom-protocol` **PASS** (44.60s; executable SHA-256 `8f02f63ee0dc5191f7ac58e4ac0dfc3470a9fd7ff06ee96c47e8c8bcbe584c74`); `apps/desktop/tests/native_mage_workflow.py` **PASS** (`I, A, B, C, D, E, F, M, G` markers verified, 1m24s).
 - **Open local boundary (why Gate N remains PARTIAL)**: Unbroken single-run `verify.ps1 -Mode acceptance` across all ~592 tests was interrupted twice by host server restarts (~5–35 min), so backend coverage on final source is reconciled (`49` PostgreSQL + `113` P3/auth/sharing/Mage/migration = `162` fresh executed cases) rather than a single unbroken full-suite run; `native_mage_workflow.py` exercises the retained Mage native journey rather than a dedicated native GitHub-account script. External P3-L live gates remain `BLOCKED — EXTERNAL`.
 
+## December 14 P3 closure & P3-L credential foundation after 3ae3ac1 (Gemini Hydrogen)
+
+Verdicts:
+- **P3:** `P3_ACCOUNT_FIRST_CONNECTED_ENGINEERING_LOCAL_VERIFIED_LIVE_GATE_OPEN`
+- **P3-L:** `BLOCKED — EXTERNAL` (provider-independent production credential contract implemented locally; concrete managed KMS, secret service, external recovery authority, and GitHub App registration remain external)
+- **P4:** `NOT STARTED`
+
+Implemented and qualified after `3ae3ac1`:
+- **P3-L Production Credential Foundation** ([production_credentials.py](foundation/v3/production_credentials.py), [connection_broker.py](foundation/v3/connection_broker.py), [06-live-read-only-prerequisites.md](docs/architecture/p3/06-live-read-only-prerequisites.md)): Added `ProductionCredentialConfig`, `ManagedKeyProtector`, `PrivateEnvelopeStore`, `ExternalRecoveryAuthority`, and `ManagedEnvelopeBrokerBackend` using AES-256-GCM envelope encryption with full AEAD AAD (`workspace_id`, `owner_id`, `connection_id`, `provider_id`, `purpose`, `version`, `recovery_generation`, `kms_key_id`, `workload_identity`), CAS rotation, one-use OAuth handoffs, and external recovery-generation quarantine. Wired into `UniversalCredentialBroker` so production mode fails closed whenever managed protection or external recovery authority is absent. Qualified with controlled doubles (`tests/test_p3l_production_credentials.py` + `tests/test_p3_broker.py`: **8 passed in 6.04s**).
+- **Packaged Windows Native GitHub Journey** ([native_github_workflow.py](apps/desktop/tests/native_github_workflow.py)): Executed against packaged `mercurivops-desktop.exe` (`SHA-256: 8f02f63ee0dc5191f7ac58e4ac0dfc3470a9fd7ff06ee96c47e8c8bcbe584c74`), verifying launch/sign-in, GitHub OAuth connection, repository grant, General Chat `github.account.repository.read` discovery, `Save to new project`, app restart/reauthentication persistence, and disconnect denial (`A–F` markers passed in 58s).
+- **Resumable Reconciled Backend Regression (all 120 `tests/test_*.py` files):**
+  - PostgreSQL security & restore batch (`security`): **49 passed in 498.78s**
+  - P3, authorization, sharing, Mage & migration batch (`focused`): **113 passed in 211.61s**
+  - P3-L production credentials & broker (`focused`): **8 passed in 6.04s**
+  - Batch 1 (`M30–M49`, 25 files, `focused`): **134 passed in 330.56s**
+  - Batch 2 (`M50–M60`, 22 files, `focused`): **65 passed in 328.72s**
+  - Batch 3 (`M61–M63`, 21 files, `focused`): **121 passed in 294.81s**
+  - Batch 4 (`P1–P2, Phase, R0–R12, Recovery, V2`, 30 files, `focused`): **141 passed, 9 `postgres`-marked skipped in 183.87s**
+  - **Total reconciled:** **631 passed, 9 skipped, 0 failed** across all 120 test files (distinct from a single uninterrupted release-candidate run).
+
 ## December 14 continuation after a5196b8
 
 Continuation after `a5196b8`: the typed GitHub account capability is now integrated with existing progressive disclosure and the connector gateway. It lists current canonical grants and reads repository metadata, branches, commits, pinned files, pull requests, workflows, runs, jobs, checks and bounded job logs. Provider identity and current authority are rechecked during network reads. Signed log destinations are restricted, public-DNS pinned, fetched without provider Authorization and never returned to the model. Additional redirects are refused. Unknown download hosts remain denied pending live qualification.

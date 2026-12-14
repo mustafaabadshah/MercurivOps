@@ -159,15 +159,34 @@ class CredentialHandle(BaseModel):
 class UniversalCredentialBroker:
     """Tenant- and connection-bound encrypted credential broker reusing local_vault."""
 
-    def __init__(self, vault_dir: str | None = None):
+    def __init__(
+        self,
+        vault_dir: str | None = None,
+        *,
+        production_config: Any = None,
+        managed_protector: Any = None,
+        managed_store: Any = None,
+        recovery_authority: Any = None,
+    ):
         from foundation.persistence import persistence_mode
+        from foundation.v3.production_credentials import ManagedEnvelopeBrokerBackend, ProductionCredentialConfig
         # A local encrypted directory is not a managed production key backend.
         # Do not even create/read a fallback key in production.
         production = persistence_mode() == "production"
+        self._managed: ManagedEnvelopeBrokerBackend | None = None
+        if production:
+            cfg = production_config if production_config is not None else ProductionCredentialConfig.from_env()
+            if cfg is not None and managed_protector is not None and managed_store is not None and recovery_authority is not None:
+                self._managed = ManagedEnvelopeBrokerBackend(
+                    config=cfg,
+                    protector=managed_protector,
+                    store=managed_store,
+                    recovery_authority=recovery_authority,
+                )
         raw_key = None if production else broker_key(Path(vault_dir) / "broker.key") if vault_dir else Fernet.generate_key()
         self._fernet = Fernet(raw_key) if raw_key is not None else None
-        self._records_path: Path | None = Path(vault_dir) / "broker_records.json" if vault_dir else None
-        self._generation_path: Path | None = Path(vault_dir) / "recovery_generation.json" if vault_dir else None
+        self._records_path: Path | None = None if production else (Path(vault_dir) / "broker_records.json" if vault_dir else None)
+        self._generation_path: Path | None = None if production else (Path(vault_dir) / "recovery_generation.json" if vault_dir else None)
         self._lock = threading.RLock()
         self._loaded_digest = None
         self._recovery_generation: int = 1 if production else self._load_recovery_generation()
@@ -175,6 +194,14 @@ class UniversalCredentialBroker:
 
     def security_status(self):
         from foundation.persistence import persistence_mode
+        if self._managed is not None:
+            healthy, _reason = self._managed.health_check()
+            return {
+                "available": healthy,
+                "backend": "MANAGED_ENVELOPE" if healthy else "UNAVAILABLE",
+                "managed_key_protection": healthy,
+                "production_ready": healthy,
+            }
         available = self._fernet is not None and persistence_mode() != "production"
         return {"available": available,
                 "backend": ("LOCAL_ENCRYPTED" if self._records_path else "EPHEMERAL_TEST") if available else "UNAVAILABLE",
@@ -190,6 +217,8 @@ class UniversalCredentialBroker:
 
     def _require_configured_backend(self):
         from foundation.persistence import persistence_mode
+        if self._managed is not None:
+            return
         if persistence_mode() == "production" or self._fernet is None:
             raise PermissionError("A private credential store with qualified managed key protection is required for production credential use.")
 
@@ -277,6 +306,8 @@ class UniversalCredentialBroker:
 
     def recovery_generation(self) -> int:
         self._require_configured_backend()
+        if self._managed is not None:
+            return self._managed.recovery_generation()
         with self._lock, self._file_lock():
             if self._generation_path is not None:
                 self._recovery_generation = self._load_recovery_generation()
@@ -285,6 +316,8 @@ class UniversalCredentialBroker:
     def advance_recovery_generation(self, *, reason: str = "restore") -> int:
         """Advance out-of-database recovery generation so restored stale credentials fail closed."""
         self._require_configured_backend()
+        if self._managed is not None:
+            return self._managed.advance_recovery_generation(reason=reason)
         with self._lock, self._file_lock():
             if self._generation_path is not None:
                 self._recovery_generation = self._load_recovery_generation()
@@ -334,6 +367,12 @@ class UniversalCredentialBroker:
         expires_at: int | None = None,
     ) -> str:
         self._require_configured_backend()
+        if self._managed is not None:
+            return self._managed.store_secret(
+                workspace_id=workspace_id, owner_id=owner_id, connection_id=connection_id,
+                provider_id=provider_id, plaintext_secret=plaintext_secret,
+                purpose=purpose, expires_at=expires_at,
+            )
         with self._lock, self._file_lock():
             if not plaintext_secret.strip():
                 raise ValueError("Secret value cannot be empty.")
@@ -379,6 +418,12 @@ class UniversalCredentialBroker:
         expected_version: int | None = None,
     ) -> int:
         self._require_configured_backend()
+        if self._managed is not None:
+            return self._managed.rotate_secret(
+                cred_ref, workspace_id=workspace_id, owner_id=owner_id,
+                connection_id=connection_id, new_plaintext_secret=new_plaintext_secret,
+                expected_version=expected_version,
+            )
         with self._lock, self._file_lock():
             self._reload()
             rec = self._records.get(cred_ref)
@@ -405,6 +450,9 @@ class UniversalCredentialBroker:
 
     def revoke_secret(self, cred_ref: str, *, workspace_id: str, owner_id: str) -> None:
         self._require_configured_backend()
+        if self._managed is not None:
+            self._managed.revoke_secret(cred_ref, workspace_id=workspace_id, owner_id=owner_id)
+            return
         with self._lock, self._file_lock():
             self._reload()
             rec = self._records.get(cred_ref)
@@ -430,6 +478,11 @@ class UniversalCredentialBroker:
         and dispatch. Tenant/connection/AAD binding is enforced exactly as execution.
         """
         self._require_configured_backend()
+        if self._managed is not None:
+            return self._managed.credential_version(
+                cred_ref, workspace_id=workspace_id, owner_id=owner_id,
+                connection_id=connection_id, provider_id=provider_id,
+            )
         with self._lock, self._file_lock():
             self._reload()
             rec = self._records.get(cred_ref)
@@ -453,6 +506,16 @@ class UniversalCredentialBroker:
         expected_version: int | None = None,
     ) -> tuple[CredentialHandle, str]:
         self._require_configured_backend()
+        if self._managed is not None:
+            ver, sec, aad_sha = self._managed.resolve_for_execution(
+                cred_ref, workspace_id=workspace_id, owner_id=owner_id,
+                connection_id=connection_id, provider_id=provider_id,
+                expected_version=expected_version,
+            )
+            return CredentialHandle(
+                credential_ref=cred_ref, workspace_id=workspace_id, connection_id=connection_id,
+                provider_id=provider_id, secret_version=ver, aad_digest=aad_sha,
+            ), sec
         with self._lock, self._file_lock():
             self._reload()
             return self._resolve_locked(cred_ref, workspace_id, owner_id, connection_id, provider_id,
@@ -489,6 +552,11 @@ class UniversalCredentialBroker:
     def take_secret(self, cred_ref, *, workspace_id, owner_id, connection_id, provider_id, purpose):
         """One-use OAuth handoff, settled outside database rollback authority."""
         self._require_configured_backend()
+        if self._managed is not None:
+            return self._managed.take_secret(
+                cred_ref, workspace_id=workspace_id, owner_id=owner_id,
+                connection_id=connection_id, provider_id=provider_id, purpose=purpose,
+            )
         if purpose not in {"oauth-verifier", "oauth-result"}:
             raise PermissionError("Only bounded authorization handoffs may be consumed.")
         with self._lock, self._file_lock():
