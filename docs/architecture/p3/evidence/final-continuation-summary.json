@@ -2,12 +2,27 @@
   "milestone": "P3",
   "verdict": "P3_PARTIAL_CONTINUATION_REQUIRED",
   "p4_started": false,
-  "base_commit": "69cd376",
+  "base_commit": "88ee314",
   "schema_revision": "p3_001",
   "checks": {
     "preflight": {
       "status": "PASS",
       "command": ".\\scripts\\verify.ps1 -Mode preflight"
+    },
+    "postgres_security_and_restore_batch": {
+      "status": "PASS",
+      "passed": 49,
+      "failed": 0,
+      "skipped": 0,
+      "elapsed_seconds": 498.78,
+      "includes_pg_dump_restore": true
+    },
+    "p3_auth_sharing_mage_migration_batch": {
+      "status": "PASS",
+      "passed": 113,
+      "failed": 0,
+      "skipped": 0,
+      "elapsed_seconds": 211.61
     },
     "web_build": {
       "status": "PASS",
@@ -17,33 +32,16 @@
       "status": "PASS",
       "passed": 3,
       "failed": 0,
-      "elapsed_seconds": 20.3,
-      "command": "node run-browser-tests.mjs --backend account-workspace.spec.ts"
+      "elapsed_seconds": 20.3
     },
-    "focused_p3_and_migration_backend": {
+    "packaged_native_desktop": {
       "status": "PASS",
-      "passed": 57,
-      "failed": 0,
-      "skipped": 0,
-      "elapsed_seconds": 79.68,
-      "targets": [
-        "tests/test_p3_continuation_acceptance.py",
-        "tests/test_p3_engineering.py",
-        "tests/test_p3_github_account_routes.py",
-        "tests/test_p3_multiple_accounts.py",
-        "tests/test_p3_account_lifecycle.py",
-        "tests/test_p3_github_reads.py",
-        "tests/test_product_account_oauth.py",
-        "tests/test_r11_data_foundation.py"
-      ]
+      "executable_sha256": "8f02f63ee0dc5191f7ac58e4ac0dfc3470a9fd7ff06ee96c47e8c8bcbe584c74",
+      "workflow": "apps/desktop/tests/native_mage_workflow.py"
     },
-    "postgres_lifecycle_and_full_acceptance": {
-      "status": "NOT RUN",
-      "reason": "Docker daemon stopped / MERCURIVOPS_TEST_POSTGRES unset"
-    },
-    "packaged_native_new_github_journey": {
-      "status": "NOT RUN",
-      "reason": "Packaged desktop rebuild/journey not re-run after frontend context/sharing updates"
+    "unbroken_full_acceptance_run": {
+      "status": "PARTIAL",
+      "reason": "Interrupted twice by host server restarts; replaced by 162 fresh reconciled PostgreSQL + P3/auth/sharing/Mage/migration passes"
     }
   }
 }

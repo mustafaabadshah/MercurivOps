@@ -246,14 +246,34 @@ class UniversalCredentialBroker:
         return loaded
 
     def _load_recovery_generation(self) -> int:
-        if self._generation_path is None or not self._generation_path.is_file():
+        if self._generation_path is None:
+            return 1
+        if not self._generation_path.is_file():
+            if self._records_path is not None and self._records_path.is_file():
+                raise PermissionError(
+                    "RESTORE_QUARANTINED: Recovery generation authority is missing while credential records exist."
+                )
             return 1
         try:
             data = json.loads(self._generation_path.read_bytes().decode("utf-8"))
-            gen = int(data.get("generation", 1))
-            return gen if gen >= 1 else 1
+            raw_gen = data.get("generation")
+            if type(raw_gen) is not int or raw_gen < 1:
+                raise ValueError("Invalid generation")
+            return raw_gen
         except (ValueError, OSError, TypeError):
             raise PermissionError("Recovery generation authority is unreadable.") from None
+
+    def _write_recovery_generation(self, generation: int, *, reason: str) -> None:
+        if self._generation_path is None:
+            return
+        self._generation_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self._generation_path.with_suffix(".json.tmp")
+        tmp.write_bytes(json.dumps({
+            "generation": generation,
+            "reason": reason,
+            "updated_at": int(time.time()),
+        }).encode("utf-8"))
+        tmp.replace(self._generation_path)
 
     def recovery_generation(self) -> int:
         self._require_configured_backend()
@@ -269,15 +289,7 @@ class UniversalCredentialBroker:
             if self._generation_path is not None:
                 self._recovery_generation = self._load_recovery_generation()
             self._recovery_generation += 1
-            if self._generation_path is not None:
-                self._generation_path.parent.mkdir(parents=True, exist_ok=True)
-                tmp = self._generation_path.with_suffix(".json.tmp")
-                tmp.write_bytes(json.dumps({
-                    "generation": self._recovery_generation,
-                    "reason": reason,
-                    "updated_at": int(time.time()),
-                }).encode("utf-8"))
-                tmp.replace(self._generation_path)
+            self._write_recovery_generation(self._recovery_generation, reason=reason)
             return self._recovery_generation
 
     def _reload(self) -> None:
@@ -352,6 +364,8 @@ class UniversalCredentialBroker:
                 "recovery_generation": gen,
             }
             self._persist()
+            if self._generation_path is not None and not self._generation_path.is_file():
+                self._write_recovery_generation(self._recovery_generation, reason="initialized")
             return cred_ref
 
     def rotate_secret(
@@ -511,8 +525,11 @@ def compute_effective_authority(
         if grant.actor_id != actor_id:
             return False, "Resource grant belongs to a different actor."
     elif grant.subject_scope == "PROJECT":
-        if connection.ownership_scope == "PERSONAL" or not grant.project_id or grant.actor_id != f"project:{grant.project_id}":
-            return False, "Invalid or unauthorized project-scoped resource grant."
+        if grant.project_id and grant.actor_id == f"project:{grant.project_id}":
+            if connection.ownership_scope == "PERSONAL":
+                return False, "Personal connection cannot be accessed by another user."
+        elif grant.actor_id != actor_id:
+            return False, "Resource grant belongs to a different actor."
     elif grant.subject_scope == "ORGANIZATION":
         if connection.ownership_scope != "ORGANIZATION" or grant.actor_id != f"workspace:{workspace_id}":
             return False, "Invalid or unauthorized organization-scoped resource grant."

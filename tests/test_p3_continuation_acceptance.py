@@ -165,6 +165,18 @@ def test_restore_generation_quarantine_and_invalid_grant_fail_closed(isolated, m
     resp = owner.post(f"{root}/repositories/file", json=FILE)
     assert resp.status_code == 409
 
+    # Missing or corrupted recovery_generation.json while broker_records.json exists must fail closed
+    from pathlib import Path
+    vault_dir = Path(os.environ["MERCURIVOPS_LOCAL_VAULT_DIR"])
+    gen_path = vault_dir / "recovery_generation.json"
+    assert gen_path.is_file()
+    gen_path.write_text("{corrupt", encoding="utf-8")
+    with pytest.raises(PermissionError, match="unreadable"):
+        UniversalCredentialBroker(str(vault_dir))
+    gen_path.unlink()
+    with pytest.raises(PermissionError, match="RESTORE_QUARANTINED"):
+        UniversalCredentialBroker(str(vault_dir))
+
 
 def test_concurrent_revocation_barrier_blocks_midflight_read(isolated, monkeypatch):
     import threading
