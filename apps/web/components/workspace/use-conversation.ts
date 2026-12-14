@@ -47,6 +47,12 @@ export function useConversation(base: string, onProject: (project: Project) => v
     thread_id: string;
     payload: { requirement: string; provider_id: string; toolkit: string; authorize_url?: string; attempt_id?: string; message: string };
   } | null>(null);
+  const [managedAuthStatus, setManagedAuthStatus] = useState<{
+    status: string;
+    connection_id?: string | null;
+    grant_ready: boolean;
+    can_auto_resume: boolean;
+  } | null>(null);
   const runConversation = useRef("");
   const [hydrated, setHydrated] = useState(false);
   const stream = useRef<AbortController | null>(null);
@@ -77,6 +83,7 @@ export function useConversation(base: string, onProject: (project: Project) => v
           can_auto_resume: boolean;
         }>(`${base}/managed-integrations/attempts/${encodeURIComponent(aid)}/status`);
         if (cancelled) return;
+        setManagedAuthStatus(res);
         if (res.status === "cancelled" || res.status === "expired") {
           autoResumedAttempt.current = aid;
           return;
@@ -538,6 +545,38 @@ export function useConversation(base: string, onProject: (project: Project) => v
         },
       );
       setManagedInterrupt(null);
+      setManagedAuthStatus(null);
+      setMessages(items => [...items, { role: "assistant", content: result.answer }]);
+    } catch (failure) {
+      setError(failureMessage(failure));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function grantManagedRepo(repositoryFullName: string) {
+    const connId = managedAuthStatus?.connection_id;
+    const trimmed = repositoryFullName.trim();
+    if (!active || !connId || !trimmed || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const granted = await post<{ resource_id: string }>(
+        `${base}/managed-integrations/${encodeURIComponent(connId)}/repositories/grant`,
+        { installation_id: 1, repository_id: 1, repository_full_name: trimmed },
+      );
+      setManagedAuthStatus(prev => prev ? { ...prev, grant_ready: true, can_auto_resume: true } : prev);
+      const result = await post<{ answer: string; status: string }>(
+        `${base}/conversations/${encodeURIComponent(active)}/resume-managed`,
+        {
+          thread_id: managedInterrupt?.thread_id || "",
+          cancel: false,
+          connection_id: connId,
+          resource_id: granted.resource_id,
+        },
+      );
+      setManagedInterrupt(null);
+      setManagedAuthStatus(null);
       setMessages(items => [...items, { role: "assistant", content: result.answer }]);
     } catch (failure) {
       setError(failureMessage(failure));
@@ -553,7 +592,7 @@ export function useConversation(base: string, onProject: (project: Project) => v
     kubeConnection, chooseKubeConnection,
     excluded, setConnectionEnabled, reconcileInventory,
     loadEarlier, loadingEarlier, hasEarlier: messageCursor !== null,
-    updateContext, managedInterrupt, resumeManaged,
+    updateContext, managedInterrupt, managedAuthStatus, grantManagedRepo, resumeManaged,
     reset: (next = generalContext) => clear(next, null, false),
     showEarlier: () => clear(context, null, true),
   };

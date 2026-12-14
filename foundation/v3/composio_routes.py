@@ -6,9 +6,10 @@ import json
 import os
 import time
 import uuid
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Query
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select, update
 
@@ -18,6 +19,7 @@ from foundation.store import (
     ChatMessage,
     ResourceGrantRecord,
     SelfServiceConnectionRecord,
+    Session,
 )
 from foundation.v3.composio_adapter import (
     ALLOWED_GITHUB_READ_TOOLS,
@@ -102,7 +104,8 @@ def install_composio_routes(
         conversation_id: str | None = None,
         callback_url: str | None = None,
     ) -> ManagedAuthRequirement:
-        cb = callback_url or f"{os.getenv('MERCURIVOPS_PUBLIC_API', 'http://127.0.0.1:8100').rstrip('/')}/api/v1/account-authorization/{toolkit}/callback"
+        attempt_id = build_managed_auth_attempt_id()
+        cb = callback_url or f"{os.getenv('MERCURIVOPS_PUBLIC_API', 'http://127.0.0.1:8100').rstrip('/')}/api/v1/managed-integrations/callback?attempt_id={attempt_id}"
         auth_cfg = os.getenv(f"COMPOSIO_{toolkit.upper()}_AUTH_CONFIG_ID", "").strip() or None
         try:
             link = _adapter().create_connect_link(
@@ -117,7 +120,6 @@ def install_composio_routes(
         except ComposioDenied as exc:
             raise HTTPException(403, str(exc)) from None
 
-        attempt_id = build_managed_auth_attempt_id()
         expires = int(time.time()) + 600
         db.add(AccountOAuthAttempt(
             id=attempt_id,
@@ -180,22 +182,11 @@ def install_composio_routes(
         db.commit()
         return req.model_dump(mode="json")
 
-    @router.post("/workspaces/{workspace_id}/managed-integrations/attempts/{attempt_id}/complete")
-    def complete_managed_auth(workspace_id: str, attempt_id: str, session=authenticated, db=database):
-        membership(db, session, workspace_id)
-        enforce_control(db, workspace_id, mutating=True)
-        attempt = db.get(AccountOAuthAttempt, attempt_id, populate_existing=True)
-        if (not attempt or attempt.workspace_id != workspace_id or attempt.user_id != session.user_id
-                or not attempt.provider_id.startswith("composio:")):
-            raise HTTPException(404, "Managed authorization attempt not found.")
-        if attempt.expires <= int(time.time()):
-            raise HTTPException(409, "Authorization attempt expired. Start a new connection.")
-        if attempt.status != "pending":
-            raise HTTPException(409, f"Authorization attempt already finalized (status={attempt.status}).")
+    def _finalize_managed_attempt(db, *, attempt: AccountOAuthAttempt, actor_user_id: str) -> dict[str, Any]:
         claimed = db.execute(
             update(AccountOAuthAttempt)
             .where(
-                AccountOAuthAttempt.id == attempt_id,
+                AccountOAuthAttempt.id == attempt.id,
                 AccountOAuthAttempt.status == "pending",
                 AccountOAuthAttempt.expires > int(time.time()),
             )
@@ -209,8 +200,8 @@ def install_composio_routes(
         pending_account_id = meta.get("pending_account_id", "")
         try:
             verified = _adapter().verify_connected_account(
-                workspace_id=workspace_id,
-                user_id=session.user_id,
+                workspace_id=attempt.workspace_id,
+                user_id=actor_user_id,
                 connected_account_id=pending_account_id,
                 toolkit=toolkit,
             )
@@ -221,8 +212,7 @@ def install_composio_routes(
             db.rollback()
             raise HTTPException(503, str(exc)) from None
 
-        # Store only the opaque vendor connected_account_id reference (no raw OAuth tokens mirrored locally)
-        conn_id = f"conn_cmp_{_digest(f'{workspace_id}:{session.user_id}:{toolkit}:{verified.external_account_id}')[:20]}"
+        conn_id = f"conn_cmp_{_digest(f'{attempt.workspace_id}:{actor_user_id}:{toolkit}:{verified.external_account_id}')[:20]}"
         existing = db.get(SelfServiceConnectionRecord, conn_id, populate_existing=True)
         now_ts = int(time.time())
         if existing is None:
@@ -230,8 +220,8 @@ def install_composio_routes(
                 connection_id=conn_id,
                 provider_id=toolkit,
                 display_name=f"{verified.display_name} (Composio)",
-                owner_id=session.user_id,
-                workspace_id=workspace_id,
+                owner_id=actor_user_id,
+                workspace_id=attempt.workspace_id,
                 ownership_scope="PERSONAL",
                 route="DIRECT_PROVIDER",
                 auth_strategy="composio_managed",
@@ -243,8 +233,8 @@ def install_composio_routes(
             )
             db.add(SelfServiceConnectionRecord(
                 id=conn_id,
-                workspace_id=workspace_id,
-                owner_id=session.user_id,
+                workspace_id=attempt.workspace_id,
+                owner_id=actor_user_id,
                 provider_id=toolkit,
                 ownership_scope="PERSONAL",
                 route="DIRECT_PROVIDER",
@@ -266,7 +256,7 @@ def install_composio_routes(
             existing.connection_json = view.model_dump_json()
             existing.updated_at = now_ts
         attempt.encrypted_payload = None
-        audit(db, workspace_id, session.user_id, "managed.auth.completed", conn_id, "allowed", verified.external_account_id)
+        audit(db, attempt.workspace_id, actor_user_id, "managed.auth.completed", conn_id, "allowed", verified.external_account_id)
         db.commit()
         return {
             "status": "connected",
@@ -277,6 +267,44 @@ def install_composio_routes(
             "thread_id": meta.get("thread_id"),
             "run_id": meta.get("run_id"),
         }
+
+    @router.get("/managed-integrations/callback", include_in_schema=False)
+    def managed_oauth_callback(
+        attempt_id: Annotated[str, Query(min_length=8, max_length=64)] = ...,
+        status: Annotated[str | None, Query(max_length=32)] = None,
+        db=database,
+    ):
+        attempt = db.get(AccountOAuthAttempt, attempt_id, populate_existing=True)
+        if not attempt or not attempt.provider_id.startswith("composio:") or attempt.expires <= int(time.time()):
+            raise HTTPException(400, "Managed authorization request is invalid or expired.")
+        sess = db.get(Session, attempt.session_id)
+        if not sess or sess.user_id != attempt.user_id or sess.expires <= int(time.time()):
+            raise HTTPException(400, "The initiating session is no longer active.")
+        if status and status.lower() in {"failed", "error", "cancelled", "denied"}:
+            attempt.status = "cancelled"
+            attempt.encrypted_payload = None
+            db.commit()
+            return HTMLResponse("<html><body><h2>Authorization cancelled</h2><p>Return to MercurivOps.</p></body></html>")
+        if attempt.status == "connected":
+            return HTMLResponse("<html><body><h2>Authorization received</h2><p>Return to MercurivOps to continue.</p></body></html>")
+        if attempt.status != "pending":
+            raise HTTPException(409, f"Authorization attempt already finalized (status={attempt.status}).")
+        _finalize_managed_attempt(db, attempt=attempt, actor_user_id=attempt.user_id)
+        return HTMLResponse("<html><body><h2>Authorization received</h2><p>You can close this tab and return to MercurivOps.</p></body></html>")
+
+    @router.post("/workspaces/{workspace_id}/managed-integrations/attempts/{attempt_id}/complete")
+    def complete_managed_auth(workspace_id: str, attempt_id: str, session=authenticated, db=database):
+        membership(db, session, workspace_id)
+        enforce_control(db, workspace_id, mutating=True)
+        attempt = db.get(AccountOAuthAttempt, attempt_id, populate_existing=True)
+        if (not attempt or attempt.workspace_id != workspace_id or attempt.user_id != session.user_id
+                or not attempt.provider_id.startswith("composio:")):
+            raise HTTPException(404, "Managed authorization attempt not found.")
+        if attempt.expires <= int(time.time()):
+            raise HTTPException(409, "Authorization attempt expired. Start a new connection.")
+        if attempt.status != "pending":
+            raise HTTPException(409, f"Authorization attempt already finalized (status={attempt.status}).")
+        return _finalize_managed_attempt(db, attempt=attempt, actor_user_id=session.user_id)
 
     @router.post("/workspaces/{workspace_id}/managed-integrations/attempts/{attempt_id}/cancel")
     def cancel_managed_auth(workspace_id: str, attempt_id: str, session=authenticated, db=database):
@@ -631,7 +659,7 @@ def install_composio_routes(
         toolkit = row.provider_id.split(":", 1)[1] if ":" in row.provider_id else row.provider_id
         conn_id = None
         grant_ready = False
-        if status_norm == "connected":
+        if status_norm in {"pending", "connected"}:
             conns = db.scalars(select(SelfServiceConnectionRecord).where(
                 SelfServiceConnectionRecord.workspace_id == workspace_id,
                 SelfServiceConnectionRecord.owner_id == session.user_id,
@@ -642,6 +670,7 @@ def install_composio_routes(
                 view = SelfServiceConnectionView.model_validate_json(conn.connection_json)
                 if view.auth_strategy == "composio_managed" and conn.credential_ref:
                     conn_id = conn.id
+                    status_norm = "connected"
                     grant = db.scalar(select(ResourceGrantRecord).where(
                         ResourceGrantRecord.workspace_id == workspace_id,
                         ResourceGrantRecord.connection_id == conn.id,

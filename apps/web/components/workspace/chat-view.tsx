@@ -79,6 +79,7 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
   const [inventoryLoaded, setInventoryLoaded] = useState(false);
   const [newProjectName, setNewProjectName] = useState("");
   const [associating, setAssociating] = useState(false);
+  const [grantRepoInput, setGrantRepoInput] = useState("");
   const projectId = chat.context.project_id;
   const repositoryId = chat.context.repository_id;
   const accountResourceId = chat.context.account_resource_id ?? null;
@@ -184,6 +185,24 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
     {chat.managedInterrupt && <section className="card stack" role="region" aria-label="In-chat authorization required" data-attempt-id={chat.managedInterrupt.payload.attempt_id || ""}>
       <strong>Connect {chat.managedInterrupt.payload.provider_id}</strong>
       <p className="muted">{chat.managedInterrupt.payload.message}</p>
+      {chat.managedAuthStatus?.status === "connected" && !chat.managedAuthStatus.grant_ready && chat.managedAuthStatus.connection_id && (
+        <div className="row">
+          <input
+            aria-label="Grant repository"
+            placeholder="owner/repo"
+            value={grantRepoInput}
+            onChange={event => setGrantRepoInput(event.target.value)}
+          />
+          <button
+            type="button"
+            className="primary"
+            disabled={chat.busy || !/^[^/\s]+\/[^/\s]+$/.test(grantRepoInput.trim())}
+            onClick={() => void chat.grantManagedRepo(grantRepoInput)}
+          >
+            Grant repository
+          </button>
+        </div>
+      )}
       <div className="row">
         {chat.managedInterrupt.payload.authorize_url && (
           <a className="primary" href={chat.managedInterrupt.payload.authorize_url} target="_blank" rel="noreferrer">

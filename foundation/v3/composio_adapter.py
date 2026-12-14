@@ -218,13 +218,27 @@ class ComposioSessionAdapter:
             raise ComposioUnavailable(sanitize_vendor_error(exc)) from None
         if str(data.get("user_id") or "") != expected_entity:
             raise ComposioDenied("Connected account does not belong to the current workspace user.")
-        if str(data.get("toolkit") or toolkit) != toolkit:
+        raw_tk = data.get("toolkit")
+        tk_slug = raw_tk.get("slug") if isinstance(raw_tk, dict) else (raw_tk or toolkit)
+        if str(tk_slug or "") != toolkit:
             raise ComposioDenied("Connected account toolkit mismatch.")
         status = str(data.get("status") or "").upper()
         if status != "ACTIVE":
             raise ComposioDenied(f"Connected account is not active (status={status or 'UNKNOWN'}).")
-        ext_id = str(data.get("external_account_id") or "")
-        display_name = str(data.get("display_name") or ext_id)
+        nested_data = data.get("data") if isinstance(data.get("data"), dict) else {}
+        ext_id = str(
+            data.get("external_account_id")
+            or nested_data.get("displayName")
+            or data.get("word_id")
+            or data.get("id")
+            or connected_account_id
+        )
+        display_name = str(
+            data.get("display_name")
+            or nested_data.get("displayName")
+            or data.get("alias")
+            or ext_id
+        )
         if not ext_id:
             raise ComposioDenied("Vendor did not establish an immutable external account identity.")
         return ManagedConnectedAccount(

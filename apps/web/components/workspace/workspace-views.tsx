@@ -502,7 +502,7 @@ export function ConnectionsView({ base, repositories, projects, owner, userId, g
 
     {tab === "discover" && <section className="stack apps-directory" aria-label="Discover connectors">
       {connectionError && <p role="alert">{connectionError}</p>}
-      <label className="app-search"><span className="sr-only">Search connectors</span><input type="search" value={search}
+      <label className="app-search"><span className="sr-only">Search connectors</span><input type="search" name="connector-search" autoComplete="off" readOnly onFocus={event => { event.currentTarget.readOnly = false; }} value={search}
         onChange={event => setSearch(event.target.value)} placeholder="Search connectors" /></label>
       <div className="app-grid">
         {visibleEntries.map(item => {

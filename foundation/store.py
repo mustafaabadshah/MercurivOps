@@ -1258,6 +1258,7 @@ def ensure_schema_columns(engine):
             "members": [("status", "VARCHAR NOT NULL DEFAULT 'ACTIVE'")],
             "api_tokens": [("expires_at", "INTEGER")],
             "agent_working_memory": [("user_id", "VARCHAR REFERENCES users(id)")],
+            "conversations": [("account_resource_id", "VARCHAR")],
         }.items():
             if not inspect(conn).has_table(table):
                 continue
