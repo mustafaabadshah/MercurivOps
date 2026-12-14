@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -141,15 +142,27 @@ def run_p4_evaluation_suite(
     verified_zero_cost: bool = False,
     input_cost_per_1k_usd: float = 0.005,
     output_cost_per_1k_usd: float = 0.015,
+    sleep_between_scenarios_s: float = 0.0,
 ) -> list[P4ScenarioResult]:
     """Execute the 8-scenario P4 evaluation suite with independent outcome oracles."""
     if live_model and not authorize_live_model:
         raise PermissionError("Live hosted model evaluation requires explicit owner authorization (authorize_live_model=True).")
+    api_key: str | None = None
     if live_model and provider != "local":
         if not model or not model.strip():
             raise ValueError("Pin an explicit effective model ID for reproducible real-model P4 evaluation.")
         if max_cost_usd <= 0.0 and not verified_zero_cost:
             raise PermissionError("Live hosted model evaluation requires max_cost_usd > 0 (or verified_zero_cost=True).")
+        from foundation import models as _models
+        prov = _models.available_providers().get(provider)
+        key_env = prov.key_env if prov else ""
+        if key_env:
+            api_key = os.getenv(key_env, "").strip() or None
+            if not api_key and Path(".env").exists():
+                for ln in Path(".env").read_text(encoding="utf-8", errors="ignore").splitlines():
+                    if ln.startswith(f"{key_env}="):
+                        api_key = ln.split("=", 1)[1].strip() or None
+                        break
 
     cumulative_cost_usd = 0.0
     conservative_min_reservation_usd = 0.02 if (live_model and provider != "local" and not verified_zero_cost) else 0.0
@@ -214,7 +227,10 @@ def run_p4_evaluation_suite(
             chat_model=chat_model,
             provider=provider,
             model=model,
+            api_key=api_key,
         )
+        if sleep_between_scenarios_s > 0:
+            time.sleep(sleep_between_scenarios_s)
         latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
         ans_low = res.answer.lower()
 

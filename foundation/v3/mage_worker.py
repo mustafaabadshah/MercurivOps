@@ -7,9 +7,10 @@ reference through the UniversalCredentialBroker, never from API-process memory o
 
 from __future__ import annotations
 
+import json
 import time
 
-from sqlalchemy import select, update
+from sqlalchemy import or_, select, update
 
 from foundation.authorization import current_membership
 from foundation.store import (
@@ -127,11 +128,63 @@ def _artifact_applicable(db, proposal: MageExecutionProposal) -> bool:
     return (not bundle.stale) and bundle.requirements_revision == req_rev
 
 
-def pending_mage_operation_ids(db, *, reconcile: bool = False) -> list[str]:
-    state = "RECONCILIATION_REQUIRED" if reconcile else "QUEUED"
-    return list(db.scalars(select(MageOperationRecord.id).where(
-        MageOperationRecord.operation_type == "mage.pipeline.run", MageOperationRecord.state == state,
-    )))
+def _parse_lease(receipt_json: str) -> dict:
+    if not receipt_json or receipt_json == "{}":
+        return {}
+    try:
+        data = json.loads(receipt_json)
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _lease_receipt_json(
+    *,
+    worker_id: str,
+    lease_expires_at: int,
+    fencing_token: int,
+    prior: dict | None = None,
+) -> str:
+    base = dict(prior or {})
+    base.update({
+        "lease_owner": worker_id,
+        "lease_expires_at": lease_expires_at,
+        "fencing_token": fencing_token,
+    })
+    return json.dumps(base, sort_keys=True)
+
+
+def pending_mage_operation_ids(
+    db,
+    *,
+    reconcile: bool = False,
+    stale_after_seconds: int = 120,
+    ts: int | None = None,
+) -> list[str]:
+    if not reconcile:
+        return list(db.scalars(select(MageOperationRecord.id).where(
+            MageOperationRecord.operation_type == "mage.pipeline.run",
+            MageOperationRecord.state == "QUEUED",
+        )))
+    now_ts = int(time.time()) if ts is None else ts
+    cutoff = now_ts - max(1, int(stale_after_seconds))
+    rows = db.scalars(select(MageOperationRecord).where(
+        MageOperationRecord.operation_type == "mage.pipeline.run",
+        or_(
+            MageOperationRecord.state == "RECONCILIATION_REQUIRED",
+            MageOperationRecord.state == "DISPATCHING",
+        ),
+    )).all()
+    out: list[str] = []
+    for row in rows:
+        if row.state == "RECONCILIATION_REQUIRED":
+            out.append(row.id)
+            continue
+        lease = _parse_lease(row.receipt_json)
+        exp = lease.get("lease_expires_at")
+        if (isinstance(exp, int) and exp <= now_ts) or (not isinstance(exp, int) and row.updated_at <= cutoff):
+            out.append(row.id)
+    return out
 
 
 def reconcile_stale_mage_dispatch(
@@ -142,39 +195,57 @@ def reconcile_stale_mage_dispatch(
     operation_id: str,
     worker_id: str,
     stale_after_seconds: int = 120,
+    lease_seconds: int = 120,
     ts: int | None = None,
 ) -> dict[str, str]:
     """Atomically fence and reconcile a stale DISPATCHING Mage operation without duplicate dispatch."""
     now_ts = int(time.time()) if ts is None else ts
     cutoff = now_ts - max(1, int(stale_after_seconds))
+    op = db.get(MageOperationRecord, operation_id, populate_existing=True)
+    if op is None:
+        return {"status": "MISSING"}
+    if op.state != "DISPATCHING":
+        return {"status": "NOT_STALE_OR_CLAIMED"}
+    prior_receipt = op.receipt_json or "{}"
+    lease = _parse_lease(prior_receipt)
+    exp = lease.get("lease_expires_at")
+    is_expired = (isinstance(exp, int) and exp <= now_ts) or (not isinstance(exp, int) and op.updated_at <= cutoff)
+    if not is_expired:
+        return {"status": "NOT_STALE_OR_CLAIMED"}
+    next_token = int(lease.get("fencing_token") or 0) + 1
+    fenced_receipt = (
+        prior_receipt
+        if lease.get("provider_run_id")
+        else _lease_receipt_json(
+            worker_id=worker_id,
+            lease_expires_at=now_ts + max(1, int(lease_seconds)),
+            fencing_token=next_token,
+            prior=lease,
+        )
+    )
     claimed = db.execute(
         update(MageOperationRecord)
         .where(
             MageOperationRecord.id == operation_id,
             MageOperationRecord.state == "DISPATCHING",
-            MageOperationRecord.updated_at <= cutoff,
+            MageOperationRecord.receipt_json == prior_receipt,
         )
-        .values(state="RECONCILIATION_REQUIRED", updated_at=now_ts)
+        .values(state="RECONCILIATION_REQUIRED", receipt_json=fenced_receipt, updated_at=now_ts)
     )
     db.commit()
     if not claimed.rowcount:
         return {"status": "NOT_STALE_OR_CLAIMED"}
-    op = db.get(MageOperationRecord, operation_id, populate_existing=True)
-    if op is None:
-        return {"status": "MISSING"}
-    if op.receipt_json and op.receipt_json != "{}":
-        prior = MageRunReceipt.model_validate_json(op.receipt_json)
-        if prior.provider_run_id:
-            return run_mage_operation(
-                db,
-                adapter=adapter,
-                broker=broker,
-                operation_id=operation_id,
-                worker_id=worker_id,
-                reconcile=True,
-                ts=now_ts,
-            )
-    return {"status": "RECONCILIATION_REQUIRED", "fenced_by": worker_id}
+    if lease.get("provider_run_id"):
+        return run_mage_operation(
+            db,
+            adapter=adapter,
+            broker=broker,
+            operation_id=operation_id,
+            worker_id=worker_id,
+            reconcile=True,
+            ts=now_ts,
+        )
+    return {"status": "RECONCILIATION_REQUIRED", "fenced_by": worker_id, "fencing_token": str(next_token)}
 
 
 def enqueue_mage_operation(db, proposal_row: MageProposalRecord, operation_id: str, credential_ref: str, ts: int,
@@ -190,18 +261,27 @@ def enqueue_mage_operation(db, proposal_row: MageProposalRecord, operation_id: s
 
 
 def run_mage_operation(db, *, adapter, broker, operation_id: str, worker_id: str,
-                       reconcile: bool = False, ts: int | None = None) -> dict[str, str]:
+                       reconcile: bool = False, ts: int | None = None, lease_seconds: int = 120) -> dict[str, str]:
     ts = int(time.time()) if ts is None else ts
     op = db.get(MageOperationRecord, operation_id, populate_existing=True)
     if op is None:
         return {"status": "MISSING"}
+    if reconcile and op.state == "DISPATCHING":
+        return reconcile_stale_mage_dispatch(
+            db, adapter=adapter, broker=broker, operation_id=operation_id, worker_id=worker_id, ts=ts,
+        )
     if not reconcile:
+        claim_receipt = _lease_receipt_json(worker_id=worker_id, lease_expires_at=ts + max(1, int(lease_seconds)), fencing_token=1)
         claimed = db.execute(update(MageOperationRecord).where(
             MageOperationRecord.id == operation_id, MageOperationRecord.state == "QUEUED",
-        ).values(state="DISPATCHING", updated_at=ts))
+        ).values(state="DISPATCHING", receipt_json=claim_receipt, updated_at=ts))
         db.commit()
         if not claimed.rowcount:
             return {"status": "NOT_CLAIMED"}
+        expected_state, expected_receipt = "DISPATCHING", claim_receipt
+        op = db.get(MageOperationRecord, operation_id, populate_existing=True)
+    else:
+        expected_state, expected_receipt = op.state, op.receipt_json
     prop_row = db.get(MageProposalRecord, op.proposal_id, populate_existing=True) if op.proposal_id else None
     if prop_row is None or not prop_row.approval_json:
         op.state = "BLOCKED"
@@ -235,10 +315,13 @@ def run_mage_operation(db, *, adapter, broker, operation_id: str, worker_id: str
         return {"status": "BLOCKED", "reason": str(exc)}
 
     prior: MageRunReceipt | None = None
-    if reconcile and op.receipt_json and op.receipt_json != "{}":
-        prior = MageRunReceipt.model_validate_json(op.receipt_json)
-        if not prior.provider_run_id:
+    if reconcile and op.receipt_json and op.receipt_json != "{}" and "provider_run_id" in _parse_lease(op.receipt_json):
+        prior_dict = _parse_lease(op.receipt_json)
+        if not prior_dict.get("provider_run_id"):
             return {"status": "RECONCILIATION_REQUIRED"}
+        prior = MageRunReceipt.model_validate(prior_dict)
+    elif reconcile:
+        return {"status": "RECONCILIATION_REQUIRED"}
 
     try:
         current_content = engine.pipeline_content_digest(proposal.connection_id, identity, proposal.pipeline_uuid)
@@ -274,7 +357,8 @@ def run_mage_operation(db, *, adapter, broker, operation_id: str, worker_id: str
     if reconcile and prior is not None:
         observed = engine.observe_run(proposal.connection_id, identity, proposal.pipeline_uuid, prior.provider_run_id)
         return _finalize(db, op, prop_row, proposal, prior.provider_run_id, accepted=True, observed=observed, ts=ts,
-                         broker=broker, owner_id=conn.owner_id)
+                         broker=broker, owner_id=conn.owner_id,
+                         expected_state=expected_state, expected_receipt=expected_receipt)
 
     # Dispatch-only live authority checks: the actor must still hold both the
     # execution and read authority, and neither credential may have rotated.
@@ -330,11 +414,12 @@ def run_mage_operation(db, *, adapter, broker, operation_id: str, worker_id: str
     observed = engine.observe_run(proposal.connection_id, identity, proposal.pipeline_uuid, result.pipeline_run_id) \
         if result.pipeline_run_id else None
     return _finalize(db, op, prop_row, proposal, result.pipeline_run_id, accepted=result.accepted, observed=observed,
-                     ts=ts, broker=broker, owner_id=conn.owner_id)
+                     ts=ts, broker=broker, owner_id=conn.owner_id,
+                     expected_state=expected_state, expected_receipt=expected_receipt)
 
 
 def _finalize(db, op, prop_row, proposal, run_id, *, accepted, observed, ts, broker,
-              owner_id: str | None = None) -> dict[str, str]:
+              owner_id: str | None = None, expected_state: str | None = None, expected_receipt: str | None = None) -> dict[str, str]:
     matched = bool(observed and observed.pipeline_run_id == run_id)
     status = (observed.status or "").lower() if matched else ""
     if matched and status in _TERMINAL:
@@ -354,9 +439,24 @@ def _finalize(db, op, prop_row, proposal, run_id, *, accepted, observed, ts, bro
         observed_state=observed.status if observed else None, verified=verified,
         unreconciled=(state == "RECONCILIATION_REQUIRED"),
     )
-    op.state = state
-    op.receipt_json = receipt.model_dump_json()
-    op.updated_at = ts
+    receipt_str = receipt.model_dump_json()
+    if expected_state is not None and expected_receipt is not None:
+        updated = db.execute(
+            update(MageOperationRecord)
+            .where(
+                MageOperationRecord.id == op.id,
+                MageOperationRecord.state == expected_state,
+                MageOperationRecord.receipt_json == expected_receipt,
+            )
+            .values(state=state, receipt_json=receipt_str, updated_at=ts)
+        )
+        if updated.rowcount != 1:
+            db.rollback()
+            return {"status": "STALE_WORKER_FENCED"}
+    else:
+        op.state = state
+        op.receipt_json = receipt_str
+        op.updated_at = ts
     prop_row.status = "EXECUTED" if verified else state
     prop_row.updated_at = ts
     if state in {"EXECUTED", "FAILED"} and op.credential_ref:
