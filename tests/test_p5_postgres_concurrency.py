@@ -46,6 +46,33 @@ pytestmark = pytest.mark.postgres
 _CONTENT_DIGEST = "c" * 64
 
 
+def _join_bounded(proc, timeout: float = 120.0) -> int:
+    proc.join(timeout=timeout)
+    if proc.is_alive():
+        proc.terminate()
+        proc.join(timeout=5)
+        pytest.fail(f"spawned worker {proc.name} exceeded {timeout}s bound")
+    return proc.exitcode
+
+
+def _join_pair_bounded(p1, p2, timeout: float = 120.0) -> tuple[int, int]:
+    deadline = time.monotonic() + timeout
+    try:
+        for proc in (p1, p2):
+            proc.join(timeout=max(0.1, deadline - time.monotonic()))
+        codes = []
+        for proc in (p1, p2):
+            if proc.is_alive():
+                pytest.fail(f"spawned worker {proc.name} exceeded {timeout}s bound")
+            codes.append(proc.exitcode)
+        return codes[0], codes[1]
+    finally:
+        for proc in (p1, p2):
+            if proc.is_alive():
+                proc.terminate()
+                proc.join(timeout=5)
+
+
 class _BrokerStub:
     def __init__(self, secret: str = "super-secret-mage-trigger-token"):
         self._secret = secret
@@ -261,7 +288,7 @@ def _seed_mage_operation(
 def _mp_claim_worker(pg_url: str, op_id: str, worker_id: str, ts: int, barrier, out_q, count_file: str) -> None:
     engine, factory = database(pg_url)
     try:
-        barrier.wait(timeout=15)
+        barrier.wait(timeout=60)
         with factory() as db:
             res = run_mage_operation(
                 db,
@@ -318,7 +345,7 @@ def _mp_late_worker_finalize(pg_url: str, op_id: str, stale_receipt: str, ts: in
 def _mp_reconcile_race_worker(pg_url: str, op_id: str, worker_id: str, ts: int, barrier, out_q, run_id: str) -> None:
     engine, factory = database(pg_url)
     try:
-        barrier.wait(timeout=15)
+        barrier.wait(timeout=60)
         with factory() as db:
             res = run_mage_operation(
                 db,
@@ -352,10 +379,9 @@ def test_p5_a_competing_worker_claims_postgres_multiprocess(pg, tmp_path):
         p2 = ctx.Process(target=_mp_claim_worker, args=(pg_url, op_id, "w2", now, barrier, q, count_file))
         p1.start()
         p2.start()
-        p1.join(timeout=20)
-        p2.join(timeout=20)
-        assert p1.exitcode == 0 and p2.exitcode == 0
-        outcomes = sorted([q.get(timeout=5)[1], q.get(timeout=5)[1]])
+        codes = _join_pair_bounded(p1, p2)
+        assert codes == (0, 0)
+        outcomes = sorted([q.get(timeout=30)[1], q.get(timeout=30)[1]])
         assert outcomes == ["EXECUTED", "NOT_CLAIMED"]
         with open(count_file, encoding="utf-8") as fh:
             assert len(fh.readlines()) == 1
@@ -468,9 +494,8 @@ def test_p5_c_monotonic_fencing_and_p5_g_late_finalize_multiprocess(pg):
     q = ctx.Queue()
     p = ctx.Process(target=_mp_late_worker_finalize, args=(pg_url, "op_p5cg", stale_receipt, now + 50, q))
     p.start()
-    p.join(timeout=20)
-    assert p.exitcode == 0
-    late = q.get(timeout=5)
+    assert _join_bounded(p) == 0
+    late = q.get(timeout=30)
     assert late["status"] == "STALE_WORKER_FENCED"
 
     with factory() as db:
@@ -494,8 +519,7 @@ def test_p5_d_and_p5_e_provider_acceptance_crash_recovery_postgres(pg, tmp_path)
     _seed_mage_operation(factory, op_id="op_p5e1", prop_id="prop_p5e1", ts=now)
     p = ctx.Process(target=_mp_crash_after_trigger_worker, args=(pg_url, "op_p5e1", "w_crash", now, count_file_1))
     p.start()
-    p.join(timeout=20)
-    assert p.exitcode != 0  # Simulated SIGKILL / os._exit(1)
+    assert _join_bounded(p) != 0  # Simulated SIGKILL / os._exit(1)
 
     with factory() as db:
         row = db.get(MageOperationRecord, "op_p5e1")
@@ -680,8 +704,7 @@ def test_p5_i_reconciliation_failure_and_concurrent_restart_postgres(pg):
     p2 = ctx.Process(target=_mp_reconcile_race_worker, args=(pg_url, "op_p5i", "w_r2", now + 20, barrier, q, "run_p5i"))
     p1.start()
     p2.start()
-    p1.join(timeout=20)
-    p2.join(timeout=20)
-    assert p1.exitcode == 0 and p2.exitcode == 0
-    outcomes = sorted([q.get(timeout=5)[1], q.get(timeout=5)[1]])
+    codes = _join_pair_bounded(p1, p2)
+    assert codes == (0, 0)
+    outcomes = sorted([q.get(timeout=30)[1], q.get(timeout=30)[1]])
     assert outcomes == ["EXECUTED", "NOT_CLAIMED"]

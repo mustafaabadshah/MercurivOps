@@ -71,6 +71,9 @@ class MageScheduleEvidence(Contract):
 class MageAdapter:
     """Mage REST adapter; API key resolved via broker; never returns raw credentials."""
 
+    supports_authoritative_absence = False
+    supports_idempotency = False
+
     def __init__(self, credentials: Callable[[str, MageIdentity], str], *, transport: httpx.BaseTransport | None = None):
         self.credentials = credentials
         self.transport = transport
