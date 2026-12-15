@@ -1669,6 +1669,35 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         ).order_by(Conversation.updated_at.desc(), Conversation.id.desc()).limit(30))
         return [describe_conversation(row) for row in rows]
 
+    @router.get("/workspaces/{workspace_id}/runs")
+    def workspace_runs(workspace_id: str, limit: int = Query(default=20, ge=1, le=100),
+                       session=Depends(auth), db=Depends(get_db)):
+        membership(db, session, workspace_id)
+        rows = db.scalars(select(AgentRun).where(
+            AgentRun.workspace_id == workspace_id,
+            AgentRun.user_id == session.user_id,
+        ).order_by(AgentRun.created_at.desc(), AgentRun.id.desc()).limit(limit))
+        items = []
+        for row in rows:
+            summary = row.summary
+            if row.result_json:
+                try:
+                    parsed = json.loads(row.result_json)
+                    if isinstance(parsed, dict) and parsed.get("answer"):
+                        summary = str(parsed["answer"])[:160]
+                except Exception:
+                    pass
+            items.append({
+                "id": row.id,
+                "conversation_id": row.conversation_id,
+                "thread_id": row.thread_id,
+                "status": row.status,
+                "summary": summary,
+                "created_at": row.created_at,
+                "cancel_requested": bool(row.cancel_requested),
+            })
+        return items
+
     @router.get("/workspaces/{workspace_id}/conversations/{conversation_id}/runs")
     def conversation_runs(workspace_id: str, conversation_id: str, session=Depends(auth), db=Depends(get_db)):
         membership(db, session, workspace_id)

@@ -81,6 +81,8 @@ test.beforeEach(async ({ page }) => {
       "/workspaces/work/research/providers": { providers: [] },
       "/workspaces/work/connectors/catalog": [github],
       "/workspaces/work/account-authorization": { github: true, gitlab: false },
+      "/workspaces/work/managed-integrations/catalog": { configured: false, toolkits: [] },
+      "/workspaces/work/runs": [],
       "/workspaces/work/connections/v31": { connections: [{
         connection_id: "conn_tools", provider_id: "aws", display_name: "Tools AWS",
         project_id: "proj-tools", ownership_scope: "PROJECT", status: "CONNECTED",

@@ -187,13 +187,15 @@ export function useConversation(base: string, onProject: (project: Project) => v
         const actions = snapshot.events.filter(item => ["tool_started", "tool_completed", "tool_failed"].includes(item.type));
         if (actions.length) setActivity(items => [...items, ...actions.map(item => ({ kind: "tool",
           text: `${item.type === "tool_started" ? "Started" : item.type === "tool_completed" ? "Finished" : "Failed"}: ${String(item.payload.name || "tool").replaceAll("_", " ")}` }))].slice(-100));
-        if (["ACTIVE", "INTERRUPTED"].includes(snapshot.status)) {
+        if (snapshot.status === "ACTIVE") {
           setActiveRun(runId); runConversation.current = active!; setCancelRequested(snapshot.cancel_requested);
-          if (snapshot.status === "ACTIVE") timer = setTimeout(() => void follow(runId), 1500);
+          timer = setTimeout(() => void follow(runId), 1500);
         } else {
           setActiveRun(""); setCancelRequested(false);
           if (snapshot.status === "COMPLETED") {
-            await post(path + "/recover", {});
+            try { await post(path + "/recover", {}); } catch (err) {
+              if (!String(err).includes("409")) throw err;
+            }
             const page = await load<MessagePage>(transcriptPath(active!));
             if (!disposed) { setMessages(page.items); setAnswer(""); }
           } else if (snapshot.status === "UNKNOWN") {
@@ -266,6 +268,9 @@ export function useConversation(base: string, onProject: (project: Project) => v
     setModel("");
     setEvidence([]);
     setError("");
+    setManagedInterrupt(null);
+    setActiveRun("");
+    setCancelRequested(false);
     setReady(!savedId && !useLegacy);
     remember(savedId);
   }
@@ -469,6 +474,8 @@ export function useConversation(base: string, onProject: (project: Project) => v
           case "status": setActivity(items => [...items, { kind: "status", text: event.stage }]); break;
           case "plan": setActivity(items => [...items, { kind: "plan", text: `Plan ${event.digest.slice(0, 12)} · approval required` }]); break;
           case "interrupt": {
+            setActiveRun("");
+            setCancelRequested(false);
             const payload = (event as unknown as { thread_id?: string; payload?: { requirement?: string; provider_id?: string; toolkit?: string; authorize_url?: string; attempt_id?: string; message?: string } }).payload;
             const threadId = (event as unknown as { thread_id?: string }).thread_id;
             if (payload?.requirement && threadId) {
@@ -546,9 +553,18 @@ export function useConversation(base: string, onProject: (project: Project) => v
       );
       setManagedInterrupt(null);
       setManagedAuthStatus(null);
+      setActiveRun("");
+      setCancelRequested(false);
       setMessages(items => [...items, { role: "assistant", content: result.answer }]);
     } catch (failure) {
-      setError(failureMessage(failure));
+      const msg = failureMessage(failure);
+      if (msg.includes("No interrupted run") || msg.includes("already being resumed")) {
+        setManagedInterrupt(null);
+        setManagedAuthStatus(null);
+        setActiveRun("");
+        setCancelRequested(false);
+      }
+      setError(msg);
     } finally {
       setBusy(false);
     }
@@ -577,9 +593,18 @@ export function useConversation(base: string, onProject: (project: Project) => v
       );
       setManagedInterrupt(null);
       setManagedAuthStatus(null);
+      setActiveRun("");
+      setCancelRequested(false);
       setMessages(items => [...items, { role: "assistant", content: result.answer }]);
     } catch (failure) {
-      setError(failureMessage(failure));
+      const msg = failureMessage(failure);
+      if (msg.includes("No interrupted run") || msg.includes("already being resumed")) {
+        setManagedInterrupt(null);
+        setManagedAuthStatus(null);
+        setActiveRun("");
+        setCancelRequested(false);
+      }
+      setError(msg);
     } finally {
       setBusy(false);
     }

@@ -1,7 +1,7 @@
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { expect, test } from "@playwright/test";
-import { selectWorkspace } from "./workspace-navigation";
+import { openSummary, selectWorkspace } from "./workspace-navigation";
 
 const api = "http://127.0.0.1:8100/api/v1";
 const headers = { Origin: "http://127.0.0.1:3100" };
@@ -190,6 +190,8 @@ test("triggers in-chat AUTH_REQUIRED interrupt for unconnected GitHub CI and res
 
   const authCard = page.getByRole("region", { name: "In-chat authorization required" });
   await expect(authCard).toBeVisible();
+  await expect(page.getByRole("button", { name: "Stop run" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Send", exact: true })).toBeVisible();
   const authHref = await authCard.getByRole("link", { name: "Authorize github" }).getAttribute("href");
   expect(authHref).toContain("https://backend.composio.dev/connect/");
 
@@ -205,4 +207,10 @@ test("triggers in-chat AUTH_REQUIRED interrupt for unconnected GitHub CI and res
   // Automatic continuation resumes the suspended LangGraph checkpoint without clicking Continue investigation
   await expect(page.getByRole("log").getByText(/CI Investigation for fixture\/repository/)).toBeVisible({ timeout: 10000 });
   await expect(authCard).toBeHidden();
+
+  // Executions view shows recent Chat runs without requiring an indexed repository
+  await openSummary(page, "Workspace tools");
+  await page.getByRole("button", { name: "Executions" }).click();
+  await expect(page.getByRole("heading", { name: "Recent Chat & agent executions" })).toBeVisible();
+  await expect(page.getByText(/Investigate why my latest GitHub CI run failed/)).toBeVisible();
 });

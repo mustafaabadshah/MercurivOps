@@ -13,8 +13,9 @@ export function ModelSetup({ base, close, configured, advanced, reason }: {
   base: string; close: () => void; configured: () => Promise<void>; advanced: () => void; reason?: string;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const userPicked = useRef(false);
   const [settings, setSettings] = useState<ModelSettingsData>();
-  const [provider, setProvider] = useState("openai");
+  const [provider, setProvider] = useState("local");
   const [model, setModel] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -25,9 +26,11 @@ export function ModelSetup({ base, close, configured, advanced, reason }: {
     const abort = new AbortController();
     void load<ModelSettingsData>(base + "/model", abort.signal).then(data => {
       setSettings(data);
-      setProvider(data.provider);
-      const current = data.providers.find(item => item.id === data.provider);
-      setModel(data.model || current?.default_model || current?.models?.[0] || "");
+      if (!userPicked.current) {
+        setProvider(data.provider);
+        const current = data.providers.find(item => item.id === data.provider);
+        setModel(data.provider === "local" ? "" : (data.model || current?.default_model || current?.models?.[0] || ""));
+      }
     }).catch(error => { if (!abort.signal.aborted) setError(failureMessage(error)); });
     return () => { abort.abort(); previous?.focus(); };
   }, [base]);
@@ -65,8 +68,11 @@ export function ModelSetup({ base, close, configured, advanced, reason }: {
         {settings.can_configure === false && <p>Only the workspace owner can change model configuration.</p>}
         <label htmlFor="model-setup-provider">Provider</label>
         <select id="model-setup-provider" value={provider} disabled={busy} onChange={event => {
-          const next = settings.providers.find(item => item.id === event.target.value);
-          setProvider(event.target.value); setModel(next?.default_model || next?.models?.[0] || "");
+          userPicked.current = true;
+          const nextId = event.target.value;
+          const next = settings.providers.find(item => item.id === nextId);
+          setProvider(nextId);
+          setModel(nextId === "local" ? "" : (next?.default_model || next?.models?.[0] || ""));
         }}>{settings.providers.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select>
         {provider !== "local" ? <>
           <label>Model ID<input value={model} onChange={event => setModel(event.target.value)} maxLength={200}

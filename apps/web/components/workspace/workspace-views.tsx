@@ -16,11 +16,25 @@ import { AccountAuthorization } from "./account-authorization";
 import { GitHubAccountResources } from "./github-account-resources";
 
 type ViewProps = { base: string; repositories: Repository[]; owner: boolean };
+type WorkspaceRun = {
+  id: string; conversation_id: string | null; thread_id: string | null;
+  status: string; summary: string; created_at: number; cancel_requested: boolean;
+};
 
 export function ExecutionsView({ base, repositories, owner, repoId, choose, objective, projects, projectId, setProjectId }: ViewProps & {
   repoId: string; choose: (id: string) => void; objective?: string;
   projects: Project[]; projectId: string; setProjectId: (id: string) => void;
 }) {
+  const [recentRuns, setRecentRuns] = useState<WorkspaceRun[]>([]);
+  const [runsLoaded, setRunsLoaded] = useState(false);
+  useEffect(() => {
+    let current = true;
+    load<WorkspaceRun[]>(base + "/runs?limit=20")
+      .then(items => { if (current) { setRecentRuns(Array.isArray(items) ? items : []); setRunsLoaded(true); } })
+      .catch(() => { if (current) setRunsLoaded(true); });
+    return () => { current = false; };
+  }, [base]);
+
   const repo = repositories.find(item => item.id === repoId);
   return <div className="workspace-sections">
     <div className="status-band" aria-label="Execution status summary">
@@ -31,6 +45,22 @@ export function ExecutionsView({ base, repositories, owner, repoId, choose, obje
         {projectId ? "Mage project selected" : "Awaiting project selection"}
       </span>
     </div>
+    <section className="card stack" aria-label="Recent Chat executions">
+      <h2>Recent Chat & agent executions</h2>
+      {!runsLoaded ? <p className="muted">Loading recent executions…</p>
+        : recentRuns.length === 0 ? <p className="muted">No Chat or agent runs recorded yet.</p>
+        : <ul className="stack">{recentRuns.map(run => <li key={run.id} className="data-row">
+          <div className="stack">
+            <div className="row">
+              <span className={`pill ${run.status === "COMPLETED" ? "success" : run.status === "FAILED" ? "warn" : ""}`}>{run.status}</span>
+              <small className="muted">{new Date(run.created_at * 1000).toLocaleString()}</small>
+              <code>{run.id.slice(0, 12)}</code>
+            </div>
+            {run.summary && <small>{run.summary}</small>}
+          </div>
+          {run.conversation_id && <a className="ghost" href={`/?conversation=${encodeURIComponent(run.conversation_id)}`}>Open conversation</a>}
+        </li>)}</ul>}
+    </section>
     <label className="standalone-field">Repository for plans
       <select value={repoId} onChange={event => choose(event.target.value)}>
         <option value="">Select a repository</option>
@@ -145,6 +175,7 @@ export function ConnectionsView({ base, repositories, projects, owner, userId, g
   const [authorization, setAuthorization] = useState<DirectProvider>();
   const [additionalAccount, setAdditionalAccount] = useState(false);
   const [authOptions, setAuthOptions] = useState<Record<string, boolean>>();
+  const [composioGithubReady, setComposioGithubReady] = useState(false);
   const [gitlabProjects, setGitlabProjects] = useState<{ id: number; name: string }[]>();
 
   const refreshAccounts = useCallback(async () => {
@@ -168,6 +199,9 @@ export function ConnectionsView({ base, repositories, projects, owner, userId, g
       .catch(error => { if (current) setConnectionError(failureMessage(error)); });
     load<Record<string, boolean>>(base + "/account-authorization").then(items => { if (current) setAuthOptions(items); })
       .catch(() => { if (current) setAuthOptions({}); });
+    load<{ toolkits?: { toolkit: string }[] }>(base + "/managed-integrations/catalog")
+      .then(data => { if (current) setComposioGithubReady(Boolean(data.toolkits?.some(t => t.toolkit === "github"))); })
+      .catch(() => { if (current) setComposioGithubReady(false); });
     load<{ providers: ResearchProvider[] }>(base + "/research/providers")
       .then(result => { if (current) setProviders(result.providers); })
       .catch(error => { if (current) setProviderError(failureMessage(error)); });
@@ -400,19 +434,26 @@ export function ConnectionsView({ base, repositories, projects, owner, userId, g
     }
     window.requestAnimationFrame(() => document.querySelector(".connections-view [role=dialog]")?.scrollIntoView({ block: "nearest" }));
   }
+  function switchTab(next: "discover" | "connected") {
+    setAuthorization(undefined);
+    setSetup(undefined);
+    setConnectionError("");
+    if (next === "connected") setAdvancedOpen(false);
+    changeTab(next);
+  }
   return <div className="workspace-sections connections-view">
     <div className="section-row connector-controls">
     <div className="apps-tabs" role="group" aria-label="Connector views">
-      <button className="ghost" aria-pressed={tab === "discover"} onClick={() => changeTab("discover")}>Discover</button>
-      <button className="ghost" aria-pressed={tab === "connected"} onClick={() => changeTab("connected")}>Connected</button>
+      <button className="ghost" aria-pressed={tab === "discover"} onClick={() => switchTab("discover")}>Discover</button>
+      <button className="ghost" aria-pressed={tab === "connected"} onClick={() => switchTab("connected")}>Connected</button>
     </div>
-    {owner && <button type="button" className="ghost" onClick={() => {
+    {owner && <button type="button" className="ghost" aria-expanded={advancedOpen} aria-pressed={advancedOpen} onClick={() => {
       setAdvancedOpen(true);
       window.requestAnimationFrame(() => document.getElementById("custom-connector")?.querySelector("input")?.focus());
     }}><WorkspaceIcon name="plus" /> Custom app</button>}
     </div>
     {authorization && <AccountAuthorization key={`${authorization.connector_id}:${additionalAccount}`} base={base} provider={authorization.connector_id}
-      additional={additionalAccount}
+      additional={additionalAccount} composioAvailable={composioGithubReady}
       name={authorization.name} configured={authOptions ? Boolean(authOptions[authorization.connector_id]) : undefined}
       close={() => setAuthorization(undefined)} connected={authorized} />}
     {tab === "connected" && <section className="stack" aria-label="Connected accounts" aria-busy={!accountsReady && !connectionError}>
@@ -502,7 +543,7 @@ export function ConnectionsView({ base, repositories, projects, owner, userId, g
 
     {tab === "discover" && <section className="stack apps-directory" aria-label="Discover connectors">
       {connectionError && <p role="alert">{connectionError}</p>}
-      <label className="app-search"><span className="sr-only">Search connectors</span><input type="search" name="connector-search" autoComplete="off" readOnly onFocus={event => { event.currentTarget.readOnly = false; }} value={search}
+      <label className="app-search"><span className="sr-only">Search connectors</span><input type="search" name="connector-search" autoComplete="off" value={search}
         onChange={event => setSearch(event.target.value)} placeholder="Search connectors" /></label>
       <div className="app-grid">
         {visibleEntries.map(item => {

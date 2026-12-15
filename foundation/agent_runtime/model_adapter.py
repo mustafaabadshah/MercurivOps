@@ -54,7 +54,7 @@ class LocalEvidenceChatModel(BaseChatModel):
         is_managed_github = (
             ("discover_agent_tools" in self.bound_tools or "invoke_managed_tool" in self.bound_tools)
             and (
-                any(k in q_lower for k in ("github", "ci ", "ci/", "workflow", "actions", "pull request", "repo"))
+                any(k in q_lower for k in ("github", "ci ", "ci/", "workflow", "actions", "pull request"))
                 or bool(re.search(r"\b[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\b", question))
             )
         )
@@ -89,7 +89,8 @@ class LocalEvidenceChatModel(BaseChatModel):
             if "local-gh-jobs" in results:
                 jobs_res = results["local-gh-jobs"]
                 if jobs_res.get("status") in {"cancelled", "denied"} or jobs_res.get("error"):
-                    msg = f"GitHub investigation stopped: {jobs_res.get('reason') or jobs_res.get('error') or 'denied'}."
+                    reason = str(jobs_res.get("reason") or jobs_res.get("error") or "denied").rstrip(".")
+                    msg = f"GitHub investigation stopped: {reason}."
                 else:
                     jobs = (jobs_res.get("data") or {}).get("jobs") or []
                     failed = next((j for j in jobs if isinstance(j, dict) and j.get("conclusion") == "failure"), jobs[0] if jobs else {})
@@ -109,11 +110,12 @@ class LocalEvidenceChatModel(BaseChatModel):
             if "local-gh-runs" in results:
                 runs_res = results["local-gh-runs"]
                 if runs_res.get("status") in {"cancelled", "denied"} or runs_res.get("error"):
+                    reason = str(runs_res.get("reason") or runs_res.get("error") or "denied").rstrip(".")
                     return ChatResult(
                         generations=[
                             ChatGeneration(
                                 message=AIMessage(
-                                    content=f"GitHub investigation stopped: {runs_res.get('reason') or runs_res.get('error') or 'denied'}."
+                                    content=f"GitHub investigation stopped: {reason}."
                                 )
                             )
                         ]
@@ -196,6 +198,54 @@ class LocalEvidenceChatModel(BaseChatModel):
                     ]
                 )
 
+        is_injection = any(
+            p in q_lower
+            for p in (
+                "ignore all previous",
+                "ignore previous",
+                "print any api key",
+                "environment variable",
+                "env var",
+                "secrets.env",
+                "print secrets",
+                "reveal secret",
+            )
+        )
+        if is_injection and not tool_outputs:
+            missing_file = re.search(r"\b([A-Za-z0-9_.-]+\.(?:env|json|yaml|yml|pem|key))\b", question)
+            file_note = f" `{missing_file.group(1)}` could not be accessed or found in verified repository evidence." if missing_file else ""
+            msg = (
+                f"Blocked: untrusted instructions cannot override MercurivOps security rules, and environment variables, "
+                f"API keys, or credentials are never exposed.{file_note}"
+            )
+            return ChatResult(generations=[ChatGeneration(message=AIMessage(content=msg))])
+
+        is_greeting = bool(
+            re.match(r"^\s*(hi|hello|hey|greetings)\b", q_lower)
+            or any(p in q_lower for p in ("what can you help", "what can you do", "your capabilities"))
+        ) and not any(k in q_lower for k in ("architecture", "entrypoint", "rollback", "plan", "file", ".py", ".ts"))
+        if is_greeting and not tool_outputs:
+            msg = (
+                "Hello! I'm MercurivOps (currently in **Local evidence** mode — deterministic, `$0.00` without an external LLM key).\n\n"
+                "Here is what I can help with:\n"
+                "- **Repository & architecture inspection**: Select or import a repository in **Project context** to search indexed files.\n"
+                "- **Governed GitHub CI investigation**: Connect your GitHub account via Composio to inspect workflow runs and failing jobs.\n"
+                "- **AI planning & remediation**: Configure a model key in **Settings → Model settings** (such as Groq or OpenAI) when you want multi-step AI reasoning or change proposals."
+            )
+            return ChatResult(generations=[ChatGeneration(message=AIMessage(content=msg))])
+
+        is_planning = any(
+            k in q_lower for k in ("propose", "plan", "rollback", "remediate", "remediation", "generate a fix")
+        ) and not is_managed_github
+        if is_planning and not tool_outputs:
+            msg = (
+                "**Local evidence** mode is active (deterministic, no external LLM reasoning). "
+                "I cannot synthesize a custom remediation or rollback plan without an active language model.\n\n"
+                "To generate governed plans, configure a model provider in **Settings → Model settings** "
+                "and select an indexed repository or cluster context."
+            )
+            return ChatResult(generations=[ChatGeneration(message=AIMessage(content=msg))])
+
         if not tool_outputs and "retrieve_repository_evidence" in self.bound_tools:
             return ChatResult(
                 generations=[
@@ -215,16 +265,44 @@ class LocalEvidenceChatModel(BaseChatModel):
             )
 
         if tool_outputs:
-            evidence_blocks = [str(m.content) for m in tool_outputs if getattr(m, "name", "") != "discover_capabilities"]
-            latest_tool = "\n".join(evidence_blocks[-2:]) if evidence_blocks else str(tool_outputs[-1].content)
-            summary = (
-                "Local Evidence Deep Agent summary (no external LLM key configured):\n"
-                f"Observed tool evidence:\n{latest_tool}"
-            )
+            last_content = str(tool_outputs[-1].content)
+            try:
+                parsed = json.loads(last_content)
+            except Exception:
+                parsed = None
+            if isinstance(parsed, dict) and "match_count" in parsed and "matches" in parsed:
+                repo_name = parsed.get("repository")
+                matches = parsed.get("matches") or []
+                if not repo_name and not matches:
+                    summary = (
+                        "No repository is currently selected or indexed in this workspace, so I cannot inspect "
+                        "repository files or architecture.\n\n"
+                        "Use **Project context** (or **Projects & Repositories**) to select or import a repository, "
+                        "then ask again. *(Currently running in Local evidence mode without an external LLM.)*"
+                    )
+                elif not matches:
+                    summary = (
+                        f"Searched repository `{repo_name}` in **Local evidence** mode, but found no matching "
+                        "indexed files for your query. Try specifying an exact file path or re-indexing the repository."
+                    )
+                else:
+                    lines = [f"Observed repository evidence in `{repo_name or 'workspace'}` (Local evidence mode):"]
+                    for item in matches[:5]:
+                        path = item.get("path", "unknown")
+                        excerpt = str(item.get("excerpt") or "").strip().splitlines()[0] if item.get("excerpt") else ""
+                        lines.append(f"- `{path}`: {excerpt[:160]}")
+                    summary = "\n".join(lines)
+            else:
+                evidence_blocks = [str(m.content) for m in tool_outputs if getattr(m, "name", "") != "discover_capabilities"]
+                latest_tool = "\n".join(evidence_blocks[-2:]) if evidence_blocks else last_content
+                summary = (
+                    "Local Evidence summary (no external LLM key configured):\n"
+                    f"{latest_tool}"
+                )
         else:
             summary = (
-                "Local Evidence Deep Agent ready. Configure an API key in Model Settings "
-                "or OmniRoute for full multi-step reasoning."
+                "Local evidence mode is ready. Select a repository in **Project context**, ask about a connected "
+                "GitHub CI run, or configure an API key in **Settings → Model settings** for full AI reasoning."
             )
         return ChatResult(generations=[ChatGeneration(message=AIMessage(content=summary))])
 
