@@ -1,0 +1,290 @@
+{
+  "base_head_at_test_time": "b66fb1f5f1cb1152894b1e12375286ce18e3da52",
+  "branch": "codex/product-recovery",
+  "code_commit": "b500a49e0e6bfbdf231a7a596d6f526a917ffd71",
+  "commands": [
+    {
+      "command": ".venv-agent\\Scripts\\python.exe -m pytest tests/test_p5_1_adversarial_recovery.py -q",
+      "env": "scripts/r11-test-environment.ps1 loaded in-process; secrets not printed",
+      "exit_code": 0,
+      "failed": 0,
+      "log": "artifacts/p5/assurance-20261215/test_p5_1_adversarial_recovery.log",
+      "name": "test_p5_1_adversarial_recovery",
+      "notes": "11 postgres-marked tests; spawned workers use bounded barriers/timeouts and cleanup",
+      "passed": null,
+      "pytest_duration_seconds": null,
+      "skipped": 0,
+      "spawn_used": true,
+      "spawned_process_coverage": "P5.1-B blocking worker A; P5.1-H blocking worker A, spawned recovery and spawned queued denial; P5-B spawned renewal/reclaim phases; P5-F spawned ambiguous dispatch and recovery",
+      "tests": [
+        "test_p5_1_a_temporary_empty_lookup_then_found_postgres",
+        "test_p5_1_b_inflight_dispatch_after_lease_expiry_postgres",
+        "test_p5_1_c_db_failure_after_provider_acceptance_postgres",
+        "test_p5_1_d_receipt_persisted_finalization_missing_postgres",
+        "test_p5_1_e_lookup_categories_postgres",
+        "test_p5_1_f_idempotency_limitation_postgres",
+        "test_p5_1_g_stale_receipt_late_response_postgres",
+        "test_p5_1_h_revocation_during_inflight_dispatch_postgres",
+        "test_p5_1_i_repeated_restarts_postgres",
+        "test_p5_b_competing_lease_renewal_and_reclaim_spawned_postgres",
+        "test_p5_f_ambiguous_dispatch_and_recovery_spawned_postgres"
+      ],
+      "wall_seconds": 220.48
+    },
+    {
+      "command": ".venv-agent\\Scripts\\python.exe -m pytest tests/test_p5_postgres_concurrency.py -q",
+      "env": "scripts/r11-test-environment.ps1 loaded in-process; secrets not printed",
+      "exit_code": 0,
+      "failed": 0,
+      "log": "artifacts/p5/assurance-20261215/test_p5_postgres_concurrency.log",
+      "name": "test_p5_postgres_concurrency",
+      "notes": "7 postgres-marked tests; bounded join/barrier timeouts raised for ~15-18s spawned-module import; assertions unchanged",
+      "passed": null,
+      "pytest_duration_seconds": null,
+      "skipped": 0,
+      "spawn_used": true,
+      "spawned_process_coverage": "P5-A competing claim, P5-C/P5-G late finalize, P5-D/P5-E crash-after-trigger, P5-I recovery race use multiprocessing spawn",
+      "tests": [
+        "test_p5_a_competing_worker_claims_postgres_multiprocess",
+        "test_p5_b_lease_expiration_renewal_and_reclamation_postgres",
+        "test_p5_c_monotonic_fencing_and_p5_g_late_finalize_multiprocess",
+        "test_p5_d_and_p5_e_provider_acceptance_crash_recovery_postgres",
+        "test_p5_f_ambiguous_dispatch_and_lookup_unavailable_postgres",
+        "test_p5_h_authorization_revocation_blocks_dispatch_and_recovery_postgres",
+        "test_p5_i_reconciliation_failure_and_concurrent_restart_postgres"
+      ],
+      "wall_seconds": 236
+    },
+    {
+      "command": ".venv-agent\\Scripts\\python.exe -m pytest tests/test_p5_mage_stale_recovery.py -q",
+      "env": "scripts/r11-test-environment.ps1 loaded in-process; secrets not printed",
+      "exit_code": 0,
+      "failed": 0,
+      "log": "artifacts/p5/assurance-20261215/test_p5_mage_stale_recovery.log",
+      "name": "test_p5_mage_stale_recovery",
+      "notes": "2 tests",
+      "passed": null,
+      "pytest_duration_seconds": null,
+      "skipped": 0,
+      "spawn_used": false,
+      "spawned_process_coverage": "none (SQLite fixtures and threads; no spawned processes)",
+      "tests": [
+        "test_stale_mage_dispatch_fencing_and_no_duplicate_trigger",
+        "test_stale_worker_late_finalize_is_fenced_and_pending_discovers_expired_leases"
+      ],
+      "wall_seconds": 32.27
+    },
+    {
+      "command": ".venv-agent\\Scripts\\python.exe -m pytest tests/test_m61_1_mage_worker.py -q",
+      "env": "scripts/r11-test-environment.ps1 loaded in-process; secrets not printed",
+      "exit_code": 0,
+      "failed": 0,
+      "log": "artifacts/p5/assurance-20261215/test_m61_1_mage_worker.log",
+      "name": "test_m61_1_mage_worker",
+      "notes": "21 SQLite/controlled-transport regression tests",
+      "passed": null,
+      "pytest_duration_seconds": null,
+      "skipped": 0,
+      "spawn_used": false,
+      "spawned_process_coverage": "no multiprocessing spawn; one journey launches services.cloud_worker via subprocess",
+      "tests": [
+        "test_separate_process_worker_executes_approved_mage_run",
+        "test_worker_denies_revoked_execution_grant_after_approval",
+        "test_worker_rejects_changed_provider_content",
+        "test_worker_denies_revoked_connection_after_approval",
+        "test_worker_denies_expired_approval",
+        "test_execute_and_enqueue_cannot_double_dispatch",
+        "test_worker_reconciliation_finalizes_pending_success",
+        "test_worker_reconciliation_finalizes_pending_failure",
+        "test_worker_denies_emergency_halt",
+        "test_worker_denies_changed_schedule_after_approval",
+        "test_worker_denies_changed_policy",
+        "test_worker_denies_revoked_credential",
+        "test_worker_reconciliation_is_idempotent",
+        "test_worker_lost_response_preserves_uncertainty_without_retrigger",
+        "test_foreign_workspace_cannot_read_executions",
+        "test_controlled_transport_off_without_env",
+        "test_worker_denies_provider_config_change_after_approval",
+        "test_generated_artifact_execution_target_is_blocked",
+        "test_worker_denies_stale_artifact_after_requirement_change",
+        "test_volatile_provider_field_does_not_invalidate_approval",
+        "test_missing_material_blocks_blocks_dispatch"
+      ],
+      "wall_seconds": 170.57
+    },
+    {
+      "command": ".venv-agent\\Scripts\\python.exe -m pytest tests/test_m61_1_mage_restart.py -q",
+      "env": "scripts/r11-test-environment.ps1 loaded in-process; secrets not printed",
+      "exit_code": 0,
+      "failed": 0,
+      "log": "artifacts/p5/assurance-20261215/test_m61_1_mage_restart.log",
+      "name": "test_m61_1_mage_restart",
+      "notes": "2 SQLite restart tests",
+      "passed": null,
+      "pytest_duration_seconds": null,
+      "skipped": 0,
+      "spawn_used": false,
+      "spawned_process_coverage": "none (SQLite restart fixtures; no multiprocessing spawn)",
+      "tests": [
+        "test_production_credential_resolves_after_app_restart",
+        "test_revoked_credential_denied_after_app_restart"
+      ],
+      "wall_seconds": 32.34
+    },
+    {
+      "command": ".venv-agent\\Scripts\\python.exe -m pytest tests/test_m61_1_mage_execution.py -q",
+      "env": "scripts/r11-test-environment.ps1 loaded in-process; secrets not printed",
+      "exit_code": 0,
+      "failed": 0,
+      "log": "artifacts/p5/assurance-20261215/test_m61_1_mage_execution.log",
+      "name": "test_m61_1_mage_execution",
+      "notes": "9 regression tests",
+      "passed": null,
+      "pytest_duration_seconds": null,
+      "skipped": 0,
+      "spawn_used": false,
+      "spawned_process_coverage": "none (SQLite/controlled fixtures; no multiprocessing spawn)",
+      "tests": [
+        "test_read_grant_cannot_authorize_execution",
+        "test_no_effect_before_approval_and_valid_run",
+        "test_schedule_mismatch_denied",
+        "test_changed_provider_content_denied",
+        "test_duplicate_dispatch_is_idempotent",
+        "test_ambiguous_response_requires_reconciliation_without_retrigger",
+        "test_unrelated_run_cannot_satisfy_verification",
+        "test_authorize_rejects_expired_halt_and_stale_artifact",
+        "test_authorize_rejects_changed_content_and_wrong_approval"
+      ],
+      "wall_seconds": 95.03
+    },
+    {
+      "command": ".venv-agent\\Scripts\\python.exe -m pytest tests/test_m61_1_mage_grants.py -q",
+      "env": "scripts/r11-test-environment.ps1 loaded in-process; secrets not printed",
+      "exit_code": 0,
+      "failed": 0,
+      "log": "artifacts/p5/assurance-20261215/test_m61_1_mage_grants.log",
+      "name": "test_m61_1_mage_grants",
+      "notes": "5 regression tests",
+      "passed": null,
+      "pytest_duration_seconds": null,
+      "skipped": 0,
+      "spawn_used": false,
+      "spawned_process_coverage": "none (SQLite fixtures; no multiprocessing spawn)",
+      "tests": [
+        "test_grant_create_and_exact_pipeline_scope",
+        "test_grant_revocation",
+        "test_connection_revocation_revokes_credential_and_grants",
+        "test_foreign_user_cannot_grant",
+        "test_owner_pipeline_review_route"
+      ],
+      "wall_seconds": 59.18
+    }
+  ],
+  "date": "2026-12-15",
+  "generated_at_utc": "2026-12-15T11:50:58Z",
+  "outstanding_validations": [
+    "Full HEAD product acceptance is a separate NOT-RUN task",
+    "Live Mage provider lookup/idempotency/authoritative-absence gates remain open",
+    "Hosted Linux isolation, independent architecture/security review and other external release gates remain open"
+  ],
+  "p5_1_tests": {
+    "A": {
+      "passed": true,
+      "test": "test_p5_1_a_temporary_empty_lookup_then_found_postgres"
+    },
+    "B": {
+      "passed": true,
+      "test": "test_p5_1_b_inflight_dispatch_after_lease_expiry_postgres"
+    },
+    "C": {
+      "passed": true,
+      "test": "test_p5_1_c_db_failure_after_provider_acceptance_postgres"
+    },
+    "D": {
+      "passed": true,
+      "test": "test_p5_1_d_receipt_persisted_finalization_missing_postgres"
+    },
+    "E": {
+      "passed": true,
+      "test": "test_p5_1_e_lookup_categories_postgres"
+    },
+    "F": {
+      "passed": true,
+      "test": "test_p5_1_f_idempotency_limitation_postgres"
+    },
+    "G": {
+      "passed": true,
+      "test": "test_p5_1_g_stale_receipt_late_response_postgres"
+    },
+    "H": {
+      "passed": true,
+      "test": "test_p5_1_h_revocation_during_inflight_dispatch_postgres"
+    },
+    "I": {
+      "passed": true,
+      "test": "test_p5_1_i_repeated_restarts_postgres"
+    }
+  },
+  "p5_tests": {
+    "P5-A": "test_p5_a_competing_worker_claims_postgres_multiprocess (test_p5_postgres_concurrency)",
+    "P5-B": "test_p5_b_lease_expiration_renewal_and_reclamation_postgres + test_p5_b_competing_lease_renewal_and_reclaim_spawned_postgres",
+    "P5-C": "test_p5_c_monotonic_fencing_and_p5_g_late_finalize_multiprocess",
+    "P5-D": "test_p5_d_and_p5_e_provider_acceptance_crash_recovery_postgres + test_p5_1_c_db_failure_after_provider_acceptance_postgres",
+    "P5-E": "test_p5_d_and_p5_e_provider_acceptance_crash_recovery_postgres + test_p5_1_e_lookup_categories_postgres",
+    "P5-F": "test_p5_f_ambiguous_dispatch_and_lookup_unavailable_postgres + test_p5_f_ambiguous_dispatch_and_recovery_spawned_postgres + test_p5_1_f_idempotency_limitation_postgres",
+    "P5-G": "test_p5_c_monotonic_fencing_and_p5_g_late_finalize_multiprocess + test_p5_1_g_stale_receipt_late_response_postgres",
+    "P5-H": "test_p5_h_authorization_revocation_blocks_dispatch_and_recovery_postgres + test_p5_1_h_revocation_during_inflight_dispatch_postgres",
+    "P5-I": "test_p5_i_reconciliation_failure_and_concurrent_restart_postgres + test_p5_1_i_repeated_restarts_postgres",
+    "all_focused_p5_tests_passed": true
+  },
+  "postgres": {
+    "container": "mercurivops-r11-postgres",
+    "credential_handling": "loaded via scripts/r11-test-environment.ps1; no secret printed or persisted",
+    "disposable_database_fixture": "tests/test_r11_postgres.py::pg (mvo_r11_<uuid> created/dropped)",
+    "endpoint": "127.0.0.1:55432",
+    "image": "postgres:17.7-alpine",
+    "version": "PostgreSQL 17.7 on x86_64-pc-linux-musl, compiled by gcc (Alpine 15.2.0) 15.2.0, 64-bit"
+  },
+  "provider_limitations": [
+    "MageAdapter advertises supports_idempotency=False and supports_authoritative_absence=False and has no find_run_for_operation lookup",
+    "MageAdapter.trigger_pipeline_run sends no operation_id or idempotency key in signature, query, headers or body",
+    "ControlledMageTransport has no operation lookup or provider-side dedup; repeated identical POSTs increment trigger_count",
+    "Recovery preserves uncertainty and routes negative lookup categories to manual reconciliation; no exactly-once provider execution claim"
+  ],
+  "quality_checks": {
+    "git_diff_check": {
+      "command": "git diff --check",
+      "exit_code": 0,
+      "log": "artifacts/p5/assurance-20261215/git-diff-check.log",
+      "notes": "CRLF/LF warnings for pre-existing uncommitted docs only; no whitespace errors"
+    },
+    "py_compile": {
+      "command": ".venv-agent\\Scripts\\python.exe -m py_compile server.py foundation/v3/mage_worker.py foundation/v3/mage_engineering.py tests/test_p5_1_adversarial_recovery.py tests/test_p5_postgres_concurrency.py",
+      "exit_code": 0,
+      "log": "artifacts/p5/assurance-20261215/py_compile.log"
+    },
+    "ruff": {
+      "command": ".venv-agent\\Scripts\\python.exe -m ruff check foundation/v3/mage_worker.py foundation/v3/mage_engineering.py tests/test_p5_1_adversarial_recovery.py tests/test_p5_postgres_concurrency.py",
+      "exit_code": 0,
+      "log": "artifacts/p5/assurance-20261215/ruff.log",
+      "result": "All checks passed!"
+    }
+  },
+  "source_hashes_sha256": {
+    "foundation/v3/mage_engineering.py": "29cc896ca33a47107ce928f95174f828603c25b80064e2249203ee8acb4b699d",
+    "foundation/v3/mage_worker.py": "800b109bbe39d447c8b4b2d2d46f1caecc0e2874479bfda5382b5c0987119464",
+    "tests/test_p5_1_adversarial_recovery.py": "f2c34f25c64024f7d73ff8c3614686deaa0a5fa367d2b082d182b344643b5691",
+    "tests/test_p5_postgres_concurrency.py": "e33ca1f01f1bd5abf5857942988239ce4c2cc104b992506a81ac3a9404b03748"
+  },
+  "statuses": {
+    "external_model_apis_called": false,
+    "full_acceptance_suite_run": false,
+    "full_head_product_acceptance": "NOT_RUN",
+    "live_provider_gates": "OPEN",
+    "p5_1_adversarial_qualified": true,
+    "p5_postgres_qualified": true,
+    "p5_scope_status": "P5_COMPLETE",
+    "scope_note": "P5_COMPLETE applies to P5/P5.1 scope from executed evidence only; not a full product acceptance"
+  },
+  "tested_source_state": "uncommitted P5 source/test changes over base_head, hashes recorded below"
+}
