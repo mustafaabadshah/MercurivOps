@@ -81,6 +81,7 @@ test.beforeEach(async ({ page }) => {
       "/workspaces/work/research/providers": { providers: [] },
       "/workspaces/work/connectors/catalog": [github],
       "/workspaces/work/account-authorization": { github: true, gitlab: false },
+      "/workspaces/work/account-resources": [],
       "/workspaces/work/managed-integrations/catalog": { configured: false, toolkits: [] },
       "/workspaces/work/runs": [],
       "/workspaces/work/connections/v31": { connections: [{
