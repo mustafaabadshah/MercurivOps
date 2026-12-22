@@ -79,3 +79,34 @@ def test_validate_compose_with_local_docker(tmp_path) -> None:
     assert receipt["read_only"] is True
     assert len(receipt["receipt_digest"]) == 64
     assert receipt["validation"]["status"] in {"pass", "not_run", "fail"}
+
+
+def test_generate_and_validate_flagship3_tool_and_halt_guard(tmp_path) -> None:
+    import json
+    from foundation.agent_runtime.tool_adapter import ToolRuntimeContext, build_governed_tools
+
+    (tmp_path / "docker-compose.yml").write_text("services:\n  api:\n    image: python:3.12-slim\n", encoding="utf-8")
+    ctx = ToolRuntimeContext(workspace_id="ws_flag3", actor_role="owner", max_autonomy="plan")
+    tool = build_governed_tools(ctx)["generate_and_validate_flagship3"]
+    out = json.loads(tool.invoke({
+        "app_name": "chess-arena",
+        "port": 8000,
+        "canonical_root": str(tmp_path),
+        "plan_id": "plan_flag3",
+        "plan_digest": "digest_flag3",
+    }))
+    assert out["status"] == "ok"
+    assert out["read_only"] is True
+    assert "Dockerfile" in out["manifest_files"]
+    assert "k8s/deployment.yaml" in out["manifest_files"]
+    assert out["docker_validation"]["receipt_digest"]
+
+    ctx_halt = ToolRuntimeContext(
+        workspace_id="ws_flag3",
+        actor_role="owner",
+        max_autonomy="plan",
+        kill_switch_state="emergency_halt",
+    )
+    tool_halt = build_governed_tools(ctx_halt)["generate_and_validate_flagship3"]
+    blocked = json.loads(tool_halt.invoke({"app_name": "chess-arena"}))
+    assert blocked["status"] == "blocked"

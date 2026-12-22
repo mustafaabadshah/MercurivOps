@@ -698,6 +698,48 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
         )
 
     @tool
+    def generate_and_validate_flagship3(
+        app_name: str,
+        port: int = 8000,
+        canonical_root: str = "",
+        plan_id: str = "",
+        plan_digest: str = "",
+    ) -> str:
+        """Generate non-root Dockerfile, Compose, Kubernetes, and CI manifests (read-only) and optionally validate a compose file with local Docker CLI."""
+        if ctx.current_kill_switch() == "emergency_halt":
+            ctx.record("mercurivops.flagship3.generate", {"allowed": False, "reason": "Emergency halt active."})
+            return json.dumps({"status": "blocked", "reason": "Emergency halt active."})
+        from foundation.execution.docker_flagship import (
+            generate_flagship3_bundle,
+            validate_compose_with_local_docker,
+        )
+
+        safe_port = max(1, min(int(port or 8000), 65535))
+        manifests = generate_flagship3_bundle(app_name, port=safe_port)
+        validation_receipt = None
+        if canonical_root.strip() and plan_id.strip() and plan_digest.strip():
+            try:
+                validation_receipt = validate_compose_with_local_docker(
+                    canonical_root.strip(),
+                    plan_id=plan_id.strip(),
+                    plan_digest=plan_digest.strip(),
+                )
+            except Exception as exc:
+                validation_receipt = {"status": "error", "detail": type(exc).__name__}
+        ctx.record(
+            "mercurivops.flagship3.generate",
+            {"allowed": True, "reason": "Generated non-root Flagship 3 manifests."},
+            {"app_name": app_name[:80], "manifest_count": len(manifests)},
+        )
+        return json.dumps({
+            "status": "ok",
+            "read_only": True,
+            "manifest_files": list(manifests.keys()),
+            "manifests": manifests,
+            "docker_validation": validation_receipt,
+        })
+
+    @tool
     def execute_governed_plan_step(plan_digest: str, step_summary: str, dry_run: bool = False) -> str:
         """Validate an approved plan digest and consume it atomically without performing provider writes."""
         ks = ctx.current_kill_switch()
@@ -2745,6 +2787,7 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
     }
     if not managed_read_only:
         available["draft_governed_plan"] = draft_governed_plan
+        available["generate_and_validate_flagship3"] = generate_and_validate_flagship3
         available["execute_governed_plan_step"] = execute_governed_plan_step
     if ctx.github_engine is not None and not managed_read_only:
         available["inspect_github_repository"] = inspect_github_repository

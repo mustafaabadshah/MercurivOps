@@ -288,6 +288,7 @@ class MercurivOpsAgentRuntime:
             orchestrator_allow = {
                 "discover_capabilities",
                 "draft_governed_plan",
+                "generate_and_validate_flagship3",
                 "verify_task_evidence",
                 "execute_governed_plan_step",
                 disclosure.tool.name,
