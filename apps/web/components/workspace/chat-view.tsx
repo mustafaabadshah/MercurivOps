@@ -482,9 +482,29 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
     {chat.plans.length > 0 && <section className="card stack" role="region" aria-label="Execution plan" data-testid="chat-plan-card">
       <strong>Execution plan</strong>
       {chat.plans.map((plan, planIndex) => <div key={plan.plan_id || plan.workflow_id || plan.digest || planIndex} className="stack" data-plan-digest={plan.digest || ""}>
-        <div className="row"><span>{plan.summary || "Approval-gated plan"}</span><small>{plan.status || "recorded"}</small></div>
+        <div className="row"><span>{plan.summary || "Approval-gated plan"}</span><small>{plan.status || "awaiting approval"}</small></div>
         <small className="muted">Plan {plan.plan_id || "—"} · revision {plan.revision ?? "—"} · digest {plan.digest ? plan.digest.slice(0, 16) : "—"}</small>
         {(plan.steps?.length ?? 0) > 0 && <ol>{plan.steps!.map((step, index) => <li key={index}>{stepText(step, index)}</li>)}</ol>}
+        <div className="row">
+          <button
+            type="button"
+            className="primary"
+            disabled={chat.busy}
+            onClick={() => {
+              const id = plan.plan_id || "plan";
+              const dig = plan.digest ? ` (digest ${plan.digest})` : "";
+              void chat.send(
+                `Approved plan ${id}${dig}. Proceed now to execute the plan steps and generate the concrete artifacts (files, configs, manifests, and verification checks) right here in chat. Keep any live cloud/cluster applies paused for final confirmation.`,
+                "execute",
+                "engineering",
+              );
+            }}
+          >
+            {chat.busy ? "Working…" : "Approve & start"}
+          </button>
+          {plan.digest && <button type="button" className="ghost" onClick={() => { void navigator.clipboard?.writeText(plan.digest!); }}>Copy digest</button>}
+          <button type="button" className="ghost" onClick={openExecutions}>Executions</button>
+        </div>
       </div>)}
     </section>}
     {(() => {
@@ -599,6 +619,17 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
         </div>
       )}
     </section>}
+    {(() => {
+      const latestAssistant = chat.answer || [...chat.messages].reverse().find(m => m.role === "assistant")?.content || "";
+      if (chat.managedInterrupt || !latestAssistant.includes("/managed-integrations/")) return null;
+      return <section className="card stack" role="region" aria-label="Connect accounts" data-testid="chat-connect-account-card">
+        <div className="row">
+          <strong>Connect your accounts</strong>
+          <button type="button" className="primary" onClick={openConnections}>Open Connectors</button>
+        </div>
+        <small className="muted">Sign in once through Connectors — connected sessions stay active until revoked, and mutating actions remain approval-gated.</small>
+      </section>;
+    })()}
     <ApprovalReview>{operationPanel}</ApprovalReview>
     {canSuggest && <details className="chat-suggestions">
       <summary>Suggested next steps</summary>

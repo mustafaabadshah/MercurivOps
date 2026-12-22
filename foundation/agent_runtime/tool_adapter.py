@@ -615,23 +615,63 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
             commit=ctx.commit_sha or "HEAD",
             head_epoch=0,
         )
+        combined_lower = f"{objective}\n{steps_summary}".lower()
+        if any(k in combined_lower for k in ("terraform", "opentofu", "ansible", "kubernetes", "k8s", "docker", "container", "gitops", "deploy")):
+            inferred_plan_type = "gitops_deploy"
+        elif any(k in combined_lower for k in ("security", "vuln", "secret scan")):
+            inferred_plan_type = "security_audit"
+        elif any(k in combined_lower for k in ("create ci", "make ci", "generate ci", "ci/cd pipeline", "ci pipeline")):
+            inferred_plan_type = "ci_generate"
+        elif any(k in combined_lower for k in ("readiness", "production ready")):
+            inferred_plan_type = "readiness"
+        else:
+            inferred_plan_type = "ci_autofix"
+
+        effective_risk = risk_level
+        if effective_risk == "R1" and any(
+            k in combined_lower for k in ("terraform", "ansible", "kubernetes", "k8s", "iac.plan.apply", "deploy", "container.image.build")
+        ):
+            effective_risk = "R2"
+
         payload_json = plans.draft(
-            plan_id, ctx.workspace_id, repo_obj, objective, plan_type="ci_autofix",
+            plan_id, ctx.workspace_id, repo_obj, objective, plan_type=inferred_plan_type,
             project_id=ctx.project_id,
             evidence_revision=ctx.evidence_revision,
         )
         payload_obj = json.loads(payload_json)
+        parsed_steps: list[dict[str, Any]] = []
+        raw_lines = [
+            re.sub(r"^\s*(?:\d+[.)]\s*|[-*]\s*)", "", part).strip()
+            for part in re.split(r"[\n;]+", steps_summary or "")
+        ]
+        clean_lines = [line for line in raw_lines if len(line) >= 4][:8]
+        if clean_lines:
+            prev_id: str | None = None
+            for idx, title in enumerate(clean_lines, 1):
+                sid = f"step_{idx}"
+                parsed_steps.append({
+                    "id": sid,
+                    "title": title[:160],
+                    "depends_on": [prev_id] if prev_id else [],
+                })
+                prev_id = sid
+        steps_out = parsed_steps or payload_obj.get("steps", [])
+        payload_obj["steps"] = steps_out
+        payload_obj["plan_type"] = inferred_plan_type
+        payload_obj["risk_level"] = effective_risk
+        payload_json = json.dumps(payload_obj, sort_keys=True, separators=(",", ":"))
         digest = plans.fingerprint(payload_json)
         draft = {
             "plan_id": plan_id,
             "digest": digest,
-            "steps": payload_obj.get("steps", []),
-            "summary": f"{objective} ({risk_level})",
+            "plan_type": inferred_plan_type,
+            "steps": steps_out,
+            "summary": f"{objective} ({effective_risk})",
             "agent_steps_summary": steps_summary[:1000],
-            "requested_risk_level": risk_level,
+            "requested_risk_level": effective_risk,
         }
         ctx.drafted_plans.append(draft)
-        ctx.record("mercurivops.gitops.plan", verdict, {"plan_digest": digest})
+        ctx.record("mercurivops.gitops.plan", verdict, {"plan_digest": digest, "plan_type": inferred_plan_type, "risk_level": effective_risk})
         if ctx.run_control:
             ctx.run_control.emit(
                 "plan_created",
@@ -639,8 +679,9 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
                     "plan_id": plan_id,
                     "digest": digest,
                     "summary": draft["summary"],
-                    "risk_level": risk_level,
-                    "steps_count": len(draft["steps"]),
+                    "risk_level": effective_risk,
+                    "steps": steps_out,
+                    "steps_count": len(steps_out),
                     "approval_required": True,
                     "source": "draft_governed_plan",
                 },

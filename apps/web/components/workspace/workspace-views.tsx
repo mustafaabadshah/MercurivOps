@@ -17,9 +17,14 @@ import { AccountAuthorization } from "./account-authorization";
 import { GitHubAccountResources } from "./github-account-resources";
 
 type ViewProps = { base: string; repositories: Repository[]; owner: boolean };
+type DraftedPlanItem = {
+  plan_id?: string; digest?: string; summary?: string; plan_type?: string;
+  requested_risk_level?: string; steps?: { id?: string; title?: string }[];
+};
 type WorkspaceRun = {
   id: string; conversation_id: string | null; thread_id: string | null;
   status: string; summary: string; created_at: number; cancel_requested: boolean;
+  drafted_plans?: DraftedPlanItem[];
 };
 
 export function ExecutionsView({ base, repositories, owner, repoId, choose, objective, projects, projectId, setProjectId }: ViewProps & {
@@ -37,6 +42,14 @@ export function ExecutionsView({ base, repositories, owner, repoId, choose, obje
   }, [base]);
 
   const repo = repositories.find(item => item.id === repoId);
+  const draftedPlans = recentRuns.flatMap(run =>
+    (Array.isArray(run.drafted_plans) ? run.drafted_plans : []).map(plan => ({
+      ...plan,
+      runId: run.id,
+      conversationId: run.conversation_id,
+      createdAt: run.created_at,
+    })),
+  );
   return <div className="workspace-sections">
     <div className="status-band" aria-label="Execution status summary">
       <span className={["pill", repo ? (repo.needs_index ? "warn" : "success") : ""].filter(Boolean).join(" ")}>
@@ -45,7 +58,26 @@ export function ExecutionsView({ base, repositories, owner, repoId, choose, obje
       <span className={["pill", projectId ? "success" : ""].filter(Boolean).join(" ")}>
         {projectId ? "Mage project selected" : "Awaiting project selection"}
       </span>
+      {draftedPlans.length > 0 && <span className="pill warn">{draftedPlans.length} drafted plan{draftedPlans.length === 1 ? "" : "s"} awaiting review</span>}
     </div>
+    {draftedPlans.length > 0 && <section className="card stack" aria-label="Drafted execution plans" data-testid="executions-drafted-plans">
+      <h2>Drafted execution plans</h2>
+      <ul className="stack">{draftedPlans.map((plan, idx) => <li key={plan.plan_id || plan.digest || idx} className="card stack">
+        <div className="row">
+          <strong>{plan.summary || "Governed execution plan"}</strong>
+          {plan.requested_risk_level && <span className="pill warn">{plan.requested_risk_level}</span>}
+          {plan.plan_type && <small className="muted">{plan.plan_type}</small>}
+        </div>
+        <small className="muted">
+          Plan <code>{(plan.plan_id || "—").slice(0, 16)}</code> · Digest <code>{(plan.digest || "—").slice(0, 16)}</code> · Run <code>{plan.runId.slice(0, 12)}</code>
+        </small>
+        {(plan.steps?.length ?? 0) > 0 && <ol>{plan.steps!.map((s, si) => <li key={s.id || si}>{s.title || `Step ${si + 1}`}</li>)}</ol>}
+        <div className="row">
+          {plan.digest && <button type="button" className="ghost" onClick={() => { void navigator.clipboard?.writeText(plan.digest!); }}>Copy digest</button>}
+          {plan.conversationId && <a className="ghost" href={`/?conversation=${encodeURIComponent(plan.conversationId)}`}>Open conversation</a>}
+        </div>
+      </li>)}</ul>
+    </section>}
     <section className="card stack" aria-label="Recent Chat executions">
       <h2>Recent Chat & agent executions</h2>
       {!runsLoaded ? <p className="muted">Loading recent executions…</p>
