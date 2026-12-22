@@ -60,6 +60,12 @@ from foundation.agent_runtime.tool_adapter import ConnectorOffer, ToolRuntimeCon
 from foundation.approval_binding import ApprovalBindingError, validate_plan_approval_binding
 from foundation.authorization import Principal, authorize, connection_visible, current_membership
 from foundation.env_loader import load_local_env
+from foundation.routes.local_grants import (
+    build_local_dir_preflight_payload,
+    filter_grant_capabilities,
+    format_grant_audit_label,
+    normalize_canonical_root,
+)
 from foundation.trusted_principal import PrincipalTrustError, verify_human_principal
 from foundation.github_account_routes import install_github_account_routes
 from foundation.identity import active_user, allowed_methods, credential_current, resolve_authentication
@@ -3877,17 +3883,11 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                             ) or 0)
                     except Exception:
                         active_device_count = 0
-                    capability_preflight_result["local_directory_grant_required"] = {
-                        "detected_path": repo_intent_for_turn.local_directory_path,
-                        "required_capabilities": ["READ_PROJECT"],
-                        "active_device_count": active_device_count,
-                        "grant_route": f"/workspaces/{workspace_id}/devices/{{device_id}}/grants",
-                        "next_action": (
-                            "Attach an existing LocalDirectoryGrant in Projects → Local Agent."
-                            if active_device_count > 0
-                            else "Enroll a local device first, then create a read-only LocalDirectoryGrant in Projects → Local Agent."
-                        ),
-                    }
+                    capability_preflight_result["local_directory_grant_required"] = build_local_dir_preflight_payload(
+                        workspace_id=workspace_id,
+                        detected_path=repo_intent_for_turn.local_directory_path,
+                        active_device_count=active_device_count,
+                    )
                 turn_preflight_note = (
                     "[Runtime capability & integration preflight (authoritative, read-only)]\n"
                     f"{json.dumps(capability_preflight_result, sort_keys=True)}"
@@ -8682,12 +8682,13 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         dev = db.get(EnrolledDevice, device_id)
         if not dev or dev.workspace_id != workspace_id or dev.status == "revoked":
             raise HTTPException(404, "Active device not found.")
-        canonical_root = (body.canonical_root or "").strip()
-        if not canonical_root:
-            raise HTTPException(422, "Directory grant canonical_root cannot be empty.")
+        try:
+            canonical_root = normalize_canonical_root(body.canonical_root)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
         ts_now = now()
         grant_id = identifier()
-        allowed = [c for c in body.capabilities if c in {"READ_PROJECT", "WRITE_EXECUTION_WORKSPACE", "EXECUTE_APPROVED_COMMANDS"}] or ["READ_PROJECT"]
+        allowed = filter_grant_capabilities(body.capabilities)
         db.add(LocalDirectoryGrant(
             id=grant_id,
             device_id=device_id,
@@ -8700,8 +8701,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             revoked=False,
             created_at=ts_now,
         ))
-        scope_label = "read-only directory grant" if allowed == ["READ_PROJECT"] else f"directory grant ({', '.join(allowed)})"
-        record_audit(db, workspace_id, session.user_id, "device.grant_create", grant_id, "allow", scope_label)
+        record_audit(db, workspace_id, session.user_id, "device.grant_create", grant_id, "allow", format_grant_audit_label(allowed))
         db.commit()
         return {"grant_id": grant_id, "device_id": device_id, "expires_at": ts_now + body.ttl_seconds}
 

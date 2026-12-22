@@ -5,66 +5,7 @@ import { ApiError, ChatMeta, ChatVerification, LocalDirectoryGrantRequired } fro
 import { Conversation, Context, Evidence, failureMessage, generalContext, load, Message, post, Project, put } from "../../lib/workspace-api";
 import { webClient } from "../../lib/web-client";
 import { ConversationWorkflowItem, listConversationWorkflows } from "../../lib/workflow-api";
-
-type Activity = { kind: string; text: string; callId?: string; detail?: string };
-type PlanSummary = {
-  plan_id?: string;
-  revision?: number;
-  digest?: string;
-  summary?: string;
-  status?: string;
-  steps?: unknown[];
-  workflow_id?: string;
-  validation?: unknown;
-};
-type MessagePage = { items: Message[]; next_cursor: number | null };
-type RunEvent = { sequence: number; type: string; payload: Record<string, unknown>; contract_version?: string; timestamp_ms?: number };
-type RunSnapshot = {
-  contract_version?: string;
-  run_id?: string;
-  thread_id?: string;
-  status: string;
-  cancel_requested: boolean;
-  next_sequence: number;
-  events: RunEvent[];
-  response?: string | null;
-  answer?: string | null;
-  interrupted?: boolean;
-  resumed?: boolean;
-  runtime_engine?: string | null;
-  model_mode?: string | null;
-  model_resolution?: Record<string, unknown> | null;
-  verification_status?: string | null;
-  verification_reasons?: string[];
-  verification_checks?: unknown[];
-  unverified_claims?: string[];
-  delegations?: unknown[];
-  workflow_results?: Record<string, unknown>[];
-  drafted_plans?: Record<string, unknown>[];
-  tool_calls?: Record<string, unknown>[];
-  provenance?: Record<string, unknown> | null;
-  re_grounding_applied?: boolean;
-  result?: Record<string, unknown> | null;
-};
-type ResumeResult = {
-  answer: string;
-  status: string;
-  thread_id?: string;
-  run_id?: string;
-  runtime_engine?: string;
-  model_mode?: string;
-  model_resolution?: Record<string, unknown> | null;
-  verification_status?: string | null;
-  verification_reasons?: string[];
-  verification_checks?: unknown[];
-  unverified_claims?: string[];
-  workflow_results?: Record<string, unknown>[];
-  drafted_plans?: Record<string, unknown>[];
-  delegations?: unknown[];
-  delegation_records?: unknown[];
-  provenance?: Record<string, unknown> | null;
-  re_grounding_applied?: boolean;
-};
+import type { Activity, MessagePage, PlanSummary, ResumeResult, RunEvent, RunSnapshot } from "./conversation-types";
 
 export function useConversation(base: string, onProject: (project: Project) => void, userId?: string) {
   const scope = userId || "anonymous";

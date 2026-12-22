@@ -44,3 +44,28 @@ def test_opt_in_composio_wording_mentions_managed_mode() -> None:
     )
     assert "MERCURIVOPS_MANAGED_EXECUTION_MODE=session" in rewritten
     assert "restarting alone will not load it" in rewritten
+
+
+def test_local_grants_route_helpers() -> None:
+    import pytest
+    from foundation.routes.local_grants import (
+        build_local_dir_preflight_payload,
+        filter_grant_capabilities,
+        format_grant_audit_label,
+        normalize_canonical_root,
+    )
+
+    assert normalize_canonical_root(r"  E:\MM Office\App  ") == r"E:\MM Office\App"
+    with pytest.raises(ValueError):
+        normalize_canonical_root("   ")
+
+    assert filter_grant_capabilities(["UNKNOWN"]) == ["READ_PROJECT"]
+    caps = filter_grant_capabilities(["READ_PROJECT", "WRITE_EXECUTION_WORKSPACE", "BOGUS"])
+    assert caps == ["READ_PROJECT", "WRITE_EXECUTION_WORKSPACE"]
+    assert format_grant_audit_label(["READ_PROJECT"]) == "read-only directory grant"
+    assert format_grant_audit_label(caps) == "directory grant (READ_PROJECT, WRITE_EXECUTION_WORKSPACE)"
+
+    p0 = build_local_dir_preflight_payload(workspace_id="ws1", detected_path=r"E:\app", active_device_count=0)
+    assert "Enroll a local device" in p0["next_action"]
+    p1 = build_local_dir_preflight_payload(workspace_id="ws1", detected_path=r"E:\app", active_device_count=2)
+    assert "Attach an existing LocalDirectoryGrant" in p1["next_action"]
