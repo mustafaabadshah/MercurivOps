@@ -38,7 +38,9 @@ def generate_flagship3_bundle(app_name: str, *, port: int = 8000) -> dict[str, s
         f"  {safe_name}:\n"
         "    build: .\n"
         f'    ports:\n      - "{port}:{port}"\n'
-        "    env_file:\n      - .env\n"
+        "    env_file:\n"
+        "      - path: .env\n"
+        "        required: false\n"
         "    restart: unless-stopped\n"
     )
     k8s_deploy = (
@@ -152,6 +154,90 @@ def validate_compose_with_local_docker(
         "canonical_root": str(root),
         "read_only": True,
         "validation": result,
+        "executed_at": int(time.time()),
+    }
+    raw = json.dumps(body, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    body["receipt_digest"] = hashlib.sha256(raw).hexdigest()
+    return body
+
+
+def persist_and_validate_flagship3(
+    target_dir: str | Path,
+    *,
+    app_name: str,
+    plan_id: str,
+    plan_digest: str,
+    port: int = 8000,
+    run_docker_build: bool = False,
+    timeout_sec: int = 60,
+) -> dict[str, Any]:
+    """Persist Flagship 3 manifests into an isolated directory and run local Docker checks if available.
+
+    Never executes `docker push` or remote cluster applies. When the Docker daemon is not running,
+    reports `daemon_unavailable` honestly instead of failing the workflow state unexpectedly.
+    """
+    root = Path(target_dir).resolve()
+    root.mkdir(parents=True, exist_ok=True)
+    bundle = generate_flagship3_bundle(app_name, port=port)
+    written_files: list[str] = []
+    for rel, content in bundle.items():
+        dest = (root / rel).resolve()
+        if not str(dest).startswith(str(root)):
+            raise ValueError(f"Unsafe manifest path: {rel}")
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(content, encoding="utf-8")
+        written_files.append(rel)
+
+    compose_receipt = validate_compose_with_local_docker(
+        root,
+        plan_id=plan_id,
+        plan_digest=plan_digest,
+        timeout_sec=min(timeout_sec, 15),
+    )
+    build_result: dict[str, Any] = {"status": "not_requested", "exit_code": None, "log_tail": ""}
+    if run_docker_build:
+        docker_bin = shutil.which("docker")
+        if docker_bin is None:
+            build_result = {"status": "not_run", "exit_code": None, "log_tail": "docker CLI not available on PATH."}
+        else:
+            info = subprocess.run(
+                [docker_bin, "info", "--format", "{{.ServerVersion}}"],
+                capture_output=True,
+                text=True,
+                shell=False,
+                timeout=10,
+            )
+            if info.returncode != 0 or not info.stdout.strip():
+                build_result = {
+                    "status": "daemon_unavailable",
+                    "exit_code": info.returncode,
+                    "log_tail": "Docker Desktop / daemon is not running locally; start Docker to execute image build.",
+                }
+            else:
+                safe_tag = "".join(ch if ch.isalnum() or ch == "-" else "-" for ch in app_name.lower()).strip("-") or "app"
+                proc = subprocess.run(
+                    [docker_bin, "build", "-t", f"{safe_tag}:local", "."],
+                    cwd=str(root),
+                    capture_output=True,
+                    text=True,
+                    shell=False,
+                    timeout=timeout_sec,
+                )
+                combined = (proc.stdout + "\n" + proc.stderr).strip()
+                build_result = {
+                    "status": "pass" if proc.returncode == 0 else "fail",
+                    "exit_code": proc.returncode,
+                    "image_tag": f"{safe_tag}:local",
+                    "log_tail": combined[-1200:],
+                }
+
+    body: dict[str, Any] = {
+        "plan_id": plan_id.strip(),
+        "plan_digest": plan_digest.strip(),
+        "target_dir": str(root),
+        "written_files": sorted(written_files),
+        "compose_validation": compose_receipt["validation"],
+        "docker_build": build_result,
         "executed_at": int(time.time()),
     }
     raw = json.dumps(body, sort_keys=True, separators=(",", ":")).encode("utf-8")
