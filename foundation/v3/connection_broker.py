@@ -59,9 +59,283 @@ AUTH_STRATEGY_REGISTRY: dict[str, dict[str, Any]] = {
     "kubernetes_token": {"provider": "kubernetes", "supports_short_lived": True},
 }
 
+API_TOKEN_GENERIC_PROVIDERS = frozenset({"gitlab", "azure_devops", "container_registry", "ssh"})
+
+# Auth strategies whose credentials are stored in the broker with execution purpose
+# and are supported by the generic connection rotate_secret flow.
+BROKER_ROTATION_AUTH_STRATEGIES = frozenset({"github_app", "api_token", "jenkins_api_token"})
+
+DEDICATED_PROVIDER_AUTH_STRATEGIES: dict[str, tuple[str, ...]] = {
+    "github": ("oauth2_pkce", "composio_managed"),
+    "gitlab": ("oauth2_pkce",),
+    "aws": ("aws_sts_external_id",),
+    "azure_cloud": ("azure_workload_federation",),
+    "gcp": ("gcp_workload_federation",),
+    "kubernetes": ("kubernetes_token",),
+    "mage": ("mage_api_key",),
+    "ssh": ("private_key_brokered", "device_local_key", "password_brokered"),
+}
+
+# Authoritative generic v3.1 self-service provider -> auth strategy compatibility contract.
+# Registry-backed entries are kept consistent with AUTH_STRATEGY_REGISTRY by
+# validate_generic_provider_contract(); api_token is an explicit multi-provider
+# generic strategy for providers that authenticate with scoped tokens.
+GENERIC_SELF_SERVICE_PROVIDER_METADATA: dict[str, dict[str, Any]] = {
+    "github": {
+        "provider_id": "github",
+        "display_name": "GitHub",
+        "category": "Development",
+        "description": "Work with repositories, issues, and pull requests.",
+        "auth_hint": "GitHub App or scoped personal access token",
+        "canonical_auth_strategy": "github_app",
+        "allowed_auth_strategies": ("github_app",),
+        "route": "DIRECT_PROVIDER",
+        "fields": {
+            "secret": {"supported": True, "required": True, "placeholder": "Stored in broker"},
+            "resource": {"supported": True, "required": False, "placeholder": "e.g. org/repo"},
+        },
+    },
+    "gitlab": {
+        "provider_id": "gitlab",
+        "display_name": "GitLab",
+        "category": "Development",
+        "description": "Investigate projects and delivery pipelines.",
+        "auth_hint": "Scoped API token",
+        "canonical_auth_strategy": "api_token",
+        "allowed_auth_strategies": ("api_token",),
+        "route": "DIRECT_PROVIDER",
+        "fields": {
+            "secret": {"supported": True, "required": True, "placeholder": "Stored in broker"},
+            "resource": {"supported": True, "required": False, "placeholder": "e.g. project/path"},
+        },
+    },
+    "jenkins": {
+        "provider_id": "jenkins",
+        "display_name": "Jenkins",
+        "category": "Development",
+        "description": "Investigate builds and delivery pipelines.",
+        "auth_hint": "Jenkins API token",
+        "canonical_auth_strategy": "jenkins_api_token",
+        "allowed_auth_strategies": ("jenkins_api_token",),
+        "route": "DIRECT_PROVIDER",
+        "fields": {
+            "secret": {"supported": True, "required": True, "placeholder": "Stored in broker"},
+            "resource": {"supported": True, "required": False, "placeholder": "e.g. controller URL or job/CI"},
+        },
+    },
+    "azure_devops": {
+        "provider_id": "azure_devops",
+        "display_name": "Azure DevOps",
+        "category": "Development",
+        "description": "Work with builds and Azure Pipelines.",
+        "auth_hint": "Scoped API token",
+        "canonical_auth_strategy": "api_token",
+        "allowed_auth_strategies": ("api_token",),
+        "route": "DIRECT_PROVIDER",
+        "fields": {
+            "secret": {"supported": True, "required": True, "placeholder": "Stored in broker"},
+            "resource": {"supported": True, "required": False, "placeholder": "e.g. organization/project"},
+        },
+    },
+    "container_registry": {
+        "provider_id": "container_registry",
+        "display_name": "Container registry",
+        "category": "Cloud",
+        "description": "Work with images and container registries.",
+        "auth_hint": "Registry credential",
+        "canonical_auth_strategy": "api_token",
+        "allowed_auth_strategies": ("api_token",),
+        "route": "DIRECT_PROVIDER",
+        "fields": {
+            "secret": {"supported": True, "required": True, "placeholder": "Stored in broker"},
+            "resource": {"supported": True, "required": False, "placeholder": "e.g. registry/team/repo"},
+        },
+    },
+    "ssh": {
+        "provider_id": "ssh",
+        "display_name": "SSH server",
+        "category": "Infrastructure",
+        "description": "Verify and work with a trusted server via scoped token, or use project SSH for key/password auth.",
+        "auth_hint": "Scoped SSH API token (project SSH supports key/password)",
+        "canonical_auth_strategy": "api_token",
+        "allowed_auth_strategies": ("api_token",),
+        "route": "DIRECT_PROVIDER",
+        "fields": {
+            "secret": {"supported": True, "required": True, "placeholder": "Stored in broker"},
+            "resource": {"supported": True, "required": True, "placeholder": "e.g. host:/absolute/path"},
+        },
+    },
+    "local_agent": {
+        "provider_id": "local_agent",
+        "display_name": "Local agent",
+        "category": "Infrastructure",
+        "description": "Pair a device for approved local operations.",
+        "auth_hint": "Device enrollment",
+        "canonical_auth_strategy": "device_enrollment",
+        "allowed_auth_strategies": ("device_enrollment",),
+        "route": "LOCAL_AGENT",
+        "fields": {
+            "secret": {"supported": False, "required": False, "placeholder": ""},
+            "resource": {"supported": False, "required": False, "placeholder": ""},
+        },
+    },
+    "mcp": {
+        "provider_id": "mcp",
+        "display_name": "Custom MCP server",
+        "category": "Custom MCP",
+        "description": "Connect a reviewed server and its tools.",
+        "auth_hint": "Reviewed MCP transport",
+        "canonical_auth_strategy": "reviewed_mcp_stdio",
+        "allowed_auth_strategies": ("reviewed_mcp_stdio",),
+        "route": "DIRECT_PROVIDER",
+        "fields": {
+            "secret": {"supported": False, "required": False, "placeholder": ""},
+            "resource": {"supported": False, "required": False, "placeholder": ""},
+        },
+    },
+}
+
+
+def generic_provider_metadata() -> list[dict[str, Any]]:
+    providers: list[dict[str, Any]] = []
+    for meta in GENERIC_SELF_SERVICE_PROVIDER_METADATA.values():
+        providers.append({
+            "provider_id": meta["provider_id"],
+            "display_name": meta["display_name"],
+            "category": meta["category"],
+            "description": meta["description"],
+            "auth_hint": meta["auth_hint"],
+            "canonical_auth_strategy": meta["canonical_auth_strategy"],
+            "allowed_auth_strategies": list(meta["allowed_auth_strategies"]),
+            "route": meta["route"],
+            "fields": {
+                field_name: {
+                    "supported": bool(field["supported"]),
+                    "required": bool(field["required"]),
+                    "placeholder": field["placeholder"],
+                }
+                for field_name, field in meta["fields"].items()
+            },
+        })
+    return providers
+
+
+def canonical_generic_auth_strategy(provider_id: str) -> str | None:
+    meta = GENERIC_SELF_SERVICE_PROVIDER_METADATA.get(provider_id)
+    if meta is None:
+        return None
+    allowed = tuple(meta["allowed_auth_strategies"])
+    if len(allowed) != 1:
+        return None
+    return allowed[0]
+
+
+def resolve_generic_auth_strategy(provider_id: str, auth_strategy: str | None) -> str:
+    meta = GENERIC_SELF_SERVICE_PROVIDER_METADATA.get(provider_id)
+    if meta is None:
+        raise ValueError("Unsupported provider.")
+    allowed = tuple(meta["allowed_auth_strategies"])
+    if auth_strategy is None:
+        canonical = canonical_generic_auth_strategy(provider_id)
+        if canonical is None:
+            raise ValueError("Provider requires an explicit authentication strategy.")
+        auth_strategy = canonical
+    if not isinstance(auth_strategy, str) or not auth_strategy or auth_strategy != auth_strategy.strip():
+        raise ValueError("Unsupported authentication strategy.")
+    if auth_strategy not in allowed:
+        raise ValueError("Authentication strategy is not allowed for this provider.")
+    registry_entry = AUTH_STRATEGY_REGISTRY.get(auth_strategy)
+    if registry_entry is not None and registry_entry.get("provider") != provider_id:
+        raise ValueError("Authentication strategy is not allowed for this provider.")
+    if auth_strategy == "api_token" and provider_id not in API_TOKEN_GENERIC_PROVIDERS:
+        raise ValueError("Authentication strategy is not allowed for this provider.")
+    return auth_strategy
+
+
+GENERIC_RESOURCE_MAX_LENGTH = 200
+
+
+def validate_generic_connection_contract(
+    provider_id: str,
+    auth_strategy: str | None = None,
+    *,
+    route: str | None = None,
+    secret: str | None = None,
+    resources: list[str] | None = None,
+) -> str:
+    resolved_strategy = resolve_generic_auth_strategy(provider_id, auth_strategy)
+    meta = GENERIC_SELF_SERVICE_PROVIDER_METADATA[provider_id]
+    if route != meta["route"]:
+        raise ValueError("Connection route is not allowed for this provider.")
+    secret_contract = meta["fields"]["secret"]
+    if secret_contract["supported"]:
+        if secret is not None and not isinstance(secret, str):
+            raise ValueError("Credential value is invalid.")
+        if secret_contract["required"] and (secret is None or not secret.strip()):
+            raise ValueError("A credential is required for this provider.")
+    elif secret is not None:
+        raise ValueError("Credentials are not supported for this provider.")
+    resource_contract = meta["fields"]["resource"]
+    resource_values = list(resources) if resources is not None else []
+    if resource_contract["supported"]:
+        for value in resource_values:
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError("Resource identifiers cannot be empty.")
+            if len(value) > GENERIC_RESOURCE_MAX_LENGTH:
+                raise ValueError("Resource identifier is too long.")
+        if resource_contract["required"] and not resource_values:
+            raise ValueError("A resource is required for this provider.")
+    elif resource_values:
+        raise ValueError("Resources are not supported for this provider.")
+    return resolved_strategy
+
+
+def validate_generic_provider_contract() -> None:
+    reserved = {
+        strategy
+        for strategies in DEDICATED_PROVIDER_AUTH_STRATEGIES.values()
+        for strategy in strategies
+    }
+    for provider_id, meta in GENERIC_SELF_SERVICE_PROVIDER_METADATA.items():
+        if meta["provider_id"] != provider_id:
+            raise ValueError(f"Provider metadata id mismatch for {provider_id}.")
+        allowed = tuple(meta["allowed_auth_strategies"])
+        canonical = meta["canonical_auth_strategy"]
+        if not allowed or canonical not in allowed or len(allowed) != 1 or canonical != allowed[0]:
+            raise ValueError(f"Generic provider {provider_id} must define one canonical auth strategy.")
+        if meta["route"] not in {"DIRECT_PROVIDER", "LOCAL_AGENT", "FUTURE_ISOLATED_WORKER"}:
+            raise ValueError(f"Invalid route for {provider_id}.")
+        if canonical in reserved:
+            raise ValueError(f"Reserved strategy {canonical} cannot be generic.")
+        registry_entry = AUTH_STRATEGY_REGISTRY.get(canonical)
+        if registry_entry is not None and registry_entry.get("provider") != provider_id:
+            raise ValueError(f"Registry provider mismatch for {provider_id}:{canonical}.")
+        if canonical == "api_token" and provider_id not in API_TOKEN_GENERIC_PROVIDERS:
+            raise ValueError(f"api_token is not allowed for {provider_id}.")
+        if provider_id in API_TOKEN_GENERIC_PROVIDERS and canonical != "api_token":
+            raise ValueError(f"{provider_id} must use api_token generically.")
+        if set(meta["fields"]) != {"secret", "resource"}:
+            raise ValueError(f"Field metadata incomplete for {provider_id}.")
+        for field in meta["fields"].values():
+            if not isinstance(field.get("supported"), bool) or not isinstance(field.get("required"), bool):
+                raise ValueError(f"Invalid field metadata for {provider_id}.")
+            if field["required"] and not field["supported"]:
+                raise ValueError(f"Required field must be supported for {provider_id}.")
+
+
+validate_generic_provider_contract()
+
 
 def _now_iso() -> str:
     return datetime.now(UTC).isoformat()
+
+
+class CredentialRotationPending(BaseModel):
+    expected_version: int = Field(ge=1)
+    previous_status: ConnectionState = "CONNECTED"
+    previous_health_status: Literal["unknown", "healthy", "degraded", "revoked"] = "healthy"
+    started_at: str = Field(default_factory=_now_iso)
+    rotation_id: str = Field(min_length=1)
 
 
 class SelfServiceConnectionView(BaseModel):
@@ -94,6 +368,8 @@ class SelfServiceConnectionView(BaseModel):
     endpoints: list[str] = Field(default_factory=list)
     credential_version: int | None = Field(default=None, ge=1)
     recovery_generation: int | None = Field(default=None, ge=1)
+    rotation_pending: CredentialRotationPending | None = None
+    revocation_pending: bool = False
 
 
 class ResourceGrantView(BaseModel):

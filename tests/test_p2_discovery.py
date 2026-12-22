@@ -9,7 +9,7 @@ from langchain_core.outputs import ChatGeneration, ChatResult
 from langchain_core.utils.function_calling import convert_to_openai_tool
 from pydantic import Field
 
-from foundation.agent_runtime.discovery import ProgressiveTools
+from foundation.agent_runtime.discovery import ALWAYS_CORE, CORE, DISCOVERY, FRAMEWORK, ProgressiveTools
 from foundation.agent_runtime.runtime import MercurivOpsAgentRuntime
 from foundation.agent_runtime.tool_adapter import ToolRuntimeContext, build_governed_tools
 
@@ -64,7 +64,11 @@ def run(tmp_path, script, *, broad=False, ctx=None, name="graph"):
 def test_progressive_graph_requests_preserve_controlled_tasks(tmp_path, script):
     result, observed, ctx = run(tmp_path, script)
     assert result.answer == "Controlled answer"
-    assert len(observed[0]["names"]) <= 6
+    # The pre-existing canonical worktree adds verify_task_evidence to ALWAYS_CORE.
+    # Keep the initial request explicitly confined to the bounded core/discovery/framework set.
+    canonical_initial = CORE | ALWAYS_CORE | {DISCOVERY} | FRAMEWORK
+    assert len(observed[0]["names"]) <= 7
+    assert set(observed[0]["names"]) <= canonical_initial
     assert "inspect_resource_meter" not in observed[0]["names"]
     assert len(observed) == len(script) + 1
     if len(script) == 2 and script[0].tool_calls[0]["name"] == "discover_agent_tools":

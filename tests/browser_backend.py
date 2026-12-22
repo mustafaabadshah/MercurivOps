@@ -485,7 +485,8 @@ def main():
     os.environ["MERCURIVOPS_ENCRYPTION_KEY"] = Fernet.generate_key().decode()
     os.environ["GITHUB_APP_CLIENT_ID"] = "fixture-app"
     os.environ["GITHUB_APP_CLIENT_SECRET"] = "fixture-secret"
-    os.environ["MERCURIVOPS_PUBLIC_API"] = "http://127.0.0.1:8100"
+    backend_port = int(os.environ.get("MERCURIVOPS_TEST_BACKEND_PORT", "8100"))
+    os.environ["MERCURIVOPS_PUBLIC_API"] = f"http://127.0.0.1:{backend_port}"
     if os.getenv("MERCURIVOPS_ACCOUNT_BROWSER_FIXTURE") == "1":
         os.environ["GITHUB_APP_ID"] = "7"
         os.environ["GITLAB_OAUTH_CLIENT_ID"] = "browser-controlled-client"
@@ -658,7 +659,7 @@ def main():
     application.app.state.ssh_harness = StatefulSshHarness()
     application.app.state.iac_harness = StatefulIacHarness(engine="opentofu")
     application.app.state.ansible_harness = StatefulAnsibleHarness(authorized_root="/srv/app")
-    uvicorn.run(application.app, host="127.0.0.1", port=8100, access_log=False)
+    uvicorn.run(application.app, host="127.0.0.1", port=backend_port, access_log=False)
 
 
 def add_cloud_stop_fixture_routes(application, cloud_state):

@@ -19,7 +19,13 @@ import httpx
 from pydantic import BaseModel, Field
 
 from foundation import github, policy
+from foundation.approval_binding import ApprovalBindingError, validate_approval_actor
 from foundation.v3.artifact_compiler import ArtifactBundle
+from foundation.v3.credential_http import redact_connected_account_refs
+from foundation.v3.github_mutation_gateway import (
+    build_approval_digest_payload,
+    consume_github_mutation_authorization,
+)
 from foundation.v3.github_connector import (
     GITHUB_PERMISSION_MATRIX,
     ActionsJobsResult,
@@ -54,6 +60,11 @@ def _canonical_digest(payload: dict[str, Any]) -> str:
     return hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
+_UNQUOTED_ASSIGNMENT = re.compile(
+    r"(?i)\b(?:password|api[_-]?key|secret|token)\s*[:=]\s*(?!\[REDACTED\])([^\s'\",;]{5,})"
+)
+
+
 def redact_ci_logs(raw_log: str, max_bytes: int = 16_384) -> tuple[str, int, bool]:
     """Redact credentials, strip unsafe control chars, and bound log size."""
     redacted_count = 0
@@ -64,6 +75,9 @@ def redact_ci_logs(raw_log: str, max_bytes: int = 16_384) -> tuple[str, int, boo
         return "[REDACTED]"
 
     cleaned = github.CREDENTIAL.sub(_sub, raw_log)
+    cleaned = _UNQUOTED_ASSIGNMENT.sub(_sub, cleaned)
+    cleaned, connected_account_count = redact_connected_account_refs(cleaned)
+    redacted_count += connected_account_count
     cleaned = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", "", cleaned)
     encoded = cleaned.encode("utf-8")
     truncated = len(encoded) > max_bytes
@@ -160,6 +174,9 @@ class GitHubApprovalEnvelope(BaseModel):
     expires_at: int
     approval_digest: str
     approved_at: str = Field(default_factory=_now_iso)
+    status: str = "APPROVED"
+    revoked: bool = False
+    revoked_at: int | None = None
 
 
 class GitHubOperationReceipt(BaseModel):
@@ -822,33 +839,62 @@ def prepare_github_change_proposal(
 def issue_github_approval(
     proposal: GitHubChangeProposal,
     *,
-    actor_id: str,
-    actor_role: str,
+    actor_id: str | None = None,
+    actor_role: str | None = None,
     approved_operations: list[str],
     ttl_seconds: int = 900,
+    verified_principal: Any = None,
 ) -> GitHubApprovalEnvelope:
     """Issue a scoped human/owner approval envelope bound to exact proposal digest and operations."""
-    if actor_role not in {"owner", "admin"}:
-        raise PermissionError("Only workspace owner/admin may approve external GitHub mutations.")
-    if actor_id.startswith("agent:") or actor_id == "model":
-        raise PermissionError("Model cannot self-approve external GitHub mutations.")
+    if verified_principal is not None:
+        from foundation.trusted_principal import PrincipalTrustError, require_verified_human_principal
+
+        try:
+            verified = require_verified_human_principal(
+                verified_principal,
+                workspace_id=getattr(proposal, "workspace_id", None),
+                project_id=getattr(proposal, "project_id", None),
+                allowed_roles=("owner", "admin"),
+                actor_id=actor_id,
+                actor_role=actor_role,
+            )
+        except (PrincipalTrustError, ApprovalBindingError) as exc:
+            raise PermissionError(getattr(exc, "message", str(exc))) from None
+        actor_id = verified.user_id
+        actor_role = verified.role
+    try:
+        validate_approval_actor(
+            actor_id,
+            actor_role,
+            allowed_roles=("owner", "admin"),
+            human_required_message="Model or agent identity cannot self-approve external GitHub mutations.",
+            role_required_message="Only workspace owner/admin may approve external GitHub mutations.",
+        )
+    except ApprovalBindingError as exc:
+        raise PermissionError(exc.message) from None
     now = int(time.time())
     expires_at = min(proposal.expires_at, now + ttl_seconds)
-    payload = {
-        "workspace_id": proposal.workspace_id,
-        "project_id": proposal.project_id,
-        "repository_id": proposal.repository_id,
-        "installation_id": proposal.installation_id,
-        "grant_revision": proposal.grant_revision,
-        "base_commit": proposal.base_commit,
-        "target_branch": proposal.target_branch,
-        "proposal_id": proposal.proposal_id,
-        "proposal_digest": proposal.proposal_digest,
-        "approved_operations": sorted(set(approved_operations)),
-        "expires_at": expires_at,
-    }
+    approval_id = f"gha_{uuid.uuid4().hex[:12]}"
+    payload = build_approval_digest_payload(
+        approval_id=approval_id,
+        workspace_id=proposal.workspace_id,
+        project_id=proposal.project_id,
+        repository_id=proposal.repository_id,
+        installation_id=proposal.installation_id,
+        grant_revision=proposal.grant_revision,
+        actor_id=actor_id,
+        actor_role=actor_role,
+        base_commit=proposal.base_commit,
+        target_branch=proposal.target_branch,
+        proposal_id=proposal.proposal_id,
+        proposal_digest=proposal.proposal_digest,
+        approved_operations=approved_operations,
+        expires_at=expires_at,
+        status="APPROVED",
+        revoked=False,
+    )
     return GitHubApprovalEnvelope(
-        approval_id=f"gha_{uuid.uuid4().hex[:12]}",
+        approval_id=approval_id,
         workspace_id=proposal.workspace_id,
         project_id=proposal.project_id,
         repository_id=proposal.repository_id,
@@ -863,6 +909,8 @@ def issue_github_approval(
         approved_operations=sorted(set(approved_operations)),
         expires_at=expires_at,
         approval_digest=_canonical_digest(payload),
+        status="APPROVED",
+        revoked=False,
     )
 
 
@@ -886,12 +934,23 @@ class GitHubExecutionEngine:
         max_autonomy: str,
         repo_revoked: bool,
         now: int | None = None,
+        mutation_authorization: Any = None,
     ) -> GitHubApprovalEnvelope:
         cur = now if now is not None else int(time.time())
         if repo_revoked:
             raise PermissionError("Repository grant is revoked.")
         if approval is None:
             raise PermissionError(f"Explicit approval required for {operation_type}.")
+        try:
+            validate_approval_actor(
+                approval.actor_id,
+                approval.actor_role,
+                allowed_roles=("owner", "admin"),
+                human_required_message="Model or agent identity cannot approve external GitHub mutations.",
+                role_required_message="Only workspace owner/admin may approve external GitHub mutations.",
+            )
+        except ApprovalBindingError as exc:
+            raise PermissionError(exc.message) from None
         if (
             approval.workspace_id != proposal.workspace_id
             or approval.project_id != proposal.project_id
@@ -902,9 +961,22 @@ class GitHubExecutionEngine:
             raise PermissionError("Approval scope mismatch with repository/workspace grant.")
         if operation_type not in approval.approved_operations:
             raise PermissionError(f"Approval does not authorize '{operation_type}'.")
+        if cur >= approval.expires_at or cur >= proposal.expires_at:
+            raise PermissionError("Approval or proposal has expired.")
+        lease_record = consume_github_mutation_authorization(
+            self,
+            mutation_authorization,
+            operation_type=operation_type,
+            proposal=proposal,
+            approval=approval,
+            now=cur,
+        )
+        verified_role = lease_record["actor_role"]
+        if verified_role != approval.actor_role:
+            raise PermissionError("Approval role does not match verified human principal role.")
         decision = policy.evaluate(
             action="github.branch_pr",
-            actor_role=approval.actor_role,
+            actor_role=verified_role,
             plan_approved=True,
             digest_matches=approval.proposal_digest == proposal.proposal_digest,
             approval_expired=cur >= approval.expires_at or cur >= proposal.expires_at,
@@ -977,8 +1049,14 @@ class GitHubExecutionEngine:
         max_autonomy: str = "L2",
         repo_revoked: bool = False,
         now: int | None = None,
+        mutation_authorization: Any = None,
     ) -> BranchCreateResult:
         with self._lock:
+            env = self._authorize_mutation(
+                operation_type="github.branch.create", proposal=proposal, approval=approval,
+                kill_switch_state=kill_switch_state, max_autonomy=max_autonomy, repo_revoked=repo_revoked, now=now,
+                mutation_authorization=mutation_authorization,
+            )
             p_digest = _canonical_digest({"op": "github.branch.create", "branch": proposal.target_branch, "base": proposal.base_commit})
             if (prev := self._check_idempotency(operation_id, p_digest)) is not None:
                 return BranchCreateResult(
@@ -987,10 +1065,6 @@ class GitHubExecutionEngine:
                     verified=prev.state == "SUCCEEDED",
                     state=prev.state,
                 )
-            env = self._authorize_mutation(
-                operation_type="github.branch.create", proposal=proposal, approval=approval,
-                kill_switch_state=kill_switch_state, max_autonomy=max_autonomy, repo_revoked=repo_revoked, now=now,
-            )
             try:
                 self.provider.create_branch(proposal.installation_id, proposal.repository_id, proposal.target_branch, proposal.base_commit)
             except TimeoutError:
@@ -1045,8 +1119,14 @@ class GitHubExecutionEngine:
         max_autonomy: str = "L2",
         repo_revoked: bool = False,
         now: int | None = None,
+        mutation_authorization: Any = None,
     ) -> CommitCreateResult:
         with self._lock:
+            env = self._authorize_mutation(
+                operation_type="github.commit.create", proposal=proposal, approval=approval,
+                kill_switch_state=kill_switch_state, max_autonomy=max_autonomy, repo_revoked=repo_revoked, now=now,
+                mutation_authorization=mutation_authorization,
+            )
             p_digest = _canonical_digest({"op": "github.commit.create", "proposal_digest": proposal.proposal_digest, "message": commit_message})
             if (prev := self._check_idempotency(operation_id, p_digest)) is not None:
                 return CommitCreateResult(
@@ -1058,10 +1138,6 @@ class GitHubExecutionEngine:
                     verified=prev.state == "SUCCEEDED",
                     state=prev.state,
                 )
-            env = self._authorize_mutation(
-                operation_type="github.commit.create", proposal=proposal, approval=approval,
-                kill_switch_state=kill_switch_state, max_autonomy=max_autonomy, repo_revoked=repo_revoked, now=now,
-            )
             # Prerequisite: target branch must exist at expected base_commit
             branches = self.provider.list_branches(proposal.installation_id, proposal.repository_id, 100)
             branch_row = next((b for b in branches if b["name"] == proposal.target_branch), None)
@@ -1139,8 +1215,14 @@ class GitHubExecutionEngine:
         max_autonomy: str = "L2",
         repo_revoked: bool = False,
         now: int | None = None,
+        mutation_authorization: Any = None,
     ) -> PullCreateResult:
         with self._lock:
+            env = self._authorize_mutation(
+                operation_type="github.pull.create", proposal=proposal, approval=approval,
+                kill_switch_state=kill_switch_state, max_autonomy=max_autonomy, repo_revoked=repo_revoked, now=now,
+                mutation_authorization=mutation_authorization,
+            )
             p_digest = _canonical_digest({"op": "github.pull.create", "branch": proposal.target_branch, "base": proposal.base_branch, "title": title})
             if (prev := self._check_idempotency(operation_id, p_digest)) is not None:
                 return PullCreateResult(
@@ -1154,10 +1236,6 @@ class GitHubExecutionEngine:
                     verified=prev.state == "SUCCEEDED",
                     operation_state=prev.state,
                 )
-            env = self._authorize_mutation(
-                operation_type="github.pull.create", proposal=proposal, approval=approval,
-                kill_switch_state=kill_switch_state, max_autonomy=max_autonomy, repo_revoked=repo_revoked, now=now,
-            )
             # Prerequisite: branch must have an approved commit ahead of base_commit
             branches = self.provider.list_branches(proposal.installation_id, proposal.repository_id, 100)
             branch_row = next((b for b in branches if b["name"] == proposal.target_branch), None)
@@ -1223,9 +1301,15 @@ class GitHubExecutionEngine:
         max_autonomy: str = "L2",
         repo_revoked: bool = False,
         now: int | None = None,
+        mutation_authorization: Any = None,
     ) -> WorkflowControlResult:
         op_type = f"github.actions.workflow.{action}"
         with self._lock:
+            env = self._authorize_mutation(
+                operation_type=op_type, proposal=proposal, approval=approval,
+                kill_switch_state=kill_switch_state, max_autonomy=max_autonomy, repo_revoked=repo_revoked, now=now,
+                mutation_authorization=mutation_authorization,
+            )
             p_digest = _canonical_digest({"op": op_type, "workflow_id": workflow_id, "run_id": run_id, "ref": ref, "inputs": inputs or {}})
             if (prev := self._check_idempotency(operation_id, p_digest)) is not None:
                 return WorkflowControlResult(
@@ -1234,10 +1318,6 @@ class GitHubExecutionEngine:
                     conclusion=prev.external_refs.get("conclusion"), verified=prev.state == "SUCCEEDED",
                     ambiguous_runs=prev.reconciliation.get("ambiguous_runs", []), operation_state=prev.state,
                 )
-            env = self._authorize_mutation(
-                operation_type=op_type, proposal=proposal, approval=approval,
-                kill_switch_state=kill_switch_state, max_autonomy=max_autonomy, repo_revoked=repo_revoked, now=now,
-            )
             if action == "dispatch":
                 if not workflow_id or not ref:
                     raise ValueError("workflow_id and ref are required for workflow dispatch.")

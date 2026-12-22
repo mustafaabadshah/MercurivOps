@@ -4,6 +4,12 @@
 **Runtime:** Deep Agents + LangGraph (`foundation/agent_runtime`)
 **Managed Integrations:** Composio (`foundation/v3/composio_adapter.py`, `foundation/v3/composio_routes.py`)
 
+## Current status (reconciled 2026-12-15)
+- Evaluation harness is ready; focused checks: **5 passed**.
+- Live model authorization is required. Free-tier Groq evaluation attempts were **NOT QUALIFIED**: baseline **1/8** scenarios, adaptive **0/8** (rate/quota limits and malformed tool JSON). **No P4 acceptance verdict.**
+- Local gaps: adaptive harness profiles are not wired to primary routes; `LocalEvidence` model/`classify_intent` remain deterministic (not real model reasoning).
+- P5 proceeded independently; see [P5](../p5/00-governed-execution-recovery.md) and the live index [CURRENT](../../CURRENT.md). Repository has no remote and final HEAD acceptance is NOT RUN.
+
 ## 1. P3-L Security & Compatibility Reconciliation
 - Live staging qualification (`5ab1ded`) established genuine Composio-hosted GitHub OAuth, live CI workflow/job retrieval (`mustafaabadshah/mercurivops-p3l-staging`, run `49274835764`), automatic checkpoint continuation, and Composio connected-account deletion (`404 ConnectedAccount_ResourceNotFound` on `GET /connected_accounts/{id}`).
 - **Retained limitations**:

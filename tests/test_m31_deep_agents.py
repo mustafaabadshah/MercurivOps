@@ -268,7 +268,10 @@ def test_deep_agent_interrupt_and_persistent_sqlite_resume(tmp_path):
     )
     assert res2.interrupted is False
     assert any(tc["tool_name"] == "mercurivops.github.branch_pr" and tc["allowed"] for tc in res2.tool_calls)
-    assert '"status": "executed"' in res2.answer
+    assert '"status": "approval_consumed_execution_not_performed"' in res2.answer
+    assert '"execution_performed": false' in res2.answer
+    assert '"write_execution_enabled": false' in res2.answer
+    assert '"decision_only": true' in res2.answer
 
 
 @pytest.mark.skipif(not DEEPAGENTS_AVAILABLE, reason="deepagents package not installed")

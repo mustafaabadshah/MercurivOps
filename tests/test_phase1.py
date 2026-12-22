@@ -14,8 +14,10 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from foundation import github, local_vault, models
+from foundation.agent_runtime import runtime as agent_runtime
 from foundation.app import ORIGIN, create_app
 from foundation.store import Repository, Session, Workspace
+from tests.m41_chat_fixture import ScriptedReplyChatModel
 
 
 @pytest.fixture
@@ -82,14 +84,18 @@ def test_postgresql_schema_and_workspace():
 
 def test_model_key_is_encrypted_and_chat_stream_persists(app, monkeypatch):
     key = "sk-test-workspace-fake-key"
-    observed = []
+    scripted = ScriptedReplyChatModel(answer="Checking the workflow.")
+    built = []
 
-    def stream(question, history, evidence, credential, **options):
-        observed.append((question, credential))
-        yield "Checking "
-        yield "the workflow."
+    def builder(*, provider="local", model=None, api_key=None, **_options):
+        built.append({"provider": provider, "model": model, "api_key": api_key})
+        return scripted
 
-    monkeypatch.setattr(models, "stream_model", stream)
+    def forbidden_stream(*_args, **_kwargs):
+        raise AssertionError("Legacy direct models.stream_model path must not be used by workspace chat.")
+
+    monkeypatch.setattr(models, "stream_model", forbidden_stream)
+    monkeypatch.setattr(agent_runtime, "build_chat_model", builder)
     with TestClient(app, headers={"Origin": ORIGIN}) as client:
         signup(client, "owner")
         workspace = create_workspace(client)
@@ -100,7 +106,8 @@ def test_model_key_is_encrypted_and_chat_stream_persists(app, monkeypatch):
         result = client.post(workspace + "/chat", json={"question": "Review CI"})
         assert result.status_code == 200
         assert 'event: done' in result.text and key not in result.text
-        assert observed == [("Review CI", key)]
+        assert built == [{"provider": "openai", "model": "fixture-model", "api_key": key}]
+        assert [entry["question"] for entry in scripted.record] == ["Review CI"]
         assert client.get(workspace + "/chat").json()[-1]["content"] == "Checking the workflow."
 
 
@@ -343,18 +350,22 @@ def test_openai_adapter_parses_stream_without_exposing_key(monkeypatch):
 def test_provider_switching_keeps_keys_separate(app, monkeypatch):
     calls = []
 
-    def stream(question, history, evidence, credential, **settings):
-        calls.append((credential, settings))
-        yield "Review complete."
+    def builder(*, provider="local", model=None, api_key=None, **_options):
+        calls.append((api_key, {"provider": provider, "model": model}))
+        return ScriptedReplyChatModel(answer="Review complete.")
 
-    monkeypatch.setattr(models, "stream_model", stream)
+    def forbidden_stream(*_args, **_kwargs):
+        raise AssertionError("Legacy direct models.stream_model path must not be used by workspace chat.")
+
+    monkeypatch.setattr(models, "stream_model", forbidden_stream)
+    monkeypatch.setattr(agent_runtime, "build_chat_model", builder)
     with TestClient(app, headers={"Origin": ORIGIN}) as client:
         signup(client, "owner")
         workspace = create_workspace(client)
         path = workspace + "/model"
         assert client.put(path, headers={"Origin": "https://untrusted.test"},
                           json={"provider": "groq", "model": "example"}).status_code == 403
-        for provider in ("groq", "gemini"):
+        for provider in ("groq", "openai"):
             key = f"fixture-secret-{provider}"
             result = client.put(path, json={"provider": provider, "model": "fixture-model", "key": key})
             assert result.status_code == 200, result.text
@@ -364,12 +375,12 @@ def test_provider_switching_keeps_keys_separate(app, monkeypatch):
         assert "event: done" in client.post(workspace + "/chat", json={"question": "Review again"}).text
         assert calls == [
             ("fixture-secret-groq", {"provider": "groq", "model": "fixture-model"}),
-            ("fixture-secret-gemini", {"provider": "gemini", "model": "fixture-model"}),
+            ("fixture-secret-openai", {"provider": "openai", "model": "fixture-model"}),
             ("fixture-secret-groq", {"provider": "groq", "model": "different-model"}),
         ]
         removed = client.put(path, json={"provider": "groq", "model": "different-model", "remove_key": True}).json()
         assert not next(item for item in removed["providers"] if item["id"] == "groq")["has_key"]
-        assert next(item for item in removed["providers"] if item["id"] == "gemini")["has_key"]
+        assert next(item for item in removed["providers"] if item["id"] == "openai")["has_key"]
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows file ACLs are unavailable.")
@@ -454,27 +465,38 @@ def test_omniroute_gateway_without_key_and_v1_prefix(app, monkeypatch):
         ))
 
     monkeypatch.setattr(httpx, "stream", respond)
+    assert list(models.stream_model("Check gateway", [], [], "", provider="omniroute", model="auto")) == [
+        "OmniRoute ready.",
+    ]
     with TestClient(app, headers={"Origin": ORIGIN}) as client:
         signup(client, "omni")
         workspace = create_workspace(client)
         updated = client.put(f"/api/v1{workspace}/model", json={"provider": "omniroute", "model": "auto"})
         assert updated.status_code == 200, updated.text
         assert updated.json()["provider"] == "omniroute"
+        readiness = client.post(f"/api/v1{workspace}/model/readiness", json={"question": "Check gateway"}).json()
+        assert readiness["ready_to_attempt"] and not readiness["tool_calling"] and not readiness["agent_ready"]
         streamed = client.post(f"/api/v1{workspace}/chat", json={"question": "Check gateway"})
-        assert streamed.status_code == 200
-        assert "OmniRoute ready." in streamed.text and "event: done" in streamed.text
+        assert streamed.status_code == 409, streamed.text
+        detail = streamed.json()["detail"]
+        assert detail["state"] == "UNSUPPORTED_CONFIGURATION"
+        assert detail["tool_calling"] is False and detail["agent_ready"] is False
 
 
 def test_task_based_api_routing_and_fallback(app, monkeypatch):
     calls = []
 
-    def stream(question, history, evidence, credential, **settings):
-        calls.append((settings.get("provider"), settings.get("model"), settings.get("task_type"), settings.get("mode")))
-        if settings.get("provider") == "groq":
-            raise models.ProviderError("Groq rate-limited the request.")
-        yield "Fallback Gemini answer."
+    def builder(*, provider="local", model=None, api_key=None, **_settings):
+        calls.append((provider, model, api_key))
+        if provider == "groq":
+            return ScriptedReplyChatModel(fail=True, fail_kind="provider_error", fail_message="Groq rate-limited the request.")
+        return ScriptedReplyChatModel(answer="Fallback answer.")
 
-    monkeypatch.setattr(models, "stream_model", stream)
+    def forbidden_stream(*_args, **_kwargs):
+        raise AssertionError("Legacy direct models.stream_model path must not be used by workspace chat.")
+
+    monkeypatch.setattr(models, "stream_model", forbidden_stream)
+    monkeypatch.setattr(agent_runtime, "build_chat_model", builder)
     with TestClient(app, headers={"Origin": ORIGIN}) as client:
         signup(client, "router")
         workspace = create_workspace(client)
@@ -482,15 +504,15 @@ def test_task_based_api_routing_and_fallback(app, monkeypatch):
             "provider": "groq", "model": "llama-3.3-70b-versatile", "key": "fixture-groq-key-123",
         }).status_code == 200
         assert client.put(f"/api/v1{workspace}/model", json={
-            "provider": "gemini", "model": "gemini-2.5-flash", "key": "fixture-gemini-key-123",
+            "provider": "openai", "model": "gpt-4.1-mini", "key": "fixture-openai-key-123",
         }).status_code == 200
         route_res = client.put(f"/api/v1{workspace}/routes", json={
             "routes": [{
                 "task_type": "planning",
                 "provider": "groq",
                 "model": "llama-3.3-70b-versatile",
-                "fallback_provider": "gemini",
-                "fallback_model": "gemini-2.5-flash",
+                "fallback_provider": "openai",
+                "fallback_model": "gpt-4.1-mini",
             }],
         })
         assert route_res.status_code == 200, route_res.text
@@ -499,10 +521,12 @@ def test_task_based_api_routing_and_fallback(app, monkeypatch):
         })
         assert chat_res.status_code == 200
         assert '"fallback_used": true' in chat_res.text
-        assert "Fallback Gemini answer." in chat_res.text
+        assert '"task_type": "planning"' in chat_res.text
+        assert '"mode": "plan"' in chat_res.text
+        assert "Fallback answer." in chat_res.text
         assert calls == [
-            ("groq", "llama-3.3-70b-versatile", "planning", "plan"),
-            ("gemini", "gemini-2.5-flash", "planning", "plan"),
+            ("groq", "llama-3.3-70b-versatile", "fixture-groq-key-123"),
+            ("openai", "gpt-4.1-mini", "fixture-openai-key-123"),
         ]
         overview = client.get(f"/api/v1{workspace}/overview")
         assert overview.status_code == 200
@@ -554,19 +578,23 @@ def test_auto_intent_routing_and_length_finish_reason(app, monkeypatch):
 
     seen = []
 
-    def fake_stream(question, history, evidence, credential, **settings):
-        seen.append(settings.get("provider"))
-        yield "Auto-routed to review."
+    def builder(*, provider="local", model=None, api_key=None, **_settings):
+        seen.append(provider)
+        return ScriptedReplyChatModel(answer="Auto-routed to review.")
 
-    monkeypatch.setattr(models, "stream_model", fake_stream)
+    def forbidden_stream(*_args, **_kwargs):
+        raise AssertionError("Legacy direct models.stream_model path must not be used by workspace chat.")
+
+    monkeypatch.setattr(models, "stream_model", forbidden_stream)
+    monkeypatch.setattr(agent_runtime, "build_chat_model", builder)
     with TestClient(app, headers={"Origin": ORIGIN}) as client:
         signup(client, "autointent")
         workspace = create_workspace(client)
         assert client.put(f"/api/v1{workspace}/model", json={
-            "provider": "gemini", "model": "gemini-2.5-flash", "key": "fixture-gemini-key-123",
+            "provider": "groq", "model": "llama-3.3-70b-versatile", "key": "fixture-groq-key-123",
         }).status_code == 200
         assert client.put(f"/api/v1{workspace}/routes", json={
-            "routes": [{"task_type": "review", "provider": "gemini", "model": "gemini-2.5-flash"}],
+            "routes": [{"task_type": "review", "provider": "groq", "model": "llama-3.3-70b-versatile"}],
         }).status_code == 200
         res = client.post(f"/api/v1{workspace}/chat", json={
             "question": "Audit CI/CD workflows", "mode": "auto", "task_type": "auto",
@@ -574,4 +602,4 @@ def test_auto_intent_routing_and_length_finish_reason(app, monkeypatch):
         assert res.status_code == 200
         assert '"task_type": "review"' in res.text
         assert "Auto-routed to review." in res.text
-        assert seen == ["gemini"]
+        assert seen == ["groq"]

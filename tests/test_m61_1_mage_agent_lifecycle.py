@@ -85,7 +85,7 @@ def test_same_thread_governed_mage_lifecycle(tmp_path, monkeypatch):
         # Owner approves + enqueues via HTTP, worker executes (outside agent authority).
         assert client.post(f"/workspaces/{ws}/projects/lab/mage/executions/{prop_id}/approve").status_code == 200
         assert client.post(f"/workspaces/{ws}/projects/lab/mage/executions/{prop_id}/enqueue",
-                           json={"operation_id": "oplife", "trigger_token": "tok"}).status_code == 201
+                           json={"operation_id": "oplife", "trigger_token": "trigger-secret-sentinel-7f3c9a"}).status_code == 201
         assert app.state.run_mage_pipeline_run("oplife", "w")["status"] == "EXECUTED"
 
         # Same thread retrieves the durable receipt via an actual tool.
@@ -97,7 +97,7 @@ def test_same_thread_governed_mage_lifecycle(tmp_path, monkeypatch):
         assert second.status_code == 200, second.text
         assert second.json()["thread_id"] == "t-life"
         assert "EXECUTED" in second.json()["answer"]
-        assert "tok" not in second.json()["answer"]
+        assert "trigger-secret-sentinel-7f3c9a" not in second.json()["answer"]
     finally:
         client.__exit__(None, None, None)
 

@@ -2,14 +2,17 @@ from fastapi.testclient import TestClient
 
 from foundation import app as app_module
 from foundation import models
+from foundation.agent_runtime import runtime as agent_runtime
+from tests.m41_chat_fixture import ScriptedReplyChatModel
 
 
 def test_saved_prompt_survives_stream_failure_and_history_is_private(tmp_path, monkeypatch):
-    def interrupted(*_args, **_options):
-        yield "Unexpected partial output."
-        raise ValueError("Fixture stream interrupted")
+    def forbidden_stream(*_args, **_kwargs):
+        raise AssertionError("Legacy direct models.stream_model path must not be used by workspace chat.")
 
-    monkeypatch.setattr(models, "stream_model", interrupted)
+    active = {"model": ScriptedReplyChatModel(fail=True, fail_message="Fixture stream interrupted")}
+    monkeypatch.setattr(models, "stream_model", forbidden_stream)
+    monkeypatch.setattr(agent_runtime, "build_chat_model", lambda **_kwargs: active["model"])
     app = app_module.create_app(f"sqlite:///{tmp_path / 'history.sqlite3'}")
     headers = {"Origin": app_module.ORIGIN}
     with TestClient(app, headers=headers) as owner, TestClient(app, headers=headers) as outsider:
@@ -34,9 +37,7 @@ def test_saved_prompt_survives_stream_failure_and_history_is_private(tmp_path, m
         assert outsider.get(base + "/conversation-history").status_code == 404
         assert outsider.get(route).status_code == 404
 
-        def completed(*_args, **_options):
-            yield "Verified fixture reply"
-        monkeypatch.setattr(models, "stream_model", completed)
+        active["model"] = ScriptedReplyChatModel(answer="Verified fixture reply")
         complete = owner.post(base + "/chat", json={"question": "Follow up", "conversation_id": first["id"]})
         assert "event: done" in complete.text
         newest = owner.get(route, params={"limit": 2}).json()

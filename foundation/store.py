@@ -4,6 +4,7 @@ from sqlalchemy import (
     BigInteger,
     ForeignKey,
     ForeignKeyConstraint,
+    Index,
     UniqueConstraint,
     create_engine,
     inspect,
@@ -221,6 +222,8 @@ class ChatMessage(Base):
     role: Mapped[str]
     text: Mapped[str]
     run_id: Mapped[str | None] = mapped_column(ForeignKey("agent_runs.id"), unique=True, default=None)
+    commit_sha: Mapped[str | None] = mapped_column(default=None)
+    provenance_json: Mapped[str | None] = mapped_column(default=None)
 
 
 class Conversation(Base):
@@ -745,6 +748,149 @@ class EngineeringWorkflowRecord(Base):
     created_at: Mapped[int]
 
 
+class EngineeringWorkflowRunRecord(Base):
+    __tablename__ = "engineering_workflow_runs"
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "created_by", "idempotency_key"),
+    )
+    id: Mapped[str] = mapped_column(primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"))
+    project_id: Mapped[str]
+    repository_record_id: Mapped[str]
+    github_repository_id: Mapped[int] = mapped_column(BigInteger)
+    installation_id: Mapped[int] = mapped_column(BigInteger)
+    repository_full_name: Mapped[str]
+    created_by: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    created_by_role: Mapped[str]
+    status: Mapped[str]
+    objective: Mapped[str]
+    request_json: Mapped[str] = mapped_column(default="{}")
+    result_json: Mapped[str | None] = mapped_column(default=None)
+    failure_json: Mapped[str | None] = mapped_column(default=None)
+    proposal_id: Mapped[str | None] = mapped_column(default=None)
+    proposal_digest: Mapped[str | None] = mapped_column(default=None)
+    approval_digest: Mapped[str | None] = mapped_column(default=None)
+    approval_json: Mapped[str | None] = mapped_column(default=None)
+    idempotency_key: Mapped[str | None] = mapped_column(default=None)
+    request_hash: Mapped[str] = mapped_column(default="")
+    attempt: Mapped[int] = mapped_column(default=1)
+    state_revision: Mapped[int] = mapped_column(default=1, server_default="1")
+    lease_token: Mapped[str | None] = mapped_column(default=None)
+    lease_owner: Mapped[str | None] = mapped_column(default=None)
+    lease_expires_at: Mapped[int | None] = mapped_column(default=None)
+    created_at: Mapped[int]
+    updated_at: Mapped[int]
+    resumed_at: Mapped[int | None] = mapped_column(default=None)
+
+
+class EngineeringWorkflowAuditEventRecord(Base):
+    __tablename__ = "engineering_workflow_audit_events"
+    __table_args__ = (
+        UniqueConstraint("workflow_id", "sequence"),
+    )
+    id: Mapped[str] = mapped_column(primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"))
+    workflow_id: Mapped[str] = mapped_column(ForeignKey("engineering_workflow_runs.id"))
+    sequence: Mapped[int]
+    stage: Mapped[str]
+    status: Mapped[str]
+    recorded_at: Mapped[str]
+    detail_json: Mapped[str] = mapped_column(default="{}")
+    prev_digest: Mapped[str]
+    event_digest: Mapped[str]
+
+
+class ConversationWorkflowLink(Base):
+    """Durable, tenant-scoped association between a conversation, messages, agent run, and workflow."""
+    __tablename__ = "conversation_workflow_links"
+    __table_args__ = (
+        Index(
+            "uq_conv_wf_link_with_msg",
+            "workspace_id",
+            "conversation_id",
+            "user_message_id",
+            "workflow_id",
+            unique=True,
+            sqlite_where=text("user_message_id IS NOT NULL"),
+            postgresql_where=text("user_message_id IS NOT NULL"),
+        ),
+        Index(
+            "uq_conv_wf_link_no_msg",
+            "workspace_id",
+            "conversation_id",
+            "workflow_id",
+            unique=True,
+            sqlite_where=text("user_message_id IS NULL"),
+            postgresql_where=text("user_message_id IS NULL"),
+        ),
+        Index("ix_conv_wf_links_conv_created", "workspace_id", "conversation_id", "created_at"),
+    )
+    id: Mapped[str] = mapped_column(primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"))
+    conversation_id: Mapped[str] = mapped_column(ForeignKey("conversations.id"))
+    user_message_id: Mapped[int | None] = mapped_column(ForeignKey("chat_messages.id"), default=None)
+    assistant_message_id: Mapped[int | None] = mapped_column(ForeignKey("chat_messages.id"), default=None)
+    agent_run_id: Mapped[str | None] = mapped_column(ForeignKey("agent_runs.id"), default=None)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id"))
+    workflow_id: Mapped[str] = mapped_column(ForeignKey("engineering_workflow_runs.id"))
+    created_by: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[int]
+    updated_at: Mapped[int]
+
+
+class ProjectOnboardingOperation(Base):
+    """Idempotent project creation + repository attachment operation scoped by workspace and creator.
+
+    ``source_id`` intentionally omits a hard foreign key to ``project_sources.id`` so that
+    detaching or deleting a project source never blocks or erases historical onboarding records.
+    """
+    __tablename__ = "project_onboarding_operations"
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "created_by", "operation_key", name="uq_proj_onboard_op_key"),
+    )
+    id: Mapped[str] = mapped_column(primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"))
+    created_by: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    operation_key: Mapped[str]
+    request_hash: Mapped[str]
+    status: Mapped[str]  # PROJECT_CREATED | SOURCE_ATTACHED
+    project_id: Mapped[str | None] = mapped_column(ForeignKey("projects.id"), default=None)
+    source_id: Mapped[str | None] = mapped_column(default=None)
+    connection_id: Mapped[str | None] = mapped_column(default=None)
+    resource_id: Mapped[str | None] = mapped_column(default=None)
+    label: Mapped[str | None] = mapped_column(default=None)
+    last_error: Mapped[str | None] = mapped_column(default=None)
+    created_at: Mapped[int]
+    updated_at: Mapped[int]
+
+
+class EngineeringExecutionPlanRecord(Base):
+    __tablename__ = "engineering_execution_plans"
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "workflow_id", "revision"),
+        UniqueConstraint("workflow_id", "content_digest"),
+    )
+    id: Mapped[str] = mapped_column(primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"))
+    project_id: Mapped[str]
+    workflow_id: Mapped[str] = mapped_column(ForeignKey("engineering_workflow_runs.id"))
+    repository_record_id: Mapped[str]
+    github_repository_id: Mapped[int] = mapped_column(BigInteger)
+    revision: Mapped[int]
+    parent_revision_id: Mapped[str | None] = mapped_column(default=None)
+    status: Mapped[str]
+    base_commit: Mapped[str | None] = mapped_column(default=None)
+    evidence_digest: Mapped[str]
+    diagnosis_digest: Mapped[str]
+    patch_digest: Mapped[str | None] = mapped_column(default=None)
+    validation_contract_revision: Mapped[str]
+    content_digest: Mapped[str]
+    payload_json: Mapped[str]
+    created_by: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    created_by_role: Mapped[str]
+    created_at: Mapped[int]
+
+
 class GitHubProposalRecord(Base):
     __tablename__ = "github_proposals"
     id: Mapped[str] = mapped_column(primary_key=True)
@@ -835,6 +981,7 @@ class WorkingMemoryRecord(Base):
     workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"))
     project_id: Mapped[str]
     conversation_id: Mapped[str | None] = mapped_column(default=None)
+    repository_id: Mapped[str | None] = mapped_column(default=None)
     thread_id: Mapped[str]
     revision: Mapped[int] = mapped_column(default=1)
     memory_json: Mapped[str]
@@ -1257,8 +1404,9 @@ def ensure_schema_columns(engine):
             "organization_members": [("status", "VARCHAR NOT NULL DEFAULT 'ACTIVE'")],
             "members": [("status", "VARCHAR NOT NULL DEFAULT 'ACTIVE'")],
             "api_tokens": [("expires_at", "INTEGER")],
-            "agent_working_memory": [("user_id", "VARCHAR REFERENCES users(id)")],
+            "agent_working_memory": [("user_id", "VARCHAR REFERENCES users(id)"), ("repository_id", "VARCHAR")],
             "conversations": [("account_resource_id", "VARCHAR")],
+            "chat_messages": [("commit_sha", "VARCHAR"), ("provenance_json", "VARCHAR")],
         }.items():
             if not inspect(conn).has_table(table):
                 continue
@@ -1287,18 +1435,19 @@ def ensure_schema_columns(engine):
         ):
             if run_cols is not None and name not in run_cols:
                 conn.exec_driver_sql(f"ALTER TABLE agent_runs ADD COLUMN {name} {ddl}")
-        chat_cols = {column["name"] for column in inspect(conn).get_columns("chat_messages")}
-        if inspect(conn).has_table("graph_threads") and "allowance_run_id" not in {column["name"] for column in inspect(conn).get_columns("graph_threads")}:
-            conn.exec_driver_sql("ALTER TABLE graph_threads ADD COLUMN allowance_run_id VARCHAR REFERENCES agent_runs(id)")
-        if "run_id" not in chat_cols:
-            conn.exec_driver_sql("ALTER TABLE chat_messages ADD COLUMN run_id VARCHAR REFERENCES agent_runs(id)")
-        conn.exec_driver_sql("CREATE UNIQUE INDEX IF NOT EXISTS uq_chat_message_run ON chat_messages(run_id)")
-        if "conversation_id" not in chat_cols:
-            conn.exec_driver_sql("ALTER TABLE chat_messages ADD COLUMN conversation_id VARCHAR(32)")
-        conn.exec_driver_sql(
-            "CREATE INDEX IF NOT EXISTS ix_chat_messages_conversation_id ON chat_messages (conversation_id)"
-        )
         inspector = inspect(conn)
+        if inspector.has_table("graph_threads") and "allowance_run_id" not in {column["name"] for column in inspector.get_columns("graph_threads")}:
+            conn.exec_driver_sql("ALTER TABLE graph_threads ADD COLUMN allowance_run_id VARCHAR REFERENCES agent_runs(id)")
+        if inspector.has_table("chat_messages"):
+            chat_cols = {column["name"] for column in inspector.get_columns("chat_messages")}
+            if "run_id" not in chat_cols:
+                conn.exec_driver_sql("ALTER TABLE chat_messages ADD COLUMN run_id VARCHAR REFERENCES agent_runs(id)")
+            conn.exec_driver_sql("CREATE UNIQUE INDEX IF NOT EXISTS uq_chat_message_run ON chat_messages(run_id)")
+            if "conversation_id" not in chat_cols:
+                conn.exec_driver_sql("ALTER TABLE chat_messages ADD COLUMN conversation_id VARCHAR(32)")
+            conn.exec_driver_sql(
+                "CREATE INDEX IF NOT EXISTS ix_chat_messages_conversation_id ON chat_messages (conversation_id)"
+            )
         if inspector.has_table("audit_events"):
             audit_cols = {column["name"] for column in inspector.get_columns("audit_events")}
             if "conversation_id" not in audit_cols:
@@ -1306,10 +1455,19 @@ def ensure_schema_columns(engine):
             if "receipt_json" not in audit_cols:
                 conn.exec_driver_sql("ALTER TABLE audit_events ADD COLUMN receipt_json VARCHAR")
             conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_audit_events_conversation_id ON audit_events (conversation_id)")
-        if inspector.has_table("project_sources") and inspector.has_table("local_directory_grants"):
+        if inspector.has_table("project_sources"):
             columns = {column["name"] for column in inspector.get_columns("project_sources")}
+            if "connection_id" not in columns:
+                conn.exec_driver_sql("ALTER TABLE project_sources ADD COLUMN connection_id VARCHAR")
+            if "resource_id" not in columns:
+                conn.exec_driver_sql("ALTER TABLE project_sources ADD COLUMN resource_id VARCHAR")
             if "local_grant_id" not in columns:
-                conn.exec_driver_sql("ALTER TABLE project_sources ADD COLUMN local_grant_id VARCHAR REFERENCES local_directory_grants(id)")
+                local_grant_ddl = (
+                    "VARCHAR REFERENCES local_directory_grants(id)"
+                    if inspector.has_table("local_directory_grants")
+                    else "VARCHAR"
+                )
+                conn.exec_driver_sql(f"ALTER TABLE project_sources ADD COLUMN local_grant_id {local_grant_ddl}")
         if inspector.has_table("local_operations"):
             columns = {column["name"] for column in inspector.get_columns("local_operations")}
             if "conversation_id" not in columns:
@@ -1317,14 +1475,66 @@ def ensure_schema_columns(engine):
             conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_local_operations_conversation_id ON local_operations (conversation_id)")
         if inspector.has_table("mage_operations"):
             mage_cols = {column["name"] for column in inspector.get_columns("mage_operations")}
-            if "credential_version" not in mage_cols:
-                conn.exec_driver_sql("ALTER TABLE mage_operations ADD COLUMN credential_version INTEGER")
+            for name, ddl in (
+                ("proposal_id", "VARCHAR"),
+                ("credential_ref", "VARCHAR"),
+                ("credential_version", "INTEGER"),
+            ):
+                if name not in mage_cols:
+                    conn.exec_driver_sql(f"ALTER TABLE mage_operations ADD COLUMN {name} {ddl}")
         if inspector.has_table("workspace_connector_settings"):
             settings = {column["name"] for column in inspector.get_columns("workspace_connector_settings")}
             for name, ddl in (("project_id", "VARCHAR REFERENCES projects(id)"), ("configuration_json", "VARCHAR"),
                               ("revision", "INTEGER NOT NULL DEFAULT 1")):
                 if name not in settings:
                     conn.exec_driver_sql(f"ALTER TABLE workspace_connector_settings ADD COLUMN {name} {ddl}")
+        if inspector.has_table("self_service_connections"):
+            ssc_cols = {column["name"] for column in inspector.get_columns("self_service_connections")}
+            for name, ddl in (
+                ("project_id", "VARCHAR"),
+                ("ownership_scope", "VARCHAR NOT NULL DEFAULT 'PERSONAL'"),
+                ("route", "VARCHAR NOT NULL DEFAULT 'DIRECT_PROVIDER'"),
+                ("credential_ref", "VARCHAR"),
+                ("status", "VARCHAR NOT NULL DEFAULT 'DRAFT'"),
+                ("revision", "INTEGER NOT NULL DEFAULT 1"),
+                ("connection_json", "VARCHAR NOT NULL DEFAULT '{}'"),
+            ):
+                if name not in ssc_cols:
+                    conn.exec_driver_sql(f"ALTER TABLE self_service_connections ADD COLUMN {name} {ddl}")
+        if inspector.has_table("engineering_workflow_runs"):
+            wf_cols = {column["name"] for column in inspector.get_columns("engineering_workflow_runs")}
+            for name, ddl in (
+                ("failure_json", "VARCHAR"),
+                ("proposal_id", "VARCHAR"),
+                ("proposal_digest", "VARCHAR"),
+                ("approval_digest", "VARCHAR"),
+                ("approval_json", "VARCHAR"),
+                ("idempotency_key", "VARCHAR"),
+                ("request_hash", "VARCHAR NOT NULL DEFAULT ''"),
+                ("attempt", "INTEGER NOT NULL DEFAULT 1"),
+                ("state_revision", "INTEGER NOT NULL DEFAULT 1"),
+                ("lease_token", "VARCHAR"),
+                ("lease_owner", "VARCHAR"),
+                ("lease_expires_at", "INTEGER"),
+                ("resumed_at", "INTEGER"),
+            ):
+                if name not in wf_cols:
+                    conn.exec_driver_sql(f"ALTER TABLE engineering_workflow_runs ADD COLUMN {name} {ddl}")
+        if inspector.has_table("conversation_workflow_links"):
+            conn.exec_driver_sql(
+                "CREATE UNIQUE INDEX IF NOT EXISTS uq_conv_wf_link_with_msg "
+                "ON conversation_workflow_links (workspace_id, conversation_id, user_message_id, workflow_id) "
+                "WHERE user_message_id IS NOT NULL"
+            )
+            conn.exec_driver_sql(
+                "CREATE UNIQUE INDEX IF NOT EXISTS uq_conv_wf_link_no_msg "
+                "ON conversation_workflow_links (workspace_id, conversation_id, workflow_id) "
+                "WHERE user_message_id IS NULL"
+            )
+            conn.exec_driver_sql(
+                "CREATE INDEX IF NOT EXISTS ix_conv_wf_links_conv_created "
+                "ON conversation_workflow_links (conversation_id, created_at)"
+            )
     if engine.dialect.name != "sqlite":
         return
     with engine.begin() as conn:

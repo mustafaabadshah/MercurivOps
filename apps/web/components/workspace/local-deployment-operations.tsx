@@ -32,17 +32,22 @@ export function LocalDeploymentOperations({ base, project, conversation }: {
   useEffect(() => {
     const controller = new AbortController();
     const path = base + "/conversations/" + encodeURIComponent(conversation) + "/local-deployments";
+    let lastJson = "[]";
     async function refresh() {
+      if (typeof document !== "undefined" && document.hidden) return;
       try {
         const result = await load<Deployment[]>(path, controller.signal);
-        if (!controller.signal.aborted) setOperations(result);
+        if (!controller.signal.aborted) {
+          const nextJson = JSON.stringify(result);
+          if (nextJson !== lastJson) { lastJson = nextJson; setOperations(result); }
+        }
       } catch {
-        if (!controller.signal.aborted) setOperations([]);
+        if (!controller.signal.aborted && lastJson !== "[]") { lastJson = "[]"; setOperations([]); }
       }
     }
     void refresh();
-    const timer = window.setInterval(refresh, 4000);
-    return () => { controller.abort(); window.clearInterval(timer); };
+    const timer = window.setInterval(refresh, 15000);
+    return () => { controller.abort("unmount"); window.clearInterval(timer); };
   }, [base, conversation]);
 
   async function approve(operation: Deployment) {

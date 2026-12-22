@@ -1,5 +1,7 @@
 # M63 Handoff — Native Desktop Application
 
+> **Historical reconciliation (2026-12-15):** Retained as historical M63 handoff (M63 remains an unaccepted historical gate; product recovery moved on to P1–P3). The repository now has commits on `main` (`a7a3ef7`) and `codex/product-recovery` (HEAD `b66fb1f5f1cb1152894b1e12375286ce18e3da52`, 41 commits, clean tree) but still **no remote**; the exact pre-M63.1 tree remains unrecoverable. Sharing and native rebuild gaps were superseded by P1–P3. See [CURRENT](../CURRENT.md) and [ROADMAP](ROADMAP.md); original text and hashes below are preserved.
+
 M62 is accepted locally:
 
 `M62_SHARED_CLIENT_CONTRACTS_LOCAL_VERIFIED_EXTERNAL_GATES_OPEN`

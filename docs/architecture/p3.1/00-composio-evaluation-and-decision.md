@@ -1,5 +1,7 @@
 # P3.1 Managed Integration Platform Evaluation & Decision
 
+> **Status reconciliation (2026-12-15):** P3-L now has functional live staging evidence (`5ab1ded`: Composio-hosted GitHub OAuth, CI read, continuation and disconnect on `mustafaabadshah/mercurivops-p3l-staging`, run `49274835764`). Production Path B remains `BLOCKED — EXTERNAL` (least privilege, managed KMS/recovery, PostgreSQL/HTTPS/OIDC, independent review, signing, telemetry); staging used a personal account and did not independently prove upstream token invalidation. P4 (harness ready, live model authorization required, no acceptance verdict) and P5 (local focused evidence, PostgreSQL concurrency NOT EVIDENCED, no formal verdict) have since occurred. See [P4](../p4/00-agent-intelligence-and-economics.md), [P5](../p5/00-governed-execution-recovery.md) and [CURRENT](../../CURRENT.md).
+
 ## 1. Vendor Evaluation: Composio (Primary) vs Nango (Fallback)
 
 Consulted official Composio documentation (`docs.composio.dev/docs/sessions`, `sessions/connections`, `sessions/executing-tools`, `authentication`, `controlling-scopes`, `security/vendor-security-review`, `composio.dev/pricing/platform`). No live vendor requests or paid operations were executed.
@@ -15,7 +17,7 @@ Consulted official Composio documentation (`docs.composio.dev/docs/sessions`, `s
 
 **Decision:** Adopt **Composio Sessions API** as the primary managed integration platform for generic SaaS/developer toolkits (starting with GitHub read-only CI investigation). Nango is not integrated.
 
-**Boundary & Open Gates:** Controlled verification uses `StatefulComposioHarness` (`httpx.MockTransport`); `COMPOSIO_API_KEY`, custom read-only Auth Config, live vendor security review, and actual OAuth consent remain external (`BLOCKED — EXTERNAL`).
+**Boundary & Open Gates (historical):** Controlled verification uses `StatefulComposioHarness` (`httpx.MockTransport`); `COMPOSIO_API_KEY`, custom read-only Auth Config, live vendor security review, and actual OAuth consent were then external (`BLOCKED — EXTERNAL`). **Dated correction (2026-12-15):** functional live staging evidence now exists at `5ab1ded` (run `49274835764`); production Path B remains external as described in the status reconciliation above.
 
 ## 2. Existing Integration Migration Inventory
 

@@ -30,21 +30,26 @@ export function CommandEvidence({ base, conversation }: { base: string; conversa
   useEffect(() => {
     let active = true;
     const controller = new AbortController();
+    let lastJson = "[]";
     const refresh = async () => {
+      if (typeof document !== "undefined" && document.hidden) return;
       try {
         const result = await load<CommandReceipt[]>(base + "/conversations/" +
           encodeURIComponent(conversation) + "/commands", controller.signal);
-        if (active) setReceipts(result);
+        if (active) {
+          const nextJson = JSON.stringify(result);
+          if (nextJson !== lastJson) { lastJson = nextJson; setReceipts(result); }
+        }
       } catch {
-        if (active) setReceipts([]);
+        if (active && lastJson !== "[]") { lastJson = "[]"; setReceipts([]); }
       }
     };
     void refresh();
     window.addEventListener("focus", refresh);
-    const timer = window.setInterval(refresh, 4000);
+    const timer = window.setInterval(refresh, 15000);
     return () => {
       active = false;
-      controller.abort();
+      controller.abort("unmount");
       window.clearInterval(timer);
       window.removeEventListener("focus", refresh);
     };

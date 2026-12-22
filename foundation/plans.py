@@ -84,7 +84,8 @@ def steps_for(policy_version):
     }.get(policy_version, REVIEW_STEPS)
 
 
-def draft(plan_id, workspace, repo, question, plan_type="ci_review"):
+def draft(plan_id, workspace, repo, question, plan_type="ci_review", *,
+          project_id=None, evidence_revision=None, repository_github_id=None):
     if plan_type == "readiness_audit":
         policy_version, steps, risk = READINESS_POLICY_VERSION, READINESS_STEPS, "low"
     elif plan_type == "ci_generate":
@@ -101,7 +102,7 @@ def draft(plan_id, workspace, repo, question, plan_type="ci_review"):
         policy_version, steps, risk = K8S_REMEDIATE_POLICY_VERSION, K8S_REMEDIATE_STEPS, "medium"
     else:
         policy_version, steps, risk = POLICY_VERSION, REVIEW_STEPS, "low"
-    return canonical({
+    payload = {
         "plan_id": plan_id,
         "revision": 1,
         "workspace_id": workspace,
@@ -113,7 +114,14 @@ def draft(plan_id, workspace, repo, question, plan_type="ci_review"):
         "risk": risk,
         "policy_version": policy_version,
         "steps": steps,
-    })
+    }
+    if project_id is not None:
+        payload["project_id"] = project_id
+    if evidence_revision is not None:
+        payload["evidence_revision"] = evidence_revision
+    if repository_github_id is not None:
+        payload["repository_github_id"] = repository_github_id
+    return canonical(payload)
 
 
 def matches_policy(plan, repo):
@@ -128,13 +136,20 @@ def matches_policy(plan, repo):
         IAC_REVIEW_POLICY_VERSION: "iac_review",
         K8S_REMEDIATE_POLICY_VERSION: "k8s_remediate",
     }.get(pv, "ci_review")
+    extra = {}
+    for key in ("project_id", "evidence_revision", "repository_github_id"):
+        if key in proposed:
+            extra[key] = proposed[key]
     return (
         not repo.revoked
         and not repo.needs_index
         and repo.commit == proposed["base_commit"]
         and plan.revision == 1
         and fingerprint(plan.payload) == plan.digest
-        and plan.payload == draft(plan.id, plan.workspace_id, repo, proposed["objective"], plan_type=plan_type)
+        and plan.payload == draft(
+            plan.id, plan.workspace_id, repo, proposed["objective"],
+            plan_type=plan_type, **extra,
+        )
     )
 
 

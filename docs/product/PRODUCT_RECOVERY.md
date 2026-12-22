@@ -1,5 +1,7 @@
 # MercurivOps product recovery
 
+> **Reconciliation (2026-12-15):** This document is retained as the M63/M63.1 recovery audit. Later work supersedes its open items: architecture **v4.1** ([ADR-030](../architecture/adr/ADR-030-v4-1-agent-native-product-consolidation.md)) is current; `USER`/`PROJECT`/`ORGANIZATION` connection sharing is implemented; local PostgreSQL qualification executed extensively (R1.1/R1.2/P3 batches; P3 reconciled **631 passed, 9 skipped, 0 failed** across 120 files from 7 batches, not one uninterrupted run); P3-L recorded functional live staging evidence at `5ab1ded` (staging run `49274835764`, production still external); P1/P2/P3/P3.1/P3.2 are locally verified, and P4/P5/stabilization work has since occurred with their own open gates ([CURRENT](../CURRENT.md), [ROADMAP](../milestones/ROADMAP.md)). Repository now has commits on `main` (`a7a3ef7`, sanitized recovery baseline) and `codex/product-recovery` (HEAD `b66fb1f5f1cb1152894b1e12375286ce18e3da52`, 41 commits, clean tree), still **no remote**; hosted CI has not run. Original verification tables, dates, evidence and pending-gate wording below remain historical records of their original source and time.
+
 ## Product direction
 
 MercurivOps is a chat-first engineering workspace. Users bring an objective, a project, or an authorized account. The agent chooses whether to answer directly, inspect source, research, plan, or request an action. The platform validates identity, scope, approval and execution independently. A receipt and independent observation support verified outcomes.

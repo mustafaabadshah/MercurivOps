@@ -114,18 +114,42 @@ def test_mutation_blocked_in_readonly_mode_and_approval_replay_blocked():
     assert "blocked" in blocked
     assert "read-only" in blocked
 
-    # Now allow mutation once, then replay must be blocked
-    ctx_mut = ToolRuntimeContext(
+    # Approved plan execution requires an atomic consumption callback; without one it fails closed.
+    no_callback_ctx = ToolRuntimeContext(
         workspace_id="ws1",
         actor_role="owner",
         allow_mutation=True,
         approved_plan_digests={"digest-1"},
     )
+    no_callback_tools = build_governed_tools(no_callback_ctx)
+    missing = no_callback_tools["execute_governed_plan_step"].invoke(
+        {"plan_digest": "digest-1", "step_summary": "Mutate branch", "dry_run": False}
+    )
+    assert "consumption callback is unavailable" in missing.lower()
+
+    # Now allow mutation once with atomic consumption, then replay must be blocked.
+    consumed: set[str] = set()
+
+    def consume_once(digest: str) -> bool:
+        if digest in consumed:
+            return False
+        consumed.add(digest)
+        return True
+
+    ctx_mut = ToolRuntimeContext(
+        workspace_id="ws1",
+        actor_role="owner",
+        allow_mutation=True,
+        approved_plan_digests={"digest-1"},
+        consume_plan_fn=consume_once,
+    )
     tools_mut = build_governed_tools(ctx_mut)
     first = tools_mut["execute_governed_plan_step"].invoke(
         {"plan_digest": "digest-1", "step_summary": "Mutate branch", "dry_run": False}
     )
-    assert '"status": "executed"' in first
+    assert '"status": "approval_consumed_execution_not_performed"' in first
+    assert '"execution_performed": false' in first
+    assert '"write_execution_enabled": false' in first
     replay = tools_mut["execute_governed_plan_step"].invoke(
         {"plan_digest": "digest-1", "step_summary": "Replay branch", "dry_run": False}
     )

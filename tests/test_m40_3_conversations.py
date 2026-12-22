@@ -3,17 +3,19 @@ import json
 from fastapi.testclient import TestClient
 
 from foundation import models
+from foundation.agent_runtime import runtime as agent_runtime
 from foundation.app import ORIGIN, create_app
+from tests.m41_chat_fixture import ScriptedReplyChatModel
 
 
 def test_conversations_are_owned_and_history_is_separate(tmp_path, monkeypatch):
-    histories = []
+    scripted = ScriptedReplyChatModel(echo_prefix="Reply to ")
 
-    def reply(question, history, evidence, key, **_opts):
-        histories.append(history)
-        yield "Reply to " + question
+    def forbidden_stream(*_args, **_kwargs):
+        raise AssertionError("Legacy direct models.stream_model path must not be used by workspace chat.")
 
-    monkeypatch.setattr(models, "stream_model", reply)
+    monkeypatch.setattr(models, "stream_model", forbidden_stream)
+    monkeypatch.setattr(agent_runtime, "build_chat_model", lambda **_kwargs: scripted)
     db = f"sqlite:///{tmp_path / 'conversations.sqlite3'}"
     with TestClient(create_app(db), headers={"Origin": ORIGIN}) as client:
         assert client.post("/auth/register", json={
@@ -25,11 +27,13 @@ def test_conversations_are_owned_and_history_is_separate(tmp_path, monkeypatch):
         first = client.post(path, json={"question": "First conversation", "new_conversation": True})
         assert first.status_code == 200
         result = json.loads(first.text.split("event: done\ndata: ")[-1])
+        assert result["runtime_engine"] == "deepagents"
         key = result["conversation_id"]
         second = client.post(path, json={"question": "Independent conversation", "new_conversation": True})
         assert second.status_code == 200 and key not in second.text
         followup = client.post(path, json={"question": "Continue first", "conversation_id": key})
         assert followup.status_code == 200
+        histories = [entry["history"] for entry in scripted.record]
         assert histories[:2] == [[], []]
         assert [message["content"] for message in histories[2]] == [
             "First conversation", "Reply to First conversation",

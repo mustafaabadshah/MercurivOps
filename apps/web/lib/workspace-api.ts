@@ -20,8 +20,24 @@ export type Project = { id: string; name: string };
 export type Conversation = {
   id: string; title: string; repository_id: string | null; project_id: string | null; account_resource_id?: string | null; updated_at: number;
 };
-export type Message = { role: string; content: string };
-export type Evidence = { path: string; commit: string; url?: string };
+export type ConversationWorkflowLinkSummary = {
+  link_id: string;
+  workflow_id: string;
+  project_id: string;
+  agent_run_id?: string | null;
+  user_message_id?: number | null;
+  assistant_message_id?: number | null;
+};
+export type Message = {
+  id?: number;
+  message_id?: number;
+  role: string;
+  content: string;
+  run_id?: string | null;
+  project_id?: string | null;
+  workflow_links?: ConversationWorkflowLinkSummary[];
+};
+export type Evidence = { path: string; commit: string; url?: string; excerpt?: string };
 export type Context = { repository_id: string | null; project_id: string | null; account_resource_id?: string | null };
 export const generalContext: Context = { repository_id: null, project_id: null, account_resource_id: null };
 export type AccountResource = {
@@ -39,6 +55,19 @@ export type AccountResource = {
   is_owner: boolean;
 };
 
+export class WorkspaceApiError extends Error {
+  status: number;
+  code?: string;
+  details?: unknown;
+  constructor(message: string, status: number, code?: string, details?: unknown) {
+    super(message);
+    this.name = "WorkspaceApiError";
+    this.status = status;
+    this.code = code;
+    this.details = details;
+  }
+}
+
 export async function request(path: string, body?: object, method = "POST", signal?: AbortSignal) {
   const response = await workspaceFetch(api + path, {
     credentials: "include",
@@ -50,7 +79,18 @@ export async function request(path: string, body?: object, method = "POST", sign
       window.dispatchEvent(new Event("mercurivops-auth-required"));
     }
     const data = await response.json().catch(() => ({}));
-    throw new Error(typeof data.detail === "string" ? data.detail : `Request failed (${response.status}).`);
+    const detail = data?.detail;
+    const msg = typeof detail === "string"
+      ? detail
+      : typeof detail?.message === "string"
+        ? detail.message
+        : `Request failed (${response.status}).`;
+    const code = typeof data?.code === "string"
+      ? data.code
+      : typeof detail?.code === "string"
+        ? detail.code
+        : undefined;
+    throw new WorkspaceApiError(msg, response.status, code, data);
   }
   return response;
 }
@@ -61,6 +101,32 @@ export async function load<T>(path: string, signal?: AbortSignal): Promise<T> {
 
 export async function loadOrPost<T>(path: string, body?: object): Promise<T> {
   return (await request(path, body)).json();
+}
+
+export type ProviderFieldRequirement = {
+  supported: boolean;
+  required: boolean;
+  placeholder?: string;
+};
+
+export type DirectProviderMetadata = {
+  provider_id: string;
+  display_name: string;
+  category: string;
+  description?: string;
+  auth_hint: string;
+  canonical_auth_strategy: string;
+  allowed_auth_strategies: string[];
+  route: "DIRECT_PROVIDER" | "LOCAL_AGENT" | "FUTURE_ISOLATED_WORKER";
+  fields: {
+    secret: ProviderFieldRequirement;
+    resource: ProviderFieldRequirement;
+  };
+};
+
+export async function loadDirectProviders(base: string, signal?: AbortSignal): Promise<DirectProviderMetadata[]> {
+  const data = await load<{ providers?: DirectProviderMetadata[] }>(base + "/connections/v31/providers", signal);
+  return Array.isArray(data.providers) ? data.providers : [];
 }
 
 export async function post<T>(path: string, body: object = {}): Promise<T> {

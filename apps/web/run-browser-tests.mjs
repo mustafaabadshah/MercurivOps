@@ -7,6 +7,8 @@ import { setTimeout as pause } from "node:timers/promises";
 
 const integrated = process.argv.includes("--backend");
 const args = process.argv.slice(2).filter(arg => arg !== "--backend");
+const backendPort = process.env.MERCURIVOPS_TEST_BACKEND_PORT || "8100";
+const backendOrigin = `http://127.0.0.1:${backendPort}`;
 const children = [];
 let directory;
 
@@ -60,7 +62,7 @@ async function removeDatabaseFile(path) {
 try {
   await checkFree("http://127.0.0.1:3100");
   if (integrated) {
-    await checkFree("http://127.0.0.1:8100/health");
+    await checkFree(`${backendOrigin}/health`);
     directory = await mkdtemp(join(tmpdir(), "mercurivops-browser-"));
     const root = resolve("../..");
     const python = process.env.MERCURIVOPS_TEST_PYTHON || (process.platform === "win32"
@@ -74,13 +76,14 @@ try {
     const backend = start(python, ["tests/browser_backend.py"], {
       cwd: root,
       env: { ...process.env, PYTHONPATH: root, MERCURIVOPS_BROWSER_TEST: "1",
+        MERCURIVOPS_TEST_BACKEND_PORT: backendPort,
         MERCURIVOPS_WEB_ORIGIN: "http://127.0.0.1:3100",
         MERCURIVOPS_ACCOUNT_BROWSER_FIXTURE: args.some(arg => arg.includes("account-workspace.spec.ts")) ? "1" : "0",
         MERCURIVOPS_P2_BROWSER_FIXTURE: args.some(arg => arg.includes("p2-workspace.spec.ts")) ? "1" : "0",
         MERCURIVOPS_DATABASE: "sqlite:///" + join(directory, "browser.sqlite3").replaceAll("\\", "/"),
         ...mageEnv },
     });
-    await waitFor("http://127.0.0.1:8100/health", backend);
+    await waitFor(`${backendOrigin}/health`, backend);
   }
   const server = start(process.execPath, [
     "node_modules/next/dist/bin/next", "start", "--hostname", "127.0.0.1", "--port", "3100",
@@ -89,7 +92,7 @@ try {
   const tests = spawn(process.execPath, [
     "node_modules/@playwright/test/cli.js", "test", ...args,
   ], { stdio: "inherit", windowsHide: true,
-    env: { ...process.env, MERCURIVOPS_BROWSER_TEST: integrated ? "1" : "0" } });
+    env: { ...process.env, MERCURIVOPS_BROWSER_TEST: integrated ? "1" : "0", MERCURIVOPS_TEST_API_ORIGIN: backendOrigin } });
   const [exitCode] = await once(tests, "exit");
   process.exitCode = exitCode ?? 1;
 } finally {

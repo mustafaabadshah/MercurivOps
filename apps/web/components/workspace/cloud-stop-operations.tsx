@@ -43,18 +43,23 @@ export function CloudStopOperations({ base, project, conversation, provider = "a
     const controller = new AbortController();
     const path = base + "/conversations/" + encodeURIComponent(conversation) +
       (azure ? "/azure-deallocations" : gcp ? "/gcp-stops" : "/cloud-stops");
+    let lastJson = "[]";
     async function refresh() {
+      if (typeof document !== "undefined" && document.hidden) return;
       try {
         const result = await load<Stop[]>(path, controller.signal);
-        if (!controller.signal.aborted) setOperations(result);
+        if (!controller.signal.aborted) {
+          const nextJson = JSON.stringify(result);
+          if (nextJson !== lastJson) { lastJson = nextJson; setOperations(result); }
+        }
       } catch {
-        if (!controller.signal.aborted) setOperations([]);
+        if (!controller.signal.aborted && lastJson !== "[]") { lastJson = "[]"; setOperations([]); }
       }
     }
     void refresh();
-    const timer = window.setInterval(refresh, 4000);
-    return () => { controller.abort(); window.clearInterval(timer); };
-    }, [base, conversation, azure, gcp]);
+    const timer = window.setInterval(refresh, 15000);
+    return () => { controller.abort("unmount"); window.clearInterval(timer); };
+  }, [base, conversation, azure, gcp]);
 
   async function approve(operation: Stop) {
     setBusy(operation.operation_id);

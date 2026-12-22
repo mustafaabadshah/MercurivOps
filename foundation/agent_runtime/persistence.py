@@ -15,6 +15,7 @@ from psycopg.rows import dict_row
 from sqlalchemy import select, update
 
 from foundation.agent_runtime.allowance import DurableAllowance, initialize_allowance
+from foundation.agent_runtime.chat_contract import serialize_turn_result
 from foundation.agent_runtime.checkpointer import TenantCheckpointError
 from foundation.authorization import current_membership
 from foundation.store import AgentRun, Conversation, GraphRunEvent, GraphThread, ModelReservation, RunAllowance
@@ -266,11 +267,14 @@ class Execution:
 
     def finish(self, result):
         state = "CANCELLED" if result.cancelled else "INTERRUPTED" if result.interrupted else "COMPLETED"
-        self._settle(state, json.dumps({
-            "answer": result.answer, "interrupted": result.interrupted,
-            "thread_id": result.thread_id, "runtime_engine": result.runtime_engine,
-        }))
         result.run_id = self.run_id
+        payload = serialize_turn_result(result, extra={
+            "run_id": self.run_id,
+            "interrupted": result.interrupted,
+            "thread_id": result.thread_id,
+            "runtime_engine": result.runtime_engine,
+        })
+        self._settle(state, json.dumps(payload))
 
     def cancellation_requested(self):
         with self.factory() as db:

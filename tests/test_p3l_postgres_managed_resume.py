@@ -103,7 +103,7 @@ def test_postgres_managed_auth_restart_resume_allowance_and_revocation(pg, tmp_p
 
         grant = c2.post(
             f"/api/v1/workspaces/{ws_id}/managed-integrations/{conn_id}/repositories/grant",
-            json={"installation_id": 9, "repository_id": 31, "repository_full_name": "fixture/repository"},
+            json={"repository_full_name": "fixture/repository"},
         )
         assert grant.status_code == 201
 
@@ -177,8 +177,12 @@ def test_postgres_concurrent_resume_claim_and_revocation_safety(pg, tmp_path, mo
         conn_id = comp.json()["connection_id"]
         grant = client.post(
             f"/api/v1/workspaces/{ws_id}/managed-integrations/{conn_id}/repositories/grant",
-            json={"installation_id": 9, "repository_id": 31, "repository_full_name": "fixture/repository"},
+            json={"repository_full_name": "fixture/repository"},
         )
+        assert grant.status_code == 201
+        assert grant.json()["resource_id"] == "github-repository:managed:31"
+        assert [c["slug"] for c in state["tool_calls"]] == ["GITHUB_GET_A_REPOSITORY"]
+        state["tool_calls"].clear()
         res_id = grant.json()["resource_id"]
 
         # Concurrent resume attempts: exactly one 200 and one 409
@@ -193,7 +197,13 @@ def test_postgres_concurrent_resume_claim_and_revocation_safety(pg, tmp_path, mo
             f2 = pool.submit(_do_resume)
             statuses = sorted([f1.result(), f2.result()])
         assert statuses == [200, 409]
-        assert len(state["tool_calls"]) == 2
+        assert len(state["tool_calls"]) == 4
+        assert [c["slug"] for c in state["tool_calls"]] == [
+            "GITHUB_GET_A_REPOSITORY",
+            "GITHUB_LIST_WORKFLOW_RUNS_FOR_A_REPOSITORY",
+            "GITHUB_GET_A_REPOSITORY",
+            "GITHUB_LIST_JOBS_FOR_A_WORKFLOW_RUN",
+        ]
 
         # Revoking connection blocks any future attempt status auto-resume & execution and revokes upstream
         rev_resp = client.post(f"/api/v1/workspaces/{ws_id}/connections/v31/{conn_id}/revoke")

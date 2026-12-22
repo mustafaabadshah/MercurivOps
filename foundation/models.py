@@ -2,7 +2,7 @@ import ast
 import json
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from urllib.parse import urlsplit
 
 import httpx
@@ -52,9 +52,9 @@ PROVIDERS = {
         "GROQ_API_KEY",
         "MERCURIVOPS_GROQ_MODEL",
         "max_completion_tokens",
-        default_model="llama-3.3-70b-versatile",
+        default_model="openai/gpt-oss-120b",
         capabilities=("streaming", "tools", "fast"),
-        supported_models=("llama-3.3-70b-versatile", "llama-3.1-8b-instant", "openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3-32b"),
+        supported_models=("openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3-32b", "llama-3.3-70b-versatile", "llama-3.1-8b-instant"),
     ),
     "gemini": Provider(
         "Google Gemini",
@@ -102,13 +102,13 @@ PROVIDERS = {
         supported_models=("mistral-large-latest", "codestral-latest", "mistral-small-latest"),
     ),
     "omniroute": Provider(
-        "OmniRoute Gateway",
+        "OmniRoute / FreeLLMAPI Gateway",
         _omniroute_endpoint(),
         "OMNIROUTE_API_KEY",
         "MERCURIVOPS_OMNIROUTE_MODEL",
         requires_key=False,
         default_model="auto",
-        capabilities=("streaming", "routing", "auto-fallback"),
+        capabilities=("streaming", "tools", "routing", "auto-fallback"),
         supported_models=("auto",),
     ),
 }
@@ -130,6 +130,8 @@ NATIVE_PROVIDERS = {
 def available_providers():
     providers = dict(PROVIDERS)
     providers.update(NATIVE_PROVIDERS)
+    if "omniroute" in providers:
+        providers["omniroute"] = replace(providers["omniroute"], endpoint=_omniroute_endpoint())
     endpoint = os.getenv("MERCURIVOPS_CUSTOM_CHAT_ENDPOINT", "")
     try:
         url = urlsplit(endpoint)
@@ -147,7 +149,18 @@ def available_providers():
 
 
 class ProviderError(Exception):
-    pass
+    def __init__(
+        self,
+        message: str,
+        *,
+        status_code: int | None = None,
+        retry_after: str | None = None,
+        error_code: str | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+        self.retry_after = retry_after
+        self.error_code = error_code
 
 
 def python_symbols(path, source):
@@ -178,8 +191,11 @@ def retrieve(question, documents, limit=5):
             score += 5
         matches.append((score, document.path, document.text, symbols))
     matches.sort(key=lambda item: (-item[0], item[1]))
-    return [{"path": path, "excerpt": text[:2400], "symbols": symbols[:20]}
-            for _, path, text, symbols in matches[:limit]]
+    return [
+        {"path": path, "score": score, "excerpt": text[:2400], "symbols": symbols[:20]}
+        for score, path, text, symbols in matches[:limit]
+        if score > 0
+    ]
 
 
 def classify_intent(question):
@@ -218,14 +234,34 @@ def _system_prompt(mode="ask", task_type="chat"):
 
 
 def _check_http_status(response, label):
+    retry_after = response.headers.get("retry-after") if hasattr(response, "headers") else None
     if response.is_redirect:
-        raise ProviderError(f"{label} returned an unexpected redirect.")
+        raise ProviderError(
+            f"{label} returned an unexpected redirect.",
+            status_code=response.status_code,
+            error_code="unexpected_redirect",
+        )
     if response.status_code in {401, 403}:
-        raise ProviderError(f"{label} rejected the API key or model access.")
+        raise ProviderError(
+            f"{label} rejected the API key or model access.",
+            status_code=response.status_code,
+            error_code="auth_rejected",
+        )
     if response.status_code == 429:
-        raise ProviderError(f"{label} rate-limited the request.")
+        suffix = f" Retry after {retry_after}s." if retry_after else ""
+        raise ProviderError(
+            f"{label} rate-limited the request.{suffix}",
+            status_code=429,
+            retry_after=retry_after,
+            error_code="rate_limited",
+        )
     if response.status_code >= 400:
-        raise ProviderError(f"{label} returned HTTP {response.status_code}. Check the model ID and quota.")
+        raise ProviderError(
+            f"{label} returned HTTP {response.status_code}. Check the model ID and quota.",
+            status_code=response.status_code,
+            retry_after=retry_after,
+            error_code="provider_http_error",
+        )
 
 
 def _stream_openai_compatible(adapter, model, api_key, messages):

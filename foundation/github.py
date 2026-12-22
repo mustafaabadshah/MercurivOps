@@ -20,14 +20,42 @@ MANIFESTS = {"package.json", "pyproject.toml", "requirements.txt", "go.mod", "ca
              "pom.xml", "build.gradle", "dockerfile", "compose.yaml", "docker-compose.yml"}
 SOURCE_TYPES = {".py", ".js", ".jsx", ".ts", ".tsx", ".go", ".rs", ".java", ".cs", ".md"}
 CREDENTIAL = re.compile(
-    r"(?i)(?:github_pat_[a-z0-9_]+|gh[pousr]_[a-z0-9]+|sk-(?:[a-z0-9_-]{12,})|"
-    r"AKIA[A-Z0-9]{16}|-----BEGIN [^-]*PRIVATE KEY-----|"
-    r"(?:password|api[_-]?key|secret|token)\s*[:=]\s*['\"][^'\"]{5,}['\"])"
+    r"(?i)(?:\bgithub_pat_[a-z0-9_]+|\bgh[pousr]_[a-z0-9]+|\bsk-(?:[a-z0-9_-]{12,})|"
+    r"\bAKIA[A-Z0-9]{16}|-----BEGIN [^-]*PRIVATE KEY-----|\bBearer\s+[A-Za-z0-9._\-]{12,}|"
+    r"\b(?:password|api[_-]?key|secret|token)\s*[:=]\s*['\"][^'\"]{5,}['\"])"
 )
+
+_PLACEHOLDER_TOKEN_RE = re.compile(
+    r"(?i)^(?:<[^>]+>|\[[A-Z0-9_ -]+\]|\{[^}]+\}|your[_-][a-z0-9_<>-]+|example[_-]?[a-z0-9_-]*|"
+    r"placeholder[_-]?[a-z0-9_-]*|changeme|access[_-]?token|client[_-]?secret|"
+    r"github[_-]?token|api[_-]?key|token[_-]?here|redacted|x{4,}|\.{3,})$"
+)
+
+
+def _is_illustrative_credential_match(match_text: str) -> bool:
+    """Return True only when a CREDENTIAL match is an unmistakable documentation placeholder."""
+    lower = match_text.lower()
+    if lower.startswith(("github_pat_", "ghp_", "gho_", "ghu_", "ghs_", "ghr_", "sk-", "akia", "-----begin ")):
+        return False
+    if lower.startswith("bearer "):
+        token = match_text.split(None, 1)[1].strip()
+        return bool(_PLACEHOLDER_TOKEN_RE.fullmatch(token))
+    kv = re.split(r"[:=]", match_text, maxsplit=1)
+    if len(kv) == 2:
+        val = kv[1].strip().strip("'\"")
+        return bool(_PLACEHOLDER_TOKEN_RE.fullmatch(val))
+    return False
 
 
 def safe_text(value):
     return not CREDENTIAL.search(value)
+
+
+def is_safe_model_answer(value: str) -> bool:
+    """Shared output-safety check allowing explicit doc placeholders without weakening real secret blocks."""
+    if safe_text(value):
+        return True
+    return all(_is_illustrative_credential_match(m.group(0)) for m in CREDENTIAL.finditer(value))
 
 
 def setting(name):
@@ -177,6 +205,18 @@ def snapshot(installation_id, repo_id, cached):
 
 def create_branch_and_pr(installation_id, repo_id, base_commit, branch_name, files, title, body):
     """Create a branch from base_commit, commit files, and open a PR using scoped installation token."""
+    from foundation.v3.github_mutation_gateway import require_legacy_github_mutation_grant
+
+    grant = require_legacy_github_mutation_grant()
+    grant.validate_and_consume(
+        installation_id=installation_id,
+        repo_id=repo_id,
+        base_commit=base_commit,
+        branch_name=branch_name,
+        files=files,
+        title=title,
+        body=body,
+    )
     has_workflow = any(path.startswith(".github/workflows/") for path in files)
     token = write_installation_token(installation_id, repo_id, include_workflows=has_workflow)
     repo = api(f"/repositories/{repo_id}", token)

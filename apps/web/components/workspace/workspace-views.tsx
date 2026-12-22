@@ -7,7 +7,8 @@ import ModelSettings from "../../app/model-settings";
 import { CloudPanel, OperationsPanel } from "../../app/phase3-cloud";
 import ReadinessPanel from "../../app/phase4-readiness";
 import EcosystemPanel from "../../app/phase5-ecosystem";
-import { failureMessage, load, loadOrPost, post, Project, put, request, Repository, Workspace } from "../../lib/workspace-api";
+import { failureMessage, load, loadDirectProviders, loadOrPost, post, Project, put, request, Repository, Workspace } from "../../lib/workspace-api";
+import type { DirectProviderMetadata } from "../../lib/workspace-api";
 import { SelfServiceConnections } from "./self-service-connections";
 import { MageExecutions } from "./mage-executions";
 import { providerLabel } from "./chat-tools";
@@ -107,17 +108,10 @@ type DirectAccount = {
   authorized_resources?: string[]; credential_ref?: string | null;
 };
 
-type DirectProvider = { connector_id: string; name: string; category: string; auth: string };
 const APP_DESCRIPTIONS: Record<string, string> = {
-  github: "Work with repositories, issues, and pull requests.", gitlab: "Investigate projects and delivery pipelines.",
-  jenkins: "Investigate builds and delivery pipelines.", azure_devops: "Work with builds and Azure Pipelines.",
   aws: "Inspect and operate authorized AWS resources.", azure_cloud: "Work with authorized Azure resources.",
   gcp: "Work with authorized Google Cloud resources.", kubernetes: "Inspect and operate cluster workloads.",
-  mage: "Inspect and run approved data and ML pipelines.", container_registry: "Work with images and container registries.",
-  ssh: "Verify and work with a trusted server.", local_agent: "Pair a device for approved local operations.",
-  mcp: "Connect a reviewed server and its tools.", google_drive: "Find documents and project files.",
-  microsoft_365: "Find files and collaborate in Microsoft 365.", slack: "Find information across your team.",
-  notion: "Find pages and team documentation.", grafana: "Explore monitoring data.",
+  mage: "Inspect and run approved data and ML pipelines.",
 };
 const GUIDED_APPS = [
   { id: "aws", name: "AWS", category: "Cloud" }, { id: "azure_cloud", name: "Microsoft Azure", category: "Cloud" },
@@ -132,19 +126,8 @@ const DIRECTORY_ORDER = new Map([
 function AppMark({ name, category }: { name: string; category: string }) {
   return <span className="app-mark" data-category={category} aria-hidden="true">{name.trim().split(/\s+/).map(word => word[0]).join("").slice(0, 2).toUpperCase()}</span>;
 }
-const DIRECT_PROVIDERS: DirectProvider[] = [
-  { connector_id: "github", name: "GitHub", category: "Development", auth: "GitHub App or scoped personal access token" },
-  { connector_id: "gitlab", name: "GitLab", category: "Development", auth: "Scoped API token" },
-  { connector_id: "jenkins", name: "Jenkins", category: "Development", auth: "Jenkins API token" },
-  { connector_id: "azure_devops", name: "Azure DevOps", category: "Development", auth: "Scoped API token" },
-  { connector_id: "container_registry", name: "Container registry", category: "Cloud", auth: "Registry credential" },
-  { connector_id: "ssh", name: "SSH server", category: "Infrastructure", auth: "Key or password" },
-  { connector_id: "local_agent", name: "Local agent", category: "Infrastructure", auth: "Device enrollment" },
-  { connector_id: "mcp", name: "Custom MCP server", category: "Custom MCP", auth: "Reviewed MCP transport" },
-];
-
 type Setup =
-  | { kind: "account"; provider: DirectProvider }
+  | { kind: "account"; provider: DirectProviderMetadata }
   | { kind: "project"; connector: CatalogConnector };
 
 export function ConnectionsView({ base, repositories, projects, owner, userId, guide, tab, changeTab }: ViewProps & {
@@ -156,6 +139,9 @@ export function ConnectionsView({ base, repositories, projects, owner, userId, g
   const [accountsReady, setAccountsReady] = useState(false);
   const [catalog, setCatalog] = useState<CatalogConnector[]>([]);
   const [providers, setProviders] = useState<ResearchProvider[]>([]);
+  const [directProviders, setDirectProviders] = useState<DirectProviderMetadata[]>([]);
+  const [directProvidersLoading, setDirectProvidersLoading] = useState(true);
+  const [directProviderError, setDirectProviderError] = useState("");
   const [deviceError, setDeviceError] = useState("");
   const [connectionError, setConnectionError] = useState("");
   const [providerError, setProviderError] = useState("");
@@ -172,7 +158,7 @@ export function ConnectionsView({ base, repositories, projects, owner, userId, g
   const [managed, setManaged] = useState("");
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [selectedConnector, setSelectedConnector] = useState("");
-  const [authorization, setAuthorization] = useState<DirectProvider>();
+  const [authorization, setAuthorization] = useState<DirectProviderMetadata>();
   const [additionalAccount, setAdditionalAccount] = useState(false);
   const [authOptions, setAuthOptions] = useState<Record<string, boolean>>();
   const [composioGithubReady, setComposioGithubReady] = useState(false);
@@ -193,6 +179,20 @@ export function ConnectionsView({ base, repositories, projects, owner, userId, g
     try { await refreshAccounts(); } catch (error) { setConnectionError(failureMessage(error)); }
   }, [changeTab, refreshAccounts]);
 
+  const refreshDirectProviders = useCallback(async () => {
+    setDirectProvidersLoading(true);
+    try {
+      const items = await loadDirectProviders(base);
+      setDirectProviders(items);
+      setDirectProviderError("");
+    } catch (error) {
+      setDirectProviders([]);
+      setDirectProviderError(failureMessage(error));
+    } finally {
+      setDirectProvidersLoading(false);
+    }
+  }, [base]);
+
   useEffect(() => {
     let current = true;
     load<CatalogConnector[]>(base + "/connectors/catalog").then(items => { if (current) setCatalog(items); })
@@ -205,9 +205,10 @@ export function ConnectionsView({ base, repositories, projects, owner, userId, g
     load<{ providers: ResearchProvider[] }>(base + "/research/providers")
       .then(result => { if (current) setProviders(result.providers); })
       .catch(error => { if (current) setProviderError(failureMessage(error)); });
+    void refreshDirectProviders();
     refreshAccounts().catch(error => { if (current) setConnectionError(failureMessage(error)); });
     return () => { current = false; };
-  }, [base, refreshAccounts]);
+  }, [base, refreshAccounts, refreshDirectProviders]);
 
   useEffect(() => {
     const refresh = () => { void refreshAccounts().catch(() => undefined); };
@@ -235,9 +236,9 @@ export function ConnectionsView({ base, repositories, projects, owner, userId, g
   type Entry = { key: string; name: string; category: string; description: string;
     connectorId: string; setup?: Setup; action?: "guided" | "planned" };
   const entries: Entry[] = [
-    ...DIRECT_PROVIDERS.map(provider => ({
-      key: "account:" + provider.connector_id, name: provider.name, category: provider.category,
-      description: APP_DESCRIPTIONS[provider.connector_id], connectorId: provider.connector_id,
+    ...directProviders.map(provider => ({
+      key: "account:" + provider.provider_id, name: provider.display_name, category: provider.category,
+      description: provider.description || provider.auth_hint, connectorId: provider.provider_id,
       setup: { kind: "account", provider } as Setup,
     })),
     ...GUIDED_APPS.map(item => ({ key: item.id, name: item.name, category: item.category,
@@ -356,30 +357,32 @@ export function ConnectionsView({ base, repositories, projects, owner, userId, g
     finally { setFocusedBusy(false); }
   }
 
-  async function focusedAccountProvision(event: FormEvent<HTMLFormElement>, provider: DirectProvider) {
+  async function focusedAccountProvision(event: FormEvent<HTMLFormElement>, provider: DirectProviderMetadata) {
     event.preventDefault();
     const fields = new FormData(event.currentTarget);
     const displayName = String(fields.get("display_name") ?? "").trim();
     const scope = String(fields.get("scope") ?? "PERSONAL");
     const projectId = String(fields.get("project") ?? "");
-    const secret = String(fields.get("secret") ?? "");
-    const resource = String(fields.get("resource") ?? "").trim();
+    const secret = provider.fields.secret.supported ? String(fields.get("secret") ?? "") : "";
+    const resource = provider.fields.resource.supported ? String(fields.get("resource") ?? "").trim() : "";
     if (!displayName) { setFocusedError("Enter an account name."); return; }
     if (scope !== "PERSONAL" && !projectId) { setFocusedError("Select a project for project or organization scope."); return; }
-    if (!secret && !resource) { setFocusedError("Provide a scoped credential or an authorized resource."); return; }
+    if (provider.fields.secret.required && !secret) { setFocusedError("Provide a scoped credential."); return; }
+    if (provider.fields.resource.required && !resource) { setFocusedError("Provide an authorized resource."); return; }
+    const payload: Record<string, unknown> = {
+      provider_id: provider.provider_id,
+      display_name: displayName,
+      ownership_scope: scope,
+      project_id: scope === "PERSONAL" ? null : projectId,
+      route: provider.route,
+      auth_strategy: provider.canonical_auth_strategy,
+    };
+    if (provider.fields.secret.supported) payload.secret = secret || null;
+    if (provider.fields.resource.supported) payload.resources = resource ? [resource] : [];
     setFocusedBusy(true);
     setFocusedError("");
     try {
-      await post(base + "/connections/v31", {
-        provider_id: provider.connector_id,
-        display_name: displayName,
-        ownership_scope: scope,
-        project_id: scope === "PERSONAL" ? null : projectId,
-        route: provider.connector_id === "local_agent" ? "LOCAL_AGENT" : "DIRECT_PROVIDER",
-        auth_strategy: provider.connector_id === "jenkins" ? "jenkins_api_token" : "github_app",
-        secret: secret || null,
-        resources: resource ? [resource] : [],
-      });
+      await post(base + "/connections/v31", payload);
       setSetup(undefined);
       changeTab("connected");
       await refreshAccounts();
@@ -422,10 +425,10 @@ export function ConnectionsView({ base, repositories, projects, owner, userId, g
 
   const connectedTotal = accounts.filter(item => item.status === "CONNECTED" && item.verified_at).length
     + projectConnectors.filter(item => item.status === "active" && item.availability === "available" && item.last_verified_at).length;
-  function openAccount(provider: DirectProvider, additional = false) {
+  function openAccount(provider: DirectProviderMetadata, additional = false) {
     setAdditionalAccount(additional);
     setFocusedError("");
-    if (SIGN_IN_PROVIDERS.has(provider.connector_id)) {
+    if (SIGN_IN_PROVIDERS.has(provider.provider_id)) {
       setAuthorization(provider);
       setSetup(undefined);
     } else {
@@ -452,9 +455,9 @@ export function ConnectionsView({ base, repositories, projects, owner, userId, g
       window.requestAnimationFrame(() => document.getElementById("custom-connector")?.querySelector("input")?.focus());
     }}><WorkspaceIcon name="plus" /> Custom app</button>}
     </div>
-    {authorization && <AccountAuthorization key={`${authorization.connector_id}:${additionalAccount}`} base={base} provider={authorization.connector_id}
+    {authorization && <AccountAuthorization key={`${authorization.provider_id}:${additionalAccount}`} base={base} provider={authorization.provider_id}
       additional={additionalAccount} composioAvailable={composioGithubReady}
-      name={authorization.name} configured={authOptions ? Boolean(authOptions[authorization.connector_id]) : undefined}
+      name={authorization.display_name} configured={authOptions ? Boolean(authOptions[authorization.provider_id]) : undefined}
       close={() => setAuthorization(undefined)} connected={authorized} />}
     {tab === "connected" && <section className="stack" aria-label="Connected accounts" aria-busy={!accountsReady && !connectionError}>
       <div className="section-row">
@@ -486,19 +489,22 @@ export function ConnectionsView({ base, repositories, projects, owner, userId, g
                 onClick={() => setManaged(managed === item.connection_id ? "" : item.connection_id)}>Manage</button>
               {item.status !== "REVOKED" && <button disabled={changing}
                 onClick={() => void changeAccount(item, "revoke")}>Disconnect</button>}
-              {item.status === "REVOKED" && <button disabled={changing}
+              {item.status === "REVOKED" && <button disabled={changing || directProvidersLoading}
                 onClick={() => {
-                  const provider = DIRECT_PROVIDERS.find(candidate => candidate.connector_id === item.provider_id);
+                  const provider = directProviders.find(candidate => candidate.provider_id === item.provider_id);
                   if (provider) openAccount(provider);
+                  else setConnectionError(directProviderError || "Provider metadata is unavailable; retry loading providers.");
                 }}>Reconnect</button>}
-              {item.auth_strategy === "oauth2_pkce" && item.status === "CONNECTED" && <button type="button" onClick={() => {
-                const provider = DIRECT_PROVIDERS.find(candidate => candidate.connector_id === item.provider_id);
+              {item.auth_strategy === "oauth2_pkce" && item.status === "CONNECTED" && <button type="button" disabled={changing || directProvidersLoading} onClick={() => {
+                const provider = directProviders.find(candidate => candidate.provider_id === item.provider_id);
                 if (provider) openAccount(provider);
+                else setConnectionError(directProviderError || "Provider metadata is unavailable; retry loading providers.");
               }}>Reauthorize</button>}
               {item.auth_strategy === "oauth2_pkce" && item.provider_id === "github" && item.owner_id === userId
-                && <button type="button" onClick={() => {
-                  const provider = DIRECT_PROVIDERS.find(candidate => candidate.connector_id === "github");
+                && <button type="button" disabled={changing || directProvidersLoading} onClick={() => {
+                  const provider = directProviders.find(candidate => candidate.provider_id === "github");
                   if (provider) openAccount(provider, true);
+                  else setConnectionError(directProviderError || "GitHub provider metadata is unavailable; retry loading providers.");
                 }}>Connect another GitHub account</button>}
             </div>}
             {managed === item.connection_id && <div className="account-manage stack">
@@ -543,6 +549,8 @@ export function ConnectionsView({ base, repositories, projects, owner, userId, g
 
     {tab === "discover" && <section className="stack apps-directory" aria-label="Discover connectors">
       {connectionError && <p role="alert">{connectionError}</p>}
+      {directProviderError && <div className="row" role="alert"><span>{directProviderError}</span><button type="button" className="ghost" onClick={() => void refreshDirectProviders()}>Retry</button></div>}
+      {directProvidersLoading && !directProviders.length && !directProviderError && <p role="status">Loading provider options…</p>}
       <label className="app-search"><span className="sr-only">Search connectors</span><input type="search" name="connector-search" autoComplete="off" value={search}
         onChange={event => setSearch(event.target.value)} placeholder="Search connectors" /></label>
       <div className="app-grid">
@@ -553,7 +561,9 @@ export function ConnectionsView({ base, repositories, projects, owner, userId, g
           return <article key={item.key} className="app-tile" aria-label={item.name}>
             {canConnect ? <button type="button" className="app-tile-link" aria-label={`${item.action === "guided" ? "Set up" : "Connect"} ${item.name}`}
               onClick={() => {
-                if (item.action === "guided") guide(item.connectorId);
+                if (item.action === "guided" || item.connectorId === "ssh") guide(item.connectorId);
+                else if (item.connectorId === "mcp") { setAdvancedOpen(true); window.requestAnimationFrame(() => document.getElementById("custom-connector")?.querySelector("input")?.focus()); }
+                else if (item.connectorId === "local_agent") { setAdvancedOpen(true); changeTab("connected"); }
                 else if (item.setup?.kind === "account") openAccount(item.setup.provider);
                 else { setAuthorization(undefined); setSetup(item.setup); setFocusedError(""); }
               }}>{tile}<WorkspaceIcon name="next" /></button>
@@ -565,8 +575,8 @@ export function ConnectionsView({ base, repositories, projects, owner, userId, g
     </section>}
 
     {setup && <section className="card stack" role="dialog" aria-modal="false"
-      aria-label={setup.kind === "account" ? "Configure " + setup.provider.name : "Configure " + setup.connector.name}>
-      <h2>{setup.kind === "account" ? setup.provider.name : setup.connector.name}</h2>
+      aria-label={setup.kind === "account" ? "Configure " + setup.provider.display_name : "Configure " + setup.connector.name}>
+      <h2>{setup.kind === "account" ? setup.provider.display_name : setup.connector.name}</h2>
       <p className="muted">{setup.kind === "account"
         ? "Connect this account once. Personal accounts are private to you; project and organization scope is explicit."
         : "This connector requires provider configuration bound to one authorized project."}</p>
@@ -587,9 +597,16 @@ export function ConnectionsView({ base, repositories, projects, owner, userId, g
               {projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}
             </select>
           </label>
-          <label>Authorized resource (optional, e.g. org/repo) <input name="resource" maxLength={200} /></label>
-          <label>Scoped credential (optional) <input name="secret" type="password" autoComplete="new-password" /></label>
-          <p className="muted">{setup.provider.auth}.</p>
+          {setup.provider.fields.resource.supported && <label>Authorized resource
+            <input name="resource" maxLength={200} placeholder={setup.provider.fields.resource.placeholder || "e.g. org/repo"}
+              required={setup.provider.fields.resource.required} />
+          </label>}
+          {setup.provider.fields.secret.supported && <label>Scoped credential
+            <input name="secret" type="password" autoComplete="new-password"
+              placeholder={setup.provider.fields.secret.placeholder || "Stored in broker"}
+              required={setup.provider.fields.secret.required} />
+          </label>}
+          <p className="muted">{setup.provider.auth_hint}.</p>
           <div className="row">
             <button className="primary" disabled={focusedBusy}>Connect account</button>
             <button type="button" disabled={focusedBusy} onClick={() => setSetup(undefined)}>Cancel</button>

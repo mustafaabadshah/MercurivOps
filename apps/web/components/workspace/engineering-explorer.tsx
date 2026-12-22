@@ -8,6 +8,7 @@ import { CostPanel } from "./cost-panel";
 import { EvaluationPanel } from "./evaluation-panel";
 import { PipelinePanel } from "./pipeline-panel";
 import { RequirementsPanel } from "./requirements-panel";
+import { WorkflowPanel } from "./workflow-panel";
 
 type ComparisonAlternative = {
   identity: {
@@ -409,6 +410,7 @@ export function EngineeringExplorer({
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      <WorkflowPanel key={projectId + "-p71"} base={base} projectId={projectId} owner={owner} />
       <section aria-label="Comparative architecture explorer" className="mv-card" style={{ padding: "12px 14px" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
           <div>

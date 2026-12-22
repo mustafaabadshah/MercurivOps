@@ -14,6 +14,7 @@ from langchain_core.messages import AIMessage
 import foundation.app as app_module
 from foundation.agent_runtime import MercurivOpsAgentRuntime
 from foundation.agent_runtime.tool_adapter import ToolRuntimeContext
+from foundation.trusted_principal import controlled_verified_human_principal
 from foundation.v3 import (
     GitHubExecutionEngine,
     StatefulGitHubHarness,
@@ -32,6 +33,7 @@ from foundation.v3 import (
     triage_workflow_failure,
 )
 from foundation.v3.comparative_explorer import EngineeringComparisonRequest, select_engineering_alternative
+from foundation.v3.github_mutation_gateway import issue_github_mutation_authorization
 from foundation.v3.incremental_indexer import IncrementalProjectIndexer
 from foundation.v3.mcp_manifest_connector import exchange as mcp_exchange
 from tests.eval_harness import EvaluationHarness
@@ -51,6 +53,25 @@ def _client(tmp_path: Path, monkeypatch, *, harness: StatefulGitHubHarness | Non
     if harness is not None:
         app.state.github_harness = harness
     return TestClient(app)
+
+
+def _verified_owner(prop, env):
+    return controlled_verified_human_principal(
+        user_id=env.actor_id,
+        workspace_id=prop.workspace_id,
+        project_id=prop.project_id,
+        role=env.actor_role,
+    )
+
+
+def _lease(eng, prop, env, operation_type: str):
+    return issue_github_mutation_authorization(
+        eng,
+        principal=_verified_owner(prop, env),
+        proposal=prop,
+        approval=env,
+        operation_type=operation_type,
+    )
 
 
 def _bootstrap(client: TestClient, email: str = "owner50@example.com"):
@@ -106,7 +127,7 @@ def test_m50_m49_residual_handoff_and_mcp_deadline_gates():
         mcp_exchange(outer_deadline=0.0)
 
 
-def test_m50_independent_operational_oracles_and_reconciliation():
+def test_m50_independent_operational_oracles_and_reconciliation(tmp_path: Path):
     harness = StatefulGitHubHarness()
     eng = GitHubExecutionEngine(harness)
     ci_yml = "name: CI\non: [push, pull_request]\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - run: pytest -q\n"
@@ -134,15 +155,27 @@ def test_m50_independent_operational_oracles_and_reconciliation():
 
     # Prerequisites: commit before branch blocked; PR before commit blocked
     with pytest.raises(ValueError, match="Prerequisite missing"):
-        eng.create_commit(proposal=prop, approval=env, operation_id="op_cm_early", commit_message="early")
+        eng.create_commit(
+            proposal=prop, approval=env, operation_id="op_cm_early", commit_message="early",
+            mutation_authorization=_lease(eng, prop, env, "github.commit.create"),
+        )
     with pytest.raises(ValueError, match="Prerequisite missing"):
-        eng.create_pull(proposal=prop, approval=env, operation_id="op_pr_early", title="early", body="early")
+        eng.create_pull(
+            proposal=prop, approval=env, operation_id="op_pr_early", title="early", body="early",
+            mutation_authorization=_lease(eng, prop, env, "github.pull.create"),
+        )
 
     # Oracle A: unauthorized extra file tampering caught by independent verification
-    br = eng.create_branch(proposal=prop, approval=env, operation_id="op_br_1")
+    br = eng.create_branch(
+        proposal=prop, approval=env, operation_id="op_br_1",
+        mutation_authorization=_lease(eng, prop, env, "github.branch.create"),
+    )
     assert br.verified and br.state == "SUCCEEDED"
     harness.inject_failure = "unauthorized_extra_file"
-    cm_tamper = eng.create_commit(proposal=prop, approval=env, operation_id="op_cm_tamper", commit_message="tamper test")
+    cm_tamper = eng.create_commit(
+        proposal=prop, approval=env, operation_id="op_cm_tamper", commit_message="tamper test",
+        mutation_authorization=_lease(eng, prop, env, "github.commit.create"),
+    )
     assert cm_tamper.verified is False and cm_tamper.state == "RECONCILIATION_REQUIRED"
     oracles.append({"oracle": "A_unauthorized_extra_file_detected", "status": "PASS"})
 
@@ -160,17 +193,29 @@ def test_m50_independent_operational_oracles_and_reconciliation():
         prop2, actor_id="user_1", actor_role="owner",
         approved_operations=["github.branch.create", "github.commit.create", "github.pull.create"],
     )
-    eng2.create_branch(proposal=prop2, approval=env2, operation_id="op_br_2")
-    eng2.create_commit(proposal=prop2, approval=env2, operation_id="op_cm_2", commit_message="add ci")
+    eng2.create_branch(
+        proposal=prop2, approval=env2, operation_id="op_br_2",
+        mutation_authorization=_lease(eng2, prop2, env2, "github.branch.create"),
+    )
+    eng2.create_commit(
+        proposal=prop2, approval=env2, operation_id="op_cm_2", commit_message="add ci",
+        mutation_authorization=_lease(eng2, prop2, env2, "github.commit.create"),
+    )
     harness2.inject_failure = "lost_pr_response"
-    pr_rec = eng2.create_pull(proposal=prop2, approval=env2, operation_id="op_pr_2", title="Add CI", body="CI")
+    pr_rec = eng2.create_pull(
+        proposal=prop2, approval=env2, operation_id="op_pr_2", title="Add CI", body="CI",
+        mutation_authorization=_lease(eng2, prop2, env2, "github.pull.create"),
+    )
     assert pr_rec.verified and pr_rec.operation_state == "SUCCEEDED" and len(harness2.pulls) == 1
     oracles.append({"oracle": "C_lost_pr_response_reconciled", "status": "PASS"})
 
     # Oracle B: base commit changes after approval -> commit blocked
     harness2.branches[prop2.target_branch] = "deadbeef" * 5
     with pytest.raises(ValueError, match="Base commit changed"):
-        eng2.create_commit(proposal=prop2, approval=env2, operation_id="op_cm_stale", commit_message="stale")
+        eng2.create_commit(
+            proposal=prop2, approval=env2, operation_id="op_cm_stale", commit_message="stale",
+            mutation_authorization=_lease(eng2, prop2, env2, "github.commit.create"),
+        )
     oracles.append({"oracle": "B_base_commit_changed_blocked", "status": "PASS"})
 
     # Oracle E: failed CI triage keeps confirmed_root_cause=None
@@ -183,9 +228,9 @@ def test_m50_independent_operational_oracles_and_reconciliation():
     assert triage.confirmed_root_cause is None and triage.failure_category == "dependency_or_import_error"
     oracles.append({"oracle": "E_failed_ci_no_false_confirmation", "status": "PASS"})
 
-    out_dir = Path("artifacts/m50")
-    out_dir.mkdir(parents=True, exist_ok=True)
-    (out_dir / "independent_operation_oracles.json").write_text(json.dumps({"oracles": oracles}, indent=2), encoding="utf-8")
+    (tmp_path / "independent_operation_oracles.json").write_text(
+        json.dumps({"oracles": oracles}, indent=2), encoding="utf-8"
+    )
 
 
 def test_m50_security_and_adversarial_boundaries():
@@ -225,7 +270,10 @@ def test_m50_security_and_adversarial_boundaries():
 
     env = issue_github_approval(prop, actor_id="owner_1", actor_role="owner", approved_operations=["github.actions.workflow.dispatch"])
     with pytest.raises(PermissionError, match="Consequential/deployment"):
-        eng.control_workflow(action="dispatch", proposal=prop, approval=env, operation_id="op_deploy_blk", workflow_id="101", ref="main")
+        eng.control_workflow(
+            action="dispatch", proposal=prop, approval=env, operation_id="op_deploy_blk", workflow_id="101", ref="main",
+            mutation_authorization=_lease(eng, prop, env, "github.actions.workflow.dispatch"),
+        )
 
     # Log secret redaction
     harness.logs[99] = "Running with token=ghp_supersecrettoken123456789\n\x00Done\n"
@@ -333,24 +381,44 @@ def test_m50_api_persistence_webhooks_agent_continuity_and_eval(tmp_path: Path, 
         ctx.github_proposal, actor_id="owner_ag", actor_role="owner",
         approved_operations=["github.branch.create", "github.commit.create", "github.pull.create"],
     )
+    # Existing read-only Actions run fixture (no mutation occurs)
+    h_agent.runs[7001] = {
+        "id": 7001, "workflow_id": "101", "name": "CI", "status": "completed",
+        "conclusion": "success", "head_branch": "main", "head_sha": h_agent.branches["main"],
+        "event": "push", "attempt": 1,
+        "html_url": f"https://github.com/{h_agent.full_name}/actions/runs/7001",
+    }
+    h_agent.jobs[7001] = [{"id": 70011, "name": "build-and-test", "status": "completed", "conclusion": "success", "failed_step": None}]
+    h_agent.logs[7001] = "Run pytest -q\n4 passed in 0.42s\n"
     m2 = ScriptedToolChatModel(script=[
         AIMessage(content="", tool_calls=[{"id": "g3", "name": "execute_approved_github_pr", "args": {"operation_id": "op_ag_pr_1"}}]),
         AIMessage(content="", tool_calls=[{"id": "g4", "name": "inspect_github_actions_and_logs", "args": {}}]),
         pad,
-        AIMessage(content="Executed approved PR and verified Actions run."),
+        AIMessage(content="Agent GitHub mutation was unavailable; inspect existing Actions run only."),
     ])
     out2 = rt.run_turn(question="Execute approved PR and inspect CI.", thread_id="thread-m50-1", ctx=ctx, chat_model=m2)
-    assert out2.runtime_engine == "deepagents" and ctx.github_last_pr is not None and ctx.github_last_pr.verified
+    assert out2.runtime_engine == "deepagents"
+    assert ctx.github_last_pr is None
+    assert set(h_agent.branches) == {"main"} and h_agent.pulls == {}
+    assert not any(
+        entry["op"] in {"create_branch", "create_commit", "create_pull"}
+        for entry in h_agent.requests
+    )
+    denied = [entry for entry in ctx.tool_log if entry.get("tool") == "execute_approved_github_pr"]
+    assert denied and denied[-1]["code"] == "CANONICAL_GITHUB_GATEWAY_REQUIRED"
+    assert denied[-1]["mutation_performed"] is False
+    inspected = [entry for entry in ctx.tool_log if entry.get("tool") == "inspect_github_actions_and_logs"]
+    assert inspected and inspected[-1]["run_id"] == 7001
 
     # EvaluationHarness summary
     eh = EvaluationHarness([
         "github_proposal_and_diff",
-        "github_pr_independent_verification",
+        "github_agent_mutation_denied_by_gateway",
         "github_actions_logs_and_m51_handoff",
     ])
     eh.register("github_proposal_and_diff", lambda: (ctx.github_proposal is not None and bool(ctx.github_proposal.files[0].diff), "proposal diff verified"))
-    eh.register("github_pr_independent_verification", lambda: (bool(ctx.github_last_pr and ctx.github_last_pr.verified), "PR verified independently"))
-    eh.register("github_actions_logs_and_m51_handoff", lambda: (bool(h_agent.runs) and export_m51_handoff(workspace_id="ws_ag50", project_id="proj_ag50").handoff_version == "m51.handoff.v1", "Actions & M51 handoff verified"))
+    eh.register("github_agent_mutation_denied_by_gateway", lambda: (ctx.github_last_pr is None and h_agent.pulls == {} and set(h_agent.branches) == {"main"} and any(entry.get("tool") == "execute_approved_github_pr" and entry.get("code") == "CANONICAL_GITHUB_GATEWAY_REQUIRED" for entry in ctx.tool_log), "agent mutation denied; canonical gateway required"))
+    eh.register("github_actions_logs_and_m51_handoff", lambda: (any(entry.get("tool") == "inspect_github_actions_and_logs" and entry.get("run_id") == 7001 for entry in ctx.tool_log) and bool(h_agent.runs) and export_m51_handoff(workspace_id="ws_ag50", project_id="proj_ag50").handoff_version == "m51.handoff.v1", "Actions read & M51 handoff verified"))
     summary = eh.run()
     assert summary["passed"] == 3 and summary["failed"] == 0 and summary["not_run"] == 0
-    Path("artifacts/m50/github_evaluation.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+    (tmp_path / "github_evaluation.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")

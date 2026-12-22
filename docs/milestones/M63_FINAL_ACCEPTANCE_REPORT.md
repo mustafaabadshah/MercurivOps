@@ -1,5 +1,7 @@
 # M63 Windows desktop acceptance
 
+> **Historical reconciliation (2026-12-15):** Retained as a historical M63 acceptance report; M63 remains **not accepted** as a current gate and product recovery moved on to P1–P3 (locally verified; see [CURRENT](../CURRENT.md) and [ROADMAP](ROADMAP.md)). Git now has commits on `main` (`a7a3ef7`) and `codex/product-recovery` (HEAD `b66fb1f5f1cb1152894b1e12375286ce18e3da52`, 41 commits, clean tree) with **no remote**; the exact pre-M63.1 tree still cannot be recovered. Sharing and native rebuild gaps noted here were superseded by P1–P3 (including `USER`/`PROJECT`/`ORGANIZATION` sharing and packaged native evidence). Original text, dates, evidence and hashes below are preserved unchanged.
+
 > **Status superseded for parity (2026-12-11):** M63.1 subsequently changed the shared frontend source. No Git baseline exists to recover the exact M63 tree, so Gate M (visual parity) is not retroactively claimed. Current-source web screenshots are in `artifacts/m63/parity-current/`; the native executable predates those changes. See [M63.1 final report](M63_1_FINAL_ACCEPTANCE_REPORT.md) and the updated [parity matrix](../../artifacts/m63/web_desktop_parity_matrix.json). M63 is not accepted on current evidence.
 
 ## Product and authority

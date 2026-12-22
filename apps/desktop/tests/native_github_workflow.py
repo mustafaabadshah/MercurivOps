@@ -162,7 +162,7 @@ def run_github_workflow(native: Native) -> None:
     conn_id = comp["connection_id"]
     api(
         f"/api/v1{base}/managed-integrations/{conn_id}/repositories/grant",
-        {"installation_id": 9, "repository_id": 31, "repository_full_name": "fixture/repository"},
+        {"repository_full_name": "fixture/repository"},
         expected=201,
     )
     native.sees("CI Investigation for fixture/repository", 20)

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -24,11 +25,12 @@ from foundation.agent_runtime.adaptive_harness import (
     select_harness_profile,
 )
 from foundation.agent_runtime.allowance import AllowanceExceeded
-from foundation.agent_runtime.checkpointer import SqliteCheckpointSaver
+from foundation.agent_runtime.chat_contract import CHAT_EVENT_CONTRACT_VERSION
+from foundation.agent_runtime.checkpointer import SqliteCheckpointSaver, TenantCheckpointError
 from foundation.agent_runtime.context import native_summarization, trusted_skill_files
-from foundation.agent_runtime.discovery import ProgressiveTools
+from foundation.agent_runtime.discovery import ProgressiveTools, invocation_scope
 from foundation.agent_runtime.events import CancellationCallback, RunCancelled
-from foundation.agent_runtime.model_adapter import build_chat_model
+from foundation.agent_runtime.model_adapter import LocalEvidenceChatModel, build_chat_model
 from foundation.agent_runtime.persistence import coordinated_turn
 from foundation.agent_runtime.reliability import (
     ProviderCooldownError,
@@ -43,17 +45,44 @@ from foundation.agent_runtime.tool_adapter import (
     build_governed_tools,
 )
 from foundation.agent_runtime.turn_budget import TurnBudget, TurnBudgetExceeded
-from foundation.github import safe_text
+from foundation.agent_runtime.verification import verify_orchestrator_results_detailed
+from foundation.github import CREDENTIAL, is_safe_model_answer, safe_text
+
+
+def _credential_match_category(match_text: str) -> str:
+    lower = match_text.lower()
+    if lower.startswith("github_pat_"):
+        return "github_pat"
+    if lower.startswith(("ghp_", "gho_", "ghu_", "ghs_", "ghr_")):
+        return "github_token_prefix"
+    if lower.startswith("sk-"):
+        return "sk_api_key"
+    if lower.startswith("akia"):
+        return "aws_access_key"
+    if lower.startswith("-----begin "):
+        return "private_key_block"
+    if lower.startswith("bearer "):
+        return "bearer_token"
+    return "quoted_secret_assignment"
 from foundation.persistence import PersistenceUnavailable, persistence_mode
+
+SUPERVISOR_CORE_RULES = (
+    "Operating rules:\n"
+    "1. Educational Q&A: answer directly using ONLY bracketed placeholders like [EXAMPLE_ACCESS_TOKEN], [EXAMPLE_CLIENT_SECRET], [EXAMPLE_AUTH_CODE]. Never answer MercurivOps platform/Composio/GitHub connection or capability questions from pretraining—use the [Runtime capability & integration preflight] context and/or discover_capabilities.\n"
+    "2. Never suggest manual GitHub.com login, PAT (Personal Access Token), GITHUB_TOKEN, SSH, or `gh` CLI for MercurivOps' managed integration flow. Distinguish provider configuration (backend process vs .env-only key) from active user account connection. If `opt_in_requires_managed_mode` is true, state that `COMPOSIO_API_KEY` stays opt-in until `MERCURIVOPS_MANAGED_EXECUTION_MODE=session` is set—do NOT say a restart alone will load it.\n"
+    "3. Repo/codebase/deployment tasks: run discover_capabilities if unknown, delegate evidence gathering to repository_intelligence with the canonical URL (read-only), then draft plans via draft_governed_plan.\n"
+    "4. Distinguish retrieve_repository_evidence states: disconnected (guide to connect), inaccessible (denied/revoked), missing_index, empty_matches. Never default to ZIP/clone.\n"
+    "5. Failing GitHub Actions CI: delegate to cicd_engineer or run_ci_investigation_workflow; verify with verify_task_evidence.\n"
+    "6. Never fabricate paths, SHAs, run IDs, test outputs, or cluster/connection states.\n"
+    "7. State mutations require draft_governed_plan + human approval before execute_governed_plan_step. P7 approvals never authorize GitHub writes.\n"
+    "8. Obey emergency halt / kill-switch blocks immediately.\n"
+    "9. Local directory paths pasted in chat (e.g. E:\\app or /home/dev/app) require an explicit workspace LocalDirectoryGrant before inspection; do NOT delegate to repository_intelligence and never claim to read it directly until the grant is attached."
+)
 
 SUPERVISOR_SYSTEM_PROMPT = (
     "You are MercurivOps, an autonomous DevOps engineering platform.\n"
-    "Operating rules:\n"
-    "1. Choose only useful actions; answer simple questions directly without compulsory tools or delegation. Use discover_agent_tools to find additional scoped typed capabilities.\n"
-    "2. Delegate specialized work to subagents (repository_intelligence, solution_architect, cicd_engineer, github_ops, independent_verifier) when appropriate.\n"
-    "3. Never fabricate file paths, commit SHAs, test results, or external cluster state.\n"
-    "4. Any state-mutating action MUST first go through draft_governed_plan and await human approval before execute_governed_plan_step.\n"
-    "5. Respect emergency halt / kill-switch blocks immediately.\n"
+    + SUPERVISOR_CORE_RULES
+    + "\n"
     + UNTRUSTED_DATA_RULE
 )
 
@@ -73,6 +102,67 @@ class AgentTurnResult:
     rate_limited: bool = False
     run_id: str | None = None
     cancelled: bool = False
+    verification_status: str = "VERIFIED_SUCCESS"
+    verification_reasons: list[str] = field(default_factory=list)
+    verification_checks: list[dict[str, Any]] = field(default_factory=list)
+    unverified_claims: list[str] = field(default_factory=list)
+    delegation_records: list[dict[str, Any]] = field(default_factory=list)
+    workflow_results: list[dict[str, Any]] = field(default_factory=list)
+    model_mode: str = "unknown"
+    task_contract: dict[str, Any] | None = None
+    contract_version: str = CHAT_EVENT_CONTRACT_VERSION
+
+
+def verify_orchestrator_results(
+    *,
+    delegations: list[str],
+    tool_calls: list[dict[str, Any]],
+    answer: str,
+    interrupted: bool,
+    interrupt_payload: Any,
+    state_messages: list[Any],
+) -> tuple[str, list[str]]:
+    """Deterministically verify delegated and tool-backed run outcomes without trusting model prose alone."""
+    if interrupted:
+        if isinstance(interrupt_payload, dict) and interrupt_payload.get("reason") == "reconciliation_required":
+            return "REQUIRES_RECONCILIATION", ["Execution paused requiring manual reconciliation."]
+        return "PARTIAL_COMPLETION", ["Execution paused awaiting human approval or authorization."]
+
+    allowed_calls = [tc for tc in tool_calls if tc.get("allowed") is True]
+    denied_calls = [tc for tc in tool_calls if tc.get("allowed") is False]
+    failed_tool_messages = 0
+    for msg in state_messages:
+        if isinstance(msg, ToolMessage):
+            raw_content = str(getattr(msg, "content", "") or "").lower()
+            if '"status": "blocked"' in raw_content or '"status": "error"' in raw_content or '"status": "denied"' in raw_content:
+                failed_tool_messages += 1
+
+    if delegations:
+        if (denied_calls or failed_tool_messages > 0) and not allowed_calls:
+            return "VERIFIED_FAILURE", ["Delegated execution failed or was denied; model prose cannot mark task successful."]
+        if denied_calls or failed_tool_messages > 0:
+            return "PARTIAL_COMPLETION", ["Delegated run had both verified tool calls and denied/failed tool calls."]
+        if not allowed_calls:
+            return "INSUFFICIENT_EVIDENCE", ["Delegation occurred without any verified allowed tool execution record."]
+        if not answer.strip():
+            return "REJECTED_INVALID", ["Delegated run produced an empty final response."]
+        return "VERIFIED_SUCCESS", ["Delegated execution backed by verified allowed tool evidence."]
+
+    if (denied_calls or failed_tool_messages > 0) and not allowed_calls:
+        return "VERIFIED_FAILURE", ["Tool execution failed or was denied."]
+    if denied_calls or failed_tool_messages > 0:
+        return "PARTIAL_COMPLETION", ["Run had both allowed and denied/failed tool calls."]
+    return "VERIFIED_SUCCESS", []
+
+
+def _persist_working_memory(ctx: ToolRuntimeContext) -> None:
+    memory = getattr(ctx, "working_memory", None)
+    save_fn = getattr(ctx, "working_memory_save_fn", None)
+    if memory is not None and save_fn is not None:
+        try:
+            save_fn(memory)
+        except Exception:
+            pass
 
 
 class MercurivOpsAgentRuntime:
@@ -106,11 +196,38 @@ class MercurivOpsAgentRuntime:
         api_key: str | None = None,
         budget: TurnBudget | None = None,
         harness_profile: HarnessProfile | None = None,
+        thread_id: str = "thread-direct",
+        turn_preflight_note: str | None = None,
+        fallback_provider: str | None = None,
+        fallback_model: str | None = None,
+        fallback_api_key: str | None = None,
+        fallback_resolution: dict[str, Any] | None = None,
+        fallback_authority_fn=None,
     ):
         if not DEEPAGENTS_AVAILABLE or create_deep_agent is None:
             raise RuntimeError("deepagents SDK is not installed in the active Python environment.")
 
         llm = chat_model or build_chat_model(provider=provider, model=model, api_key=api_key)
+        fallback_llm = None
+        fallback_identity = None
+        if fallback_provider and chat_model is None:
+            fallback_llm = build_chat_model(
+                provider=fallback_provider, model=fallback_model, api_key=fallback_api_key,
+            )
+            if isinstance(fallback_resolution, dict):
+                fallback_identity = {
+                    **fallback_resolution,
+                    "requested_provider": provider,
+                    "requested_model": model,
+                }
+            else:
+                fallback_identity = {
+                    "requested_provider": provider,
+                    "requested_model": model,
+                    "effective_provider": fallback_provider,
+                    "effective_model": fallback_model,
+                }
+        ctx.model_mode = "local_evidence" if (isinstance(llm, LocalEvidenceChatModel) or provider == "local") else "live_model"
         if ctx.run_control and ctx.authority_fn:
             ctx.run_control.authority_check = ctx.authority_fn
         if ctx.run_control and budget:
@@ -121,40 +238,75 @@ class MercurivOpsAgentRuntime:
             budget.identity = {**budget.identity, "effective_provider": provider,
                 "effective_model": getattr(llm, "model_name", None) or getattr(llm, "model", None) or llm._llm_type}
         ctx.turn_budget = budget
+        if budget is not None:
+            budget.fallback_llm = fallback_llm
+            budget.fallback_provider = fallback_provider or provider
+            budget.fallback_identity = fallback_identity or budget.identity
+            budget.fallback_authority_fn = fallback_authority_fn
+            budget.fallback_used_callback = lambda: setattr(ctx, "fallback_used", True)
+            if fallback_identity is not None:
+                ctx.fallback_resolution = fallback_identity
         governed = build_governed_tools(ctx)
         disclosure = ProgressiveTools(ctx, governed, broad=harness_profile == "BASELINE_LEGACY")
         governed[disclosure.tool.name] = disclosure.tool
         ctx.schema_measurements = disclosure.measurements
+        parent_run_id = ctx.run_control.run_id if ctx.run_control else thread_id
         if harness_profile is not None:
             cfg = select_harness_profile(requested_profile=harness_profile)
-            prompt = build_system_prompt_for_profile(cfg.profile)
-            subagents = build_specialist_subagents(governed) if cfg.enable_specialists else []
+            extra = SUPERVISOR_CORE_RULES
+            if turn_preflight_note:
+                extra = f"{extra}\n\n{turn_preflight_note.strip()}"
+            prompt = build_system_prompt_for_profile(
+                cfg.profile,
+                extra_context=extra,
+            )
+            subagents = (
+                build_specialist_subagents(governed, ctx=ctx, parent_run_id=parent_run_id, thread_id=thread_id)
+                if cfg.enable_specialists
+                else []
+            )
         else:
-            prompt = SUPERVISOR_SYSTEM_PROMPT
-            subagents = build_specialist_subagents(governed)
+            prompt = (
+                f"{SUPERVISOR_SYSTEM_PROMPT}\n\n{turn_preflight_note.strip()}"
+                if turn_preflight_note
+                else SUPERVISOR_SYSTEM_PROMPT
+            )
+            subagents = build_specialist_subagents(governed, ctx=ctx, parent_run_id=parent_run_id, thread_id=thread_id)
         from deepagents.backends import StateBackend
         backend = StateBackend()
         summary = native_summarization(llm, backend, budget, disclosure) if budget else None
         shared_middleware = ([summary] if summary else []) + ([budget] if budget else []) + [disclosure]
-        if budget:
-            for specialist in subagents:
-                specialist["middleware"] = shared_middleware
+        for specialist in subagents:
+            specialist["middleware"] = [*specialist.get("middleware", []), *shared_middleware]
         permissions = (
             [FilesystemPermission(operations=["read"], paths=["/skills/*/SKILL.md"], mode="allow"),
              FilesystemPermission(operations=["read", "write"], paths=["/**"], mode="deny")]
             if FilesystemPermission is not None
             else None
         )
+        if harness_profile in {"STRUCTURED", "ADAPTIVE", "WORKFLOW"} and subagents:
+            orchestrator_allow = {
+                "discover_capabilities",
+                "draft_governed_plan",
+                "verify_task_evidence",
+                "execute_governed_plan_step",
+                disclosure.tool.name,
+            }
+            supervisor_tools = [t for name, t in governed.items() if name in orchestrator_allow]
+            if not supervisor_tools:
+                supervisor_tools = list(governed.values())
+        else:
+            supervisor_tools = list(governed.values())
         return create_deep_agent(
             model=llm,
-            tools=list(governed.values()),
+            tools=supervisor_tools,
             system_prompt=prompt,
             middleware=shared_middleware,
             subagents=subagents,
             backend=backend,
             skills=["/skills/"],
             permissions=permissions,
-            interrupt_on={"execute_governed_plan_step": True},
+            interrupt_on={"execute_governed_plan_step": True} if "execute_governed_plan_step" in governed else {},
             checkpointer=self.checkpointer,
             name="mercurivops_supervisor",
         )
@@ -190,7 +342,17 @@ class MercurivOpsAgentRuntime:
                 answer = ""
 
         interrupts = state.get("__interrupt__", []) if isinstance(state, dict) else []
-        if not safe_text(answer):
+        if not is_safe_model_answer(answer):
+            import logging as _logging
+
+            cats = sorted({
+                _credential_match_category(m.group(0))
+                for m in CREDENTIAL.finditer(answer)
+                if not _is_illustrative_credential_match(m.group(0))
+            })
+            _logging.getLogger(__name__).warning(
+                "m41.output_withheld categories=%s", ",".join(cats) or "unknown"
+            )
             answer = "Sensitive model output was withheld."
         interrupted = bool(interrupts)
         interrupt_payload = None
@@ -215,6 +377,68 @@ class MercurivOpsAgentRuntime:
         if ctx.schema_measurements is not None:
             usage_summary["schema_measurements"] = list(ctx.schema_measurements)
 
+        for record in ctx.delegation_records:
+            specialist = record.get("specialist") if isinstance(record, dict) else None
+            if specialist and specialist not in delegations:
+                delegations.append(str(specialist))
+
+        emit_verification = bool(
+            ctx.task_contract or ctx.workflow_results or ctx.delegation_records or delegations
+        )
+        if emit_verification and ctx.run_control:
+            ctx.run_control.emit(
+                "verification_started",
+                {
+                    "task_contract": ctx.task_contract,
+                    "workflow_results_count": len(ctx.workflow_results),
+                    "delegations": delegations,
+                },
+            )
+        detailed = verify_orchestrator_results_detailed(
+            delegations=delegations,
+            tool_calls=list(ctx.tool_log),
+            answer=answer,
+            interrupted=interrupted,
+            interrupt_payload=interrupt_payload,
+            state_messages=messages,
+            task_contract=ctx.task_contract,
+            workflow_results=ctx.workflow_results,
+            evidence_receipts=ctx.evidence_receipts,
+            delegation_records=ctx.delegation_records,
+        )
+        verification_status = detailed.get("legacy_status", "VERIFIED_FAILURE")
+        verification_reasons = list(detailed.get("reasons") or [])
+        verification_checks = list(detailed.get("checks") or [])
+        unverified_claims = list(detailed.get("unverified_claims") or [])
+        if not emit_verification and not interrupted:
+            # Plain conversational answers carry no evidence contract; never label them VERIFIED_SUCCESS.
+            verification_status = "NOT_APPLICABLE"
+            verification_checks = []
+            verification_reasons = []
+        if emit_verification and ctx.run_control:
+            ctx.run_control.emit(
+                "verification_completed",
+                {
+                    "status": detailed.get("status"),
+                    "legacy_status": verification_status,
+                    "checks": verification_checks,
+                    "reasons": verification_reasons,
+                    "unverified_claims": unverified_claims,
+                },
+            )
+        if ctx.audit_fn is not None:
+            ctx.audit_fn(
+                "orchestrator.result.verified",
+                {
+                    "thread_id": thread_id,
+                    "verification_status": verification_status,
+                    "verification_reasons": verification_reasons,
+                    "verification_checks": verification_checks,
+                    "unverified_claims": unverified_claims,
+                    "delegations": delegations,
+                },
+            )
+
         return AgentTurnResult(
             answer=answer,
             thread_id=thread_id,
@@ -226,35 +450,45 @@ class MercurivOpsAgentRuntime:
             drafted_plans=list(ctx.drafted_plans),
             status_events=status_events,
             usage_summary=usage_summary,
+            verification_status=verification_status,
+            verification_reasons=verification_reasons,
+            verification_checks=verification_checks,
+            unverified_claims=unverified_claims,
+            delegation_records=list(ctx.delegation_records),
+            workflow_results=list(ctx.workflow_results),
+            model_mode=ctx.model_mode,
+            task_contract=ctx.task_contract,
+            contract_version=CHAT_EVENT_CONTRACT_VERSION,
         )
 
     def _invoke_graph(self, graph, payload, config, ctx, *, resume=False):
-        control = ctx.run_control
-        if control is None:
-            return graph.invoke(payload, config=config)
-        control.check()
-        control.emit("run_resumed" if resume else "run_started", {})
-        config = {**config, "callbacks": [*(config.get("callbacks") or []), CancellationCallback(control)]}
-        state = {}
-        for mode, value in graph.stream(payload, config=config, stream_mode=["values", "messages"]):
+        with invocation_scope():
+            control = ctx.run_control
+            if control is None:
+                return graph.invoke(payload, config=config)
             control.check()
-            if mode == "values":
-                state = value
-            elif mode == "messages":
-                chunk, metadata = value
-                # Only public text from the root model, never private reasoning,
-                # tool output, nested specialist messages or provider metadata.
-                namespace = str(metadata.get("langgraph_checkpoint_ns", ""))
-                if isinstance(chunk, AIMessageChunk) and "|" not in namespace:
-                    content = chunk.content
-                    if isinstance(content, str):
-                        control.delta(content)
-                    elif isinstance(content, list):
-                        for block in content:
-                            if isinstance(block, dict) and block.get("type") == "text":
-                                control.delta(block.get("text", ""))
-        control.flush_text()
-        return state
+            control.emit("run_resumed" if resume else "run_started", {})
+            config = {**config, "callbacks": [*(config.get("callbacks") or []), CancellationCallback(control)]}
+            state = {}
+            for mode, value in graph.stream(payload, config=config, stream_mode=["values", "messages"]):
+                control.check()
+                if mode == "values":
+                    state = value
+                elif mode == "messages":
+                    chunk, metadata = value
+                    # Only public text from the root model, never private reasoning,
+                    # tool output, nested specialist messages or provider metadata.
+                    namespace = str(metadata.get("langgraph_checkpoint_ns", ""))
+                    if isinstance(chunk, AIMessageChunk) and "|" not in namespace:
+                        content = chunk.content
+                        if isinstance(content, str):
+                            control.delta(content)
+                        elif isinstance(content, list):
+                            for block in content:
+                                if isinstance(block, dict) and block.get("type") == "text":
+                                    control.delta(block.get("text", ""))
+            control.flush_text()
+            return state
 
     @coordinated_turn
     def run_turn(
@@ -270,21 +504,39 @@ class MercurivOpsAgentRuntime:
         history: list[dict[str, str]] | None = None,
         task_type: str = "auto",
         harness_profile: HarnessProfile | None = None,
+        turn_preflight_note: str | None = None,
+        fallback_provider: str | None = None,
+        fallback_model: str | None = None,
+        fallback_api_key: str | None = None,
+        fallback_resolution: dict[str, Any] | None = None,
+        fallback_authority_fn=None,
     ) -> AgentTurnResult:
         status_events = ["Agent invocation started; detailed activity is available after completion"]
         if ctx.current_kill_switch() == "emergency_halt":
+            _persist_working_memory(ctx)
             return AgentTurnResult(
                 answer="Blocked: Global emergency halt is active; all agent actions are suspended.",
                 thread_id=thread_id,
                 runtime_engine="deepagents",
+                run_id=ctx.run_control.run_id if ctx.run_control else None,
                 status_events=["Emergency halt active"],
+                verification_status="VERIFIED_FAILURE",
+                verification_reasons=["Emergency halt active"],
+                verification_checks=[{"name": "kill_switch", "status": "fail", "detail": "Emergency halt active", "evidence_ref": None}],
+                model_mode=ctx.model_mode,
+                task_contract=ctx.task_contract,
             )
 
         self.checkpointer.bind_thread_owner(thread_id, ctx.workspace_id)
         if ctx.consume_plan_fn is None:
             ctx.consume_plan_fn = lambda d: self.checkpointer.try_consume_plan_digest(ctx.workspace_id, d, thread_id)
-        if self.execution_store and self.checkpointer.get_tuple({"configurable": {"thread_id": thread_id}}):
-            # Durable graph state already contains the prior conversation.
+        try:
+            existing_tuple = self.checkpointer.get_tuple({"configurable": {"thread_id": thread_id}})
+        except TenantCheckpointError:
+            existing_tuple = None
+        if existing_tuple is not None and getattr(existing_tuple, "checkpoint", None) is not None:
+            # Existing graph state already contains the prior conversation; replaying
+            # history messages would duplicate them in the messages reducer.
             history = None
 
         budget = TurnBudget(provider, self.reliability, durable=ctx.allowance, identity=ctx.model_identity,
@@ -297,6 +549,13 @@ class MercurivOpsAgentRuntime:
             api_key=api_key,
             budget=budget,
             harness_profile=harness_profile,
+            thread_id=thread_id,
+            turn_preflight_note=turn_preflight_note,
+            fallback_provider=fallback_provider,
+            fallback_model=fallback_model,
+            fallback_api_key=fallback_api_key,
+            fallback_resolution=fallback_resolution,
+            fallback_authority_fn=fallback_authority_fn,
         )
         prior_messages = []
         for item in (history or [])[-6:]:
@@ -315,17 +574,32 @@ class MercurivOpsAgentRuntime:
             state = self._invoke_graph(graph, {"messages": prior_messages, "files": trusted_skill_files()}, config, ctx)
         except Exception as exc:
             if isinstance(exc, RunCancelled):
-                if not self.execution_store:
+                if ctx.run_control and not self.execution_store:
                     ctx.run_control.emit("run_cancelled", {})
-                return AgentTurnResult(answer=str(exc), thread_id=thread_id, runtime_engine="deepagents", cancelled=True)
-            if isinstance(exc, (TurnBudgetExceeded, AllowanceExceeded)):
+                _persist_working_memory(ctx)
                 return AgentTurnResult(
                     answer=str(exc), thread_id=thread_id, runtime_engine="deepagents",
+                    run_id=ctx.run_control.run_id if ctx.run_control else None, cancelled=True,
+                    verification_status="PARTIAL_COMPLETION",
+                    verification_reasons=["Run cancelled."],
+                    verification_checks=[{"name": "execution_state", "status": "gap", "detail": "Run cancelled.", "evidence_ref": None}],
+                    model_mode=ctx.model_mode, task_contract=ctx.task_contract,
+                )
+            if isinstance(exc, (TurnBudgetExceeded, AllowanceExceeded)):
+                _persist_working_memory(ctx)
+                return AgentTurnResult(
+                    answer=str(exc), thread_id=thread_id, runtime_engine="deepagents",
+                    run_id=ctx.run_control.run_id if ctx.run_control else None,
                     interrupted=True, interrupt_payload={"reason": "whole_run_allowance_exhausted" if isinstance(exc, AllowanceExceeded) else "turn_budget_exhausted"},
                     tool_calls=list(ctx.tool_log), status_events=[*status_events, "Turn budget exhausted"],
                     usage_summary=dict(budget.reported_usage),
+                    verification_status="PARTIAL_COMPLETION",
+                    verification_reasons=["Turn paused before verification completed."],
+                    verification_checks=[{"name": "execution_state", "status": "gap", "detail": "Turn budget exhausted.", "evidence_ref": None}],
+                    model_mode=ctx.model_mode, task_contract=ctx.task_contract,
                 )
             if isinstance(exc, ProviderCooldownError) or self.reliability._is_rate_limit_or_transient(exc):
+                _persist_working_memory(ctx)
                 return AgentTurnResult(
                     answer=(
                         f"Paused: Provider `{provider}` rate/quota limit reached ({type(exc).__name__}). "
@@ -333,18 +607,38 @@ class MercurivOpsAgentRuntime:
                     ),
                     thread_id=thread_id,
                     runtime_engine="deepagents",
+                    run_id=ctx.run_control.run_id if ctx.run_control else None,
                     interrupted=True,
                     interrupt_payload={"reason": "provider_rate_limit", "provider": provider},
                     tool_calls=list(ctx.tool_log),
                     status_events=[*status_events, "Provider quota paused"],
                     usage_summary=dict(budget.reported_usage),
                     rate_limited=True,
+                    verification_status="PARTIAL_COMPLETION",
+                    verification_reasons=["Provider rate/quota limit paused execution."],
+                    verification_checks=[{"name": "execution_state", "status": "gap", "detail": "Provider rate/quota limit.", "evidence_ref": None}],
+                    model_mode=ctx.model_mode, task_contract=ctx.task_contract,
                 )
+            if ctx.run_control:
+                ctx.run_control.emit("run_failed", {"error_type": type(exc).__name__})
+            _persist_working_memory(ctx)
             raise
         status_events.append("Agent invocation finished; inspect recorded tool outcomes")
         result = self._extract_result(state, thread_id=thread_id, ctx=ctx, status_events=status_events)
+        result.run_id = ctx.run_control.run_id if ctx.run_control else result.run_id
+        _persist_working_memory(ctx)
         if ctx.run_control and not self.execution_store:
-            ctx.run_control.emit("approval_required" if result.interrupted else "run_completed", {})
+            reason = result.interrupt_payload.get("reason") if isinstance(result.interrupt_payload, dict) else None
+            kind = (
+                "run_cancelled" if result.cancelled
+                else "run_interrupted" if result.interrupted and reason
+                else "approval_required" if result.interrupted
+                else "run_completed"
+            )
+            payload = {"verification_status": result.verification_status}
+            if reason:
+                payload["reason"] = reason
+            ctx.run_control.emit(kind, payload)
         result.usage_summary = dict(ctx.turn_budget.reported_usage)
         return result
 
@@ -360,14 +654,26 @@ class MercurivOpsAgentRuntime:
         provider: str = "local",
         model: str | None = None,
         api_key: str | None = None,
+        harness_profile: HarnessProfile | None = None,
+        fallback_provider: str | None = None,
+        fallback_model: str | None = None,
+        fallback_api_key: str | None = None,
+        fallback_resolution: dict[str, Any] | None = None,
+        fallback_authority_fn=None,
     ) -> AgentTurnResult:
         status_events = ["Resuming approved plan"]
         if ctx.current_kill_switch() == "emergency_halt":
+            _persist_working_memory(ctx)
             return AgentTurnResult(
                 answer="Blocked: Global emergency halt is active; resume denied.",
                 thread_id=thread_id,
                 runtime_engine="deepagents",
+                run_id=ctx.run_control.run_id if ctx.run_control else None,
                 status_events=["Emergency halt active"],
+                verification_status="VERIFIED_FAILURE",
+                verification_reasons=["Emergency halt active"],
+                verification_checks=[{"name": "kill_switch", "status": "fail", "detail": "Emergency halt active", "evidence_ref": None}],
+                model_mode=ctx.model_mode, task_contract=ctx.task_contract,
             )
 
         self.checkpointer.assert_thread_owner(thread_id, ctx.workspace_id)
@@ -382,21 +688,61 @@ class MercurivOpsAgentRuntime:
             api_key=api_key,
             budget=TurnBudget(provider, self.reliability, durable=ctx.allowance, identity=ctx.model_identity,
                               control=ctx.run_control, authority_fn=ctx.authority_fn),
+            harness_profile=harness_profile,
+            thread_id=thread_id,
+            fallback_provider=fallback_provider,
+            fallback_model=fallback_model,
+            fallback_api_key=fallback_api_key,
+            fallback_resolution=fallback_resolution,
+            fallback_authority_fn=fallback_authority_fn,
         )
         config = {"configurable": {"thread_id": thread_id}}
         resume_payload = resume_value if resume_value is not None else {"decisions": [{"type": decision}]}
         try:
             state = self._invoke_graph(graph, Command(resume=resume_payload, update={"files": trusted_skill_files()}), config, ctx, resume=True)
         except RunCancelled as exc:
-            if not self.execution_store:
+            if ctx.run_control and not self.execution_store:
                 ctx.run_control.emit("run_cancelled", {})
-            return AgentTurnResult(answer=str(exc), thread_id=thread_id, runtime_engine="deepagents", cancelled=True)
+            _persist_working_memory(ctx)
+            return AgentTurnResult(
+                answer=str(exc), thread_id=thread_id, runtime_engine="deepagents",
+                run_id=ctx.run_control.run_id if ctx.run_control else None, cancelled=True,
+                verification_status="PARTIAL_COMPLETION",
+                verification_reasons=["Run cancelled."],
+                verification_checks=[{"name": "execution_state", "status": "gap", "detail": "Run cancelled.", "evidence_ref": None}],
+                model_mode=ctx.model_mode, task_contract=ctx.task_contract,
+            )
         except (AllowanceExceeded, TurnBudgetExceeded) as exc:
-            return AgentTurnResult(answer=str(exc), thread_id=thread_id, runtime_engine="deepagents", interrupted=True,
-                interrupt_payload={"reason": "whole_run_allowance_exhausted"}, tool_calls=list(ctx.tool_log))
+            _persist_working_memory(ctx)
+            return AgentTurnResult(
+                answer=str(exc), thread_id=thread_id, runtime_engine="deepagents",
+                run_id=ctx.run_control.run_id if ctx.run_control else None, interrupted=True,
+                interrupt_payload={"reason": "whole_run_allowance_exhausted"}, tool_calls=list(ctx.tool_log),
+                verification_status="PARTIAL_COMPLETION",
+                verification_reasons=["Turn paused before verification completed."],
+                verification_checks=[{"name": "execution_state", "status": "gap", "detail": "Turn budget exhausted.", "evidence_ref": None}],
+                model_mode=ctx.model_mode, task_contract=ctx.task_contract,
+            )
+        except Exception as exc:
+            if ctx.run_control:
+                ctx.run_control.emit("run_failed", {"error_type": type(exc).__name__})
+            _persist_working_memory(ctx)
+            raise
         status_events.append("Agent invocation finished; inspect recorded tool outcomes")
         result = self._extract_result(state, thread_id=thread_id, ctx=ctx, status_events=status_events)
+        result.run_id = ctx.run_control.run_id if ctx.run_control else result.run_id
+        _persist_working_memory(ctx)
         result.usage_summary = dict(ctx.turn_budget.reported_usage)
         if ctx.run_control and not self.execution_store:
-            ctx.run_control.emit("approval_required" if result.interrupted else "run_completed", {})
+            reason = result.interrupt_payload.get("reason") if isinstance(result.interrupt_payload, dict) else None
+            kind = (
+                "run_cancelled" if result.cancelled
+                else "run_interrupted" if result.interrupted and reason
+                else "approval_required" if result.interrupted
+                else "run_completed"
+            )
+            payload = {"verification_status": result.verification_status}
+            if reason:
+                payload["reason"] = reason
+            ctx.run_control.emit(kind, payload)
         return result

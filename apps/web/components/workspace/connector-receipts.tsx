@@ -41,20 +41,25 @@ export function ConnectorReceipts({ base, conversation }: { base: string; conver
   const [receipts, setReceipts] = useState<Receipt[]>([]);
   useEffect(() => {
     const controller = new AbortController();
+    let lastJson = "[]";
     async function refresh() {
+      if (typeof document !== "undefined" && document.hidden) return;
       try {
         const rows = await load<Receipt[]>(base + "/conversations/" + encodeURIComponent(conversation) +
           "/connector-receipts", controller.signal);
-        if (!controller.signal.aborted) setReceipts(rows);
+        if (!controller.signal.aborted) {
+          const nextJson = JSON.stringify(rows);
+          if (nextJson !== lastJson) { lastJson = nextJson; setReceipts(rows); }
+        }
       } catch {
-        if (!controller.signal.aborted) setReceipts([]);
+        if (!controller.signal.aborted && lastJson !== "[]") { lastJson = "[]"; setReceipts([]); }
       }
     }
     void refresh();
     window.addEventListener("focus", refresh);
-    const interval = window.setInterval(refresh, 5000);
+    const interval = window.setInterval(refresh, 15000);
     return () => {
-      controller.abort();
+      controller.abort("unmount");
       window.clearInterval(interval);
       window.removeEventListener("focus", refresh);
     };

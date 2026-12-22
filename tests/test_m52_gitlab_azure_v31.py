@@ -103,7 +103,7 @@ def test_m52_workstream_a_broker_version_binding_and_v31_adoption(tmp_path):
             "display_name": "Jenkins Brokered",
             "ownership_scope": "PROJECT",
             "project_id": pid,
-            "auth_strategy": "api_token",
+            "auth_strategy": "jenkins_api_token",
             "secret": "jk-user:jk-secret-token",
             "resources": ["https://jenkins.example.com/job/core"],
         },

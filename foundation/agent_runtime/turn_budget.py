@@ -32,6 +32,11 @@ class TurnBudget(AgentMiddleware):
         identity=None,
         control=None,
         authority_fn=None,
+        fallback_llm=None,
+        fallback_provider: str | None = None,
+        fallback_identity=None,
+        fallback_authority_fn=None,
+        fallback_used_callback=None,
     ) -> None:
         self.provider = provider
         self.reliability = reliability
@@ -44,6 +49,13 @@ class TurnBudget(AgentMiddleware):
         self.lock = threading.Lock()
         self.durable, self.identity = durable, identity or {"effective_provider": provider}
         self.control, self.authority_fn = control, authority_fn
+        self.fallback_llm = fallback_llm
+        self.fallback_provider = fallback_provider or provider
+        self.fallback_identity = fallback_identity or self.identity
+        self.fallback_authority_fn = fallback_authority_fn
+        self.fallback_used_callback = fallback_used_callback
+        self.fallback_active = False
+        self.fallback_used = False
         self.reported_usage = {
             "input_tokens": 0,
             "output_tokens": 0,
@@ -75,58 +87,124 @@ class TurnBudget(AgentMiddleware):
         if self.durable:
             self.durable.check_deadline()
 
+    def _charge_model_call(self) -> None:
+        with self.lock:
+            self.remaining_time()
+            if self.model_calls <= 0:
+                raise TurnBudgetExceeded("Agent turn model-call limit reached.")
+            self.model_calls -= 1
+            self.reported_usage["model_calls_used"] += 1
+
+    @staticmethod
+    def _fallback_eligible(exc: BaseException) -> bool:
+        if isinstance(exc, (PermissionError, TurnBudgetExceeded)):
+            return False
+        if type(exc).__name__ in {"RunCancelled", "AllowanceExceeded", "TenantCheckpointError"}:
+            return False
+        try:
+            from foundation import models
+            if isinstance(exc, models.ProviderError):
+                return True
+        except Exception:
+            pass
+        try:
+            from foundation.agent_runtime.reliability import classify_provider_error
+            return classify_provider_error(exc) in {
+                "AUTH_FAILURE", "QUOTA_EXHAUSTED", "TRANSIENT_RATE_LIMIT", "NETWORK_FAILURE",
+            }
+        except Exception:
+            return False
+
+    def _invoke_model(self, request, handler, *, identity, provider: str, model_override=None):
+        reservation = self.durable.reserve(request_capacity(request), identity) if self.durable else None
+        bounded = request.override(model_settings={**request.model_settings, "max_tokens": OUTPUT_LIMIT})
+        if model_override is not None:
+            bounded = bounded.override(model=model_override)
+        try:
+            response = handler(bounded)
+        except BaseException:
+            with self.lock:
+                self.reported_usage["uncertain_calls"] += 1
+            if reservation:
+                self.durable.settle(reservation)
+            raise
+        measured_response = getattr(response, "model_response", response)
+        messages = getattr(measured_response, "result", [measured_response])
+        usages = [getattr(message, "usage_metadata", None) for message in messages]
+        usage = {key: sum(item[key] for item in usages) for key in ("input_tokens", "output_tokens")} if usages and all(
+            isinstance(item, dict) and all(isinstance(item.get(key), int) and not isinstance(item[key], bool) and item[key] >= 0
+            for key in ("input_tokens", "output_tokens")) for item in usages) else None
+        with self.lock:
+            if usage is None:
+                self.reported_usage["uncertain_calls"] += 1
+            else:
+                cache_read = 0
+                cache_write = 0
+                reasoning = 0
+                for item in usages:
+                    in_det = item.get("input_token_details") if isinstance(item.get("input_token_details"), dict) else {}
+                    out_det = item.get("output_token_details") if isinstance(item.get("output_token_details"), dict) else {}
+                    cache_read += int(in_det.get("cache_read") or 0)
+                    cache_write += int(in_det.get("cache_creation") or 0)
+                    reasoning += int(out_det.get("reasoning") or 0)
+                self.reported_usage["input_tokens"] += usage["input_tokens"]
+                self.reported_usage["output_tokens"] += usage["output_tokens"]
+                self.reported_usage["total_tokens"] += usage["input_tokens"] + usage["output_tokens"]
+                self.reported_usage["cache_read_tokens"] += cache_read
+                self.reported_usage["cache_write_tokens"] += cache_write
+                self.reported_usage["reasoning_tokens"] += reasoning
+                self.reported_usage["usage_known"] = self.reported_usage["uncertain_calls"] == 0
+                self.reliability.record_usage(provider, messages)
+        if reservation:
+            self.durable.settle(reservation, usage)
+        return response
+
+    def _fallback_allowed(self) -> bool:
+        if self.authority_fn is not None and not self.authority_fn():
+            return False
+        if self.fallback_authority_fn is not None and not self.fallback_authority_fn():
+            return False
+        return True
+
     def wrap_model_call(self, request, handler):
         def call():
             if self.control:
                 self.control.check(force=True)
             if self.authority_fn is not None and not self.authority_fn():
                 raise PermissionError("Current run access is unavailable.")
-            with self.lock:
-                self.remaining_time()
-                if self.model_calls <= 0:
-                    raise TurnBudgetExceeded("Agent turn model-call limit reached.")
-                self.model_calls -= 1
-                self.reported_usage["model_calls_used"] += 1
-            reservation = self.durable.reserve(request_capacity(request), self.identity) if self.durable else None
-            bounded = request.override(model_settings={**request.model_settings, "max_tokens": OUTPUT_LIMIT})
+            if self.fallback_active and self.fallback_llm is not None:
+                if not self._fallback_allowed():
+                    raise PermissionError("Fallback model access is unavailable.")
+                self._charge_model_call()
+                return self.reliability.execute_with_guard(
+                    self.fallback_provider,
+                    lambda: self._invoke_model(
+                        request, handler, identity=self.fallback_identity,
+                        provider=self.fallback_provider, model_override=self.fallback_llm,
+                    ),
+                    before_retry=self.charge_retry, slot_timeout=self.remaining_time(),
+                )
+            self._charge_model_call()
             try:
-                response = handler(bounded)
-            except BaseException:
-                with self.lock:
-                    self.reported_usage["uncertain_calls"] += 1
-                if reservation:
-                    self.durable.settle(reservation)
-                raise
-            measured_response = getattr(response, "model_response", response)
-            messages = getattr(measured_response, "result", [measured_response])
-            usages = [getattr(message, "usage_metadata", None) for message in messages]
-            usage = {key: sum(item[key] for item in usages) for key in ("input_tokens", "output_tokens")} if usages and all(
-                isinstance(item, dict) and all(isinstance(item.get(key), int) and not isinstance(item[key], bool) and item[key] >= 0
-                for key in ("input_tokens", "output_tokens")) for item in usages) else None
-            with self.lock:
-                if usage is None:
-                    self.reported_usage["uncertain_calls"] += 1
-                else:
-                    cache_read = 0
-                    cache_write = 0
-                    reasoning = 0
-                    for item in usages:
-                        in_det = item.get("input_token_details") if isinstance(item.get("input_token_details"), dict) else {}
-                        out_det = item.get("output_token_details") if isinstance(item.get("output_token_details"), dict) else {}
-                        cache_read += int(in_det.get("cache_read") or 0)
-                        cache_write += int(in_det.get("cache_creation") or 0)
-                        reasoning += int(out_det.get("reasoning") or 0)
-                    self.reported_usage["input_tokens"] += usage["input_tokens"]
-                    self.reported_usage["output_tokens"] += usage["output_tokens"]
-                    self.reported_usage["total_tokens"] += usage["input_tokens"] + usage["output_tokens"]
-                    self.reported_usage["cache_read_tokens"] += cache_read
-                    self.reported_usage["cache_write_tokens"] += cache_write
-                    self.reported_usage["reasoning_tokens"] += reasoning
-                    self.reported_usage["usage_known"] = self.reported_usage["uncertain_calls"] == 0
-                    self.reliability.record_usage(self.provider, messages)
-            if reservation:
-                self.durable.settle(reservation, usage)
-            return response
+                return self._invoke_model(request, handler, identity=self.identity, provider=self.provider)
+            except BaseException as exc:
+                if self.fallback_llm is None or not self._fallback_eligible(exc) or not self._fallback_allowed():
+                    raise
+                if self.control:
+                    self.control.check(force=True)
+                self._charge_model_call()
+                self.fallback_active = True
+                self.fallback_used = True
+                if self.fallback_used_callback is not None:
+                    self.fallback_used_callback()
+                return self.reliability.execute_with_guard(
+                    self.fallback_provider,
+                    lambda: self._invoke_model(
+                        request, handler, identity=self.fallback_identity,
+                        provider=self.fallback_provider, model_override=self.fallback_llm,
+                    ),
+                    before_retry=self.charge_retry, slot_timeout=self.remaining_time(),
+                )
 
         return self.reliability.execute_with_guard(
             self.provider, call, before_retry=self.charge_retry, slot_timeout=self.remaining_time(),

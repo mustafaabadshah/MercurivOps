@@ -43,6 +43,7 @@ def test_composio_adapter_excludes_meta_tools_and_enforces_repo_and_user_identit
             tool_slug="GITHUB_LIST_WORKFLOW_RUNS_FOR_A_REPOSITORY",
             arguments={"owner": "other", "repo": "secret"},
             authorized_repository_full_name="fixture/repository",
+            expected_repository_id=31,
         )
     assert state["tool_calls"] == []
 
@@ -55,6 +56,7 @@ def test_composio_adapter_excludes_meta_tools_and_enforces_repo_and_user_identit
             tool_slug="COMPOSIO_RAW_HTTP",
             arguments={},
             authorized_repository_full_name="fixture/repository",
+            expected_repository_id=31,
         )
 
 
@@ -105,13 +107,14 @@ def test_in_chat_auth_interrupt_resume_replay_and_revocation(isolated, monkeypat
 
     # Grant repository access and resume the real LangGraph checkpoint
     grant_resp = owner.post(f"{base}/managed-integrations/{conn_id}/repositories/grant", json={
-        "installation_id": 9,
-        "repository_id": 31,
         "repository_full_name": "fixture/repository",
     })
     assert grant_resp.status_code == 201
+    assert grant_resp.json()["resource_id"] == "github-repository:managed:31"
     res_id = grant_resp.json()["resource_id"]
     grant_id = grant_resp.json()["grant_id"]
+    assert [c["slug"] for c in state["tool_calls"]] == ["GITHUB_GET_A_REPOSITORY"]
+    state["tool_calls"].clear()
 
     resumed = owner.post(f"{base}/conversations/{conv_id}/resume-managed", json={
         "thread_id": thread_id,
@@ -123,7 +126,9 @@ def test_in_chat_auth_interrupt_resume_replay_and_revocation(isolated, monkeypat
     assert data["status"] == "COMPLETED"
     assert "run 842" in data["answer"] and "pytest" in data["answer"]
     assert [c["slug"] for c in state["tool_calls"]] == [
+        "GITHUB_GET_A_REPOSITORY",
         "GITHUB_LIST_WORKFLOW_RUNS_FOR_A_REPOSITORY",
+        "GITHUB_GET_A_REPOSITORY",
         "GITHUB_LIST_JOBS_FOR_A_WORKFLOW_RUN",
     ]
 
@@ -137,7 +142,13 @@ def test_in_chat_auth_interrupt_resume_replay_and_revocation(isolated, monkeypat
     assert chat_connected.status_code == 200
     assert "event: interrupt" not in chat_connected.text
     assert "pytest" in chat_connected.text
-    assert len(state["tool_calls"]) == 2
+    assert len(state["tool_calls"]) == 4
+    assert [c["slug"] for c in state["tool_calls"]] == [
+        "GITHUB_GET_A_REPOSITORY",
+        "GITHUB_LIST_WORKFLOW_RUNS_FOR_A_REPOSITORY",
+        "GITHUB_GET_A_REPOSITORY",
+        "GITHUB_LIST_JOBS_FOR_A_WORKFLOW_RUN",
+    ]
 
     # Outcome D: Revoking the grant blocks subsequent managed tool execution
     assert owner.post(f"{base}/connections/v31/{conn_id}/shares/{grant_id}/revoke").status_code == 200
@@ -208,8 +219,6 @@ def test_upstream_revocation_and_failed_resume_never_replays(isolated, monkeypat
     assert comp.status_code == 200
     conn_id = comp.json()["connection_id"]
     grant = owner.post(f"{base}/managed-integrations/{conn_id}/repositories/grant", json={
-        "installation_id": 9,
-        "repository_id": 31,
         "repository_full_name": "fixture/repository",
     })
     assert grant.status_code == 201
@@ -232,8 +241,6 @@ def test_upstream_revocation_and_failed_resume_never_replays(isolated, monkeypat
     comp2 = owner.post(f"{base}/managed-integrations/attempts/{int2['payload']['attempt_id']}/complete")
     conn2 = comp2.json()["connection_id"]
     grant2 = owner.post(f"{base}/managed-integrations/{conn2}/repositories/grant", json={
-        "installation_id": 9,
-        "repository_id": 31,
         "repository_full_name": "fixture/repository",
     })
     res2 = grant2.json()["resource_id"]

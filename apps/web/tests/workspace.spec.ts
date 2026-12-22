@@ -6,6 +6,56 @@ import { expect, test } from "@playwright/test";
 const commit = "ac".repeat(20);
 const github = { connector_id: "github", name: "GitHub repository", description: "Read indexed metadata",
   operations: [{ name: "Snapshot inventory" }] };
+const directProviders = [
+  { provider_id: "github", display_name: "GitHub", category: "Development",
+    description: "Work with repositories, issues, and pull requests.",
+    auth_hint: "GitHub App or scoped personal access token", canonical_auth_strategy: "github_app",
+    allowed_auth_strategies: ["github_app"], route: "DIRECT_PROVIDER",
+    fields: { secret: { supported: true, required: true, placeholder: "Stored in broker" },
+      resource: { supported: true, required: false, placeholder: "e.g. org/repo" } } },
+  { provider_id: "gitlab", display_name: "GitLab", category: "Development",
+    description: "Investigate projects and delivery pipelines.",
+    auth_hint: "Scoped API token", canonical_auth_strategy: "api_token",
+    allowed_auth_strategies: ["api_token"], route: "DIRECT_PROVIDER",
+    fields: { secret: { supported: true, required: true, placeholder: "Stored in broker" },
+      resource: { supported: true, required: false, placeholder: "e.g. project/path" } } },
+  { provider_id: "jenkins", display_name: "Jenkins", category: "Development",
+    description: "Investigate builds and delivery pipelines.",
+    auth_hint: "Jenkins API token", canonical_auth_strategy: "jenkins_api_token",
+    allowed_auth_strategies: ["jenkins_api_token"], route: "DIRECT_PROVIDER",
+    fields: { secret: { supported: true, required: true, placeholder: "Stored in broker" },
+      resource: { supported: true, required: false, placeholder: "e.g. controller URL or job/CI" } } },
+  { provider_id: "azure_devops", display_name: "Azure DevOps", category: "Development",
+    description: "Work with builds and Azure Pipelines.",
+    auth_hint: "Scoped API token", canonical_auth_strategy: "api_token",
+    allowed_auth_strategies: ["api_token"], route: "DIRECT_PROVIDER",
+    fields: { secret: { supported: true, required: true, placeholder: "Stored in broker" },
+      resource: { supported: true, required: false, placeholder: "e.g. organization/project" } } },
+  { provider_id: "container_registry", display_name: "Container registry", category: "Cloud",
+    description: "Work with images and container registries.",
+    auth_hint: "Registry credential", canonical_auth_strategy: "api_token",
+    allowed_auth_strategies: ["api_token"], route: "DIRECT_PROVIDER",
+    fields: { secret: { supported: true, required: true, placeholder: "Stored in broker" },
+      resource: { supported: true, required: false, placeholder: "e.g. registry/team/repo" } } },
+  { provider_id: "ssh", display_name: "SSH server", category: "Infrastructure",
+    description: "Verify and work with a trusted server.",
+    auth_hint: "Key or password", canonical_auth_strategy: "api_token",
+    allowed_auth_strategies: ["api_token"], route: "DIRECT_PROVIDER",
+    fields: { secret: { supported: true, required: true, placeholder: "Stored in broker" },
+      resource: { supported: true, required: true, placeholder: "e.g. host:/absolute/path" } } },
+  { provider_id: "local_agent", display_name: "Local agent", category: "Infrastructure",
+    description: "Pair a device for approved local operations.",
+    auth_hint: "Device enrollment", canonical_auth_strategy: "device_enrollment",
+    allowed_auth_strategies: ["device_enrollment"], route: "LOCAL_AGENT",
+    fields: { secret: { supported: false, required: false, placeholder: "" },
+      resource: { supported: false, required: false, placeholder: "" } } },
+  { provider_id: "mcp", display_name: "Custom MCP server", category: "Custom MCP",
+    description: "Connect a reviewed server and its tools.",
+    auth_hint: "Reviewed MCP transport", canonical_auth_strategy: "reviewed_mcp_stdio",
+    allowed_auth_strategies: ["reviewed_mcp_stdio"], route: "DIRECT_PROVIDER",
+    fields: { secret: { supported: false, required: false, placeholder: "" },
+      resource: { supported: false, required: false, placeholder: "" } } },
+];
 
 test.beforeEach(async ({ page }) => {
   let instance: { id: string; repository_id: string; repository_name: string; status: "active" | "revoked";
@@ -90,6 +140,8 @@ test.beforeEach(async ({ page }) => {
         authorized_resources: ["vpc-0123456789abcdef0"],
         aws_role: { account_id: "123456789012", region: "us-east-1" },
       }] },
+      "/workspaces/work/connections/v31/providers": { providers: directProviders },
+      "/workspaces/work/connections/v31/mcp": { servers: [] },
       "/workspaces/work/connectors/instances": instance ? [instance] : [],
       "/workspaces/work/connectors/github/repo/inventory": { commit, indexed_files: 2, coverage_partial: true,
         paths: [".github/workflows/ci.yml", "README.md"] },
@@ -332,4 +384,119 @@ test("keeps sign-in unavailable when configured methods cannot be loaded", async
   await expect(page.getByText("Sign-in options are unavailable.", { exact: false })).toBeVisible();
   await expect(page.getByLabel("Password", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Continue with organization sign-in" })).toHaveCount(0);
+});
+
+test("sends provider-derived auth strategies and provider-appropriate fields from the self-service form", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", error => errors.push(error.message));
+  page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Connectors", exact: true }).click();
+  await page.getByText("Advanced settings", { exact: true }).click();
+  const region = page.getByRole("region", { name: "Self-service provider connections" });
+  const providerSelect = region.getByLabel("Provider");
+  await expect(providerSelect.locator("option")).toHaveCount(directProviders.length);
+
+  await providerSelect.selectOption("gitlab");
+  await region.getByLabel("Connection label").fill("GitLab fixture");
+  await region.getByLabel("Resource").fill("acme/platform");
+  await region.getByLabel("Scoped token").fill("glpat-fixture-token");
+  const gitlabPost = page.waitForRequest(request => request.method() === "POST" &&
+    new URL(request.url()).pathname.endsWith("/workspaces/work/connections/v31"));
+  await region.getByRole("button", { name: "Connect account" }).click();
+  const gitlabPayload = (await gitlabPost).postDataJSON() as Record<string, unknown>;
+  expect(gitlabPayload.provider_id).toBe("gitlab");
+  expect(gitlabPayload.auth_strategy).toBe("api_token");
+  expect(gitlabPayload.auth_strategy).not.toBe("github_app");
+  expect(gitlabPayload.route).toBe("DIRECT_PROVIDER");
+  expect(gitlabPayload.secret).toBe("glpat-fixture-token");
+  expect(gitlabPayload.resources).toEqual(["acme/platform"]);
+  await expect(region.getByLabel("Connection label")).toHaveValue("");
+
+  await providerSelect.selectOption("jenkins");
+  await region.getByLabel("Connection label").fill("Jenkins fixture");
+  await region.getByLabel("Resource").fill("job/CI");
+  await region.getByLabel("Scoped token").fill("jenkins-fixture-token");
+  const jenkinsPost = page.waitForRequest(request => request.method() === "POST" &&
+    new URL(request.url()).pathname.endsWith("/workspaces/work/connections/v31"));
+  await region.getByRole("button", { name: "Connect account" }).click();
+  const jenkinsPayload = (await jenkinsPost).postDataJSON() as Record<string, unknown>;
+  expect(jenkinsPayload.provider_id).toBe("jenkins");
+  expect(jenkinsPayload.auth_strategy).toBe("jenkins_api_token");
+  expect(jenkinsPayload.secret).toBe("jenkins-fixture-token");
+  expect(jenkinsPayload.resources).toEqual(["job/CI"]);
+  await expect(region.getByLabel("Connection label")).toHaveValue("");
+
+  await providerSelect.selectOption("local_agent");
+  await expect(region.getByLabel("Resource")).toHaveCount(0);
+  await expect(region.getByLabel("Scoped token")).toHaveCount(0);
+  await region.getByLabel("Connection label").fill("Local fixture");
+  const localPost = page.waitForRequest(request => request.method() === "POST" &&
+    new URL(request.url()).pathname.endsWith("/workspaces/work/connections/v31"));
+  await region.getByRole("button", { name: "Connect account" }).click();
+  const localPayload = (await localPost).postDataJSON() as Record<string, unknown>;
+  expect(localPayload.provider_id).toBe("local_agent");
+  expect(localPayload.auth_strategy).toBe("device_enrollment");
+  expect(localPayload.route).toBe("LOCAL_AGENT");
+  expect(localPayload).not.toHaveProperty("secret");
+  expect(localPayload).not.toHaveProperty("resources");
+  expect(errors).toEqual([]);
+});
+
+test("sends metadata-derived strategy and fields from the focused account dialog", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", error => errors.push(error.message));
+  page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Connectors", exact: true }).click();
+  await page.getByRole("button", { name: "Connect Azure DevOps", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Configure Azure DevOps" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByLabel("Account name")).toBeVisible();
+  await expect(dialog.getByLabel("Ownership").locator("option"))
+    .toHaveText(["Personal (only me)", "Project", "Organization"]);
+  await expect(dialog.getByLabel(/^Project/)).toBeVisible();
+  await dialog.getByLabel("Account name").fill("Azure DevOps fixture");
+  await dialog.getByLabel("Authorized resource").fill("acme/project");
+  await dialog.getByLabel("Scoped credential").fill("ado-fixture-token");
+  const accountPost = page.waitForRequest(request => request.method() === "POST" &&
+    new URL(request.url()).pathname.endsWith("/workspaces/work/connections/v31"));
+  await dialog.getByRole("button", { name: "Connect account" }).click();
+  const payload = (await accountPost).postDataJSON() as Record<string, unknown>;
+  expect(payload.provider_id).toBe("azure_devops");
+  expect(payload.auth_strategy).toBe("api_token");
+  expect(payload.auth_strategy).not.toBe("github_app");
+  expect(payload.route).toBe("DIRECT_PROVIDER");
+  expect(payload.secret).toBe("ado-fixture-token");
+  expect(payload.resources).toEqual(["acme/project"]);
+  expect(errors).toEqual([]);
+});
+
+test("routes MCP and Local agent to dedicated onboarding and surfaces retry on provider load failure", async ({ page }) => {
+  let failProviders = true;
+  await page.route("http://127.0.0.1:8100/api/v1/workspaces/work/connections/v31/providers", async route => {
+    const headers = {
+      "access-control-allow-origin": "http://127.0.0.1:3100",
+      "access-control-allow-credentials": "true",
+    };
+    if (failProviders) {
+      await route.fulfill({ status: 500, headers, json: { detail: "Provider metadata unavailable." } });
+      return;
+    }
+    await route.fulfill({ status: 200, headers, json: { providers: directProviders } });
+  });
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "Connectors", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Discover connectors" }).getByText("Provider metadata unavailable.")).toBeVisible();
+  failProviders = false;
+  await page.getByRole("button", { name: "Retry", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Connect Custom MCP server", exact: true })).toBeVisible();
+
+  await page.getByRole("button", { name: "Connect Custom MCP server", exact: true }).click();
+  await expect(page.getByLabel("MCP server name")).toBeVisible();
+
+  await page.getByRole("button", { name: "Discover", exact: true }).click();
+  await page.getByRole("button", { name: "Connect Local agent", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Local agents" })).toBeVisible();
 });

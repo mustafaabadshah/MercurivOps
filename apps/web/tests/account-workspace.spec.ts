@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { expect, test } from "@playwright/test";
 import { openSummary, selectWorkspace } from "./workspace-navigation";
 
-const api = "http://127.0.0.1:8100/api/v1";
+const api = (process.env.MERCURIVOPS_TEST_API_ORIGIN || "http://127.0.0.1:8100") + "/api/v1";
 const headers = { Origin: "http://127.0.0.1:3100" };
 
 test.skip(process.env.MERCURIVOPS_BROWSER_TEST !== "1", "Requires the isolated FastAPI test backend.");
@@ -200,7 +200,7 @@ test("triggers in-chat AUTH_REQUIRED interrupt for unconnected GitHub CI and res
   const connId = (await comp.json()).connection_id;
   const grant = await page.request.post(`${api}/workspaces/${workspaceId}/managed-integrations/${connId}/repositories/grant`, {
     headers,
-    data: { installation_id: 9, repository_id: 31, repository_full_name: "fixture/repository" },
+    data: { repository_full_name: "fixture/repository" },
   });
   expect(grant.status()).toBe(201);
 

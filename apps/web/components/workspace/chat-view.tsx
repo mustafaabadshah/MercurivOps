@@ -8,6 +8,232 @@ import { useConversation } from "./use-conversation";
 import { WorkspaceIcon } from "./workspace-icon";
 import { ApprovalReview } from "./approval-review";
 import { ModelReadiness, ModelSetup } from "./model-setup";
+import { approveProjectWorkflow, getProjectWorkflow, rejectProjectWorkflow, WorkflowDecisionPayload } from "../../lib/workflow-api";
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+}
+
+function textOf(value: unknown, fallback = "") {
+  return typeof value === "string" && value.trim() ? value : typeof value === "number" ? String(value) : fallback;
+}
+
+function listOf(value: unknown): unknown[] {
+  return Array.isArray(value) ? value : [];
+}
+
+function workflowOverlay(detail: Record<string, unknown>, previous: Record<string, unknown>) {
+  const overlay: Record<string, unknown> = {};
+  for (const key of [
+    "status", "approval", "execution_plan", "latest_plan_revision", "latest_plan_digest",
+    "write_execution", "write_execution_enabled", "repository", "failure", "capability_gaps", "evidence_gaps",
+  ]) {
+    if (detail[key] !== undefined) overlay[key] = detail[key];
+  }
+  if (detail.approval) overlay.approval_state = "recorded";
+  return { ...previous, ...overlay, decision_only: true, execution_permitted: false, write_execution_enabled: false };
+}
+
+function resumeStateLabel(phase: string, status: string) {
+  switch (phase) {
+    case "waiting_for_authorization": return "Waiting for authorization";
+    case "repository_grant_required": return "Repository grant required";
+    case "granting_repository": return "Granting repository access…";
+    case "resuming": return "Resuming interrupted task…";
+    case "resumed": return "Resumed";
+    case "cancelling": return "Cancelling…";
+    case "cancelled": return "Cancelled";
+    case "cancelled_or_expired": return "Authorization cancelled or expired";
+    case "failed": return "Resume failed — retry or cancel";
+    default: return status ? `Authorization status: ${status}` : "Waiting for authorization";
+  }
+}
+
+function stepText(step: unknown, index: number) {
+  if (typeof step === "string") return step;
+  const record = asRecord(step);
+  const label = textOf(record.summary) || textOf(record.title) || textOf(record.description) || textOf(record.action) || textOf(record.name);
+  return label || `Step ${index + 1}`;
+}
+
+function WorkflowResultCard({ base, projectId, owner, initial, openExecutions, onUpdated }: {
+  base: string; projectId?: string; owner: boolean; initial: Record<string, unknown>;
+  openExecutions: () => void; onUpdated?: (workflowId: string, detail: Record<string, unknown>) => void;
+}) {
+  const [view, setView] = useState<Record<string, unknown>>(initial);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const workflowId = textOf(view.workflow_id);
+  const effectiveProject = textOf(view.project_id) || projectId || "";
+
+  useEffect(() => { setView(initial); }, [initial]);
+
+  useEffect(() => {
+    if (!workflowId || !effectiveProject) return;
+    let cancelled = false;
+    getProjectWorkflow(base, effectiveProject, workflowId).then(detail => {
+      if (!cancelled) setView(previous => workflowOverlay(asRecord(detail), previous));
+    }).catch(() => { /* The chat result remains authoritative when detail refresh is unavailable. */ });
+    return () => { cancelled = true; };
+  }, [base, effectiveProject, workflowId]);
+
+  async function decide(action: "approve" | "reject") {
+    if (!workflowId || !effectiveProject || busy) return;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      let planId = textOf(view.plan_id);
+      let revision = typeof view.plan_revision === "number" ? view.plan_revision as number
+        : typeof view.plan_revision === "string" && /^[0-9]+$/.test(view.plan_revision) ? Number(view.plan_revision) : undefined;
+      let digest = textOf(view.plan_digest);
+      const plan = asRecord(view.execution_plan);
+      if (!planId) planId = textOf(plan.plan_id) || textOf(plan.id);
+      if (revision === undefined && typeof plan.revision === "number") revision = plan.revision as number;
+      if (!digest) digest = textOf(plan.content_digest) || textOf(plan.digest);
+      if (!planId || revision === undefined || !digest) {
+        try {
+          const latest = asRecord(await getProjectWorkflow(base, effectiveProject, workflowId));
+          const latestPlan = asRecord(latest.execution_plan);
+          if (!planId) planId = textOf(latestPlan.plan_id) || textOf(latestPlan.id) || textOf(latest.plan_id);
+          if (revision === undefined) {
+            revision = typeof latestPlan.revision === "number" ? latestPlan.revision as number
+              : typeof latest.latest_plan_revision === "number" ? latest.latest_plan_revision as number : undefined;
+          }
+          if (!digest) digest = textOf(latestPlan.content_digest) || textOf(latestPlan.digest) || textOf(latest.latest_plan_digest);
+        } catch { /* Decision endpoint still validates immutable plan metadata. */ }
+      }
+      const payload: WorkflowDecisionPayload = {};
+      if (planId) payload.plan_id = planId;
+      if (revision !== undefined) payload.plan_revision = revision;
+      if (digest) payload.plan_digest = digest;
+      const updated = action === "approve"
+        ? await approveProjectWorkflow(base, effectiveProject, workflowId, payload)
+        : await rejectProjectWorkflow(base, effectiveProject, workflowId, payload);
+      const updatedRecord = asRecord(updated);
+      setView(previous => workflowOverlay(updatedRecord, previous));
+      setNotice(action === "approve"
+        ? "Human approval recorded. Write execution remains disabled; no GitHub branch, commit, or pull request was created."
+        : "Rejection recorded. Write execution remains disabled.");
+      onUpdated?.(workflowId, updatedRecord);
+    } catch (failure) {
+      setError(failureMessage(failure));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const repository = asRecord(view.repository);
+  const evidence = asRecord(view.evidence);
+  const evidenceRepository = asRecord(evidence.repository);
+  const provenance = asRecord(view.evidence_provenance);
+  const nestedProvenance = asRecord(provenance.provenance);
+  const repoLabel = textOf(repository.full_name) || textOf(repository.repository_full_name)
+    || textOf(repository.github_repository_id) || textOf(evidenceRepository.full_name)
+    || textOf(evidenceRepository.repository_full_name) || textOf(view.repository_id) || "Repository not identified";
+  const failingRun = asRecord(evidence.failing_run);
+  const commit = textOf(repository.base_commit) || textOf(failingRun.head_sha) || textOf(failingRun.commit_sha)
+    || textOf(evidenceRepository.commit_sha) || textOf(repository.commit_sha);
+  const jobs = listOf(evidence.jobs).map(asRecord);
+  const failingJob = jobs.find(job => ["failure", "failed", "timed_out", "cancelled"].includes(textOf(job.conclusion).toLowerCase())) ?? jobs[0] ?? {};
+  const steps = listOf(failingJob.steps).map(asRecord);
+  const failingStep = steps.find(step => ["failure", "failed", "timed_out"].includes(textOf(step.conclusion).toLowerCase()))
+    ?? asRecord(evidence.triage);
+  const failingStepName = textOf(failingStep.name) || textOf(failingStep.failing_step);
+  const logExcerpt = textOf(evidence.log_excerpt) || textOf(asRecord(evidence.log).excerpt);
+  const logSource = textOf(provenance.log_retrieval_source) || textOf(evidence.log_retrieval_source);
+  const logAvailable = provenance.log_available ?? evidence.log_available;
+  const retrievalSource = textOf(provenance.source) || textOf(provenance.retrieval_source) || textOf(nestedProvenance.evidence_retrieved_via) || textOf(evidence.source) || "unknown";
+  const diagnosis = asRecord(view.diagnosis);
+  const correction = asRecord(view.proposed_correction);
+  const rootCause = textOf(diagnosis.root_cause) || textOf(diagnosis.likely_root_cause) || textOf(correction.root_cause);
+  const explanation = textOf(diagnosis.explanation) || textOf(diagnosis.reasoning) || textOf(correction.explanation);
+  const diagValidation = asRecord(diagnosis.validation);
+  const diagnosisValidation = Object.keys(diagValidation).length > 0
+    ? diagValidation
+    : asRecord(asRecord(view.validation).diagnosis);
+  const validation = asRecord(view.validation);
+  const patchValidation = asRecord(correction.patch_validation);
+  const patchStatus = textOf(patchValidation.status) || textOf(correction.patch_status) || textOf(validation.patch_status)
+    || textOf(asRecord(validation.patch).status) || "not reported";
+  const patchMessage = textOf(patchValidation.message) || textOf(asRecord(validation.patch).message);
+  const unifiedDiff = textOf(correction.unified_diff) || textOf(asRecord(correction.patch).unified_diff);
+  const edits = listOf(correction.proposed_edits);
+  const gaps = Array.from(new Set([
+    ...listOf(view.evidence_gaps).map(item => typeof item === "string" ? item : textOf(asRecord(item).code) || textOf(asRecord(item).message)),
+    ...listOf(view.capability_gaps).map(item => typeof item === "string" ? item : textOf(asRecord(item).code) || textOf(asRecord(item).message)),
+    ...listOf(evidence.evidence_gaps).map(item => typeof item === "string" ? item : textOf(asRecord(item).code) || textOf(asRecord(item).message)),
+  ].filter(Boolean)));
+  const uncertainties = listOf(view.uncertainties).map(item => textOf(item)).filter(Boolean);
+  const plan = asRecord(view.execution_plan);
+  const planId = textOf(view.plan_id) || textOf(plan.plan_id) || textOf(plan.id);
+  const planRevision = typeof view.plan_revision === "number" ? view.plan_revision
+    : typeof plan.revision === "number" ? plan.revision : view.latest_plan_revision;
+  const planDigest = textOf(view.plan_digest) || textOf(plan.content_digest) || textOf(plan.digest) || textOf(view.latest_plan_digest);
+  const approval = asRecord(view.approval);
+  const status = textOf(view.status, "UNKNOWN");
+  const approvalState = textOf(approval.status) || textOf(approval.decision) || textOf(view.approval_state) || (Object.keys(approval).length ? "recorded" : "pending_owner_decision");
+  const awaitingDecision = !Object.keys(approval).length && ["AWAITING_APPROVAL", "PENDING_APPROVAL", "READY_FOR_APPROVAL"].includes(status.toUpperCase());
+  const writeReason = textOf(asRecord(view.write_execution).reason) || "P7_1_WRITE_EXECUTION_DISABLED";
+
+  return <section className="card stack" role="region" aria-label="CI investigation result"
+    data-testid="chat-workflow-result" data-workflow-id={workflowId} data-workflow-status={status}>
+    <div className="row">
+      <strong>CI investigation · {repoLabel}</strong>
+      <code data-testid="chat-workflow-status">{status}</code>
+    </div>
+    {workflowId && <small className="muted">Workflow {workflowId}</small>}
+    <p className="muted" data-testid="chat-workflow-repository">
+      Repository <strong>{repoLabel}</strong>
+      {commit && <> · commit <code>{commit.slice(0, 12)}</code></>}
+      {textOf(failingRun.id) && <> · run <code>{textOf(failingRun.id)}</code></>}
+      {textOf(failingJob.job_id) || textOf(failingJob.id) ? <> · job <code>{textOf(failingJob.job_id) || textOf(failingJob.id)}</code></> : null}
+      {failingStepName && <> · step <strong>{failingStepName}</strong></>}
+    </p>
+    <div className="stack" data-testid="chat-workflow-provenance">
+      <small>Evidence provenance: {retrievalSource} · log source: {logSource || "unavailable"} · log available: {logAvailable === true ? "true" : logAvailable === false ? "false" : "unknown"}</small>
+      {gaps.length > 0 && <ul data-testid="chat-workflow-gaps">{gaps.map(gap => <li key={gap}><code>{gap}</code></li>)}</ul>}
+      {logAvailable === false && <p className="muted">CI job logs are not available through the managed read-only tools; the gap is reported explicitly and no direct API fallback is used.</p>}
+      {logExcerpt && <details><summary>Extracted log excerpt</summary><pre>{logExcerpt.slice(0, 4000)}</pre></details>}
+    </div>
+    {rootCause && <div className="stack" data-testid="chat-workflow-diagnosis">
+      <strong>Diagnosis</strong>
+      <p>{rootCause}</p>
+      {explanation && <p className="muted">{explanation.slice(0, 2000)}</p>}
+      {Object.keys(diagnosisValidation).length > 0 && <small className="muted">
+        Diagnosis validation: {textOf(diagnosisValidation.status) || textOf(diagnosisValidation.verdict) || textOf(diagnosisValidation.validated) || "recorded"}
+      </small>}
+    </div>}
+    <div className="stack" data-testid="chat-workflow-correction">
+      <strong>Proposed correction · unexecuted</strong>
+      <small className="muted">No branch, commit, or pull request is created. Isolated validation: {patchStatus}{patchMessage ? ` — ${patchMessage}` : ""}</small>
+      {edits.length > 0 && <ul>{edits.map((edit, index) => <li key={index}>{textOf(asRecord(edit).path) || textOf(asRecord(edit).file) || stepText(edit, index)}</li>)}</ul>}
+      {unifiedDiff && <details><summary>Unified diff (not applied)</summary><pre data-testid="chat-workflow-diff">{unifiedDiff.slice(0, 6000)}</pre></details>}
+    </div>
+    {(planId || planDigest || planRevision !== undefined) && <div className="stack" data-testid="chat-workflow-plan">
+      <strong>Immutable plan · decision only</strong>
+      <small className="muted">Plan {planId || "—"} · revision {String(planRevision ?? "—")} · digest {planDigest ? planDigest.slice(0, 16) : "—"} · approval {approvalState}</small>
+      <small className="muted">decision_only=true · execution_permitted=false · write_execution_enabled=false · {writeReason}</small>
+      {awaitingDecision && owner && <div className="row">
+        <button type="button" className="primary" disabled={busy} onClick={() => void decide("approve")}>Approve decision (no execution)</button>
+        <button type="button" className="ghost" disabled={busy} onClick={() => void decide("reject")}>Reject proposal</button>
+      </div>}
+      {awaitingDecision && !owner && <small className="muted">Owner decision required for the decision-only plan review.</small>}
+      {Object.keys(approval).length > 0 && <small className="muted" data-testid="chat-workflow-approval">
+        Approval state: {textOf(approval.status) || textOf(approval.decision) || "recorded"}{textOf(approval.reason) ? ` · ${textOf(approval.reason)}` : ""}
+      </small>}
+    </div>}
+    {uncertainties.length > 0 && <details><summary>Uncertainties · {uncertainties.length}</summary>
+      <ul>{uncertainties.map((item, index) => <li key={index}>{item}</li>)}</ul>
+    </details>}
+    {(textOf(asRecord(view.failure).reason) || textOf(view.failure)) && <p className="banner error">{textOf(asRecord(view.failure).reason) || textOf(view.failure)}</p>}
+    {error && <p className="banner error" role="alert">{error}</p>}
+    {notice && <p role="status">{notice}</p>}
+    <div className="row">
+      <button type="button" className="ghost" onClick={openExecutions}>Open Workflow panel</button>
+    </div>
+  </section>;
+}
+
 
 function progressText(activity: ReturnType<typeof useConversation>["activity"], hasSourceContext: boolean) {
   const latest = activity.at(-1);
@@ -51,11 +277,11 @@ export function ContextPicker({ value, choose, repositories, projects, accountRe
   </label>;
 }
 
-export function ChatView({ base, chat, repositories, projects, openExecutions, openModels, openConnections, operationPanel }: {
+export function ChatView({ base, chat, repositories, projects, openExecutions, openModels, openConnections, operationPanel, owner = false }: {
   base: string;
   chat: ReturnType<typeof useConversation>; repositories: Repository[]; projects: Project[];
   openExecutions: () => void; openModels: () => void; openConnections: () => void;
-  operationPanel?: ReactNode;
+  operationPanel?: ReactNode; owner?: boolean;
 }) {
   const question = chat.draft;
   const setQuestion = chat.setDraft;
@@ -79,7 +305,56 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
   const [inventoryLoaded, setInventoryLoaded] = useState(false);
   const [newProjectName, setNewProjectName] = useState("");
   const [associating, setAssociating] = useState(false);
+  const pendingOnboardingKey = useRef<{ fingerprint: string; key: string } | null>(null);
   const [grantRepoInput, setGrantRepoInput] = useState("");
+  const [grantDevices, setGrantDevices] = useState<{ id: string; display_name: string; status: string }[]>([]);
+  const [selectedGrantDevice, setSelectedGrantDevice] = useState("");
+  const [grantBusy, setGrantBusy] = useState(false);
+  const [grantStatus, setGrantStatus] = useState("");
+  const [grantError, setGrantError] = useState("");
+  useEffect(() => {
+    const req = chat.localDirectoryGrantRequired;
+    if (!req || !owner || !req.active_device_count) return;
+    let active = true;
+    setGrantStatus("");
+    setGrantError("");
+    setSelectedGrantDevice("");
+    load<{ id: string; display_name: string; status: string }[]>(base + "/devices")
+      .then(items => {
+        if (!active) return;
+        setGrantDevices(items.filter(d => d.status !== "revoked"));
+      })
+      .catch(() => { if (active) setGrantDevices([]); });
+    return () => { active = false; };
+  }, [base, owner, chat.localDirectoryGrantRequired]);
+
+  async function approveFolderGrant() {
+    const req = chat.localDirectoryGrantRequired;
+    if (!req?.detected_path || !selectedGrantDevice || grantBusy) return;
+    setGrantBusy(true);
+    setGrantError("");
+    setGrantStatus("");
+    try {
+      const saved = await post<{ grant_id: string }>(
+        base + "/devices/" + encodeURIComponent(selectedGrantDevice) + "/grants",
+        {
+          canonical_root: req.detected_path,
+          project_id: chat.context.project_id ?? null,
+          capabilities: ["READ_PROJECT"],
+          ttl_seconds: 3600,
+        },
+      );
+      setGrantStatus(`Read-only grant approved (${saved.grant_id.slice(0, 12)}). Re-send your prompt to inspect.`);
+    } catch (failure) {
+      setGrantError(failureMessage(failure));
+    } finally {
+      setGrantBusy(false);
+    }
+  }
+  useEffect(() => {
+    const suggested = chat.managedInterrupt?.payload.repository_name;
+    if (suggested) setGrantRepoInput(current => current || suggested);
+  }, [chat.managedInterrupt?.payload.repository_name]);
   const projectId = chat.context.project_id;
   const repositoryId = chat.context.repository_id;
   const accountResourceId = chat.context.account_resource_id ?? null;
@@ -99,10 +374,9 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
       setInventoryLoaded(true);
     }).catch(() => {
       if (!current) return;
-      setAccounts([]);
-      setInstances([]);
-      setAccountResources([]);
-      setInventoryLoaded(true);
+      // Preserve prior inventory/selections on transient fetch errors so
+      // reconcileInventory does not wipe saved user selections.
+      setInventoryLoaded(false);
     });
     return () => { current = false; };
   }, [base, projectId, repositoryId, accountResourceId]);
@@ -153,10 +427,24 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
     <div className="messages" role="log" aria-live="polite">
       {chat.hasEarlier && <button type="button" className="ghost" onClick={() => void chat.loadEarlier()}
         disabled={chat.busy || chat.loadingEarlier}>{chat.loadingEarlier ? "Loading earlier messages…" : "Load earlier messages"}</button>}
-      {chat.messages.map((message, index) => <article className={`chat-message ${message.role}`} key={index}>
-        <strong>{message.role === "user" ? "You" : "MercurivOps"}</strong>
-        <MarkdownBody content={message.content} />
-      </article>)}
+      {chat.messages.map((message, index) => {
+        const msgId = message.message_id ?? message.id;
+        const linkedWfIds = Array.from(new Set(
+          (message.workflow_links ?? []).map(link => link.workflow_id).filter(Boolean),
+        ));
+        return <article className={`chat-message ${message.role}`} key={msgId ?? index}>
+          <strong>{message.role === "user" ? "You" : "MercurivOps"}</strong>
+          <MarkdownBody content={message.content} />
+          {message.role === "assistant" && linkedWfIds.map(wfId => {
+            const hist = chat.workflowHistory.find(item => item.workflow_id === wfId);
+            const live = chat.workflowResults.find(item => textOf(item.workflow_id) === wfId);
+            const initial = live ?? (hist?.workflow ? { ...hist.workflow, workflow_id: wfId, project_id: hist.project_id } : null);
+            if (!initial) return null;
+            return <WorkflowResultCard key={wfId} base={base} projectId={hist?.project_id || (chat.context.project_id ?? undefined)}
+              owner={owner} initial={initial} openExecutions={openExecutions} onUpdated={chat.recordWorkflowUpdate} />;
+          })}
+        </article>;
+      })}
       {chat.pendingQuestion && <article className="chat-message user" aria-label="Message being sent">
         <strong>You</strong><MarkdownBody content={chat.pendingQuestion} />
       </article>}
@@ -167,29 +455,104 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
         <strong>MercurivOps</strong><MarkdownBody content={chat.answer} />
       </article>}
     </div>
+    {(chat.recoveredRunId || chat.runtimeEngine || chat.modelMode === "local_evidence" || chat.reGroundingApplied) && <div className="row chat-execution-status" data-testid="chat-recovery-status">
+      {chat.recoveredRunId && <small>Execution trace · run {chat.recoveredRunId.slice(0, 12)} · {chat.activeRun ? "running" : chat.managedInterrupt ? "interrupted" : chat.busy ? "running" : chat.error ? "failed" : chat.wasRecovered ? "recovered" : "completed"}</small>}
+      {chat.runtimeEngine && <small>{chat.runtimeEngine}</small>}
+      {(chat.modelMode === "local_evidence" || chat.model.startsWith("Local evidence")) && <strong data-testid="chat-local-evidence-badge" title="Deterministic local evidence mode does not call a live reasoning model">Local evidence · deterministic (no live model reasoning)</strong>}
+      {chat.reGroundingApplied && <small data-testid="chat-regrounded">Repository evidence changed — prior claims marked stale and re-grounded.</small>}
+    </div>}
+    {chat.verification && <section className="card stack" role="region" aria-label="Verification result" data-testid="chat-verification-card" data-verification-status={chat.verification.status}>
+      <div className="row"><strong>Independent verification</strong><code data-testid="chat-verification-status">{chat.verification.status}</code></div>
+      {chat.verification.reasons.length > 0 && <ul>{chat.verification.reasons.map((reason, index) => <li key={index}>{reason}</li>)}</ul>}
+      {chat.verification.checks.length > 0 && <details open={chat.verification.status === "VERIFIED_FAILURE" || chat.verification.status === "INSUFFICIENT_EVIDENCE"}>
+        <summary>Verification checks · {chat.verification.checks.length}</summary>
+        <ul>{chat.verification.checks.map((item, index) => {
+          const check = asRecord(item);
+          return <li key={index} data-check-status={textOf(check.status)}>
+            <code>{textOf(check.name, "check")}</code>: {textOf(check.status)} — {textOf(check.detail)}
+            {textOf(check.evidence_ref) && <small className="muted"> · {textOf(check.evidence_ref)}</small>}
+          </li>;
+        })}</ul>
+      </details>}
+      {chat.verification.unverified_claims.length > 0 && <div className="stack" data-testid="chat-unverified-claims">
+        <strong>Unverified claims</strong>
+        <ul>{chat.verification.unverified_claims.map((claim, index) => <li key={index}>{claim}</li>)}</ul>
+      </div>}
+    </section>}
+    {chat.plans.length > 0 && <section className="card stack" role="region" aria-label="Execution plan" data-testid="chat-plan-card">
+      <strong>Execution plan</strong>
+      {chat.plans.map((plan, planIndex) => <div key={plan.plan_id || plan.workflow_id || plan.digest || planIndex} className="stack" data-plan-digest={plan.digest || ""}>
+        <div className="row"><span>{plan.summary || "Approval-gated plan"}</span><small>{plan.status || "recorded"}</small></div>
+        <small className="muted">Plan {plan.plan_id || "—"} · revision {plan.revision ?? "—"} · digest {plan.digest ? plan.digest.slice(0, 16) : "—"}</small>
+        {(plan.steps?.length ?? 0) > 0 && <ol>{plan.steps!.map((step, index) => <li key={index}>{stepText(step, index)}</li>)}</ol>}
+      </div>)}
+    </section>}
+    {(() => {
+      const renderedIds = new Set<string>();
+      for (const msg of chat.messages) {
+        if (msg.role === "assistant") {
+          for (const link of msg.workflow_links ?? []) {
+            if (link.workflow_id) renderedIds.add(link.workflow_id);
+          }
+        }
+      }
+      const unlinkedHistory = chat.workflowHistory.filter(item => !renderedIds.has(item.workflow_id));
+      const pendingLive = chat.workflowResults.filter(result => !renderedIds.has(textOf(result.workflow_id)));
+      return <>
+        {unlinkedHistory.map(item => item.workflow ? (
+          <WorkflowResultCard key={`hist-${item.workflow_id}`} base={base}
+            projectId={item.project_id || (chat.context.project_id ?? undefined)}
+            owner={owner} initial={{ ...item.workflow, workflow_id: item.workflow_id, project_id: item.project_id }}
+            openExecutions={openExecutions} onUpdated={chat.recordWorkflowUpdate} />
+        ) : null)}
+        {pendingLive.map((result, index) => (
+          <WorkflowResultCard key={textOf(result.workflow_id) || index} base={base}
+            projectId={chat.context.project_id ?? undefined}
+            owner={owner} initial={result} openExecutions={openExecutions} onUpdated={chat.recordWorkflowUpdate} />
+        ))}
+      </>;
+    })()}
     {chat.activity.length > 0 && <details className="conversation-evidence">
       <summary>Activity · {chat.activity.length} {chat.activity.length === 1 ? "event" : "events"}</summary>
-      <ul>{chat.activity.map((item, index) => <li key={index}>{item.text}</li>)}</ul>
-      {chat.activity.some(item => item.kind === "plan" || item.kind === "interrupt") &&
+      <ol className="activity-timeline">{chat.activity.map((item, index) => <li key={index} data-kind={item.kind}>
+        <span>{item.text}</span>{item.detail && <small className="muted"> · {item.detail}</small>}
+      </li>)}</ol>
+      {(chat.activity.some(item => item.kind === "plan" || item.kind === "interrupt") || chat.workflowResults.length > 0) &&
         <button onClick={openExecutions}>Open executions</button>}
     </details>}
     {chat.evidence.length > 0 && <details className="conversation-evidence" ref={sourceDetails}>
-      <summary>Repository evidence · {chat.evidence.length} files</summary>
+      <summary>Conversation repository evidence · {chat.evidence.length} files</summary>
       <ul>{chat.evidence.map(item => <li key={item.path}>
         {item.url?.startsWith("https://github.com/") ? <a href={item.url} target="_blank" rel="noreferrer">
           <code>{item.path}</code></a> : <code>{item.path}</code>}
         {item.commit && <small> · {item.commit.slice(0, 8)}</small>}
+        {item.excerpt && <details><summary>Evidence excerpt</summary><pre>{item.excerpt.slice(0, 2000)}</pre></details>}
       </li>)}</ul>
     </details>}
-    {chat.error && <p className="banner error" role="alert">{chat.error}</p>}
-    {chat.managedInterrupt && <section className="card stack" role="region" aria-label="In-chat authorization required" data-attempt-id={chat.managedInterrupt.payload.attempt_id || ""}>
+    {chat.error && !chat.structuredError && <p className="banner error" role="alert">{chat.error}</p>}
+    {chat.structuredError && <section className="banner error" role="alert" data-testid="chat-structured-error">
+      <p>{chat.structuredError.reason || chat.error}</p>
+      {chat.structuredError.state && <small>Readiness state: {chat.structuredError.state}</small>}
+      <div className="row">
+        {["not_configured", "revoked", "disconnected", "connection_required"].includes(chat.structuredError.state || "") && (
+          <button type="button" className="ghost" onClick={openConnections}>Open Connectors</button>
+        )}
+        {["rate_limited", "provider_rate_limit"].includes(chat.structuredError.state || "") && (
+          <button type="button" className="ghost" onClick={openModels}>Check Model Settings</button>
+        )}
+      </div>
+      <button type="button" className="ghost" onClick={() => setSetup(true)}>Model setup</button>
+    </section>}
+    {chat.managedInterrupt && <section className="card stack" role="region" aria-label="In-chat authorization required" data-testid="chat-managed-interrupt" data-attempt-id={chat.managedInterrupt.payload.attempt_id || ""}>
       <strong>Connect {chat.managedInterrupt.payload.provider_id}</strong>
       <p className="muted">{chat.managedInterrupt.payload.message}</p>
+      {chat.managedInterrupt.payload.repository_name && <p className="muted" data-testid="chat-managed-repository">Repository: <strong>{chat.managedInterrupt.payload.repository_name}</strong></p>}
+      <p role="status" data-testid="chat-resume-state">Resume state: {resumeStateLabel(chat.resumePhase, chat.managedAuthStatus?.status || "")}</p>
       {chat.managedAuthStatus?.status === "connected" && !chat.managedAuthStatus.grant_ready && chat.managedAuthStatus.connection_id && (
         <div className="row">
           <input
             aria-label="Grant repository"
-            placeholder="owner/repo"
+            placeholder={chat.managedInterrupt.payload.repository_name || "owner/repo"}
             value={grantRepoInput}
             onChange={event => setGrantRepoInput(event.target.value)}
           />
@@ -204,7 +567,7 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
         </div>
       )}
       <div className="row">
-        {chat.managedInterrupt.payload.authorize_url && (
+        {chat.managedInterrupt.payload.authorize_url && chat.managedAuthStatus?.status !== "connected" && (
           <a className="primary" href={chat.managedInterrupt.payload.authorize_url} target="_blank" rel="noreferrer">
             Authorize {chat.managedInterrupt.payload.provider_id}
           </a>
@@ -217,6 +580,24 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
           Cancel
         </button>
       </div>
+    </section>}
+    {chat.localDirectoryGrantRequired && <section className="card stack" role="region" aria-label="Local folder grant" data-testid="chat-local-dir-grant">
+      <strong>Local folder grant required</strong>
+      <p className="muted">Detected path: <code>{chat.localDirectoryGrantRequired.detected_path || "—"}</code></p>
+      {chat.localDirectoryGrantRequired.next_action && <p className="muted">{chat.localDirectoryGrantRequired.next_action}</p>}
+      {grantStatus && <p role="status">{grantStatus}</p>}
+      {grantError && <p className="banner error" role="alert">{grantError}</p>}
+      {owner && (chat.localDirectoryGrantRequired.active_device_count ?? 0) > 0 && grantDevices.length > 0 && !grantStatus && (
+        <div className="row">
+          <select aria-label="Select enrolled device" value={selectedGrantDevice} onChange={e => setSelectedGrantDevice(e.target.value)}>
+            <option value="">Select enrolled device</option>
+            {grantDevices.map(d => <option key={d.id} value={d.id}>{d.display_name} ({d.status})</option>)}
+          </select>
+          <button type="button" className="primary" disabled={!selectedGrantDevice || grantBusy} onClick={() => void approveFolderGrant()}>
+            {grantBusy ? "Approving…" : "Approve read-only grant"}
+          </button>
+        </div>
+      )}
     </section>}
     <ApprovalReview>{operationPanel}</ApprovalReview>
     {canSuggest && <details className="chat-suggestions">
@@ -264,15 +645,29 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
                   disabled={associating} onChange={e => setNewProjectName(e.target.value)} />
                 <button type="button" className="ghost" disabled={associating || !newProjectName.trim()} onClick={async () => {
                   setAssociating(true);
+                  const trimmedName = newProjectName.trim();
+                  const fingerprint = `${trimmedName}::${selectedRes.connection_id}::${selectedRes.resource_id}`;
+                  if (!pendingOnboardingKey.current || pendingOnboardingKey.current.fingerprint !== fingerprint) {
+                    const rand = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+                      ? crypto.randomUUID().replace(/-/g, "")
+                      : `${Date.now().toString(36)}_${Math.random().toString(36).slice(2)}`;
+                    pendingOnboardingKey.current = { fingerprint, key: `onb_${rand}` };
+                  }
+                  const operationKey = pendingOnboardingKey.current.key;
                   try {
-                    const created = await post<Project>(base + "/projects", { name: newProjectName.trim() });
-                    await post(`${base}/projects/${encodeURIComponent(created.id)}/sources/account-repository`, {
-                      connection_id: selectedRes.connection_id,
-                      resource_id: selectedRes.resource_id,
-                      label: selectedRes.repository_name,
-                    });
+                    const onboarded = await post<{ project_id: string; status: string }>(
+                      base + "/projects/onboard-account-repository",
+                      {
+                        operation_key: operationKey,
+                        name: trimmedName,
+                        connection_id: selectedRes.connection_id,
+                        resource_id: selectedRes.resource_id,
+                        label: selectedRes.repository_name,
+                      },
+                    );
+                    pendingOnboardingKey.current = null;
                     setNewProjectName("");
-                    await chat.updateContext({ ...generalContext, project_id: created.id });
+                    await chat.updateContext({ ...generalContext, project_id: onboarded.project_id });
                     if (contextMenu.current) contextMenu.current.open = false;
                   } catch (err) { setReadinessError(failureMessage(err)); }
                   finally { setAssociating(false); }

@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import hashlib
 import json
+import re
 import threading
+import time
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -11,8 +14,12 @@ from typing import Any
 
 from langchain_core.tools import tool
 from langgraph.types import interrupt
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from foundation import intelligence, models, plans, security_scan, tools
+from foundation.agent_runtime.capability_catalog import build_runtime_catalog
+from foundation.agent_runtime.chat_contract import safe_text, sanitize_payload
+from foundation.agent_runtime.verification import verify_orchestrator_results_detailed
 from foundation.v3 import (
     IncrementalProjectIndexer,
     PipelineSynthesizer,
@@ -21,7 +28,6 @@ from foundation.v3 import (
     ResearchService,
     SafeFetchError,
     analyze_change_impact,
-    build_default_capability_registry,
     build_default_compiler_registry,
     build_engineering_assessment,
     build_engineering_graph,
@@ -72,6 +78,75 @@ class ConnectorOffer:
             object.__setattr__(self, "tool_key", self.operation.contract.capability_id)
 
 
+class CIInvestigationInput(BaseModel):
+    """Strict typed schema for the governed P7 CI investigation workflow tool."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    objective: str = Field(
+        default="Investigate the failing CI run and prepare a minimal verified fix.",
+        min_length=1,
+        max_length=2000,
+    )
+    run_id: str | None = Field(default=None)
+    base_branch: str = Field(default="", max_length=256)
+    repository_id: str | None = Field(default=None, max_length=64)
+    evidence_paths: list[str] = Field(default_factory=list, max_length=12)
+
+    @field_validator("run_id", mode="before")
+    @classmethod
+    def _validate_run_id(cls, value: Any) -> str | None:
+        if value is None or value == "":
+            return None
+        if isinstance(value, str):
+            value = value.strip()
+            if not value:
+                return None
+        from foundation.v3.workflow_integration import (
+            WorkflowIntegrationError,
+            normalize_workflow_run_id,
+        )
+
+        try:
+            return normalize_workflow_run_id(value)
+        except WorkflowIntegrationError as exc:
+            raise ValueError(str(exc)) from None
+
+    @field_validator("base_branch", mode="before")
+    @classmethod
+    def _trim_branch(cls, value: Any) -> str:
+        if value is None:
+            return ""
+        return str(value).strip()
+
+    @field_validator("repository_id", mode="before")
+    @classmethod
+    def _trim_repo(cls, value: Any) -> str | None:
+        if value is None:
+            return None
+        text = str(value).strip()
+        return text or None
+
+    @field_validator("evidence_paths", mode="before")
+    @classmethod
+    def _clean_paths(cls, value: Any) -> list[str]:
+        if value is None:
+            return []
+        if not isinstance(value, list):
+            raise ValueError("evidence_paths must be a list of repository paths.")
+        cleaned: list[str] = []
+        for raw in value:
+            if not isinstance(raw, str):
+                raise ValueError("evidence_paths entries must be strings.")
+            path = raw.strip().replace("\\", "/")
+            if not path or path.startswith("/") or ".." in path.split("/"):
+                raise ValueError("evidence_paths must be safe relative repository paths.")
+            cleaned.append(path)
+        if len(cleaned) > 12:
+            raise ValueError("evidence_paths must contain at most 12 paths.")
+        return cleaned
+
+
 @dataclass
 class ToolRuntimeContext:
     """Scoped execution context passed into every Deep Agent tool wrapper."""
@@ -79,6 +154,10 @@ class ToolRuntimeContext:
     workspace_id: str
     actor_role: str = "operator"
     repository_id: str | None = None
+    repository_record_id: str | None = None
+    evidence_revision: str | None = None
+    execution_profile: str | None = None
+    managed_read_only: bool = False
     repository_name: str | None = None
     commit_sha: str | None = None
     documents: list[Any] = field(default_factory=list)
@@ -140,6 +219,40 @@ class ToolRuntimeContext:
     managed_discovery_fn: Callable[[str], list[dict[str, Any]]] | None = None
     managed_auth_fn: Callable[[str, str, str | None], dict[str, Any]] | None = None
     managed_execute_fn: Callable[[str, str, dict[str, Any], str | None, str | None], dict[str, Any]] | None = None
+    # M41 unified harness context
+    resource_grant_id: str | None = None
+    harness_profile: str | None = None
+    task_contract: dict[str, Any] | None = None
+    ci_investigation_fn: Callable[[dict[str, Any]], dict[str, Any]] | None = None
+    working_memory_save_fn: Callable[[Any], None] | None = None
+    working_memory_thread_id: str = "active"
+    workflow_results: list[dict[str, Any]] = field(default_factory=list)
+    evidence_receipts: list[dict[str, Any]] = field(default_factory=list)
+    delegation_records: list[dict[str, Any]] = field(default_factory=list)
+    model_mode: str = "unknown"
+    catalog_extra: list[dict[str, Any]] = field(default_factory=list)
+    workflow_project_id: str | None = None
+    workflow_repository_id: str | None = None
+    workflow_repository_name: str | None = None
+    fallback_used: bool = False
+    fallback_resolution: dict[str, Any] | None = None
+    managed_resume_value: dict[str, Any] | None = None
+    managed_prior_requirement: str | None = None
+
+    def add_receipt(self, receipt: dict[str, Any]) -> None:
+        self.evidence_receipts.append(sanitize_payload(receipt))
+        if len(self.evidence_receipts) > 64:
+            del self.evidence_receipts[:-64]
+
+    def add_workflow_result(self, result: dict[str, Any]) -> None:
+        self.workflow_results.append(result)
+        if len(self.workflow_results) > 4:
+            del self.workflow_results[:-4]
+
+    def add_delegation_record(self, record: dict[str, Any]) -> None:
+        self.delegation_records.append(sanitize_payload(record))
+        if len(self.delegation_records) > 32:
+            del self.delegation_records[:-32]
 
     def get_research(self) -> tuple[ResearchService, ResearchBudget]:
         if self.research_service is None:
@@ -191,20 +304,45 @@ class ToolRuntimeContext:
         return False
 
     def record(self, tool_name: str, verdict: dict[str, Any], detail: dict[str, Any] | None = None) -> None:
+        detail = detail or {}
+        allowed = bool(verdict.get("allowed"))
         entry = {
             "tool_name": tool_name,
-            "allowed": bool(verdict.get("allowed")),
+            "allowed": allowed,
             "reason": verdict.get("reason", ""),
             "risk_level": verdict.get("risk_level", "R0"),
-            "detail": detail or {},
+            "policy_decision": "allowed" if allowed else "denied",
+            "timestamp_ms": int(time.time() * 1000),
+            "detail": detail,
         }
+        if detail.get("specialist") or detail.get("specialist_name"):
+            entry["specialist"] = detail.get("specialist") or detail.get("specialist_name")
+        if detail.get("delegation_id"):
+            entry["delegation_id"] = detail.get("delegation_id")
+        if detail.get("child_task_id"):
+            entry["child_task_id"] = detail.get("child_task_id")
         self.tool_log.append(entry)
         if self.audit_fn is not None:
             self.audit_fn(tool_name, entry)
 
 
+def _is_managed_read_only_context(ctx: ToolRuntimeContext) -> bool:
+    if bool(getattr(ctx, "managed_read_only", False)):
+        return True
+    profile = str(getattr(ctx, "execution_profile", None) or "").strip().lower()
+    if profile in {"managed_read_only", "composio_managed_read_only"}:
+        return True
+    engine = getattr(ctx, "github_engine", None)
+    return bool(
+        engine is not None
+        and getattr(engine, "provider", None) == "composio_managed"
+        and getattr(engine, "managed_read_only", False)
+    )
+
+
 def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
     """Create policy-enforced LangChain @tool wrappers bound to a workspace context."""
+    managed_read_only = _is_managed_read_only_context(ctx)
 
     def knowledge_allowed():
         if ctx.is_excluded(capability_id=KNOWLEDGE_SEARCH, connector_id="knowledge", tool_key="knowledge"):
@@ -215,6 +353,30 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
     def knowledge_blocked(tool_name):
         ctx.record(tool_name, {"allowed": False, "reason": "Stored knowledge access unavailable."})
         return json.dumps({"status": "blocked", "reason": "Stored knowledge access is unavailable."})
+
+    def emit_managed_phase(kind: str, **payload: Any) -> None:
+        if ctx.run_control:
+            ctx.run_control.emit(kind, {"phase": kind, **payload})
+
+    def resume_payload() -> dict[str, Any] | None:
+        value = getattr(ctx, "managed_resume_value", None)
+        return value if isinstance(value, dict) else None
+
+    def resume_is_cancel() -> bool:
+        value = resume_payload()
+        return bool(value and str(value.get("type", "")).lower() in {"cancel", "cancelled", "reject", "denied"})
+
+    def emit_resumed_phases(toolkit: str, *, connection_id: Any = None, resource_id: Any = None) -> None:
+        prior_req = str(getattr(ctx, "managed_prior_requirement", "") or "")
+        if connection_id:
+            emit_managed_phase("connected", toolkit=toolkit, connection_id=connection_id)
+        if prior_req in {"AUTH_REQUIRED", "REAUTH_REQUIRED", "ACCOUNT_SELECTION_REQUIRED"} and resource_id:
+            emit_managed_phase(
+                "grant_required", toolkit=toolkit, requirement="RESOURCE_GRANT_REQUIRED", resource_id=resource_id,
+            )
+        if resource_id:
+            emit_managed_phase("granted", toolkit=toolkit, resource_id=resource_id)
+        emit_managed_phase("resumed", toolkit=toolkit, requirement=prior_req or "AUTH_REQUIRED")
 
     @tool
     def discover_connector_reads(connector_id: str = "", objective: str = "") -> str:
@@ -298,6 +460,8 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
     @tool
     def retrieve_repository_evidence(query: str, limit: int = 5) -> str:
         """Search indexed repository documents for evidence matching a technical query."""
+        from foundation.agent_runtime.repository_intent import classify_repository_retrieval_outcome
+
         ks = ctx.current_kill_switch()
         verdict = tools.invoke_tool(
             "mercurivops.repository.read",
@@ -309,15 +473,50 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
             max_autonomy=ctx.max_autonomy,
         )
         if not verdict["allowed"]:
-            ctx.record("mercurivops.repository.read", verdict, {"query": query[:120]})
-            return json.dumps({"status": "blocked", "reason": verdict["reason"]})
+            outcome = "inaccessible" if ctx.repo_revoked else ("missing_index" if ctx.needs_index else "blocked")
+            ctx.record("mercurivops.repository.read", verdict, {"query": query[:120], "outcome": outcome})
+            return json.dumps({
+                "status": "blocked",
+                "outcome": outcome,
+                "repository": ctx.repository_name,
+                "commit_sha": ctx.commit_sha,
+                "reason": verdict["reason"],
+            })
 
         bounded_limit = max(1, min(int(limit), 6))
-        hits = models.retrieve(query, ctx.documents, limit=bounded_limit) if ctx.documents else []
+        has_documents = bool(ctx.documents)
+        raw_hits = models.retrieve(query, ctx.documents, limit=bounded_limit) if has_documents else []
+        query_terms = {
+            t for t in re.findall(r"[a-zA-Z][\w-]{2,}", (query or "").lower())
+            if t not in {"the", "and", "with", "from", "for", "what", "how", "this", "are", "can"}
+        }
+        if raw_hits and query_terms:
+            hits = [
+                item for item in raw_hits
+                if (item.get("score") or 0) > 0
+                or any(
+                    term in f"{item.get('path', '')} {' '.join(item.get('symbols') or ())} {item.get('excerpt', '')}".lower()
+                    for term in query_terms
+                )
+            ]
+        else:
+            hits = raw_hits
+        outcome, outcome_reason = classify_repository_retrieval_outcome(
+            repository_name=ctx.repository_name,
+            commit_sha=ctx.commit_sha,
+            has_documents=has_documents,
+            match_count=len(hits),
+            repo_revoked=ctx.repo_revoked,
+            needs_index=ctx.needs_index,
+        )
         payload = {
-            "status": "ok",
+            "status": "ok" if outcome in {"ok", "empty_matches"} else outcome,
+            "outcome": outcome,
+            "reason": outcome_reason,
             "repository": ctx.repository_name,
             "commit_sha": ctx.commit_sha,
+            "retrieval_source": "scoped_repository_index" if has_documents else None,
+            "search_scope": f"indexed_documents({len(ctx.documents)})" if has_documents else "none",
             "match_count": len(hits),
             "matches": [
                 {
@@ -328,7 +527,18 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
                 for item in hits
             ],
         }
-        ctx.record("mercurivops.repository.read", verdict, {"query": query[:120], "hits": len(hits)})
+        if outcome == "disconnected":
+            payload["next_action"] = "discover_capabilities"
+        ctx.record("mercurivops.repository.read", verdict, {"query": query[:120], "hits": len(hits), "outcome": outcome})
+        ctx.add_receipt({
+            "type": "repository_read",
+            "tool": "retrieve_repository_evidence",
+            "query": query[:200],
+            "outcome": outcome,
+            "paths": [item.get("path") for item in hits[:6]],
+            "repository": ctx.repository_name,
+            "commit_sha": ctx.commit_sha,
+        })
         return json.dumps(payload)
 
     @tool
@@ -400,12 +610,16 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
 
         plan_id = uuid.uuid4().hex
         repo_obj = SimpleNamespace(
-            id=ctx.repository_id or "workspace",
+            id=ctx.repository_record_id or ctx.repository_id or "workspace",
             name=ctx.repository_name or "workspace",
             commit=ctx.commit_sha or "HEAD",
             head_epoch=0,
         )
-        payload_json = plans.draft(plan_id, ctx.workspace_id, repo_obj, objective, plan_type="ci_autofix")
+        payload_json = plans.draft(
+            plan_id, ctx.workspace_id, repo_obj, objective, plan_type="ci_autofix",
+            project_id=ctx.project_id,
+            evidence_revision=ctx.evidence_revision,
+        )
         payload_obj = json.loads(payload_json)
         digest = plans.fingerprint(payload_json)
         draft = {
@@ -418,6 +632,19 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
         }
         ctx.drafted_plans.append(draft)
         ctx.record("mercurivops.gitops.plan", verdict, {"plan_digest": digest})
+        if ctx.run_control:
+            ctx.run_control.emit(
+                "plan_created",
+                {
+                    "plan_id": plan_id,
+                    "digest": digest,
+                    "summary": draft["summary"],
+                    "risk_level": risk_level,
+                    "steps_count": len(draft["steps"]),
+                    "approval_required": True,
+                    "source": "draft_governed_plan",
+                },
+            )
         return json.dumps(
             {
                 "status": "drafted",
@@ -431,27 +658,83 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
 
     @tool
     def execute_governed_plan_step(plan_digest: str, step_summary: str, dry_run: bool = False) -> str:
-        """Execute a state-mutating repository/GitHub step; requires human approval and matching plan digest."""
+        """Validate an approved plan digest and consume it atomically without performing provider writes."""
         ks = ctx.current_kill_switch()
+        execution_flags = {
+            "decision_only": True,
+            "execution_permitted": False,
+            "write_execution_enabled": False,
+            "execution_performed": False,
+            "provider_execution_completed": False,
+            "provider_execution_independently_verified": False,
+            "execution_not_performed": True,
+        }
+
+        def respond(status_value: str, reason_value: str = "", *, extra: dict[str, Any] | None = None) -> str:
+            payload = {
+                "status": status_value,
+                "plan_digest": plan_digest,
+                "step_summary": step_summary,
+                "reason": reason_value,
+                **execution_flags,
+            }
+            if extra:
+                payload.update(extra)
+            return json.dumps(payload)
+
+        def emit_update(status_value: str, allowed_value: bool, reason_value: str) -> None:
+            if not ctx.run_control:
+                return
+            ctx.run_control.emit(
+                "plan_updated",
+                {
+                    "plan_digest": plan_digest,
+                    "allowed": bool(allowed_value),
+                    "status": status_value,
+                    "reason": reason_value,
+                    "step_summary": step_summary[:240],
+                    "dry_run": bool(dry_run),
+                    **execution_flags,
+                },
+            )
+
+        def block(reason_value: str, verdict_obj: dict[str, Any], *, detail_extra: dict[str, Any] | None = None) -> str:
+            detail = {"plan_digest": plan_digest, "step_summary": step_summary[:160], "dry_run": dry_run, **execution_flags}
+            if detail_extra:
+                detail.update(detail_extra)
+            ctx.record("mercurivops.github.branch_pr", verdict_obj, detail)
+            emit_update("blocked", False, reason_value)
+            return respond(
+                "blocked", reason_value,
+                extra={
+                    "approval_validated": bool(verdict_obj.get("approval_validated", False)),
+                    "approval_consumed": False,
+                    "policy_authorized": bool(verdict_obj.get("policy_authorized", False)),
+                },
+            )
+
         if not ctx.allow_mutation and not dry_run:
             verdict = {
                 "allowed": False,
                 "reason": "Mutations are prohibited in read-only (ask/plan) mode or non-owner role.",
                 "risk_level": "R2",
             }
-            ctx.record("mercurivops.github.branch_pr", verdict, {"plan_digest": plan_digest, "dry_run": dry_run})
-            return json.dumps({"status": "blocked", "reason": verdict["reason"], "plan_digest": plan_digest})
+            return block(verdict["reason"], verdict)
 
         if plan_digest in ctx.consumed_plan_digests and not dry_run:
             verdict = {
                 "allowed": False,
-                "reason": "Approval replay blocked: plan digest was already executed.",
+                "reason": "Approval replay blocked: plan digest was already consumed.",
                 "risk_level": "R2",
             }
-            ctx.record("mercurivops.github.branch_pr", verdict, {"plan_digest": plan_digest, "replay": True})
-            return json.dumps({"status": "blocked", "reason": verdict["reason"], "plan_digest": plan_digest})
+            return block(verdict["reason"], verdict, detail_extra={"replay": True})
 
         digest_ok = bool(plan_digest) and plan_digest in ctx.approved_plan_digests
+        if not dry_run and digest_ok and ctx.consume_plan_fn is None:
+            reason_value = "Approval consumption callback is unavailable; plan execution blocked."
+            verdict = {"allowed": False, "reason": reason_value, "risk_level": "R2", "approval_validated": True}
+            return block(reason_value, verdict, detail_extra={"missing_consume_callback": True})
+
         verdict = tools.invoke_tool(
             "mercurivops.github.branch_pr",
             actor_role=ctx.actor_role,
@@ -463,29 +746,60 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
             kill_switch_state=ks,
             max_autonomy=ctx.max_autonomy,
         )
-        if verdict["allowed"] and not dry_run and ctx.consume_plan_fn is not None:
-            if not ctx.consume_plan_fn(plan_digest):
+        approval_consumed = False
+        if verdict["allowed"] and not dry_run and digest_ok:
+            if ctx.consume_plan_fn is None:
+                reason_value = "Approval consumption callback is unavailable; plan execution blocked."
                 verdict = {
                     "allowed": False,
-                    "reason": "Approval replay blocked: plan digest was already atomically consumed.",
+                    "reason": reason_value,
                     "risk_level": "R2",
+                    "approval_validated": True,
                 }
+                return block(reason_value, verdict, detail_extra={"missing_consume_callback": True})
+            if not ctx.consume_plan_fn(plan_digest):
+                reason_value = "Approval replay blocked: plan digest was already atomically consumed."
+                verdict = {
+                    "allowed": False,
+                    "reason": reason_value,
+                    "risk_level": "R2",
+                    "approval_validated": True,
+                }
+                return block(reason_value, verdict, detail_extra={"replay": True})
+            approval_consumed = True
+            ctx.consumed_plan_digests.add(plan_digest)
+        if not verdict["allowed"]:
+            return block(verdict.get("reason") or "Plan execution was denied by policy.", verdict)
+
+        if dry_run:
+            status_value = "dry_run_ok"
+            final_reason = "Dry run validated without approval consumption or execution."
+        else:
+            status_value = "approval_consumed_execution_not_performed"
+            final_reason = (
+                "Approval validated and consumed; provider write execution is disabled and was not performed."
+            )
         ctx.record(
             "mercurivops.github.branch_pr",
             verdict,
-            {"plan_digest": plan_digest, "step_summary": step_summary[:160], "dry_run": dry_run},
-        )
-        if not verdict["allowed"]:
-            return json.dumps({"status": "blocked", "reason": verdict["reason"], "plan_digest": plan_digest})
-        if not dry_run and plan_digest:
-            ctx.consumed_plan_digests.add(plan_digest)
-        return json.dumps(
             {
-                "status": "executed" if not dry_run else "dry_run_ok",
                 "plan_digest": plan_digest,
-                "step_summary": step_summary,
-                "effective_autonomy": verdict["effective_autonomy"],
-            }
+                "step_summary": step_summary[:160],
+                "dry_run": dry_run,
+                "approval_consumed": approval_consumed,
+                **execution_flags,
+            },
+        )
+        emit_update(status_value, True, final_reason)
+        return respond(
+            status_value,
+            final_reason,
+            extra={
+                "approval_validated": bool(digest_ok),
+                "approval_consumed": approval_consumed,
+                "policy_authorized": True,
+                "effective_autonomy": verdict.get("effective_autonomy"),
+            },
         )
 
     @tool
@@ -514,31 +828,9 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
 
     @tool
     def discover_capabilities(technology: str = "") -> str:
-        """Discover registered MercurivOps capabilities and their T0-T6 maturity levels (never confuse T0-T2 with live execution)."""
-        reg = build_default_capability_registry()
-        items = [
-            c for c in reg.list_all(technology=technology.strip().lower() or None)
-            if not ctx.is_excluded(
-                capability_id=c.capability_id,
-                connector_id=c.capability_id.split(".", 1)[0],
-            )
-        ]
-        payload_caps = [
-            {
-                "capability_id": c.capability_id,
-                "technology": c.technology,
-                "mechanism": c.mechanism,
-                "maturity": c.maturity,
-                "mutates_state": c.mutates_state,
-            }
-            for c in items[:15]
-        ]
-        if ctx.managed_discovery_fn is not None:
-            for item in ctx.managed_discovery_fn(technology.strip().lower()):
-                cap_id = str(item.get("capability_id") or "")
-                if cap_id and not ctx.is_excluded(capability_id=cap_id, connector_id=cap_id.split(".", 1)[0]):
-                    payload_caps.append(item)
-        return json.dumps({"status": "ok", "capabilities": payload_caps[:20]})
+        """Discover the merged authorization-aware capability catalog (registry, connectors, managed Composio, P7 CI workflow, verification, readiness) with source attribution; execution revalidates."""
+        items = build_runtime_catalog(ctx, technology=technology.strip().lower(), limit=20)
+        return json.dumps({"status": "ok", "capabilities": items[:20]})
 
     @tool
     def invoke_managed_tool(
@@ -549,46 +841,118 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
         resource_id: str | None = None,
     ) -> str:
         """Invoke an allowlisted managed integration tool; suspends via LangGraph interrupt if authorization or grant is needed."""
+        def emit_phase(kind: str, **payload: Any) -> None:
+            emit_managed_phase(kind, toolkit=toolkit, tool_slug=tool_slug, **payload)
+
         if ctx.current_kill_switch() == "emergency_halt":
             ctx.record("managed.invoke", {"allowed": False, "reason": "Emergency halt active."})
+            emit_phase("failed", reason="Emergency halt active.")
             return json.dumps({"status": "blocked", "reason": "Global emergency halt is active."})
         if ctx.managed_execute_fn is None:
             return json.dumps({"status": "unavailable", "reason": "Managed integration runtime is not configured."})
 
+        if resume_is_cancel():
+            ctx.record("managed.invoke", {"allowed": False, "reason": "Authorization cancelled by user."})
+            ctx.add_receipt({"type": "managed_tool", "toolkit": toolkit, "tool_slug": tool_slug, "status": "cancelled"})
+            emit_phase("cancelled")
+            return json.dumps({"status": "cancelled", "reason": "Authorization was cancelled or denied."})
+
         args = arguments or {}
-        outcome = ctx.managed_execute_fn(toolkit, tool_slug, args, connection_id, resource_id)
+        active_resume = resume_payload()
+        exec_connection_id = (active_resume.get("connection_id") if active_resume else None) or connection_id
+        exec_resource_id = (active_resume.get("resource_id") if active_resume else None) or resource_id
+        outcome = ctx.managed_execute_fn(toolkit, tool_slug, args, exec_connection_id, exec_resource_id)
         req_kind = outcome.get("requirement")
         if req_kind in {"AUTH_REQUIRED", "REAUTH_REQUIRED", "ACCOUNT_SELECTION_REQUIRED", "RESOURCE_GRANT_REQUIRED", "ACTION_APPROVAL_REQUIRED"}:
             if ctx.managed_auth_fn is None:
                 ctx.record("managed.invoke", {"allowed": False, "reason": req_kind})
+                emit_phase("failed", requirement=req_kind)
                 return json.dumps({"status": "blocked", "requirement": req_kind})
+            phase_map = {
+                "AUTH_REQUIRED": "auth_required",
+                "REAUTH_REQUIRED": "auth_required",
+                "ACCOUNT_SELECTION_REQUIRED": "account_selection_required",
+                "RESOURCE_GRANT_REQUIRED": "grant_required",
+                "ACTION_APPROVAL_REQUIRED": "approval_required",
+            }
+            phase = phase_map.get(str(req_kind), "auth_required")
+            emit_phase(phase, requirement=req_kind,
+                       connection_id=exec_connection_id, resource_id=exec_resource_id)
+            if phase == "auth_required":
+                emit_phase("auth_pending", requirement=req_kind)
+            if active_resume is not None:
+                ctx.record("managed.invoke", {"allowed": False, "reason": "Authorization still missing after resume."})
+                emit_phase("failed", requirement=req_kind, reason="Authorization is still required after resume.")
+                return json.dumps({"status": "denied", "requirement": req_kind, "reason": "Authorization is still required after resume."})
             try:
-                req_payload = ctx.managed_auth_fn(toolkit, req_kind, resource_id)
+                req_payload = ctx.managed_auth_fn(toolkit, req_kind, exec_resource_id)
             except Exception as exc:
                 reason = getattr(exc, "detail", None) or str(exc) or "Managed authorization link is unavailable."
                 ctx.record("managed.invoke", {"allowed": False, "reason": str(reason)})
+                emit_phase("failed", reason=str(reason))
                 return json.dumps({"status": "unavailable", "recoverable": True, "reason": str(reason)})
+            safe_req = {
+                key: req_payload.get(key)
+                for key in (
+                    "requirement", "type", "status", "expires_at", "auth_config_id",
+                    "connected_account_id", "connection_id", "resource_id", "message", "toolkit",
+                    "authorize_url", "attempt_id", "provider_id", "purpose", "workspace_id",
+                    "run_id", "thread_id", "repository_name", "repository_id",
+                )
+                if isinstance(req_payload, dict) and key in req_payload
+            }
+            emit_phase("interrupt", requirement=req_kind, auth_requirement=safe_req)
             resume_val = interrupt(req_payload)
             if isinstance(resume_val, dict) and str(resume_val.get("type", "")).lower() in {"cancel", "cancelled", "reject", "denied"}:
                 ctx.record("managed.invoke", {"allowed": False, "reason": "Authorization cancelled by user."})
+                ctx.add_receipt({"type": "managed_tool", "toolkit": toolkit, "tool_slug": tool_slug,
+                                 "status": "cancelled", "requirement": req_kind})
+                emit_phase("cancelled")
                 return json.dumps({"status": "cancelled", "reason": "Authorization was cancelled or denied."})
             resumed_conn = resume_val.get("connection_id") if isinstance(resume_val, dict) else connection_id
             resumed_res = resume_val.get("resource_id") if isinstance(resume_val, dict) else resource_id
+            emit_resumed_phases(toolkit, connection_id=resumed_conn, resource_id=resumed_res)
+            exec_connection_id = resumed_conn or connection_id
+            exec_resource_id = resumed_res or resource_id
             outcome = ctx.managed_execute_fn(
                 toolkit,
                 tool_slug,
                 args,
-                resumed_conn or connection_id,
-                resumed_res or resource_id,
+                exec_connection_id,
+                exec_resource_id,
             )
             if outcome.get("requirement") or outcome.get("status") in {"denied", "blocked"}:
                 ctx.record(f"managed.{tool_slug}", {"allowed": False, "reason": outcome.get("reason", "Authorization unavailable.")})
+                ctx.add_receipt({"type": "managed_tool", "toolkit": toolkit, "tool_slug": tool_slug,
+                                 "status": "denied", "requirement": outcome.get("requirement"),
+                                 "reason": outcome.get("reason")})
+                emit_phase("failed", reason=outcome.get("reason"))
                 return json.dumps({"status": "denied", **{k: v for k, v in outcome.items() if k != "status"}})
 
         if outcome.get("status") in {"denied", "blocked", "unavailable"}:
             ctx.record(f"managed.{tool_slug}", {"allowed": False, "reason": outcome.get("reason", "Denied.")})
+            ctx.add_receipt({"type": "managed_tool", "toolkit": toolkit, "tool_slug": tool_slug,
+                             "status": "denied", "reason": outcome.get("reason")})
+            emit_phase("failed", reason=outcome.get("reason"))
             return json.dumps(outcome)
+        if active_resume is not None:
+            emit_resumed_phases(toolkit, connection_id=exec_connection_id, resource_id=exec_resource_id)
         ctx.record(f"managed.{tool_slug}", {"allowed": True, "reason": "Managed tool executed under canonical grant."})
+        ctx.add_receipt({
+            "type": "managed_tool",
+            "toolkit": toolkit,
+            "tool_slug": tool_slug,
+            "tool": outcome.get("tool"),
+            "status": "completed",
+            "connection_id": exec_connection_id,
+            "resource_id": exec_resource_id,
+            "repository": outcome.get("repository"),
+            "repository_id": outcome.get("repository_id"),
+            "execution_mode": outcome.get("execution_mode"),
+            "truncated": outcome.get("truncated"),
+            "redacted_secrets": outcome.get("redacted_secrets"),
+        })
+        emit_phase("completed")
         return json.dumps(outcome)
 
     @tool
@@ -1536,45 +1900,64 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
         commit_message: str = "chore(mercurivops): apply approved engineering changes",
         pr_title: str = "MercurivOps: Apply governed engineering changes",
     ) -> str:
-        """Execute branch creation, approved commit, and PR creation after explicit owner approval."""
+        """Direct agent GitHub mutations are disabled; use the canonical server-side approval gateway."""
         with ctx.tool_lock:
-            if ctx.github_engine is None:
-                return json.dumps({"error": "No authorized GitHub connector engine is configured."})
-            if ctx.github_proposal is None:
-                return json.dumps({"error": "Prerequisite missing: prepare_github_change_proposal_tool must run first."})
-            if ctx.github_approval is None:
-                return json.dumps({"error": "Approval required: an authorized owner must approve the exact proposal digest first."})
-            kill_state = ctx.current_kill_switch()
-            br = ctx.github_engine.create_branch(
-                proposal=ctx.github_proposal, approval=ctx.github_approval, operation_id=f"{operation_id}:branch",
-                kill_switch_state=kill_state, max_autonomy=ctx.max_autonomy, repo_revoked=ctx.repo_revoked,
+            detail = {
+                "status": "unavailable",
+                "code": "CANONICAL_GITHUB_GATEWAY_REQUIRED",
+                "error": "Direct agent GitHub mutations are disabled; use the canonical server-side approval gateway.",
+                "mutation_performed": False,
+            }
+            ctx.tool_log.append(
+                {
+                    "tool": "execute_approved_github_pr",
+                    "status": "unavailable",
+                    "code": "CANONICAL_GITHUB_GATEWAY_REQUIRED",
+                    "mutation_performed": False,
+                    "operation_id": operation_id,
+                }
             )
-            cm = ctx.github_engine.create_commit(
-                proposal=ctx.github_proposal, approval=ctx.github_approval, operation_id=f"{operation_id}:commit",
-                commit_message=commit_message, kill_switch_state=kill_state, max_autonomy=ctx.max_autonomy, repo_revoked=ctx.repo_revoked,
+            ctx.record(
+                "execute_approved_github_pr",
+                {
+                    "allowed": False,
+                    "reason": "CANONICAL_GITHUB_GATEWAY_REQUIRED",
+                    "mutation_performed": False,
+                    "operation_id": operation_id,
+                },
             )
-            pr = ctx.github_engine.create_pull(
-                proposal=ctx.github_proposal, approval=ctx.github_approval, operation_id=f"{operation_id}:pull",
-                title=pr_title, body="Prepared from verified M46/M49 engineering bundle.",
-                kill_switch_state=kill_state, max_autonomy=ctx.max_autonomy, repo_revoked=ctx.repo_revoked,
-            )
-            ctx.github_last_pr = pr
-            ctx.tool_log.append({"tool": "execute_approved_github_pr", "pr_number": pr.pr_number, "verified": pr.verified})
-            return json.dumps({"branch": br.model_dump(mode="json"), "commit": cm.model_dump(mode="json"), "pull": pr.model_dump(mode="json")})
+            return json.dumps(detail)
 
     @tool
     def inspect_github_actions_and_logs(run_id: int | None = None) -> str:
         """Inspect GitHub Actions runs, jobs, and bounded secret-redacted logs."""
         with ctx.tool_lock:
-            if ctx.github_engine is None or ctx.github_installation_id is None or ctx.github_repo_numeric_id is None:
+            engine = ctx.github_engine
+            if engine is None or ctx.github_installation_id is None or ctx.github_repo_numeric_id is None:
                 return json.dumps({"error": "No authorized GitHub connector engine is configured."})
+            if not all(callable(getattr(engine, method, None)) for method in ("list_runs", "list_jobs", "read_logs")):
+                ctx.record("inspect_github_actions_and_logs", {"allowed": False, "reason": "Authorized GitHub Actions read engine is unavailable."})
+                return json.dumps({
+                    "status": "unavailable",
+                    "error": "Authorized GitHub Actions read engine is unavailable.",
+                    "evidence_gap": {"code": "CAPABILITY_GAP_CI_JOB_LOGS", "reason": "No native read engine for Actions logs."},
+                    "fallback_allowed": False,
+                })
             if ctx.repo_revoked:
                 return json.dumps({"error": "Repository grant is revoked."})
-            runs = ctx.github_engine.list_runs(ctx.github_installation_id, ctx.github_repo_numeric_id).items
+            runs = engine.list_runs(ctx.github_installation_id, ctx.github_repo_numeric_id).items
             target_id = run_id or (runs[-1]["id"] if runs else None)
-            jobs = ctx.github_engine.list_jobs(ctx.github_installation_id, ctx.github_repo_numeric_id, int(target_id)).jobs if target_id else []
-            logs = ctx.github_engine.read_logs(ctx.github_installation_id, ctx.github_repo_numeric_id, int(target_id)).model_dump(mode="json") if target_id else None
+            jobs = engine.list_jobs(ctx.github_installation_id, ctx.github_repo_numeric_id, int(target_id)).jobs if target_id else []
+            logs = engine.read_logs(ctx.github_installation_id, ctx.github_repo_numeric_id, int(target_id)).model_dump(mode="json") if target_id else None
             ctx.tool_log.append({"tool": "inspect_github_actions_and_logs", "run_id": target_id})
+            ctx.add_receipt({
+                "type": "github_actions_read",
+                "tool": "inspect_github_actions_and_logs",
+                "run_id": target_id,
+                "runs_count": len(runs),
+                "jobs_count": len(jobs),
+                "log_present": bool(logs),
+            })
             return json.dumps({"runs": runs, "jobs": jobs, "logs": logs})
 
     @tool
@@ -1673,22 +2056,51 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
                     memory_id=f"mem_{uuid.uuid4().hex[:10]}",
                     workspace_id=ctx.workspace_id,
                     project_id=ctx.repository_id or ctx.workspace_id,
-                    thread_id="active",
+                    thread_id=ctx.working_memory_thread_id or "active",
                 )
             if action == "read":
                 ctx.tool_log.append({"tool": "manage_working_memory", "action": "read"})
                 return ctx.working_memory.model_dump_json()
+            if action == "clear":
+                ctx.working_memory.entries = []
+                ctx.working_memory.revision += 1
+                from datetime import UTC, datetime
+                ctx.working_memory.updated_at = datetime.now(UTC).isoformat()
+                persisted = True
+                if ctx.working_memory_save_fn is not None:
+                    try:
+                        ctx.working_memory_save_fn(ctx.working_memory)
+                    except Exception as exc:
+                        persisted = False
+                        ctx.tool_log.append({"tool": "manage_working_memory", "action": "clear", "persisted": False})
+                        return json.dumps({"error": f"Working memory persistence failed: {type(exc).__name__}"})
+                ctx.tool_log.append({"tool": "manage_working_memory", "action": "clear", "persisted": persisted})
+                return json.dumps({"cleared": True, "revision": ctx.working_memory.revision, "persisted": persisted})
             if action == "remove" and note_id:
                 removed = ctx.working_memory.remove(note_id)
-                ctx.tool_log.append({"tool": "manage_working_memory", "action": "remove", "removed": removed})
-                return json.dumps({"removed": removed, "revision": ctx.working_memory.revision})
+                persisted = True
+                if removed and ctx.working_memory_save_fn is not None:
+                    try:
+                        ctx.working_memory_save_fn(ctx.working_memory)
+                    except Exception as exc:
+                        persisted = False
+                        return json.dumps({"error": f"Working memory persistence failed: {type(exc).__name__}"})
+                ctx.tool_log.append({"tool": "manage_working_memory", "action": "remove", "removed": removed, "persisted": persisted})
+                return json.dumps({"removed": removed, "revision": ctx.working_memory.revision, "persisted": persisted})
             try:
                 entry = ctx.working_memory.add_or_update(
                     kind=kind, content=content, note_id=note_id, evidence_ref=evidence_ref,
                 )
             except ValueError as exc:
                 return json.dumps({"error": str(exc)})
-            ctx.tool_log.append({"tool": "manage_working_memory", "action": "upsert", "note_id": entry.note_id})
+            persisted = True
+            if ctx.working_memory_save_fn is not None:
+                try:
+                    ctx.working_memory_save_fn(ctx.working_memory)
+                except Exception as exc:
+                    persisted = False
+                    return json.dumps({"error": f"Working memory persistence failed: {type(exc).__name__}"})
+            ctx.tool_log.append({"tool": "manage_working_memory", "action": "upsert", "note_id": entry.note_id, "persisted": persisted})
             return entry.model_dump_json()
 
     @tool
@@ -1703,14 +2115,13 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
 
     @tool
     def discover_compact_capabilities(query: str = "", technology: str | None = None, limit: int = 15) -> str:
-        """Discover compact, authorization-aware capabilities without loading full tool schemas upfront."""
-        reg = ctx.capability_registry or build_default_capability_registry()
-        items = reg.discover_compact(
-            query,
-            technology=technology,
-            authorized_capabilities=ctx.authorized_capabilities,
-            revoked_capabilities=ctx.revoked_capabilities,
-            limit=limit,
+        """Discover compact, authorization-aware capabilities from the merged catalog without loading full tool schemas upfront."""
+        bounded = max(1, min(int(limit or 15), 50))
+        items = build_runtime_catalog(
+            ctx,
+            technology=(technology or "").strip().lower(),
+            query=query,
+            limit=bounded,
         )
         ctx.tool_log.append({"tool": "discover_compact_capabilities", "count": len(items)})
         return json.dumps({"capabilities": items})
@@ -1757,7 +2168,482 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
             return json.dumps({"status": "unavailable"})
         return ctx.artifact_evidence_fn()
 
+    @tool("run_ci_investigation_workflow", args_schema=CIInvestigationInput)
+    def run_ci_investigation_workflow(
+        objective: str = "Investigate the failing CI run and prepare a minimal verified fix.",
+        run_id: str | None = None,
+        base_branch: str = "",
+        repository_id: str | None = None,
+        evidence_paths: list[str] | None = None,
+    ) -> str:
+        """Investigate a failing GitHub Actions CI run through the governed P7 workflow and return provenance, validated diagnosis, proposed correction, isolated validation and decision-only plan metadata (never executes GitHub writes)."""
+        def failed_result(status: str, reason: str, *, code: str | None = None, details: Any = None) -> str:
+            payload = {
+                "status": status,
+                "workflow_id": None,
+                "decision_only": True,
+                "execution_permitted": False,
+                "write_execution_enabled": False,
+                "write_execution": {"enabled": False, "reason": "P7_1_WRITE_EXECUTION_DISABLED"},
+                "reason": reason,
+                "code": code,
+                "details": sanitize_payload(details),
+            }
+            ctx.record("run_ci_investigation_workflow", {"allowed": False, "reason": reason, "risk_level": "R0"}, {"code": code})
+            if ctx.run_control:
+                ctx.run_control.emit("workflow_failed", {"status": status, "code": code, "reason": reason})
+            return json.dumps(payload)
+
+        if ctx.current_kill_switch() != "normal":
+            return failed_result("blocked", "Emergency halt or non-normal kill switch blocks CI investigation.", code="KILL_SWITCH_ACTIVE")
+        if ctx.ci_investigation_fn is None:
+            return failed_result("unavailable", "P7 CI investigation workflow is not configured for this context.", code="WORKFLOW_UNAVAILABLE")
+        if resume_is_cancel():
+            ctx.record("run_ci_investigation_workflow", {"allowed": False, "reason": "Authorization cancelled by user.", "risk_level": "R0"}, {"code": "AUTHORIZATION_CANCELLED"})
+            ctx.add_receipt({
+                "type": "workflow_investigation", "status": "cancelled", "write_execution_enabled": False,
+            })
+            emit_managed_phase("cancelled", toolkit="github", requirement="AUTHORIZATION_CANCELLED")
+            return json.dumps({
+                "status": "cancelled",
+                "workflow_id": None,
+                "decision_only": True,
+                "execution_permitted": False,
+                "write_execution_enabled": False,
+                "write_execution": {"enabled": False, "reason": "P7_1_WRITE_EXECUTION_DISABLED"},
+                "reason": "Authorization was cancelled or denied.",
+            })
+        project_id = ctx.workflow_project_id or ctx.project_id
+        if not project_id:
+            return failed_result("blocked", "A project context is required to run the governed CI investigation workflow.", code="PROJECT_CONTEXT_REQUIRED")
+        effective_repo = repository_id or ctx.workflow_repository_id or ctx.repository_id
+        expected_repo = ctx.workflow_repository_id or ctx.repository_id
+        if repository_id and expected_repo and str(repository_id) != str(expected_repo):
+            return failed_result("blocked", "Requested repository does not match the pinned conversation repository context.", code="REPOSITORY_CONTEXT_MISMATCH")
+        cleaned_objective = (objective or "").strip()
+        if not cleaned_objective:
+            return failed_result("blocked", "Investigation objective cannot be empty.", code="INVALID_OBJECTIVE")
+        cleaned_paths = [p.strip().replace("\\", "/") for p in (evidence_paths or []) if isinstance(p, str) and p.strip()]
+        idem_source = "|".join([
+            str(ctx.workspace_id), str(ctx.conversation_id or ""), str(project_id), str(effective_repo or ""),
+            cleaned_objective, str(run_id or ""), str(base_branch or ""), ",".join(cleaned_paths),
+        ])
+        idem_key = "chat-" + hashlib.sha256(idem_source.encode("utf-8")).hexdigest()[:48]
+        callback_payload = {
+            "objective": cleaned_objective,
+            "run_id": run_id,
+            "base_branch": base_branch.strip() if isinstance(base_branch, str) and base_branch.strip() else None,
+            "evidence_paths": cleaned_paths or None,
+            "repository_id": effective_repo,
+            "idempotency_key": idem_key,
+            "project_id": project_id,
+        }
+
+        def invoke_callback():
+            try:
+                return ctx.ci_investigation_fn(callback_payload), None
+            except Exception as exc:
+                code = getattr(exc, "code", None)
+                status_code = getattr(exc, "status_code", 500)
+                details = getattr(exc, "details", None)
+                reason = safe_text(str(getattr(exc, "message", None) or exc), limit=500)
+                return None, failed_result(
+                    "failed" if int(status_code or 500) >= 500 else "blocked",
+                    reason, code=code, details=details,
+                )
+
+        active_resume = resume_payload()
+        raw, failure_payload = invoke_callback()
+        if failure_payload is not None:
+            return failure_payload
+        if isinstance(raw, dict) and isinstance(raw.get("error"), dict):
+            err = raw["error"]
+            req_kind = str(err.get("requirement") or "")
+            if req_kind not in {
+                "AUTH_REQUIRED", "REAUTH_REQUIRED", "ACCOUNT_SELECTION_REQUIRED",
+                "RESOURCE_GRANT_REQUIRED", "ACTION_APPROVAL_REQUIRED",
+            }:
+                return failed_result(
+                    str(err.get("status") or "blocked"),
+                    str(err.get("message") or "Workflow start was rejected."),
+                    code=err.get("code"),
+                    details=err.get("details"),
+                )
+            err_details = err.get("details") if isinstance(err.get("details"), dict) else {}
+            if active_resume is not None:
+                ctx.record("run_ci_investigation_workflow", {
+                    "allowed": False, "reason": "Authorization is still required after resume.", "risk_level": "R0",
+                }, {"code": req_kind})
+                emit_managed_phase(
+                    "failed", toolkit=str(err_details.get("toolkit") or "github"),
+                    requirement=req_kind, reason="Authorization is still required after resume.",
+                )
+                return failed_result(
+                    "blocked",
+                    str(err.get("message") or "Authorization is still required after resume."),
+                    code=err.get("code") or req_kind,
+                    details=err_details,
+                )
+            toolkit = str(err_details.get("toolkit") or "github")
+            resource_id = err_details.get("resource_id") or ctx.resource_grant_id
+            connection_id = err_details.get("connection_id")
+            repository_name = err_details.get("repository_name") or ctx.workflow_repository_name or ctx.repository_name
+            repo_label = err_details.get("repository_id") or ctx.workflow_repository_id or ctx.repository_id
+            phase_map = {
+                "AUTH_REQUIRED": "auth_required",
+                "REAUTH_REQUIRED": "auth_required",
+                "ACCOUNT_SELECTION_REQUIRED": "account_selection_required",
+                "RESOURCE_GRANT_REQUIRED": "grant_required",
+                "ACTION_APPROVAL_REQUIRED": "approval_required",
+            }
+            phase = phase_map.get(req_kind, "auth_required")
+            if ctx.managed_auth_fn is None:
+                return failed_result(
+                    "blocked",
+                    str(err.get("message") or "Authorization is required to start this CI investigation."),
+                    code=req_kind,
+                    details=err_details,
+                )
+            emit_managed_phase(
+                phase, toolkit=toolkit, requirement=req_kind, connection_id=connection_id,
+                resource_id=resource_id, repository_name=repository_name,
+            )
+            if phase == "auth_required":
+                emit_managed_phase("auth_pending", toolkit=toolkit, requirement=req_kind)
+            try:
+                req_payload = ctx.managed_auth_fn(toolkit, req_kind, resource_id)
+            except Exception as exc:
+                reason = str(getattr(exc, "detail", None) or getattr(exc, "message", None) or exc or "Authorization link is unavailable.")
+                ctx.record("run_ci_investigation_workflow", {
+                    "allowed": False, "reason": reason, "risk_level": "R0",
+                }, {"code": "AUTHORIZATION_UNAVAILABLE"})
+                emit_managed_phase("failed", toolkit=toolkit, requirement=req_kind, reason=safe_text(reason, limit=300))
+                return json.dumps({
+                    "status": "unavailable",
+                    "recoverable": True,
+                    "workflow_id": None,
+                    "decision_only": True,
+                    "execution_permitted": False,
+                    "write_execution_enabled": False,
+                    "write_execution": {"enabled": False, "reason": "P7_1_WRITE_EXECUTION_DISABLED"},
+                    "reason": safe_text(reason, limit=500),
+                    "code": "AUTHORIZATION_UNAVAILABLE",
+                    "details": sanitize_payload(err_details),
+                })
+            safe_req = {
+                key: req_payload.get(key)
+                for key in (
+                    "requirement", "type", "status", "expires_at", "auth_config_id",
+                    "connected_account_id", "connection_id", "resource_id", "message", "toolkit",
+                    "authorize_url", "attempt_id", "provider_id", "purpose", "workspace_id",
+                    "run_id", "thread_id", "repository_name", "repository_id", "project_id",
+                    "conversation_id",
+                )
+                if isinstance(req_payload, dict) and req_payload.get(key) is not None
+            }
+            safe_req["requirement"] = req_kind
+            for key, value in (
+                ("connection_id", connection_id), ("resource_id", resource_id),
+                ("repository_name", repository_name), ("repository_id", repo_label),
+                ("project_id", project_id), ("toolkit", toolkit), ("provider_id", toolkit),
+            ):
+                if value and not safe_req.get(key):
+                    safe_req[key] = value
+            emit_managed_phase(
+                "interrupt", toolkit=toolkit, requirement=req_kind, auth_requirement=safe_req,
+            )
+            resume_val = interrupt(safe_req)
+            if isinstance(resume_val, dict) and str(resume_val.get("type", "")).lower() in {"cancel", "cancelled", "reject", "denied"}:
+                ctx.record("run_ci_investigation_workflow", {
+                    "allowed": False, "reason": "Authorization cancelled by user.", "risk_level": "R0",
+                }, {"code": "AUTHORIZATION_CANCELLED"})
+                ctx.add_receipt({
+                    "type": "workflow_investigation", "status": "cancelled",
+                    "requirement": req_kind, "write_execution_enabled": False,
+                })
+                emit_managed_phase("cancelled", toolkit=toolkit, requirement=req_kind)
+                return json.dumps({
+                    "status": "cancelled",
+                    "workflow_id": None,
+                    "decision_only": True,
+                    "execution_permitted": False,
+                    "write_execution_enabled": False,
+                    "write_execution": {"enabled": False, "reason": "P7_1_WRITE_EXECUTION_DISABLED"},
+                    "reason": "Authorization was cancelled or denied.",
+                })
+            resumed_conn = resume_val.get("connection_id") if isinstance(resume_val, dict) else connection_id
+            resumed_res = resume_val.get("resource_id") if isinstance(resume_val, dict) else resource_id
+            emit_resumed_phases(toolkit, connection_id=resumed_conn, resource_id=resumed_res)
+            raw, failure_payload = invoke_callback()
+            if failure_payload is not None:
+                return failure_payload
+            if isinstance(raw, dict) and isinstance(raw.get("error"), dict):
+                err = raw["error"]
+                return failed_result(
+                    str(err.get("status") or "blocked"),
+                    str(err.get("message") or "Workflow start was rejected."),
+                    code=err.get("code"),
+                    details=err.get("details"),
+                )
+        status_code = int(raw.get("status_code", 200)) if isinstance(raw, dict) else 200
+        view = raw.get("view") if isinstance(raw, dict) and "view" in raw else raw
+        if not isinstance(view, dict):
+            return failed_result("failed", "Workflow service returned a malformed result.", code="WORKFLOW_MALFORMED_RESULT")
+        if active_resume is not None:
+            emit_resumed_phases(
+                "github",
+                connection_id=active_resume.get("connection_id"),
+                resource_id=active_resume.get("resource_id"),
+            )
+        if ctx.run_control:
+            ctx.run_control.emit("workflow_started", {
+                "objective": cleaned_objective,
+                "workflow_project_id": project_id,
+                "repository_id": effective_repo,
+                "run_id": run_id,
+                "base_branch": base_branch.strip() if isinstance(base_branch, str) and base_branch.strip() else None,
+                "idempotency_key": idem_key,
+                "workflow_id": view.get("workflow_id"),
+                "write_execution_enabled": False,
+            })
+        evidence = view.get("evidence") if isinstance(view.get("evidence"), dict) else {}
+        proposed = view.get("proposed_changes") if isinstance(view.get("proposed_changes"), dict) else {}
+        test_verification = view.get("test_verification") if isinstance(view.get("test_verification"), dict) else {}
+        diagnosis = proposed.get("diagnosis") if isinstance(proposed.get("diagnosis"), dict) else {}
+        diagnosis_validation = proposed.get("diagnosis_validation") or diagnosis.get("validation") or {}
+        patch_validation = proposed.get("patch_validation") or test_verification.get("patch_validation") or {}
+        execution_plan = view.get("execution_plan") if isinstance(view.get("execution_plan"), dict) else None
+        plan_revision = view.get("latest_plan_revision") or (execution_plan or {}).get("revision")
+        plan_digest = view.get("latest_plan_digest") or (execution_plan or {}).get("content_digest") or (execution_plan or {}).get("digest")
+        plan_id = (execution_plan or {}).get("plan_id") or (execution_plan or {}).get("id")
+        repository = dict(view.get("repository") or {})
+        failing_run = evidence.get("failing_run") if isinstance(evidence.get("failing_run"), dict) else {}
+        if isinstance(evidence.get("repository"), dict):
+            for key, value in evidence["repository"].items():
+                if key not in repository or repository.get(key) is None:
+                    repository[key] = value
+        if failing_run.get("head_sha") and not repository.get("base_commit"):
+            repository["base_commit"] = failing_run.get("head_sha")
+        proposed_correction = {
+            "root_cause": proposed.get("root_cause") or diagnosis.get("likely_root_cause"),
+            "explanation": proposed.get("explanation") or diagnosis.get("reasoning"),
+            "confidence": proposed.get("confidence"),
+            "failure_summary": proposed.get("failure_summary"),
+            "proposed_edits": proposed.get("proposed_edits") or [],
+            "patch": proposed.get("patch"),
+            "unified_diff": proposed.get("unified_diff") or ((proposed.get("patch") or {}).get("unified_diff") if isinstance(proposed.get("patch"), dict) else None),
+            "patch_validation": patch_validation,
+            "patch_status": proposed.get("patch_status") or patch_validation.get("status"),
+            "unexecuted": True,
+            "write_execution_enabled": False,
+        }
+        validation = {
+            "diagnosis": diagnosis_validation,
+            "patch": patch_validation,
+            "verification": test_verification.get("verification"),
+            "baseline_command": test_verification.get("baseline_command"),
+            "validation_command": test_verification.get("validation_command"),
+            "workspace_mode": test_verification.get("workspace_mode"),
+            "patch_status": patch_validation.get("status"),
+        }
+        uncertainties: list[str] = []
+        for source in (
+            diagnosis.get("limitations"), diagnosis.get("missing_evidence"),
+            proposed.get("limitations"), proposed.get("missing_evidence"),
+        ):
+            if isinstance(source, list):
+                uncertainties.extend(str(item) for item in source if item)
+        if patch_validation.get("message") and patch_validation.get("status") != "validated":
+            uncertainties.append(str(patch_validation["message"]))
+        workflow_id = view.get("workflow_id")
+        workflow_status = str(view.get("status") or "UNKNOWN")
+        approval = view.get("approval")
+        normalized = {
+            "workflow_id": workflow_id,
+            "status": workflow_status,
+            "status_code": status_code,
+            "project_id": view.get("project_id") or project_id,
+            "objective": view.get("objective") or cleaned_objective,
+            "repository": repository,
+            "evidence": evidence,
+            "evidence_provenance": {
+                "source": evidence.get("source"),
+                "retrieval_source": evidence.get("retrieval_source"),
+                "provenance": evidence.get("provenance"),
+                "log_retrieval_source": evidence.get("log_retrieval_source"),
+                "log_available": evidence.get("log_available"),
+            },
+            "diagnosis": {
+                **diagnosis,
+                "root_cause": proposed.get("root_cause") or diagnosis.get("likely_root_cause"),
+                "validation": diagnosis_validation,
+            },
+            "proposed_changes": proposed,
+            "proposed_correction": proposed_correction,
+            "validation": validation,
+            "test_verification": test_verification,
+            "execution_plan": execution_plan,
+            "plan_revisions": view.get("plan_revisions") or [],
+            "plan_id": plan_id,
+            "plan_revision": plan_revision,
+            "plan_digest": plan_digest,
+            "latest_plan_revision": plan_revision,
+            "latest_plan_digest": plan_digest,
+            "approval": approval,
+            "decision_only": True,
+            "execution_permitted": False,
+            "write_execution_enabled": False,
+            "write_execution": {"enabled": False, "reason": "P7_1_WRITE_EXECUTION_DISABLED"},
+            "evidence_gaps": view.get("evidence_gaps") or evidence.get("evidence_gaps") or [],
+            "capability_gaps": view.get("capability_gaps") or evidence.get("capability_gaps") or [],
+            "uncertainties": uncertainties,
+            "failure": view.get("failure"),
+            "model_authorization": view.get("model_authorization"),
+            "contract_version": view.get("contract_version"),
+        }
+        ctx.add_workflow_result(normalized)
+        ctx.add_receipt({
+            "type": "workflow_investigation",
+            "workflow_id": workflow_id,
+            "status": workflow_status,
+            "workflow_run_id": failing_run.get("id"),
+            "job_id": next((j.get("job_id") or j.get("id") for j in (evidence.get("jobs") or []) if isinstance(j, dict)), None),
+            "commit_sha": repository.get("base_commit") or failing_run.get("head_sha"),
+            "repository": repository.get("full_name"),
+            "plan_digest": plan_digest,
+            "plan_revision": plan_revision,
+            "write_execution_enabled": False,
+        })
+        success = status_code < 400 and workflow_status.upper() != "FAILED"
+        ctx.record("run_ci_investigation_workflow", {
+            "allowed": True if workflow_id else False,
+            "reason": "P7 CI investigation completed" if success else "P7 CI investigation returned a failed or incomplete result.",
+            "risk_level": "R0",
+        }, {"workflow_id": workflow_id, "status": workflow_status, "plan_digest": plan_digest})
+        if ctx.run_control:
+            if workflow_status.upper() == "FAILED":
+                ctx.run_control.emit("workflow_failed", {"workflow_id": workflow_id, "status": workflow_status, "failure": view.get("failure")})
+            else:
+                ctx.run_control.emit("workflow_investigation_result", {
+                    "workflow_id": workflow_id,
+                    "status": workflow_status,
+                    "repository": repository,
+                    "evidence_provenance": normalized["evidence_provenance"],
+                    "diagnosis": normalized["diagnosis"],
+                    "proposed_correction": proposed_correction,
+                    "validation": validation,
+                    "plan_id": plan_id,
+                    "plan_revision": plan_revision,
+                    "plan_digest": plan_digest,
+                    "decision_only": True,
+                    "execution_permitted": False,
+                    "write_execution_enabled": False,
+                    "uncertainties": uncertainties[:20],
+                })
+        if execution_plan is not None:
+            plan_summary = (
+                (execution_plan.get("summary") if isinstance(execution_plan, dict) else None)
+                or proposed.get("root_cause") or cleaned_objective
+            )
+            draft = {
+                "plan_id": plan_id,
+                "revision": plan_revision,
+                "digest": plan_digest,
+                "summary": plan_summary,
+                "status": workflow_status,
+                "workflow_id": workflow_id,
+                "project_id": normalized["project_id"],
+                "steps": execution_plan.get("steps") if isinstance(execution_plan.get("steps"), list) else [],
+                "validation": validation,
+                "decision_only": True,
+                "execution_permitted": False,
+                "write_execution_enabled": False,
+                "write_execution": normalized["write_execution"],
+                "source": "run_ci_investigation_workflow",
+            }
+            ctx.drafted_plans.append(draft)
+            if len(ctx.drafted_plans) > 8:
+                del ctx.drafted_plans[:-8]
+            if ctx.run_control:
+                ctx.run_control.emit("plan_created", {
+                    "plan_id": plan_id,
+                    "revision": plan_revision,
+                    "digest": plan_digest,
+                    "workflow_id": workflow_id,
+                    "status": workflow_status,
+                    "summary": plan_summary,
+                    "validation": validation,
+                    "decision_only": True,
+                    "execution_permitted": False,
+                    "write_execution_enabled": False,
+                })
+                ctx.run_control.emit("plan_approval_required", {
+                    "plan_id": plan_id,
+                    "revision": plan_revision,
+                    "digest": plan_digest,
+                    "workflow_id": workflow_id,
+                    "project_id": normalized["project_id"],
+                    "summary": plan_summary,
+                    "validation": validation,
+                    "scope": "decision_only_plan_review",
+                    "decision_only": True,
+                    "execution_permitted": False,
+                    "write_execution_enabled": False,
+                    "write_execution": normalized["write_execution"],
+                    "approval": approval,
+                    "approval_state": "approved" if approval else "pending_owner_decision",
+                    "reason": "P7_1_WRITE_EXECUTION_DISABLED",
+                })
+        if ctx.run_control and success:
+            ctx.run_control.emit("completed", {
+                "workflow_id": workflow_id,
+                "status": workflow_status,
+                "decision_only": True,
+                "execution_permitted": False,
+                "write_execution_enabled": False,
+                "write_execution": normalized["write_execution"],
+            })
+        return json.dumps(normalized)
+
+    @tool
+    def verify_task_evidence(claimed_summary: str = "") -> str:
+        """Independently verify claims against persisted tool/workflow receipts and return verified, partial, failed or insufficient_evidence with checks and unverified claims."""
+        claimed = safe_text(claimed_summary.strip(), limit=8000) if claimed_summary else ""
+        delegations = (
+            sorted({
+                str(record.get("specialist"))
+                for record in ctx.delegation_records
+                if isinstance(record, dict) and record.get("specialist")
+            })
+            if claimed else []
+        )
+        detailed = verify_orchestrator_results_detailed(
+            delegations=delegations,
+            tool_calls=list(ctx.tool_log),
+            answer=claimed or "(no claimed summary provided)",
+            interrupted=False,
+            interrupt_payload=None,
+            state_messages=[],
+            task_contract=ctx.task_contract,
+            workflow_results=ctx.workflow_results,
+            evidence_receipts=ctx.evidence_receipts,
+            delegation_records=ctx.delegation_records,
+        )
+        payload = {
+            **detailed,
+            "verified": detailed.get("status") == "verified",
+            "evidence_count": len(ctx.evidence_receipts),
+            "workflow_results_count": len(ctx.workflow_results),
+            "task_contract": sanitize_payload(ctx.task_contract),
+        }
+        ctx.record("verify_task_evidence", {"allowed": True, "reason": f"Verification status: {detailed.get('status')}"},
+                   {"status": detailed.get("status"), "checks": len(detailed.get("checks") or []),
+                    "workflow_results": len(ctx.workflow_results)})
+        ctx.add_receipt({"type": "verification", "status": detailed.get("status"), "reasons": detailed.get("reasons")})
+        return json.dumps(sanitize_payload(payload))
+
     available = {
+        "verify_task_evidence": verify_task_evidence,
         "retrieve_repository_evidence": retrieve_repository_evidence,
         "inspect_repository_stack": inspect_repository_stack,
         "diagnose_ci_iac_k8s": diagnose_ci_iac_k8s,
@@ -1811,19 +2697,20 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
         "verify_recommendation_evidence": verify_recommendation_evidence,
         "export_m50_integration_handoff": export_m50_integration_handoff,
         "synthesize_pipeline_options": synthesize_pipeline_options,
-        "draft_governed_plan": draft_governed_plan,
-        "execute_governed_plan_step": execute_governed_plan_step,
         "run_workspace_validation": run_workspace_validation,
         "manage_working_memory": manage_working_memory,
         "inspect_resource_meter": inspect_resource_meter,
         "discover_compact_capabilities": discover_compact_capabilities,
     }
-    if ctx.github_engine is not None:
+    if not managed_read_only:
+        available["draft_governed_plan"] = draft_governed_plan
+        available["execute_governed_plan_step"] = execute_governed_plan_step
+    if ctx.github_engine is not None and not managed_read_only:
         available["inspect_github_repository"] = inspect_github_repository
         available["prepare_github_change_proposal_tool"] = prepare_github_change_proposal_tool
         available["execute_approved_github_pr"] = execute_approved_github_pr
         available["inspect_github_actions_and_logs"] = inspect_github_actions_and_logs
-    if ctx.jenkins_engine is not None:
+    if ctx.jenkins_engine is not None and not managed_read_only:
         available["inspect_jenkins_jobs"] = inspect_jenkins_jobs
         available["prepare_jenkins_build_proposal_tool"] = prepare_jenkins_build_proposal_tool
         available["execute_approved_jenkins_build"] = execute_approved_jenkins_build
@@ -1832,9 +2719,9 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
         available["discover_connector_reads"] = discover_connector_reads
         available["inspect_connector_read"] = inspect_connector_read
         available["invoke_connector_read"] = invoke_connector_read
-        if any(offer.operation.contract.mutates_state for offer in ctx.connector_reads.values()):
+        if not managed_read_only and any(offer.operation.contract.mutates_state for offer in ctx.connector_reads.values()):
             available["propose_connector_mutation"] = propose_connector_mutation
-    if ctx.mage_prepare_fn is not None:
+    if ctx.mage_prepare_fn is not None and not managed_read_only:
         available["prepare_mage_pipeline_run"] = prepare_mage_pipeline_run
     if ctx.mage_receipt_fn is not None:
         available["get_mage_operation_receipt"] = get_mage_operation_receipt
@@ -1844,6 +2731,8 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
         available["get_artifact_evidence"] = get_artifact_evidence
     if ctx.managed_execute_fn is not None:
         available["invoke_managed_tool"] = invoke_managed_tool
+    if ctx.ci_investigation_fn is not None:
+        available["run_ci_investigation_workflow"] = run_ci_investigation_workflow
     if ctx.authority_fn is not None:
         def authorize_tool(function):
             @wraps(function)

@@ -227,24 +227,39 @@ def test_stale_generation_cannot_refund_unknown_consumption(pg):
 
 def test_direct_api_and_explicit_fallback_share_one_durable_allowance(pg, monkeypatch):
     from foundation import models
+    from foundation.agent_runtime import runtime as agent_runtime
+    from tests.m41_chat_fixture import ScriptedReplyChatModel
 
     engine, factory = pg
     initialize(engine)
     seed(factory)
     calls = []
-    def controlled(question, history, evidence, credential, **options):
-        calls.append(options["model"])
-        if options["model"] == "fixture-primary":
-            raise models.ProviderError("Controlled primary failure before output")
-        assert options["model"] == "fixture-fallback"
-        yield "Controlled fallback answer."
-    monkeypatch.setattr(models, "stream_model", controlled)
+
+    def builder(*, provider="local", model=None, api_key=None, **_settings):
+        calls.append(model)
+        if model == "fixture-primary":
+            return ScriptedReplyChatModel(
+                model_name="fixture-primary",
+                fail=True, fail_kind="provider_error",
+                fail_message="Controlled primary failure before output",
+            )
+        assert model == "fixture-fallback"
+        return ScriptedReplyChatModel(model_name="fixture-fallback", answer="Controlled fallback answer.")
+
+    def forbidden_stream(*_args, **_kwargs):
+        raise AssertionError("Legacy direct models.stream_model path must not be used by workspace chat.")
+
+    monkeypatch.setattr(models, "stream_model", forbidden_stream)
+    monkeypatch.setattr(agent_runtime, "build_chat_model", builder)
     app = production_app(monkeypatch, engine)
     with TestClient(app, headers={"Authorization": "Bearer " + issue(factory, "u1")}) as client:
         base = "/api/v1/workspaces/w1"
-        assert client.put(base + "/model", json={"provider": "omniroute", "model": "fixture-primary"}).status_code == 200
-        assert client.put(base + "/routes", json={"routes": [{"task_type": "chat", "provider": "omniroute",
-            "model": "fixture-primary", "fallback_provider": "omniroute", "fallback_model": "fixture-fallback"}]}).status_code == 200
+        assert client.put(base + "/model", json={"provider": "openai", "model": "fixture-primary",
+            "key": "fixture-primary-key"}).status_code == 200
+        assert client.put(base + "/model", json={"provider": "openai", "model": "fixture-fallback",
+            "key": "fixture-fallback-key"}).status_code == 200
+        assert client.put(base + "/routes", json={"routes": [{"task_type": "chat", "provider": "openai",
+            "model": "fixture-primary", "fallback_provider": "openai", "fallback_model": "fixture-fallback"}]}).status_code == 200
         reply = client.post(base + "/chat", json={"question": "Hello", "new_conversation": True, "mode": "ask", "task_type": "chat"})
         assert reply.status_code == 200 and "Controlled fallback answer." in reply.text
         assert '"fallback_used": true' in reply.text

@@ -13,11 +13,142 @@ from pydantic import Field
 from foundation.model_gateway import resolve_model
 
 
+def _status_text(value: Any) -> str:
+    if isinstance(value, dict):
+        return str(value.get("status") or value.get("result") or value.get("verdict") or value.get("state") or "").strip()
+    if value is None:
+        return ""
+    return str(value).strip()
+
+
+def _verification_note(verify_result: Any) -> str:
+    if not isinstance(verify_result, dict):
+        return ""
+    status = str(verify_result.get("status") or verify_result.get("legacy_status") or "unknown")
+    checks = [
+        f"{c.get('name')}={c.get('status')}"
+        for c in (verify_result.get("checks") or [])
+        if isinstance(c, dict)
+    ]
+    note = f"\n\nVerification ({status}): " + ("; ".join(checks)[:600] if checks else "no checks recorded")
+    unverified = verify_result.get("unverified_claims") or []
+    if unverified:
+        note += "\nUnverified claims: " + "; ".join(str(x) for x in unverified[:5])
+    reasons = verify_result.get("reasons") or []
+    if reasons and status != "verified":
+        note += "\nVerification reasons: " + "; ".join(str(x) for x in reasons[:3])[:400]
+    return note
+
+
+def _tool_call(call_id: str, name: str, args: dict[str, Any]) -> ChatResult:
+    return ChatResult(
+        generations=[
+            ChatGeneration(
+                message=AIMessage(
+                    content="",
+                    tool_calls=[{"id": call_id, "name": name, "args": args}],
+                )
+            )
+        ]
+    )
+
+
+def _deterministic_ci_summary(wf: dict[str, Any]) -> str:
+    repo = wf.get("repository") if isinstance(wf.get("repository"), dict) else {}
+    evidence = wf.get("evidence") if isinstance(wf.get("evidence"), dict) else {}
+    failing = evidence.get("failing_run") if isinstance(evidence.get("failing_run"), dict) else {}
+    jobs = [j for j in (evidence.get("jobs") or []) if isinstance(j, dict)]
+    job = next((j for j in jobs if str(j.get("conclusion") or "").lower() in {"failure", "failed", "timed_out"}), jobs[0] if jobs else {})
+    steps = job.get("steps") if isinstance(job.get("steps"), list) else []
+    bad_step = next((s for s in steps if isinstance(s, dict) and str(s.get("conclusion") or "").lower() in {"failure", "failed"}), None)
+    proposed = wf.get("proposed_correction") if isinstance(wf.get("proposed_correction"), dict) else {}
+    proposed_raw = wf.get("proposed_changes") if isinstance(wf.get("proposed_changes"), dict) else {}
+    validation = wf.get("validation") if isinstance(wf.get("validation"), dict) else {}
+    patch_validation = proposed.get("patch_validation") or validation.get("patch") or {}
+    repo_name = repo.get("full_name") or repo.get("repository_full_name") or "repository"
+    commit = repo.get("base_commit") or failing.get("head_sha") or "unknown"
+    run_id = failing.get("id") or failing.get("id_text") or "unknown"
+    job_id = job.get("job_id") or job.get("id") or "unknown"
+    job_conclusion = str(job.get("conclusion") or "unknown")
+    step_name = bad_step.get("name") if bad_step else None
+    lines = [
+        "Local evidence mode (deterministic; no external LLM key configured).",
+        "",
+        f"CI investigation for {repo_name} (commit {str(commit)[:12]}, workflow run {run_id}, job {job_id} "
+        f"conclusion '{job_conclusion}'"
+        + (f", failing step '{step_name}'" if step_name else "")
+        + ").",
+    ]
+    if wf.get("workflow_id"):
+        lines.append(f"Workflow: {wf.get('workflow_id')} (status {wf.get('status')}).")
+    provenance = wf.get("evidence_provenance") if isinstance(wf.get("evidence_provenance"), dict) else {}
+    if not provenance:
+        provenance = evidence.get("provenance") if isinstance(evidence.get("provenance"), dict) else {}
+    prov_bits = []
+    for key in ("source", "retrieval_source", "log_retrieval_source"):
+        val = provenance.get(key)
+        if val is None:
+            val = evidence.get(key)
+        if val:
+            prov_bits.append(f"{key}={val}")
+    if prov_bits:
+        lines.append("Evidence provenance: " + ", ".join(prov_bits) + ".")
+    excerpt = str(evidence.get("log_excerpt") or "").strip()
+    if excerpt:
+        lines.append("Log evidence excerpt:\n" + excerpt[:900])
+    elif evidence.get("log_available") is False or evidence.get("log_retrieval_source") == "unavailable":
+        lines.append("Log evidence: unavailable — explicit CI-log capability gap recorded; no silent fallback was used.")
+    diagnosis_obj = wf.get("diagnosis") if isinstance(wf.get("diagnosis"), dict) else {}
+    diag_validation = (
+        proposed_raw.get("diagnosis_validation")
+        or diagnosis_obj.get("validation")
+        or validation.get("diagnosis")
+        or {}
+    )
+    diag_status = _status_text(diag_validation)
+    root_cause = proposed.get("root_cause") or diagnosis_obj.get("root_cause") or diagnosis_obj.get("likely_root_cause")
+    if root_cause:
+        label = (
+            "evidence-validated"
+            if diag_status.lower() in {"validated", "passed", "valid", "ok", "verified", "success"}
+            else (f"validation={diag_status}" if diag_status else "evidence-grounded")
+        )
+        lines.append(f"Diagnosis ({label}): {root_cause}")
+    if diag_status:
+        lines.append(f"Diagnosis validation: {diag_status}.")
+    edits = proposed.get("proposed_edits") or []
+    if edits:
+        paths = [str(e.get("path") or e.get("file") or "file") if isinstance(e, dict) else str(e) for e in edits[:8]]
+        lines.append("Proposed correction (not executed): " + ", ".join(paths))
+    pv_status = _status_text(patch_validation.get("status") if isinstance(patch_validation, dict) else patch_validation)
+    if not pv_status:
+        pv_status = _status_text(patch_validation)
+    if pv_status:
+        lines.append(f"Isolated validation: {pv_status} (write_execution_enabled=false).")
+    if wf.get("plan_id") or wf.get("plan_revision"):
+        lines.append(
+            f"Plan id={wf.get('plan_id')} revision={wf.get('plan_revision')} digest={wf.get('plan_digest')} "
+            "— decision-only review; execution_permitted=false."
+        )
+    gaps = wf.get("evidence_gaps") or evidence.get("evidence_gaps") or []
+    uncertainties = wf.get("uncertainties") or []
+    notes = [str(x) for x in list(gaps)[:3] + list(uncertainties)[:3] if x]
+    if notes:
+        lines.append("Uncertainties / evidence gaps:\n- " + "\n- ".join(notes))
+    lines.append(
+        "Next action: review the decision-only plan in chat. No branch, pull request, or repository write was attempted "
+        "(P7_1_WRITE_EXECUTION_DISABLED)."
+    )
+    return "\n".join(lines)
+
+
 class LocalEvidenceChatModel(BaseChatModel):
     """Deterministic tool-capable BaseChatModel for local-evidence mode when no external key is active."""
 
     model_name: str = "mercurivops-local-evidence"
     bound_tools: list[str] = Field(default_factory=list)
+    deterministic: bool = True
+    model_mode: str = "local_evidence"
 
     @property
     def _llm_type(self) -> str:
@@ -51,6 +182,109 @@ class LocalEvidenceChatModel(BaseChatModel):
         question = last_user if isinstance(last_user, str) else str(last_user)
 
         q_lower = question.lower()
+
+        # Deterministic P7 CI investigation vertical slice in local-evidence mode.
+        # Only activates when the governed workflow tool is bound; otherwise the
+        # legacy managed-GitHub fixture flow below remains available for tests
+        # and fixtures that do not configure the P7 workflow dependency.
+        workflow_bound = "run_ci_investigation_workflow" in self.bound_tools
+        wants_ci_investigation = workflow_bound and bool(
+            re.search(r"\b(ci|pipeline|workflow|actions|workflow\s+run)\b", q_lower)
+            and re.search(r"\b(fail|failed|failing|failure|investigate|why|debug|diagnose|triage)\b", q_lower)
+        )
+        if wants_ci_investigation:
+            by_id: dict[str, str] = {}
+            for item in tool_outputs:
+                cid = str(getattr(item, "tool_call_id", "") or "")
+                if cid.startswith(("local-ci-", "local-m41-")):
+                    by_id[cid] = str(item.content)
+
+            def parsed(cid: str) -> dict[str, Any]:
+                raw = by_id.get(cid)
+                if not raw:
+                    return {}
+                try:
+                    value = json.loads(raw)
+                    return value if isinstance(value, dict) else {"raw": value}
+                except Exception:
+                    return {"raw": raw}
+
+            if "task" in self.bound_tools:
+                # Supervisor: progressive discovery -> delegate to cicd_engineer -> independent verification.
+                if "discover_agent_tools" in self.bound_tools and "local-m41-discover" not in by_id:
+                    return _tool_call("local-m41-discover", "discover_agent_tools", {
+                        "query": "ci investigation workflow github verify evidence",
+                        "names": [
+                            "run_ci_investigation_workflow",
+                            "verify_task_evidence",
+                            "discover_capabilities",
+                            "retrieve_repository_evidence",
+                        ],
+                    })
+                if "discover_capabilities" in self.bound_tools and "local-m41-cap" not in by_id:
+                    return _tool_call("local-m41-cap", "discover_capabilities", {"technology": "github"})
+                if "local-m41-delegate" not in by_id:
+                    desc = question[:1800] or "Investigate the failing CI run and prepare a minimal verified fix."
+                    return _tool_call("local-m41-delegate", "task", {
+                        "description": desc,
+                        "subagent_type": "cicd_engineer",
+                    })
+                delegate_text = by_id.get("local-m41-delegate", "").strip()
+                if not delegate_text:
+                    delegate_text = "Delegated CI investigation returned no evidence summary."
+                if "verify_task_evidence" in self.bound_tools and "local-m41-verify" not in by_id:
+                    return _tool_call("local-m41-verify", "verify_task_evidence", {
+                        "claimed_summary": delegate_text[:4000],
+                    })
+                verification_note = _verification_note(parsed("local-m41-verify"))
+                return ChatResult(
+                    generations=[
+                        ChatGeneration(
+                            message=AIMessage(content=(delegate_text + verification_note)[:8000])
+                        )
+                    ]
+                )
+
+            # Specialist (e.g. cicd_engineer): call the governed P7 CI workflow directly.
+            if "local-ci-workflow" not in by_id:
+                args = {"objective": question[:1900] or "Investigate the failing CI run and prepare a minimal verified fix."}
+                run_match = re.search(r"\b(?:run(?:\s+id)?|job)?\s*#?\s*([1-9][0-9]{5,63})\b", question)
+                if run_match:
+                    args["run_id"] = run_match.group(1)
+                return _tool_call("local-ci-workflow", "run_ci_investigation_workflow", args)
+            wf = parsed("local-ci-workflow")
+            if isinstance(wf, dict) and str(wf.get("status") or "").lower() in {
+                "blocked", "unavailable", "failed", "cancelled"
+            } and not wf.get("workflow_id"):
+                reason = str(wf.get("reason") or "CI investigation could not be started.")
+                code = f" [{wf.get('code')}]" if wf.get("code") else ""
+                if str(wf.get("status") or "").lower() == "cancelled":
+                    message = (
+                        "Local evidence mode (deterministic; no external LLM key configured).\n\n"
+                        f"CI investigation cancelled{code}: {reason}\n\n"
+                        "No repository write was attempted (write_execution_enabled=false)."
+                    )
+                else:
+                    message = (
+                        "Local evidence mode (deterministic; no external LLM key configured).\n\n"
+                        f"CI investigation could not be completed{code}: {reason}\n\n"
+                        "No repository write was attempted (write_execution_enabled=false)."
+                    )
+                return ChatResult(generations=[ChatGeneration(message=AIMessage(content=message))])
+            claimed = _deterministic_ci_summary(wf if isinstance(wf, dict) else {})
+            if "verify_task_evidence" in self.bound_tools and "local-ci-verify" not in by_id:
+                return _tool_call("local-ci-verify", "verify_task_evidence", {
+                    "claimed_summary": claimed[:4000],
+                })
+            verification_note = _verification_note(parsed("local-ci-verify"))
+            return ChatResult(
+                generations=[
+                    ChatGeneration(
+                        message=AIMessage(content=(claimed + verification_note)[:8000])
+                    )
+                ]
+            )
+
         is_managed_github = (
             ("discover_agent_tools" in self.bound_tools or "invoke_managed_tool" in self.bound_tools)
             and (
@@ -324,14 +558,19 @@ def build_chat_model(
     if resolution.protocol == "anthropic":
         from langchain_anthropic import ChatAnthropic
         return ChatAnthropic(model=resolved_model, api_key=resolved_key,
-                             base_url=adapter.endpoint.removesuffix("/v1/messages"), max_retries=0, timeout=45.0)
+                             base_url=adapter.endpoint.removesuffix("/v1/messages"), max_retries=2, timeout=45.0)
     endpoint = adapter.endpoint.rstrip("/")
     base_url = endpoint.removesuffix("/chat/completions")
+    effective_key = resolved_key
+    is_router_gateway = not adapter.requires_key
+    if not effective_key and is_router_gateway:
+        import os
+        effective_key = os.getenv(adapter.key_env, "").strip() or "omniroute-local"
     return ChatOpenAI(
         model=resolved_model,
-        api_key=resolved_key or "omniroute-local",
+        api_key=effective_key,
         base_url=base_url,
         temperature=temperature,
-        max_retries=0,
-        timeout=45.0,
+        max_retries=1 if is_router_gateway else 2,
+        timeout=30.0 if is_router_gateway else 45.0,
     )

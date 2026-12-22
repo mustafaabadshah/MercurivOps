@@ -12,7 +12,7 @@ MercurivOps is a local, single-operator DevOps workspace. Chat about a deploymen
 
 ## Run the workspace locally
 
-Use the existing `.venv-agent` interpreter and the Next.js workspace. See the [local setup](docs/milestones/PHASE_1.md) for ports, GitHub App authorization and model credentials. For a fresh API environment, install `requirements-api.txt`. The [M40 baseline](docs/milestones/M40_BASELINE_AUDIT.md) records the current connector and release gates.
+Use the existing `.venv-agent` interpreter and the Next.js workspace. See the [local setup](docs/milestones/PHASE_1.md) for ports, GitHub App authorization and model credentials. For a fresh API environment, install `requirements-api.txt`. Current authority for executed state, architecture and recovery context: [CURRENT.md](docs/CURRENT.md), [ADR-030 v4.1](docs/architecture/adr/ADR-030-v4-1-agent-native-product-consolidation.md), and [product recovery](docs/product/PRODUCT_RECOVERY.md); the [M40 baseline](docs/milestones/M40_BASELINE_AUDIT.md) is historical.
 
 ## Run the standalone prototype
 

@@ -1,5 +1,7 @@
 # M63.1 Final Report — Account-First Connectors, Chat Tools and Shared Product UX
 
+> **Historical reconciliation (2026-12-15):** Retained as the historical 2026-12-11 M63.1 report; M63.1 remains `M63_1_PARTIAL_IMPLEMENTATION` / **not accepted** as a historical gate, and product recovery moved on to P1–P3 (locally verified; see [CURRENT](../CURRENT.md) and [ROADMAP](ROADMAP.md)). Correction to historical statements below: commits now exist on `main` (`a7a3ef7`, 2026-12-11 sanitized recovery baseline) and `codex/product-recovery` (HEAD `b66fb1f5f1cb1152894b1e12375286ce18e3da52`, 41 commits, clean tree), but there is still **no configured remote** and the exact pre-M63.1 tree remains unrecoverable. Shared/`USER`/`PROJECT`/`ORGANIZATION` sharing was subsequently implemented, and the packaged native app was rebuilt in P1–P3 evidence. Original text, evidence, hashes and verdict below are preserved as historical.
+
 Date: 2026-12-11
 Workspace: `E:\MM Office\MercurivOps`
 Verdict: `M63_1_PARTIAL_IMPLEMENTATION`
