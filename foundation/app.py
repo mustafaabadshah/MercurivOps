@@ -60,6 +60,7 @@ from foundation.agent_runtime.tool_adapter import ConnectorOffer, ToolRuntimeCon
 from foundation.approval_binding import ApprovalBindingError, validate_plan_approval_binding
 from foundation.authorization import Principal, authorize, connection_visible, current_membership
 from foundation.env_loader import load_local_env
+from foundation.routes.devices import serialize_enrolled_device
 from foundation.routes.local_grants import (
     build_local_dir_preflight_payload,
     filter_grant_capabilities,
@@ -8648,20 +8649,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
     def list_devices(workspace_id: str, session=Depends(auth), db=Depends(get_db)):
         membership(db, session, workspace_id)
         rows = db.scalars(select(EnrolledDevice).where(EnrolledDevice.workspace_id == workspace_id)).all()
-        return [
-            {
-                "id": d.id,
-                "display_name": d.display_name,
-                "os_family": d.os_family,
-                "arch": d.arch,
-                "agent_version": d.agent_version,
-                "status": d.status,
-                "last_seen_at": d.last_seen_at,
-                "capabilities": json.loads(d.capabilities_json or "[]"),
-                "environment": json.loads(d.environment_json or "{}"),
-            }
-            for d in rows
-        ]
+        return [serialize_enrolled_device(d) for d in rows]
 
     @router.post("/workspaces/{workspace_id}/devices/{device_id}/revoke")
     def revoke_device(workspace_id: str, device_id: str, session=Depends(auth), db=Depends(get_db)):
