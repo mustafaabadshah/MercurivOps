@@ -8705,6 +8705,54 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         db.commit()
         return {"grant_id": grant_id, "revoked": True}
 
+    @router.post("/workspaces/{workspace_id}/devices/{device_id}/grants/{grant_id}/validate-plan")
+    def validate_plan_with_device_grant(
+        workspace_id: str,
+        device_id: str,
+        grant_id: str,
+        body: dict,
+        session=Depends(auth),
+        db=Depends(get_db),
+    ):
+        from foundation.agent_runtime.plan_validator import run_safe_local_plan_validation
+
+        membership(db, session, workspace_id, owner=True)
+        ctrl = enforce_control(db, workspace_id, mutating=False)
+        if ctrl["kill_switch_state"] == "emergency_halt":
+            raise HTTPException(423, "Emergency halt active; local plan validation blocked.")
+        grant = db.get(LocalDirectoryGrant, grant_id)
+        if not grant or grant.workspace_id != workspace_id or grant.device_id != device_id:
+            raise HTTPException(404, "Directory grant not found.")
+        if grant.revoked or grant.expires_at <= now():
+            raise HTTPException(409, "Directory grant is expired or revoked.")
+        caps = set(json.loads(grant.allowed_ops_json or "[]"))
+        if "READ_PROJECT" not in caps:
+            raise HTTPException(403, "Directory grant lacks READ_PROJECT capability.")
+        plan_id = str(body.get("plan_id") or "").strip()
+        plan_digest = str(body.get("plan_digest") or "").strip()
+        try:
+            receipt = run_safe_local_plan_validation(
+                plan_id=plan_id,
+                plan_digest=plan_digest,
+                canonical_root=grant.canonical_root,
+                grant_approved=True,
+            )
+        except PermissionError as exc:
+            raise HTTPException(403, str(exc)) from None
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
+        record_audit(
+            db,
+            workspace_id,
+            session.user_id,
+            "plan.local_validate",
+            grant_id,
+            "allow",
+            f"{receipt['overall_status']} {receipt['receipt_digest'][:16]}",
+        )
+        db.commit()
+        return receipt
+
     @router.post("/workspaces/{workspace_id}/devices/{device_id}/operations")
     def queue_device_operation(workspace_id: str, device_id: str, body: DeviceOperationCreateInput, session=Depends(auth), db=Depends(get_db)):
         membership(db, session, workspace_id, owner=True)
