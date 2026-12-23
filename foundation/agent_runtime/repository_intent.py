@@ -92,6 +92,12 @@ _INTEGRATION_STATUS_SIGNALS = (
     "composio connected",
     "composio configured",
     "composio status",
+    "is open connector",
+    "is openconnector",
+    "open connector connected",
+    "openconnector connected",
+    "open connector status",
+    "openconnector status",
     "is github connected",
     "is my github connected",
     "github connected",
@@ -283,7 +289,8 @@ def classify_repository_intent(
 
     qn = _normalize_platform_typos(q)
     target_provider = (
-        "composio" if "composio" in qn
+        "openconnector" if ("open connector" in qn or "openconnector" in qn)
+        else "composio" if "composio" in qn
         else "github" if "github" in qn
         else None
     )
@@ -658,7 +665,7 @@ def enforce_managed_connection_response(
         "",
         f"- **Provider configuration (`composio`):** `{prov_state}`"
         + (
-            " (`COMPOSIO_API_KEY` is present in `.env` and intentionally kept opt-in until `MERCURIVOPS_MANAGED_EXECUTION_MODE=session` is explicitly set—restarting alone will not load it)."
+            " (`COMPOSIO_API_KEY` is present in `.env` and intentionally kept opt-in until `COMPOSIO_EXECUTION_MODE=session` is explicitly set—restarting alone will not load it)."
             if dotenv_unloaded
             else "."
         ),

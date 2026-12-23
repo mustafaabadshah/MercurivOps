@@ -469,6 +469,10 @@ export function useConversation(base: string, onProject: (project: Project) => v
 
   function clear(next: Context, savedId: string | null, useLegacy: boolean) {
     if (busy) return;
+    earlierRequest.current?.abort("conversation-switch");
+    earlierRequest.current = null;
+    recoveredCheckKey.current = "";
+    runConversation.current = "";
     setDraft("");
     setActiveRun(""); setCancelRequested(false);
     setNavigationVersion(version => version + 1);
@@ -495,6 +499,7 @@ export function useConversation(base: string, onProject: (project: Project) => v
     setResumePhase("");
     setVerification(null);
     setWorkflowResults([]);
+    setWorkflowHistory([]);
     setPlans([]);
     setProvenance(null);
     setModelResolution(null);

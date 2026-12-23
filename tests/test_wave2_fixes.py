@@ -24,7 +24,7 @@ def test_load_local_env_keeps_composio_key_opt_in(tmp_path) -> None:
     assert "COMPOSIO_API_KEY" not in target
     assert "COMPOSIO_API_KEY" in res["skipped_opt_in_keys"]
 
-    target_explicit: dict[str, str] = {"MERCURIVOPS_MANAGED_EXECUTION_MODE": "session"}
+    target_explicit: dict[str, str] = {"COMPOSIO_EXECUTION_MODE": "session"}
     res2 = env_loader.load_local_env(
         tmp_path,
         env=target_explicit,

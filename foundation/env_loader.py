@@ -81,8 +81,8 @@ def load_local_env(
         return {"loaded": False, "reason": "dotenv_read_error", "loaded_keys": []}
 
     explicit_managed_mode = bool(
-        str(target.get("MERCURIVOPS_MANAGED_EXECUTION_MODE", "") or "").strip()
-        or any(k == "MERCURIVOPS_MANAGED_EXECUTION_MODE" and v.strip() for k, v in parsed_entries)
+        str(target.get("COMPOSIO_EXECUTION_MODE", "") or "").strip()
+        or any(k == "COMPOSIO_EXECUTION_MODE" and v.strip() for k, v in parsed_entries)
     )
     loaded_keys: list[str] = []
     skipped_opt_in: list[str] = []

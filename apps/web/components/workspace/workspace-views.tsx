@@ -166,6 +166,14 @@ export function ConnectionsView({ base, repositories, projects, owner, userId, g
   projects: Project[]; userId?: string; guide: (id: string) => void;
   tab: "discover" | "connected"; changeTab: (tab: "discover" | "connected") => void;
 }) {
+  const [broker, setBroker] = useState<{ provider: string; base_url?: string | null; credential_configured: boolean; self_hosted: boolean; status: string; reason: string } | null>(null);
+  useEffect(() => {
+    let active = true;
+    load<{ provider: string; base_url?: string | null; credential_configured: boolean; self_hosted: boolean; status: string; reason: string }>(base + "/integrations/broker")
+      .then(info => { if (active) setBroker(info); })
+      .catch(() => { if (active) setBroker(null); });
+    return () => { active = false; };
+  }, [base]);
   const [connections, setConnections] = useState<Connection[]>([]);
   const [accounts, setAccounts] = useState<DirectAccount[]>([]);
   const [accountsReady, setAccountsReady] = useState(false);
@@ -577,6 +585,18 @@ export function ConnectionsView({ base, repositories, projects, owner, userId, g
             </div>}
           </div>)}
         </div>}
+    </section>}
+
+    {broker && <section className="card stack" aria-label="Active integration broker" data-testid="active-integration-broker">
+      <div className="row">
+        <strong>{broker.provider === "openconnector" ? "Open Connector (Self-Hosted)" : "Composio (Managed)"}</strong>
+        <span className={`pill ${broker.status === "configured" ? "success" : "warn"}`}>{broker.status}</span>
+        {broker.self_hosted && <span className="pill">self-hosted</span>}
+      </div>
+      <small className="muted">
+        {broker.base_url ? <>Endpoint: <code>{broker.base_url}</code> · </> : null}
+        {broker.reason}
+      </small>
     </section>}
 
     {tab === "discover" && <section className="stack apps-directory" aria-label="Discover connectors">

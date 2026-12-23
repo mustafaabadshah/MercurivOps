@@ -42,7 +42,7 @@ def test_opt_in_composio_wording_mentions_managed_mode() -> None:
         integration_state=state,
         connection_flow_route="/workspaces/ws1/managed-integrations/composio/connect-link",
     )
-    assert "MERCURIVOPS_MANAGED_EXECUTION_MODE=session" in rewritten
+    assert "COMPOSIO_EXECUTION_MODE=session" in rewritten
     assert "restarting alone will not load it" in rewritten
 
 

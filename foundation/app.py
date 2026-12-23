@@ -3815,6 +3815,9 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                     runtime_caps = []
                     catalog_lookup_error = type(exc).__name__
 
+                from foundation.integrations.openconnector_adapter import resolve_integration_broker_config
+
+                broker_cfg = resolve_integration_broker_config()
                 managed_cfg = resolve_managed_provider_config(app_state=app.state)
                 dotenv_composio = dotenv_key_presence("COMPOSIO_API_KEY")
                 conn_records: list[dict[str, Any]] = []
@@ -3837,16 +3840,34 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 except Exception as exc:
                     conn_lookup_error = conn_lookup_error or type(exc).__name__
 
-                integration_state = resolve_integration_state(
-                    provider=repo_intent_for_turn.target_provider or "composio",
-                    process_key_configured=bool(managed_cfg.credential_configured),
-                    dotenv_key_present=dotenv_composio,
-                    connection_records=conn_records,
-                    capability_entries=runtime_caps,
-                    lookup_error=conn_lookup_error,
-                    execution_mode=getattr(managed_cfg, "execution_mode", None),
-                    kill_switch_state=ctrl["kill_switch_state"],
-                )
+                if broker_cfg.provider == "openconnector":
+                    integration_state = resolve_integration_state(
+                        provider=repo_intent_for_turn.target_provider or "openconnector",
+                        process_key_configured=bool(broker_cfg.credential_configured),
+                        dotenv_key_present=False,
+                        connection_records=conn_records,
+                        capability_entries=runtime_caps,
+                        lookup_error=conn_lookup_error,
+                        execution_mode="self_hosted_openconnector",
+                        kill_switch_state=ctrl["kill_switch_state"],
+                    )
+                    integration_state["provider_configuration"].update({
+                        "state": broker_cfg.status,
+                        "base_url": broker_cfg.base_url or None,
+                        "self_hosted": True,
+                        "reason": broker_cfg.reason,
+                    })
+                else:
+                    integration_state = resolve_integration_state(
+                        provider=repo_intent_for_turn.target_provider or "composio",
+                        process_key_configured=bool(managed_cfg.credential_configured),
+                        dotenv_key_present=dotenv_composio,
+                        connection_records=conn_records,
+                        capability_entries=runtime_caps,
+                        lookup_error=conn_lookup_error,
+                        execution_mode=getattr(managed_cfg, "execution_mode", None),
+                        kill_switch_state=ctrl["kill_switch_state"],
+                    )
                 has_gh_conn = any(
                     str(r.get("provider_id") or "").lower() == "github"
                     and str(r.get("status") or "").upper() in {"CONNECTED", "ACTIVE"}
@@ -3854,6 +3875,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 )
                 capability_preflight_result = {
                     "intent": repo_intent_for_turn.intent,
+                    "active_broker": broker_cfg.public(),
                     "repository_preflight": build_capability_preflight(
                         intent=repo_intent_for_turn,
                         has_github_connection=has_gh_conn,
@@ -8644,6 +8666,13 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         record_audit(db, workspace_id, tok.created_by, "device.enrolled", dev_id, "allow", f"{body.display_name} ({body.os_family})")
         db.commit()
         return {"device_id": dev_id, "device_session_token": session_secret, "status": "online"}
+
+    @router.get("/workspaces/{workspace_id}/integrations/broker")
+    def get_active_integration_broker(workspace_id: str, session=Depends(auth), db=Depends(get_db)):
+        from foundation.integrations.openconnector_adapter import resolve_integration_broker_config
+
+        membership(db, session, workspace_id)
+        return resolve_integration_broker_config().public()
 
     @router.get("/workspaces/{workspace_id}/devices")
     def list_devices(workspace_id: str, session=Depends(auth), db=Depends(get_db)):

@@ -14,7 +14,7 @@
 | First Flagship | **Flagship 3** | Build, containerize, generate CI/K8s manifests, validate locally |
 | Execution Target | **Hybrid** | Read/plan locally via `LocalDirectoryGrant`; build/validate inside isolated Docker |
 | Durable Workflow Engine | **Temporal-ready contract** | `foundation/orchestration/workflow_contract.py` defines deterministic transitions so Temporal workers plug in without coupling business logic to LangGraph |
-| Composio Live Auth | **Opt-in (unchanged)** | `COMPOSIO_API_KEY` stays opt-in until `MERCURIVOPS_MANAGED_EXECUTION_MODE=session` and vendor Auth Config are explicitly enabled |
+| Composio Live Auth | **Opt-in (unchanged)** | `COMPOSIO_API_KEY` stays opt-in until `COMPOSIO_EXECUTION_MODE=session` and vendor Auth Config are explicitly enabled |
 | Cloud Target (Stage 1) | **Local Docker / `k3s` / `kind`** | No AWS/Azure/GCP paid resources required for Stage 1 acceptance |
 
 ---

@@ -40,26 +40,26 @@ type Receipt = ReadReceipt | MutationReceipt;
 export function ConnectorReceipts({ base, conversation }: { base: string; conversation: string }) {
   const [receipts, setReceipts] = useState<Receipt[]>([]);
   useEffect(() => {
-    const controller = new AbortController();
+    let active = true;
     let lastJson = "[]";
     async function refresh() {
-      if (typeof document !== "undefined" && document.hidden) return;
+      if (!active || (typeof document !== "undefined" && document.hidden)) return;
       try {
         const rows = await load<Receipt[]>(base + "/conversations/" + encodeURIComponent(conversation) +
-          "/connector-receipts", controller.signal);
-        if (!controller.signal.aborted) {
+          "/connector-receipts");
+        if (active) {
           const nextJson = JSON.stringify(rows);
           if (nextJson !== lastJson) { lastJson = nextJson; setReceipts(rows); }
         }
       } catch {
-        if (!controller.signal.aborted && lastJson !== "[]") { lastJson = "[]"; setReceipts([]); }
+        if (active && lastJson !== "[]") { lastJson = "[]"; setReceipts([]); }
       }
     }
     void refresh();
     window.addEventListener("focus", refresh);
     const interval = window.setInterval(refresh, 15000);
     return () => {
-      controller.abort("unmount");
+      active = false;
       window.clearInterval(interval);
       window.removeEventListener("focus", refresh);
     };
