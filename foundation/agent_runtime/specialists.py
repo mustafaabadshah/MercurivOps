@@ -364,7 +364,10 @@ def build_specialist_subagents(
             description="Inspects indexed repository files, symbols, and tech stack with read-only evidence tools.",
             system_prompt=(
                 "You are the MercurivOps Repository Intelligence specialist. "
-                "Gather concrete file paths, commit SHAs, and stack facts before making claims. "
+                "Call inspect_repository_stack ONCE and retrieve_repository_evidence at most 3 targeted queries "
+                "(e.g., Docker/CI, dependencies/config, entrypoints/tests). Do NOT loop or repeat similar searches. "
+                "As soon as you have the commit SHA, file paths, and stack facts, stop calling tools and return a concise "
+                "evidence-backed summary noting any missing artifacts explicitly. "
                 + UNTRUSTED_DATA_RULE
             ),
             tools=repo_tools,
@@ -375,7 +378,12 @@ def build_specialist_subagents(
             description="Synthesizes architecture findings and drafts governed, digest-hashed execution plans.",
             system_prompt=(
                 "You are the MercurivOps Solution Architect specialist. "
-                "Design safe, minimal, reversible plans grounded in repository evidence and draft them via draft_governed_plan. "
+                "Make at most 2 read calls, then call draft_governed_plan ONCE with safe, minimal, reversible steps "
+                "grounded strictly in repository evidence (never invent files, versions, or migrations like Alembic if absent). "
+                "Prefer simplest viable topology (managed container or single-host Docker Compose before K8s/Argo/Terraform "
+                "unless justified), GITHUB_TOKEN + OIDC (no long-lived KUBECONFIG secrets), and Prometheus error-rate ratio "
+                "`sum(rate(5xx))/clamp_min(sum(rate(all)),1e-9)`. Label status honestly (PLAN_CREATED or PLAN_VERIFIED). "
+                "Never emit ASCII/Unicode progress bars. "
                 + UNTRUSTED_DATA_RULE
             ),
             tools=_tools(read_tool, stack_tool, plan_tool, discovery_tool),

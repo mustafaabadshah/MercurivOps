@@ -1,5 +1,9 @@
 # MercurivOps roadmap (v2.0)
 
+## Active Master Blueprint (reconciled 2026-12-23)
+
+> **Authoritative blueprint & Phase 0–11 gate-driven roadmap:** [MERCURIVOPS_MASTER_PRODUCT_ARCHITECTURE.md](../architecture/MERCURIVOPS_MASTER_PRODUCT_ARCHITECTURE.md) (HEAD `adc26d88a3093e461f104150f975392ab50ddf25`, branch `codex/product-recovery`, no remote). **Open Connector Cloud** (`github.oauth2`) is now the active managed integration provider (live popup OAuth, 30 repos, commit-pinned snapshot proxy verified); Composio is sidelined. **Immediate execution order:** (1) auto-wire Open Connector snapshot into chat preflight + snapshot API, (2) hard-gate planning turns on real evidence + `draft_governed_plan`, (3) extract provider-neutral `IntegrationBroker` protocol, (4) wire `Approve & start` → real Docker validation & signed receipts, (5) Phase 8 UX reconstruction, (6) Phase 9–10 security, staging, active observability (OTel/metrics/tested alerts), and rollback. Historical status below is retained verbatim.
+
 ## Active status (reconciled 2026-12-15)
 
 > **Reconciliation (2026-12-15):** Repository state is branch `codex/product-recovery`, HEAD `b66fb1f5f1cb1152894b1e12375286ce18e3da52` (2026-12-15 08:41:03Z), `main` at `a7a3ef7` (2026-12-11 sanitized recovery baseline), 41 commits, working tree clean, and **no configured remote**. Hosted GitHub Actions is **NOT RUN** because no remote exists. Current architecture authority is [ADR-030 v4.1](../architecture/adr/ADR-030-v4-1-agent-native-product-consolidation.md) and [CURRENT.md](../CURRENT.md). **Final full acceptance on HEAD is NOT RUN**; no complete uninterrupted `verify.ps1 -Mode acceptance` exists after the latest commits. Latest preflight (2026-12-15T08:40:33Z) recorded Ruff PASS and `tsc` clean.

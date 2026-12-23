@@ -457,10 +457,36 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
         ctx.record(capability_id, {"allowed": True, "reason": "Retrieved or proposed a governed operation."})
         return json.dumps(result)
 
+    retrieval_state: dict[str, Any] = {"count": 0, "seen": set()}
+    max_retrieval_calls = 4
+
     @tool
     def retrieve_repository_evidence(query: str, limit: int = 5) -> str:
         """Search indexed repository documents for evidence matching a technical query."""
         from foundation.agent_runtime.repository_intent import classify_repository_retrieval_outcome
+
+        norm_q = re.sub(r"\s+", " ", (query or "").strip().lower())
+        if norm_q and norm_q in retrieval_state["seen"]:
+            return json.dumps({
+                "status": "duplicate_query_skipped",
+                "outcome": "ok",
+                "repository": ctx.repository_name,
+                "commit_sha": ctx.commit_sha,
+                "matches": [],
+                "reason": "This query was already executed in this turn. Stop searching and synthesize your findings or call draft_governed_plan.",
+            })
+        if retrieval_state["count"] >= max_retrieval_calls:
+            return json.dumps({
+                "status": "evidence_cap_reached",
+                "outcome": "ok",
+                "repository": ctx.repository_name,
+                "commit_sha": ctx.commit_sha,
+                "matches": [],
+                "reason": f"Sufficient evidence gathered ({max_retrieval_calls} retrieval batches completed). Do NOT call retrieve_repository_evidence again; return your concise findings or call draft_governed_plan now.",
+            })
+        retrieval_state["count"] += 1
+        if norm_q:
+            retrieval_state["seen"].add(norm_q)
 
         ks = ctx.current_kill_switch()
         verdict = tools.invoke_tool(

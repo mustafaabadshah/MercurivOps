@@ -98,17 +98,23 @@ def resolve_integration_broker_config(
 
     api_key = str(env.get("OPEN_CONNECTOR_PROJECT_KEY") or env.get("OPENCONNECTOR_API_KEY") or "").strip()
     configured = bool(base_url and api_key)
+    hostname = (urlsplit(base_url).hostname or "").lower() if base_url else ""
+    self_hosted = not (
+        hostname == "openconnector.dev" or hostname.endswith(".openconnector.dev")
+    )
     if not base_url:
-        reason = "OPEN_CONNECTOR_BASE_URL is not configured (set e.g. http://localhost:3001)."
+        reason = "OPEN_CONNECTOR_BASE_URL is not configured (set e.g. https://api.openconnector.dev or http://localhost:3001)."
     elif not api_key:
         reason = "OPEN_CONNECTOR_PROJECT_KEY is not loaded in the process environment."
+    elif self_hosted:
+        reason = "Open Connector (self-hosted) is configured (live reachability not yet verified)."
     else:
-        reason = "Open Connector is configured locally (live reachability not yet verified)."
+        reason = "Open Connector Cloud is configured (live reachability not yet verified)."
     return IntegrationBrokerConfig(
         provider="openconnector",
         base_url=base_url,
         credential_configured=configured,
-        self_hosted=True,
+        self_hosted=self_hosted,
         status="configured" if configured else "not_configured",
         reason=reason,
     )
@@ -132,20 +138,26 @@ def probe_openconnector_health(
     transport: httpx.BaseTransport | None = None,
     timeout_sec: float = 5.0,
 ) -> dict[str, Any]:
-    """Read-only reachability check against Open Connector `/health` (never prints credentials)."""
+    """Read-only reachability check against Open Connector `/api/v1/connections` (never prints credentials)."""
     cfg = resolve_integration_broker_config(environ=environ)
     if cfg.provider != "openconnector" or cfg.status != "configured":
         return {"reachable": False, "status": cfg.status, "reason": cfg.reason, "http_status": None}
-    url = f"{cfg.base_url}/health"
+    url = f"{cfg.base_url}/api/v1/connections"
     try:
         with httpx.Client(transport=transport, timeout=timeout_sec) as client:
             resp = client.get(url, headers=build_openconnector_headers(environ=environ))
         ok = resp.status_code == 200
+        connections_total: int | None = None
+        if ok and "json" in (resp.headers.get("content-type") or "").lower():
+            payload = resp.json()
+            if isinstance(payload, dict) and isinstance(payload.get("total"), int):
+                connections_total = payload["total"]
         return {
             "reachable": ok,
             "status": "reachable" if ok else "http_error",
             "reason": "Open Connector responded HTTP 200." if ok else f"Open Connector returned HTTP {resp.status_code}.",
             "http_status": resp.status_code,
+            "connections_total": connections_total,
         }
     except httpx.HTTPError as exc:
         return {
@@ -154,3 +166,371 @@ def probe_openconnector_health(
             "reason": f"Open Connector unreachable ({type(exc).__name__}).",
             "http_status": None,
         }
+
+
+def _safe_extract_items(payload: Any) -> list[dict[str, Any]]:
+    if isinstance(payload, dict) and isinstance(payload.get("items"), list):
+        return [item for item in payload["items"] if isinstance(item, dict)]
+    if isinstance(payload, list):
+        return [item for item in payload if isinstance(item, dict)]
+    return []
+
+
+def list_openconnector_auth_configs(
+    *,
+    toolkit: str | None = None,
+    environ: Mapping[str, str] | None = None,
+    transport: httpx.BaseTransport | None = None,
+    timeout_sec: float = 8.0,
+) -> dict[str, Any]:
+    """List secret-free Auth Config metadata from Open Connector (`GET /api/v1/auth-configs`)."""
+    cfg = resolve_integration_broker_config(environ=environ)
+    if cfg.provider != "openconnector" or cfg.status != "configured":
+        return {"ok": False, "status": cfg.status, "items": [], "reason": cfg.reason}
+    try:
+        with httpx.Client(transport=transport, timeout=timeout_sec) as client:
+            resp = client.get(f"{cfg.base_url}/api/v1/auth-configs", headers=build_openconnector_headers(environ=environ))
+        if resp.status_code != 200:
+            return {
+                "ok": False,
+                "status": "http_error",
+                "http_status": resp.status_code,
+                "items": [],
+                "reason": f"Open Connector auth-configs returned HTTP {resp.status_code}.",
+            }
+        raw_items = _safe_extract_items(resp.json())
+        target = (toolkit or "").strip().lower()
+        items: list[dict[str, Any]] = []
+        for row in raw_items:
+            row_toolkit = str(row.get("toolkit") or row.get("toolkitSlug") or row.get("provider") or "").strip().lower()
+            if target and row_toolkit != target:
+                continue
+            items.append({
+                "id": str(row.get("id") or row.get("authConfigId") or ""),
+                "toolkit": row_toolkit,
+                "name": str(row.get("name") or row.get("displayName") or ""),
+                "auth_method_id": str(row.get("authMethodId") or row.get("authMethod") or ""),
+                "status": str(row.get("status") or "active"),
+            })
+        return {"ok": True, "status": "ok", "http_status": 200, "items": items, "reason": f"Found {len(items)} auth config(s)."}
+    except httpx.HTTPError as exc:
+        return {"ok": False, "status": "unreachable", "items": [], "reason": f"Open Connector unreachable ({type(exc).__name__})."}
+
+
+def list_openconnector_connections(
+    *,
+    toolkit: str | None = None,
+    user_id: str | None = None,
+    environ: Mapping[str, str] | None = None,
+    transport: httpx.BaseTransport | None = None,
+    timeout_sec: float = 8.0,
+) -> dict[str, Any]:
+    """List secret-free connection metadata from Open Connector (`GET /api/v1/connections`)."""
+    cfg = resolve_integration_broker_config(environ=environ)
+    if cfg.provider != "openconnector" or cfg.status != "configured":
+        return {"ok": False, "status": cfg.status, "items": [], "reason": cfg.reason}
+    try:
+        with httpx.Client(transport=transport, timeout=timeout_sec) as client:
+            resp = client.get(f"{cfg.base_url}/api/v1/connections", headers=build_openconnector_headers(environ=environ))
+        if resp.status_code != 200:
+            return {
+                "ok": False,
+                "status": "http_error",
+                "http_status": resp.status_code,
+                "items": [],
+                "reason": f"Open Connector connections returned HTTP {resp.status_code}.",
+            }
+        raw_items = _safe_extract_items(resp.json())
+        target_toolkit = (toolkit or "").strip().lower()
+        target_user = (user_id or "").strip()
+        items: list[dict[str, Any]] = []
+        for row in raw_items:
+            row_toolkit = str(row.get("toolkit") or row.get("toolkitSlug") or row.get("provider") or "").strip().lower()
+            row_user = str(row.get("userId") or row.get("user_id") or "").strip()
+            if target_toolkit and row_toolkit != target_toolkit:
+                continue
+            if target_user and row_user != target_user:
+                continue
+            items.append({
+                "id": str(row.get("id") or row.get("connectionId") or ""),
+                "toolkit": row_toolkit,
+                "user_id": row_user,
+                "status": str(row.get("status") or "unknown").lower(),
+                "label": str(row.get("label") or row.get("displayName") or ""),
+            })
+        return {"ok": True, "status": "ok", "http_status": 200, "items": items, "reason": f"Found {len(items)} connection(s)."}
+    except httpx.HTTPError as exc:
+        return {"ok": False, "status": "unreachable", "items": [], "reason": f"Open Connector unreachable ({type(exc).__name__})."}
+
+
+def create_openconnector_connect_link(
+    *,
+    toolkit: str,
+    user_id: str,
+    auth_config_id: str | None = None,
+    scopes: list[str] | None = None,
+    ttl_ms: int = 600_000,
+    environ: Mapping[str, str] | None = None,
+    transport: httpx.BaseTransport | None = None,
+    timeout_sec: float = 10.0,
+) -> dict[str, Any]:
+    """Create a hosted OAuth/credential connect link via `POST /api/v1/toolkits/{toolkit}/connect-links`."""
+    cfg = resolve_integration_broker_config(environ=environ)
+    if cfg.provider != "openconnector" or cfg.status != "configured":
+        return {"ok": False, "status": cfg.status, "code": "NOT_CONFIGURED", "message": cfg.reason, "fix": None, "url": None}
+    slug = (toolkit or "").strip().lower()
+    if not slug or "/" in slug or ".." in slug:
+        return {"ok": False, "status": "invalid_request", "code": "INVALID_TOOLKIT", "message": "Invalid toolkit slug.", "fix": None, "url": None}
+    body: dict[str, Any] = {"userId": user_id, "ttlMs": ttl_ms}
+    if auth_config_id:
+        body["authConfigId"] = auth_config_id
+    if scopes:
+        body["scopes"] = list(scopes)
+    try:
+        with httpx.Client(transport=transport, timeout=timeout_sec) as client:
+            resp = client.post(
+                f"{cfg.base_url}/api/v1/toolkits/{slug}/connect-links",
+                headers={**build_openconnector_headers(environ=environ), "Content-Type": "application/json"},
+                json=body,
+            )
+        payload = resp.json() if "json" in (resp.headers.get("content-type") or "").lower() else {}
+        if resp.status_code in {200, 201} and isinstance(payload, dict) and payload.get("url"):
+            url = str(payload["url"])
+            parsed = urlsplit(url)
+            if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+                return {"ok": False, "status": "invalid_response", "code": "INVALID_URL", "message": "Open Connector returned an invalid redirect URL.", "fix": None, "url": None}
+            return {
+                "ok": True,
+                "status": "link_created",
+                "http_status": resp.status_code,
+                "url": url,
+                "link_id": str(payload.get("linkId") or ""),
+                "connection_id": str(payload.get("connectionId") or ""),
+                "expires_at": payload.get("expiresAt"),
+                "code": None,
+                "message": "Connect link created.",
+                "fix": None,
+            }
+        err_code = str(payload.get("code") or "") if isinstance(payload, dict) else ""
+        err_msg = str(payload.get("message") or f"Open Connector returned HTTP {resp.status_code}.") if isinstance(payload, dict) else f"Open Connector returned HTTP {resp.status_code}."
+        err_fix = str(payload.get("fix") or "") or None if isinstance(payload, dict) else None
+        return {
+            "ok": False,
+            "status": "auth_config_required" if "AUTH_CONFIG_REQUIRED" in err_code else "http_error",
+            "http_status": resp.status_code,
+            "code": err_code or "OPENCONNECTOR_ERROR",
+            "message": err_msg,
+            "fix": err_fix,
+            "url": None,
+        }
+    except httpx.HTTPError as exc:
+        return {"ok": False, "status": "unreachable", "code": "UNREACHABLE", "message": f"Open Connector unreachable ({type(exc).__name__}).", "fix": None, "url": None}
+
+
+def list_github_repos_via_openconnector(
+    *,
+    connection_id: str,
+    per_page: int = 30,
+    environ: Mapping[str, str] | None = None,
+    transport: httpx.BaseTransport | None = None,
+    timeout_sec: float = 12.0,
+) -> dict[str, Any]:
+    """List accessible GitHub repositories via Open Connector proxy (`POST /api/v1/connections/{id}/proxy`)."""
+    cfg = resolve_integration_broker_config(environ=environ)
+    if cfg.provider != "openconnector" or cfg.status != "configured":
+        return {"ok": False, "status": cfg.status, "repos": [], "reason": cfg.reason}
+    cid = (connection_id or "").strip()
+    if not cid or "/" in cid or ".." in cid:
+        return {"ok": False, "status": "invalid_request", "repos": [], "reason": "Invalid connection ID."}
+    try:
+        with httpx.Client(transport=transport, timeout=timeout_sec) as client:
+            resp = client.post(
+                f"{cfg.base_url}/api/v1/connections/{cid}/proxy",
+                headers={**build_openconnector_headers(environ=environ), "Content-Type": "application/json"},
+                json={
+                    "method": "GET",
+                    "endpoint": "/user/repos",
+                    "query": {"sort": "updated", "per_page": str(min(max(int(per_page), 1), 100))},
+                },
+            )
+        if resp.status_code not in {200, 201}:
+            return {
+                "ok": False,
+                "status": "http_error",
+                "http_status": resp.status_code,
+                "repos": [],
+                "reason": f"Open Connector GitHub proxy returned HTTP {resp.status_code}.",
+            }
+        payload = resp.json() if "json" in (resp.headers.get("content-type") or "").lower() else []
+        raw_repos = payload
+        if isinstance(payload, dict):
+            raw_repos = payload.get("data") if isinstance(payload.get("data"), list) else payload.get("body") if isinstance(payload.get("body"), list) else payload.get("items") or []
+        repos: list[dict[str, Any]] = []
+        if isinstance(raw_repos, list):
+            for r in raw_repos:
+                if not isinstance(r, dict) or not r.get("full_name"):
+                    continue
+                repos.append({
+                    "full_name": str(r["full_name"]),
+                    "html_url": str(r.get("html_url") or f"https://github.com/{r['full_name']}"),
+                    "private": bool(r.get("private")),
+                    "default_branch": str(r.get("default_branch") or "main"),
+                    "language": str(r.get("language") or "") or None,
+                    "description": str(r.get("description") or "")[:200] or None,
+                })
+        return {"ok": True, "status": "ok", "http_status": resp.status_code, "repos": repos, "reason": f"Found {len(repos)} repository(ies)."}
+    except httpx.HTTPError as exc:
+        return {"ok": False, "status": "unreachable", "repos": [], "reason": f"Open Connector unreachable ({type(exc).__name__})."}
+
+
+def _priority_for_repo_path(path: str) -> tuple[int, str]:
+    """Deterministic priority score (lower = higher priority) for deployment/architecture analysis."""
+    pl = path.lower()
+    base = pl.rsplit("/", 1)[-1]
+    if base.startswith("dockerfile") or base.startswith("docker-compose") or base == "compose.yml" or base == "compose.yaml":
+        return (0, pl)
+    if pl.startswith(".github/workflows/") and (pl.endswith(".yml") or pl.endswith(".yaml")):
+        return (1, pl)
+    if base in {"requirements.txt", "pyproject.toml", "package.json", "alembic.ini", "poetry.lock", "uv.lock"} or base.endswith("requirements.txt"):
+        return (2, pl)
+    if base in {".env.example", "readme.md"} or pl.startswith(("k8s/", "helm/", "terraform/", "deploy/", "infra/")):
+        return (3, pl)
+    if any(tok in pl for tok in ("/main.py", "/app.py", "/health.py", "/api/", "/agents/", "/settings.py", "/config.py", "/database.py", "/db.py", "/models.py", "vite.config", "tsconfig.json")):
+        return (4, pl)
+    return (9, pl)
+
+
+def _is_sensitive_env_path(path: str) -> bool:
+    base = path.lower().rsplit("/", 1)[-1]
+    if base in {".env.example", ".env.sample", ".env.template"}:
+        return False
+    return base == ".env" or base.startswith(".env.") or base.endswith((".pem", ".key", ".p12", ".pfx", ".keystore"))
+
+
+def _openconnector_proxy_get(
+    client: httpx.Client,
+    *,
+    base_url: str,
+    headers: dict[str, str],
+    connection_id: str,
+    endpoint: str,
+    query: dict[str, str] | None = None,
+) -> tuple[int, Any]:
+    body: dict[str, Any] = {"method": "GET", "endpoint": endpoint}
+    if query:
+        body["query"] = query
+    resp = client.post(
+        f"{base_url}/api/v1/connections/{connection_id}/proxy",
+        headers={**headers, "Content-Type": "application/json"},
+        json=body,
+    )
+    if resp.status_code not in {200, 201}:
+        return resp.status_code, None
+    payload = resp.json() if "json" in (resp.headers.get("content-type") or "").lower() else {}
+    if isinstance(payload, dict) and "data" in payload:
+        return int(payload.get("status") or resp.status_code), payload["data"]
+    return resp.status_code, payload
+
+
+def fetch_github_repo_snapshot_via_openconnector(
+    *,
+    connection_id: str,
+    full_name: str,
+    max_files: int = 16,
+    max_chars_per_file: int = 3500,
+    environ: Mapping[str, str] | None = None,
+    transport: httpx.BaseTransport | None = None,
+    timeout_sec: float = 15.0,
+) -> dict[str, Any]:
+    """Fetch a commit-pinned, secret-safe repository snapshot via Open Connector proxy (works for public & private repos)."""
+    import base64
+
+    cfg = resolve_integration_broker_config(environ=environ)
+    if cfg.provider != "openconnector" or cfg.status != "configured":
+        return {"ok": False, "status": cfg.status, "reason": cfg.reason}
+    cid = (connection_id or "").strip()
+    slug = (full_name or "").strip().strip("/")
+    parts = slug.split("/")
+    if not cid or "/" in cid or len(parts) != 2 or not all(parts):
+        return {"ok": False, "status": "invalid_request", "reason": "Invalid connection_id or owner/repo."}
+    headers = build_openconnector_headers(environ=environ)
+    try:
+        with httpx.Client(transport=transport, timeout=timeout_sec) as client:
+            st, repo_meta = _openconnector_proxy_get(
+                client, base_url=cfg.base_url, headers=headers, connection_id=cid, endpoint=f"/repos/{slug}"
+            )
+            if st != 200 or not isinstance(repo_meta, dict):
+                return {"ok": False, "status": "http_error", "http_status": st, "reason": f"Failed to read repo metadata (HTTP {st})."}
+            default_branch = str(repo_meta.get("default_branch") or "main")
+            st_c, commit_meta = _openconnector_proxy_get(
+                client, base_url=cfg.base_url, headers=headers, connection_id=cid, endpoint=f"/repos/{slug}/commits/{default_branch}"
+            )
+            commit_sha = str(commit_meta.get("sha") or "") if st_c == 200 and isinstance(commit_meta, dict) else ""
+            if not commit_sha:
+                return {"ok": False, "status": "http_error", "http_status": st_c, "reason": f"Failed to resolve default branch SHA (HTTP {st_c})."}
+            st_t, tree_meta = _openconnector_proxy_get(
+                client,
+                base_url=cfg.base_url,
+                headers=headers,
+                connection_id=cid,
+                endpoint=f"/repos/{slug}/git/trees/{commit_sha}",
+                query={"recursive": "1"},
+            )
+            raw_tree = tree_meta.get("tree") if st_t == 200 and isinstance(tree_meta, dict) else []
+            blobs = [
+                str(node["path"])
+                for node in (raw_tree or [])
+                if isinstance(node, dict) and node.get("type") == "blob" and node.get("path")
+            ]
+            safe_blobs = [p for p in blobs if not _is_sensitive_env_path(p)]
+            prioritized = sorted(safe_blobs, key=_priority_for_repo_path)
+            selected_paths = prioritized[:max(1, min(int(max_files), 25))]
+            excluded_count = max(0, len(safe_blobs) - len(selected_paths))
+
+            files: list[dict[str, Any]] = []
+            for path in selected_paths:
+                st_f, file_meta = _openconnector_proxy_get(
+                    client,
+                    base_url=cfg.base_url,
+                    headers=headers,
+                    connection_id=cid,
+                    endpoint=f"/repos/{slug}/contents/{path}",
+                    query={"ref": commit_sha},
+                )
+                if st_f != 200 or not isinstance(file_meta, dict):
+                    continue
+                content = ""
+                if file_meta.get("encoding") == "base64" and isinstance(file_meta.get("content"), str):
+                    try:
+                        decoded = base64.b64decode(file_meta["content"].encode("ascii"), validate=False).decode("utf-8", errors="replace")
+                        content = decoded[:max_chars_per_file]
+                    except Exception:
+                        content = ""
+                files.append({
+                    "path": path,
+                    "size": int(file_meta.get("size") or 0),
+                    "truncated": len(content) >= max_chars_per_file,
+                    "content": content,
+                })
+        return {
+            "ok": True,
+            "status": "ok",
+            "provider": "openconnector",
+            "repository": slug,
+            "default_branch": default_branch,
+            "commit_sha": commit_sha,
+            "private": bool(repo_meta.get("private")),
+            "total_blobs": len(blobs),
+            "selected_files": [f["path"] for f in files],
+            "excluded_count": excluded_count,
+            "file_tree_sample": sorted(blobs)[:120],
+            "has_github_workflows": any(p.lower().startswith(".github/workflows/") for p in blobs),
+            "has_dockerfile": any("dockerfile" in p.lower().rsplit("/", 1)[-1] for p in blobs),
+            "has_compose": any("docker-compose" in p.lower().rsplit("/", 1)[-1] or p.lower().rsplit("/", 1)[-1] in {"compose.yml", "compose.yaml"} for p in blobs),
+            "has_alembic": any("alembic" in p.lower() for p in blobs),
+            "has_k8s": any(p.lower().startswith(("k8s/", "kubernetes/", "helm/", "charts/")) for p in blobs),
+            "has_terraform": any(p.lower().startswith(("terraform/", "infra/")) or p.lower().endswith(".tf") for p in blobs),
+            "files": files,
+        }
+    except httpx.HTTPError as exc:
+        return {"ok": False, "status": "unreachable", "reason": f"Open Connector unreachable ({type(exc).__name__})."}

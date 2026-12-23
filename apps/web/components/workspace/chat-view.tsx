@@ -7,6 +7,7 @@ import { AccountChoice, buildChatToolGroups, ChatTools, ConnectorInstanceChoice 
 import { useConversation } from "./use-conversation";
 import { WorkspaceIcon } from "./workspace-icon";
 import { ApprovalReview } from "./approval-review";
+import { InlineGitHubConnectCard } from "./inline-github-connect";
 import { ModelReadiness, ModelSetup } from "./model-setup";
 import { approveProjectWorkflow, getProjectWorkflow, rejectProjectWorkflow, WorkflowDecisionPayload } from "../../lib/workflow-api";
 
@@ -621,14 +622,15 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
     </section>}
     {(() => {
       const latestAssistant = chat.answer || [...chat.messages].reverse().find(m => m.role === "assistant")?.content || "";
-      if (chat.managedInterrupt || !latestAssistant.includes("/managed-integrations/")) return null;
-      return <section className="card stack" role="region" aria-label="Connect accounts" data-testid="chat-connect-account-card">
-        <div className="row">
-          <strong>Connect your accounts</strong>
-          <button type="button" className="primary" onClick={openConnections}>Open Connectors</button>
-        </div>
-        <small className="muted">Sign in once through Connectors — connected sessions stay active until revoked, and mutating actions remain approval-gated.</small>
-      </section>;
+      const showsConnect = /\/managed-integrations\/|connect-link|["'*`]*connect github["'*`]*/i.test(latestAssistant);
+      if (chat.managedInterrupt || !showsConnect) return null;
+      return (
+        <InlineGitHubConnectCard
+          base={base}
+          openConnections={openConnections}
+          onSelectRepo={repo => suggest(`Inspect ${repo.html_url}, analyze its architecture, CI/CD, Docker, and Kubernetes setup, and draft a full governed deployment plan for my approval.`)}
+        />
+      );
     })()}
     <ApprovalReview>{operationPanel}</ApprovalReview>
     {canSuggest && <details className="chat-suggestions">

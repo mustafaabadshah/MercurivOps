@@ -1281,6 +1281,16 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             raise HTTPException(503, "Control plane dependencies are not ready.") from None
         return {"status": "ready"}
 
+    @router.get("/metrics")
+    def prometheus_metrics():
+        from fastapi.responses import PlainTextResponse
+        from foundation.observability.metrics import render_prometheus_metrics
+
+        return PlainTextResponse(
+            content=render_prometheus_metrics(),
+            media_type="text/plain; version=0.0.4; charset=utf-8",
+        )
+
     def _refresh_managed_gauges():
         metrics = get_app_managed_metrics(app.state)
         state = getattr(app.state, "managed_execution_startup", None)
@@ -3840,7 +3850,75 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 except Exception as exc:
                     conn_lookup_error = conn_lookup_error or type(exc).__name__
 
+                oc_live_repos: list[dict[str, Any]] = []
+                oc_repo_snapshot: dict[str, Any] | None = None
                 if broker_cfg.provider == "openconnector":
+                    if broker_cfg.status == "configured":
+                        from foundation.integrations.openconnector_adapter import (
+                            fetch_github_repo_snapshot_via_openconnector,
+                            list_github_repos_via_openconnector,
+                            list_openconnector_connections,
+                        )
+
+                        scoped_oc_user = f"{workspace_id}:{fields['user_id']}"
+                        try:
+                            oc_conns = list_openconnector_connections(toolkit="github", user_id=scoped_oc_user)
+                            for c in (oc_conns.get("items") or []):
+                                conn_records.append({
+                                    "connection_id": c.get("id"),
+                                    "provider_id": "github",
+                                    "status": str(c.get("status") or "unknown").upper(),
+                                    "account_label": c.get("label") or "Open Connector GitHub",
+                                })
+                            active_oc = [
+                                c for c in (oc_conns.get("items") or [])
+                                if str(c.get("status") or "").lower() in {"active", "connected"} and c.get("id")
+                            ]
+                            if len(active_oc) == 1:
+                                oc_conn_id = str(active_oc[0]["id"])
+                                repo_res = list_github_repos_via_openconnector(
+                                    connection_id=oc_conn_id,
+                                    per_page=30,
+                                )
+                                if repo_res.get("ok"):
+                                    oc_live_repos = repo_res.get("repos") or []
+                                target_slug = (
+                                    getattr(repo_intent_for_turn, "repository_full_name", None)
+                                    or (repository_name if repository_name and "/" in repository_name else None)
+                                )
+                                if target_slug and repo_intent_for_turn.intent in {
+                                    "repository_investigation", "deployment_analysis", "cicd_audit", "dependency_review",
+                                }:
+                                    snap_res = fetch_github_repo_snapshot_via_openconnector(
+                                        connection_id=oc_conn_id,
+                                        full_name=str(target_slug),
+                                        max_files=12,
+                                        max_chars_per_file=1800,
+                                    )
+                                    if snap_res.get("ok"):
+                                        oc_repo_snapshot = {
+                                            "provider": "openconnector",
+                                            "repository": snap_res.get("repository"),
+                                            "default_branch": snap_res.get("default_branch"),
+                                            "commit_sha": snap_res.get("commit_sha"),
+                                            "private": snap_res.get("private"),
+                                            "total_blobs": snap_res.get("total_blobs"),
+                                            "selected_files": snap_res.get("selected_files"),
+                                            "excluded_count": snap_res.get("excluded_count"),
+                                            "has_github_workflows": snap_res.get("has_github_workflows"),
+                                            "has_dockerfile": snap_res.get("has_dockerfile"),
+                                            "has_compose": snap_res.get("has_compose"),
+                                            "has_alembic": snap_res.get("has_alembic"),
+                                            "has_k8s": snap_res.get("has_k8s"),
+                                            "has_terraform": snap_res.get("has_terraform"),
+                                            "files": [
+                                                {"path": f.get("path"), "excerpt": str(f.get("content") or "")[:900]}
+                                                for f in (snap_res.get("files") or [])[:8]
+                                            ],
+                                        }
+                        except Exception as exc:
+                            conn_lookup_error = conn_lookup_error or type(exc).__name__
+                    exec_mode = "self_hosted_openconnector" if broker_cfg.self_hosted else "openconnector_cloud"
                     integration_state = resolve_integration_state(
                         provider=repo_intent_for_turn.target_provider or "openconnector",
                         process_key_configured=bool(broker_cfg.credential_configured),
@@ -3848,13 +3926,13 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                         connection_records=conn_records,
                         capability_entries=runtime_caps,
                         lookup_error=conn_lookup_error,
-                        execution_mode="self_hosted_openconnector",
+                        execution_mode=exec_mode,
                         kill_switch_state=ctrl["kill_switch_state"],
                     )
                     integration_state["provider_configuration"].update({
                         "state": broker_cfg.status,
                         "base_url": broker_cfg.base_url or None,
-                        "self_hosted": True,
+                        "self_hosted": broker_cfg.self_hosted,
                         "reason": broker_cfg.reason,
                     })
                 else:
@@ -3873,6 +3951,11 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                     and str(r.get("status") or "").upper() in {"CONNECTED", "ACTIVE"}
                     for r in conn_records
                 )
+                flow_route = (
+                    "Click the inline 'Connect GitHub' button directly below this message (never combine base_url with internal workspace routes)."
+                    if broker_cfg.provider == "openconnector"
+                    else f"/workspaces/{workspace_id}/managed-integrations/{(repo_intent_for_turn.target_provider or 'github')}/connect-link"
+                )
                 capability_preflight_result = {
                     "intent": repo_intent_for_turn.intent,
                     "active_broker": broker_cfg.public(),
@@ -3885,8 +3968,13 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                     ),
                     "integration_state": integration_state,
                     "catalog_capabilities_checked": len(runtime_caps),
-                    "connection_flow_route": f"/workspaces/{workspace_id}/managed-integrations/{(repo_intent_for_turn.target_provider or 'github')}/connect-link",
+                    "connection_flow_route": flow_route,
+                    "connection_url_rule": "Never output a fabricated URL combining https://api.openconnector.dev with /workspaces/...; direct the user to the inline Connect GitHub button below your message.",
                 }
+                if oc_live_repos:
+                    capability_preflight_result["connected_github_repositories"] = oc_live_repos
+                if oc_repo_snapshot:
+                    capability_preflight_result["openconnector_repo_snapshot"] = oc_repo_snapshot
                 if onboarded_selection_meta:
                     capability_preflight_result["file_selection"] = {
                         "selected_count": onboarded_selection_meta.get("selected_count"),
@@ -3935,18 +4023,36 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                         fallback_resolution=fallback_resolution,
                         fallback_authority_fn=fallback_authority,
                     )
-                    if capability_preflight_result is not None and res is not None and getattr(res, "answer", None):
-                        from foundation.agent_runtime.repository_intent import enforce_managed_connection_response
-
-                        res.answer = enforce_managed_connection_response(
-                            res.answer,
-                            intent=str(capability_preflight_result.get("intent") or ""),
-                            integration_state=capability_preflight_result.get("integration_state"),
-                            connection_flow_route=str(
-                                capability_preflight_result.get("connection_flow_route")
-                                or f"/workspaces/{workspace_id}/managed-integrations/github/connect-link"
-                            ),
+                    if res is not None and getattr(res, "answer", None):
+                        from foundation.agent_runtime.repository_intent import (
+                            annotate_planning_evidence_status,
+                            enforce_managed_connection_response,
+                            strip_ascii_progress_bars,
                         )
+
+                        res.answer = strip_ascii_progress_bars(res.answer)
+                        if capability_preflight_result is not None:
+                            res.answer = enforce_managed_connection_response(
+                                res.answer,
+                                intent=str(capability_preflight_result.get("intent") or ""),
+                                integration_state=capability_preflight_result.get("integration_state"),
+                                connection_flow_route=str(
+                                    capability_preflight_result.get("connection_flow_route")
+                                    or f"/workspaces/{workspace_id}/managed-integrations/github/connect-link"
+                                ),
+                            )
+                            allowed_receipts = sum(
+                                1 for ev in (getattr(res, "tool_receipts", None) or ())
+                                if isinstance(ev, dict) and ev.get("allowed") is not False
+                            )
+                            has_plan = bool(getattr(res, "drafted_plans", None))
+                            res.answer = annotate_planning_evidence_status(
+                                res.answer,
+                                intent=str(capability_preflight_result.get("intent") or ""),
+                                has_snapshot_evidence=bool(capability_preflight_result.get("openconnector_repo_snapshot")),
+                                has_tool_receipts=allowed_receipts > 0,
+                                has_drafted_plan=has_plan,
+                            )
                     return res
                 finally:
                     active_graph_controls.pop(control.run_id, None)
@@ -8669,10 +8775,201 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
 
     @router.get("/workspaces/{workspace_id}/integrations/broker")
     def get_active_integration_broker(workspace_id: str, session=Depends(auth), db=Depends(get_db)):
+        from foundation.integrations.broker import get_active_integration_broker as _get_broker
         from foundation.integrations.openconnector_adapter import resolve_integration_broker_config
 
         membership(db, session, workspace_id)
-        return resolve_integration_broker_config().public()
+        active = _get_broker()
+        return active.public_config() if active is not None else resolve_integration_broker_config().public()
+
+    @router.get("/workspaces/{workspace_id}/integrations/openconnector/status")
+    def get_openconnector_status(workspace_id: str, session=Depends(auth), db=Depends(get_db)):
+        from foundation.integrations.openconnector_adapter import (
+            list_openconnector_auth_configs,
+            list_openconnector_connections,
+            resolve_integration_broker_config,
+        )
+
+        membership(db, session, workspace_id)
+        broker = resolve_integration_broker_config().public()
+        if broker["provider"] != "openconnector" or broker["status"] != "configured":
+            return {
+                "broker": broker,
+                "reachable": False,
+                "github_auth_configs": [],
+                "github_connections": [],
+                "github_ready": False,
+                "github_connected": False,
+                "reason": broker["reason"],
+            }
+        scoped_user_id = f"{workspace_id}:{session.user_id}"
+        auth_cfgs = list_openconnector_auth_configs(toolkit="github")
+        conns = list_openconnector_connections(toolkit="github", user_id=scoped_user_id)
+        gh_cfgs = auth_cfgs.get("items") or []
+        gh_conns = conns.get("items") or []
+        gh_connected = any(str(c.get("status") or "").lower() in {"active", "connected"} for c in gh_conns)
+        return {
+            "broker": broker,
+            "reachable": bool(auth_cfgs.get("ok") and conns.get("ok")),
+            "github_auth_configs": gh_cfgs,
+            "github_connections": gh_conns,
+            "github_ready": len(gh_cfgs) >= 1,
+            "github_connected": gh_connected,
+            "reason": (
+                "GitHub is connected via Open Connector."
+                if gh_connected
+                else (
+                    "GitHub Auth Config is ready. Click Connect GitHub to sign in."
+                    if gh_cfgs
+                    else "Create a GitHub Auth Config in Open Connector first, then click Connect GitHub."
+                )
+            ),
+        }
+
+    @router.post("/workspaces/{workspace_id}/integrations/openconnector/github/connect-link")
+    def create_openconnector_github_link(workspace_id: str, session=Depends(auth), db=Depends(get_db)):
+        from foundation.integrations.openconnector_adapter import (
+            create_openconnector_connect_link,
+            list_openconnector_auth_configs,
+            resolve_integration_broker_config,
+        )
+
+        membership(db, session, workspace_id)
+        broker = resolve_integration_broker_config().public()
+        if broker["provider"] != "openconnector" or broker["status"] != "configured":
+            raise HTTPException(409, broker["reason"])
+        auth_cfgs = list_openconnector_auth_configs(toolkit="github")
+        if not auth_cfgs.get("ok"):
+            raise HTTPException(502, auth_cfgs.get("reason") or "Unable to query Open Connector auth configs.")
+        items = auth_cfgs.get("items") or []
+        if len(items) == 0:
+            raise HTTPException(
+                409,
+                {
+                    "code": "connector.authConfig.AUTH_CONFIG_REQUIRED",
+                    "message": "No GitHub Auth Config exists in your Open Connector project yet.",
+                    "fix": "In Open Connector Cloud (https://openconnector.dev), open your project -> Auth Configs -> create a GitHub OAuth or GitHub App Auth Config (read:user, repo). Then click Connect GitHub again.",
+                },
+            )
+        if len(items) > 1:
+            raise HTTPException(
+                409,
+                {
+                    "code": "AMBIGUOUS_AUTH_CONFIG",
+                    "message": f"Found {len(items)} GitHub Auth Configs in Open Connector; keep one active or specify auth_config_id explicitly.",
+                    "auth_config_ids": [i.get("id") for i in items],
+                },
+            )
+        scoped_user_id = f"{workspace_id}:{session.user_id}"
+        result = create_openconnector_connect_link(
+            toolkit="github",
+            user_id=scoped_user_id,
+            auth_config_id=str(items[0]["id"]),
+            scopes=None,
+        )
+        if not result.get("ok"):
+            raise HTTPException(409 if result.get("status") == "auth_config_required" else 502, result)
+        return result
+
+    @router.get("/workspaces/{workspace_id}/integrations/openconnector/github/repos")
+    def list_openconnector_github_repos(workspace_id: str, session=Depends(auth), db=Depends(get_db)):
+        from foundation.integrations.openconnector_adapter import (
+            list_github_repos_via_openconnector,
+            list_openconnector_connections,
+            resolve_integration_broker_config,
+        )
+
+        membership(db, session, workspace_id)
+        broker = resolve_integration_broker_config().public()
+        if broker["provider"] != "openconnector" or broker["status"] != "configured":
+            return {"connected": False, "repos": [], "reason": broker["reason"]}
+        scoped_user_id = f"{workspace_id}:{session.user_id}"
+        conns = list_openconnector_connections(toolkit="github", user_id=scoped_user_id)
+        if not conns.get("ok"):
+            raise HTTPException(502, conns.get("reason") or "Unable to query Open Connector connections.")
+        active = [
+            c for c in (conns.get("items") or [])
+            if str(c.get("status") or "").lower() in {"active", "connected"} and c.get("id")
+        ]
+        if not active:
+            return {"connected": False, "repos": [], "reason": "No active GitHub connection for this user in this workspace."}
+        if len(active) > 1:
+            raise HTTPException(409, "Multiple active GitHub connections found for this user; keep one active connection.")
+        conn_id = str(active[0]["id"])
+        result = list_github_repos_via_openconnector(connection_id=conn_id, per_page=30)
+        if not result.get("ok"):
+            raise HTTPException(502, result.get("reason") or "Failed to list GitHub repositories via Open Connector.")
+        return {"connected": True, "connection_id": conn_id, "repos": result["repos"], "reason": result["reason"]}
+
+    @router.get("/workspaces/{workspace_id}/integrations/openconnector/github/repos/{owner}/{repo}/snapshot")
+    def get_openconnector_github_repo_snapshot(
+        workspace_id: str,
+        owner: str,
+        repo: str,
+        session=Depends(auth),
+        db=Depends(get_db),
+    ):
+        from foundation.integrations.openconnector_adapter import (
+            fetch_github_repo_snapshot_via_openconnector,
+            list_openconnector_connections,
+            resolve_integration_broker_config,
+        )
+
+        membership(db, session, workspace_id)
+        broker = resolve_integration_broker_config().public()
+        if broker["provider"] != "openconnector" or broker["status"] != "configured":
+            raise HTTPException(409, broker["reason"])
+        scoped_user_id = f"{workspace_id}:{session.user_id}"
+        conns = list_openconnector_connections(toolkit="github", user_id=scoped_user_id)
+        if not conns.get("ok"):
+            raise HTTPException(502, conns.get("reason") or "Unable to query Open Connector connections.")
+        active = [
+            c for c in (conns.get("items") or [])
+            if str(c.get("status") or "").lower() in {"active", "connected"} and c.get("id")
+        ]
+        if not active:
+            raise HTTPException(409, "No active GitHub connection for this user in this workspace.")
+        if len(active) > 1:
+            raise HTTPException(409, "Multiple active GitHub connections found for this user; keep one active connection.")
+        snap = fetch_github_repo_snapshot_via_openconnector(
+            connection_id=str(active[0]["id"]),
+            full_name=f"{owner}/{repo}",
+            max_files=16,
+            max_chars_per_file=3500,
+        )
+        if not snap.get("ok"):
+            raise HTTPException(502, snap.get("reason") or "Failed to fetch repository snapshot via Open Connector.")
+        return snap
+
+    @router.post("/workspaces/{workspace_id}/plans/{plan_id}/validate-flagship3")
+    def validate_flagship3_for_plan(
+        workspace_id: str,
+        plan_id: str,
+        body: dict | None = None,
+        session=Depends(auth),
+        db=Depends(get_db),
+    ):
+        """Persist Flagship 3 manifests into an isolated local dir and validate via Docker Compose (no push/apply)."""
+        import re as _re
+        from foundation.execution.docker_flagship import persist_and_validate_flagship3
+
+        membership(db, session, workspace_id)
+        safe_plan = _re.sub(r"[^a-zA-Z0-9_-]", "", plan_id)[:48]
+        if not safe_plan:
+            raise HTTPException(422, "Invalid plan_id.")
+        payload = body or {}
+        app_name = _re.sub(r"[^a-zA-Z0-9_-]", "-", str(payload.get("app_name") or "mercurivops-app")).strip("-").lower() or "mercurivops-app"
+        plan_digest = str(payload.get("plan_digest") or "")[:128]
+        port = int(payload.get("port") or 8000)
+        target_dir = Path("local_state") / "flagship3" / workspace_id / safe_plan
+        return persist_and_validate_flagship3(
+            target_dir,
+            app_name=app_name,
+            plan_id=safe_plan,
+            plan_digest=plan_digest,
+            port=max(1, min(port, 65535)),
+            run_docker_build=False,
+        )
 
     @router.get("/workspaces/{workspace_id}/devices")
     def list_devices(workspace_id: str, session=Depends(auth), db=Depends(get_db)):

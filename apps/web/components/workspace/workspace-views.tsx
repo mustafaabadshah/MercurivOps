@@ -167,10 +167,49 @@ export function ConnectionsView({ base, repositories, projects, owner, userId, g
   tab: "discover" | "connected"; changeTab: (tab: "discover" | "connected") => void;
 }) {
   const [broker, setBroker] = useState<{ provider: string; base_url?: string | null; credential_configured: boolean; self_hosted: boolean; status: string; reason: string } | null>(null);
+  const [ocStatus, setOcStatus] = useState<{ reachable: boolean; github_ready: boolean; github_connected: boolean; github_auth_configs: { id: string; name?: string; auth_method_id?: string; status?: string }[]; github_connections: { id: string; status: string; label?: string }[]; reason: string } | null>(null);
+  const [ocBusy, setOcBusy] = useState(false);
+  const [ocNotice, setOcNotice] = useState("");
+  const [ocError, setOcError] = useState("");
+  const refreshOpenConnector = useCallback(async () => {
+    setOcBusy(true); setOcError("");
+    try {
+      const data = await load<{ reachable: boolean; github_ready: boolean; github_connected: boolean; github_auth_configs: { id: string; name?: string; auth_method_id?: string; status?: string }[]; github_connections: { id: string; status: string; label?: string }[]; reason: string }>(base + "/integrations/openconnector/status");
+      setOcStatus(data);
+    } catch (err) {
+      setOcError(failureMessage(err));
+    } finally {
+      setOcBusy(false);
+    }
+  }, [base]);
+  const connectGitHubViaOpenConnector = useCallback(async () => {
+    setOcBusy(true); setOcError(""); setOcNotice("");
+    try {
+      const res = await post<{ ok: boolean; url?: string; message?: string; fix?: string }>(base + "/integrations/openconnector/github/connect-link", {});
+      if (res.url && /^https?:\/\//i.test(res.url)) {
+        window.open(res.url, "_blank", "noopener,noreferrer");
+        setOcNotice("Opened Open Connector GitHub sign-in in a new tab. Return here and click Refresh status once finished.");
+      } else {
+        setOcNotice(res.message || "Connect link created.");
+      }
+    } catch (err) {
+      setOcError(failureMessage(err));
+    } finally {
+      setOcBusy(false);
+    }
+  }, [base]);
   useEffect(() => {
     let active = true;
     load<{ provider: string; base_url?: string | null; credential_configured: boolean; self_hosted: boolean; status: string; reason: string }>(base + "/integrations/broker")
-      .then(info => { if (active) setBroker(info); })
+      .then(info => {
+        if (!active) return;
+        setBroker(info);
+        if (info.provider === "openconnector" && info.status === "configured") {
+          void load<{ reachable: boolean; github_ready: boolean; github_connected: boolean; github_auth_configs: { id: string; name?: string; auth_method_id?: string; status?: string }[]; github_connections: { id: string; status: string; label?: string }[]; reason: string }>(base + "/integrations/openconnector/status")
+            .then(status => { if (active) setOcStatus(status); })
+            .catch(() => {});
+        }
+      })
       .catch(() => { if (active) setBroker(null); });
     return () => { active = false; };
   }, [base]);
@@ -588,15 +627,33 @@ export function ConnectionsView({ base, repositories, projects, owner, userId, g
     </section>}
 
     {broker && <section className="card stack" aria-label="Active integration broker" data-testid="active-integration-broker">
-      <div className="row">
-        <strong>{broker.provider === "openconnector" ? "Open Connector (Self-Hosted)" : "Composio (Managed)"}</strong>
-        <span className={`pill ${broker.status === "configured" ? "success" : "warn"}`}>{broker.status}</span>
-        {broker.self_hosted && <span className="pill">self-hosted</span>}
+      <div className="row" style={{ justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.5rem" }}>
+        <div className="row">
+          <strong>{broker.provider === "openconnector" ? (broker.self_hosted ? "Open Connector (Self-Hosted)" : "Open Connector (Cloud)") : "Composio (Managed)"}</strong>
+          <span className={`pill ${broker.status === "configured" ? "success" : "warn"}`}>{broker.status}</span>
+          {broker.provider === "openconnector" && <span className="pill">{broker.self_hosted ? "self-hosted" : "cloud"}</span>}
+          {broker.provider === "openconnector" && ocStatus && <span className={`pill ${ocStatus.github_connected ? "success" : ocStatus.github_ready ? "info" : "warn"}`}>
+            {ocStatus.github_connected ? "GitHub connected" : ocStatus.github_ready ? "GitHub ready" : "GitHub Auth Config needed"}
+          </span>}
+        </div>
+        {broker.provider === "openconnector" && broker.status === "configured" && <div className="row">
+          <button type="button" className="primary" disabled={ocBusy} onClick={() => void connectGitHubViaOpenConnector()}>
+            {ocStatus?.github_connected ? "Reconnect GitHub" : "Connect GitHub"}
+          </button>
+          <button type="button" className="ghost" disabled={ocBusy} onClick={() => void refreshOpenConnector()}>
+            {ocBusy ? "Checking…" : "Refresh status"}
+          </button>
+        </div>}
       </div>
       <small className="muted">
         {broker.base_url ? <>Endpoint: <code>{broker.base_url}</code> · </> : null}
-        {broker.reason}
+        {ocStatus?.reason || broker.reason}
       </small>
+      {ocNotice && <p role="status">{ocNotice}</p>}
+      {ocError && <p role="alert">{ocError}</p>}
+      {broker.provider === "openconnector" && ocStatus && !ocStatus.github_ready && <small className="muted">
+        One-time setup: in <a href="https://openconnector.dev" target="_blank" rel="noopener noreferrer">Open Connector</a>, open your project → <strong>Auth Configs</strong> → add a <strong>GitHub</strong> Auth Config (OAuth or GitHub App, read-only <code>read:user</code> + <code>repo</code>), then click <strong>Refresh status</strong> and <strong>Connect GitHub</strong>.
+      </small>}
     </section>}
 
     {tab === "discover" && <section className="stack apps-directory" aria-label="Discover connectors">

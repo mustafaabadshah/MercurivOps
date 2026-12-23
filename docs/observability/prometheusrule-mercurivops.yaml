@@ -1,0 +1,44 @@
+groups:
+  - name: mercurivops-critical
+    rules:
+      - alert: MercurivOpsHighHttp5xxRatio
+        expr: >
+          sum(rate(mercurivops_http_requests_total{status_class="5xx"}[5m]))
+          /
+          clamp_min(sum(rate(mercurivops_http_requests_total[5m])), 1e-9)
+          > 0.05
+        for: 5m
+        labels:
+          severity: warning
+          owner: platform
+        annotations:
+          summary: "MercurivOps HTTP 5xx error ratio exceeded 5%"
+          runbook: "docs/runbooks/OPERATIONS_RUNBOOK.md"
+
+      - alert: MercurivOpsBrokerFailuresHigh
+        expr: >
+          sum(rate(mercurivops_broker_calls_total{outcome!="ok"}[5m]))
+          /
+          clamp_min(sum(rate(mercurivops_broker_calls_total[5m])), 1e-9)
+          > 0.2
+        for: 5m
+        labels:
+          severity: warning
+          owner: integrations
+        annotations:
+          summary: "Integration broker failure ratio exceeded 20%"
+          runbook: "docs/runbooks/OPERATIONS_RUNBOOK.md"
+
+      - alert: MercurivOpsAgentFailureRatioHigh
+        expr: >
+          sum(rate(mercurivops_agent_runs_total{outcome="failed"}[10m]))
+          /
+          clamp_min(sum(rate(mercurivops_agent_runs_total[10m])), 1e-9)
+          > 0.25
+        for: 10m
+        labels:
+          severity: warning
+          owner: runtime
+        annotations:
+          summary: "Agent run failure ratio exceeded 25%"
+          runbook: "docs/runbooks/OPERATIONS_RUNBOOK.md"

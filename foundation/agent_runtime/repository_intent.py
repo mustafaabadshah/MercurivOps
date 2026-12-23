@@ -28,6 +28,22 @@ _REPO_URL_RE = re.compile(
     r"(?:https?://)?github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:\.git)?(?:/[^\s<>'\"`]*)?",
     re.IGNORECASE,
 )
+_BARE_REPO_RE = re.compile(
+    r"(?<![A-Za-z0-9_./:\\-])([A-Za-z0-9][A-Za-z0-9_.-]{2,38})/([A-Za-z0-9][A-Za-z0-9_.-]{2,99})(?![A-Za-z0-9_./-])"
+)
+_RESERVED_BARE_OWNERS = RESERVED_OWNERS | frozenset({
+    "api", "app", "apps", "web", "src", "docs", "test", "tests", "foundation",
+    "services", "components", "scripts", "config", "docker", "helm", "k8s",
+    "terraform", "ansible", "http", "https", "read", "write", "and", "build",
+    "dev", "prod", "staging", "public", "private", "github", "gitlab", "bitbucket",
+    "var", "etc", "usr", "opt", "tmp", "home", "workspaces", "managed-integrations",
+    "integrations", "openconnector", "composio", "backend", "frontend", "server",
+    "client", "local", "remote", "cloud", "aws", "gcp", "azure", "node", "python",
+})
+_FILE_EXT_SUFFIX_RE = re.compile(
+    r"\.(?:py|ts|tsx|js|jsx|mjs|cjs|json|yml|yaml|md|env|toml|txt|sh|ps1|css|html|sql|rs|go|java)$",
+    re.IGNORECASE,
+)
 _LOCAL_DIR_RE = re.compile(
     r"(?:^|[\s'\"])([A-Za-z]:\\[^'\"<>|]+?(?=\s+(?:and|to|for|with|in|plan|analyze|inspect|review|deploy|build|check|audit|then|please)\b|[.,;!?)]*$)|~/[^\s'\"]+|/(?:Users|home|opt|srv|workspace|workspaces|var/www|projects)/[^\s'\"]+)",
     re.IGNORECASE,
@@ -241,11 +257,24 @@ def parse_github_repo_ref(raw_url: str) -> dict[str, str] | None:
 
 
 def extract_github_repo_refs(text: str) -> list[dict[str, str]]:
-    """Extract unique normalized GitHub repository references from text."""
+    """Extract unique normalized GitHub repository references (full URLs or bare `owner/repo`) from text."""
     seen: set[str] = set()
     refs: list[dict[str, str]] = []
-    for match in _REPO_URL_RE.findall(text or ""):
+    raw = text or ""
+    for match in _REPO_URL_RE.findall(raw):
         ref = parse_github_repo_ref(match)
+        if ref and ref["full_name"].lower() not in seen:
+            seen.add(ref["full_name"].lower())
+            refs.append(ref)
+    for owner, repo in _BARE_REPO_RE.findall(raw):
+        if owner.lower() in _RESERVED_BARE_OWNERS:
+            continue
+        if _FILE_EXT_SUFFIX_RE.search(repo):
+            continue
+        # Require a clear repo-like signal (hyphen/underscore/mixed-case/digit) to avoid matching ordinary English pairs.
+        if not (any(ch in "-_0123456789" for ch in (owner + repo)) or any(ch.isupper() for ch in (owner + repo))):
+            continue
+        ref = parse_github_repo_ref(f"https://github.com/{owner}/{repo}")
         if ref and ref["full_name"].lower() not in seen:
             seen.add(ref["full_name"].lower())
             refs.append(ref)
@@ -640,6 +669,44 @@ def resolve_integration_state(
 _MANUAL_CRED_FALLBACK_RE = re.compile(
     r"(?i)\b(?:personal access token|github_token|ssh-keygen|gh auth login|fine-grained pat|classic pat|paste(?:d| it)? .{0,20}\bpat\b)\b"
 )
+_FABRICATED_BROKER_URL_RE = re.compile(
+    r"https?://(?:api\.)?openconnector\.dev/workspaces/\S+|https?://[^\s)]+/managed-integrations/\S+",
+    re.IGNORECASE,
+)
+
+
+_PROGRESS_BAR_LINE_RE = re.compile(r"^[^\n]*[█▓▒░]{8,}[^\n]*$", re.MULTILINE)
+
+
+def strip_ascii_progress_bars(text: str) -> str:
+    """Remove decorative block progress-bar lines that waste tokens and cause output truncation."""
+    if not text:
+        return text
+    cleaned = _PROGRESS_BAR_LINE_RE.sub("", text)
+    return re.sub(r"\n{3,}", "\n\n", cleaned).strip()
+
+
+def annotate_planning_evidence_status(
+    answer: str,
+    *,
+    intent: str,
+    has_snapshot_evidence: bool,
+    has_tool_receipts: bool,
+    has_drafted_plan: bool,
+) -> str:
+    """Deterministically label planning answers with truthful outcome status (PLAN_CREATED vs PLAN_VERIFIED)."""
+    if not answer or intent not in {"deployment_analysis", "cicd_audit", "repository_investigation"}:
+        return answer
+    if any(tok in answer for tok in ("PLAN_VERIFIED", "PLAN_CREATED", "IMPLEMENTATION_COMPLETED", "DEPLOYMENT_VERIFIED")):
+        return answer
+    verified = bool(has_snapshot_evidence or has_tool_receipts)
+    if verified and has_drafted_plan:
+        badge = "> **Plan status:** `PLAN_VERIFIED` — grounded in commit-pinned repository evidence and registered as a governed plan."
+    elif verified:
+        badge = "> **Plan status:** `PLAN_VERIFIED` (advisory) — grounded in repository evidence. No governed plan mutation was executed yet."
+    else:
+        badge = "> **Plan status:** `PLAN_CREATED` (unverified draft) — no live repository tool receipt was recorded for this turn."
+    return f"{badge}\n\n{answer}"
 
 
 def enforce_managed_connection_response(
@@ -649,29 +716,49 @@ def enforce_managed_connection_response(
     integration_state: dict[str, Any] | None,
     connection_flow_route: str,
 ) -> str:
-    """Deterministically prevent PAT/SSH manual-credential fallback on managed connection requests (WP-1)."""
+    """Deterministically prevent PAT/SSH fallback and fabricated broker 404 URLs on connection requests (WP-1)."""
     if intent not in {"integration_connection", "integration_status", "platform_status"} or not isinstance(integration_state, dict):
         return answer
-    if not _MANUAL_CRED_FALLBACK_RE.search(answer or ""):
+    text = answer or ""
+    has_manual_fallback = bool(_MANUAL_CRED_FALLBACK_RE.search(text))
+    has_fabricated_url = bool(_FABRICATED_BROKER_URL_RE.search(text))
+    if not has_manual_fallback and not has_fabricated_url:
         return answer
+    if has_fabricated_url and not has_manual_fallback:
+        return _FABRICATED_BROKER_URL_RE.sub(
+            "the **Connect GitHub** button directly below this message",
+            text,
+        )
     prov = str(integration_state.get("provider") or "github")
     prov_cfg = integration_state.get("provider_configuration") or {}
     user_conn = integration_state.get("user_connection") or {}
     prov_state = prov_cfg.get("state", "unknown")
     conn_state = user_conn.get("state", "unknown")
+    exec_mode = str(prov_cfg.get("execution_mode") or "")
+    is_openconnector = "openconnector" in exec_mode or bool(prov_cfg.get("base_url") and "openconnector" in str(prov_cfg.get("base_url")).lower())
     dotenv_unloaded = bool(prov_cfg.get("dotenv_key_present_unloaded"))
-    lines = [
-        f"MercurivOps uses its managed integration flow for **{prov}** (manual PAT, SSH, or `GITHUB_TOKEN` setup is not used here).",
-        "",
-        f"- **Provider configuration (`composio`):** `{prov_state}`"
-        + (
-            " (`COMPOSIO_API_KEY` is present in `.env` and intentionally kept opt-in until `COMPOSIO_EXECUTION_MODE=session` is explicitly set—restarting alone will not load it)."
-            if dotenv_unloaded
-            else "."
-        ),
-        f"- **User connection (`{prov}` in this workspace):** `{conn_state}` (`active_connection_count`: `{user_conn.get('active_connection_count', 0)}`).",
-        f"- **Managed connection flow:** `{connection_flow_route}` (available once the backend process is configured with Composio credentials and an authorized execution mode).",
-    ]
+    if is_openconnector:
+        label = "Open Connector (Self-Hosted)" if prov_cfg.get("self_hosted") else "Open Connector Cloud"
+        lines = [
+            f"MercurivOps uses **{label}** for **{prov}** sign-in (manual PAT, SSH, or `GITHUB_TOKEN` setup is not used here).",
+            "",
+            f"- **Provider configuration (`openconnector`):** `{prov_state}`.",
+            f"- **User connection (`{prov}` in this workspace):** `{conn_state}` (`active_connection_count`: `{user_conn.get('active_connection_count', 0)}`).",
+            "- **How to connect:** Click the **Connect GitHub** button directly below this message to sign in via popup (do not navigate to a raw API URL).",
+        ]
+    else:
+        lines = [
+            f"MercurivOps uses its managed integration flow for **{prov}** (manual PAT, SSH, or `GITHUB_TOKEN` setup is not used here).",
+            "",
+            f"- **Provider configuration (`composio`):** `{prov_state}`"
+            + (
+                " (`COMPOSIO_API_KEY` is present in `.env` and intentionally kept opt-in until `COMPOSIO_EXECUTION_MODE=session` is explicitly set—restarting alone will not load it)."
+                if dotenv_unloaded
+                else "."
+            ),
+            f"- **User connection (`{prov}` in this workspace):** `{conn_state}` (`active_connection_count`: `{user_conn.get('active_connection_count', 0)}`).",
+            f"- **Managed connection flow:** `{connection_flow_route}` (available once the backend process is configured with Composio credentials and an authorized execution mode).",
+        ]
     if conn_state == "revoked":
         lines.append("- **Note:** Your prior connection in this workspace is `revoked` and must be re-authorized through the managed flow before it can be used.")
     return "\n".join(lines)
