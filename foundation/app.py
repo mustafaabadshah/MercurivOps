@@ -11,7 +11,7 @@ import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Literal
+from typing import Any, Literal
 from urllib.parse import urlencode
 
 import httpx
@@ -59,15 +59,8 @@ from foundation.agent_runtime.persistence import PostgresExecutionStore, Recover
 from foundation.agent_runtime.tool_adapter import ConnectorOffer, ToolRuntimeContext
 from foundation.approval_binding import ApprovalBindingError, validate_plan_approval_binding
 from foundation.authorization import Principal, authorize, connection_visible, current_membership
+from foundation.document_review import DocumentReviewInput, advance_review, public_review, start_review
 from foundation.env_loader import load_local_env
-from foundation.routes.devices import serialize_enrolled_device
-from foundation.routes.local_grants import (
-    build_local_dir_preflight_payload,
-    filter_grant_capabilities,
-    format_grant_audit_label,
-    normalize_canonical_root,
-)
-from foundation.trusted_principal import PrincipalTrustError, verify_human_principal
 from foundation.github_account_routes import install_github_account_routes
 from foundation.identity import active_user, allowed_methods, credential_current, resolve_authentication
 from foundation.identity_routes import install_identity_routes
@@ -80,6 +73,13 @@ from foundation.persistence import (
     require_checkpoint_schema,
     require_revision,
     validate_schema,
+)
+from foundation.routes.devices import serialize_enrolled_device
+from foundation.routes.local_grants import (
+    build_local_dir_preflight_payload,
+    filter_grant_capabilities,
+    format_grant_audit_label,
+    normalize_canonical_root,
 )
 from foundation.store import (
     AgentRun,
@@ -104,6 +104,7 @@ from foundation.store import (
     ContainerOperationRecord,
     ContainerProposalRecord,
     Conversation,
+    ConversationWorkflowLink,
     CostEstimateRecord,
     CustomMcpServerRecord,
     Delivery,
@@ -139,7 +140,6 @@ from foundation.store import (
     Plan,
     PlanResult,
     Project,
-    ConversationWorkflowLink,
     ProjectOnboardingOperation,
     ProjectSourceRecord,
     ProviderWebhookDelivery,
@@ -167,6 +167,7 @@ from foundation.store import (
     database,
     ensure_schema_columns,
 )
+from foundation.trusted_principal import PrincipalTrustError, verify_human_principal
 from foundation.v3 import (
     CANONICAL_TOOL_CATALOGUE,
     GITHUB_PERMISSION_MATRIX,
@@ -321,14 +322,6 @@ from foundation.v3 import (
     verify_azure_service_hook,
     verify_gitlab_webhook,
 )
-from foundation.v3.github_mutation_gateway import (
-    canonical_digest,
-    issue_github_mutation_authorization,
-    legacy_github_branch_pr_authorization,
-    verify_github_approval,
-    verify_proposal_integrity,
-)
-from foundation.v3.github_engineering import validate_safe_repo_path
 from foundation.v3.aws_engineering import (
     AWS_READ_CAPABILITIES,
     AwsInstanceRequest,
@@ -414,6 +407,14 @@ from foundation.v3.connector_contract import (
 from foundation.v3.connector_gateway import ConnectorDenied, ConnectorGateway, ReadAuthority
 from foundation.v3.credential_http import configure_http_log_protection
 from foundation.v3.execution_workspace import ExecutionWorkspaceManager
+from foundation.v3.github_engineering import validate_safe_repo_path
+from foundation.v3.github_mutation_gateway import (
+    canonical_digest,
+    issue_github_mutation_authorization,
+    legacy_github_branch_pr_authorization,
+    verify_github_approval,
+    verify_proposal_integrity,
+)
 from foundation.v3.gitops_engineering import register_gitops
 from foundation.v3.google_cloud import PROVIDER as GCP_CLOUD
 from foundation.v3.google_cloud import READ_CAPABILITIES as GCP_READS
@@ -1284,6 +1285,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
     @router.get("/metrics")
     def prometheus_metrics():
         from fastapi.responses import PlainTextResponse
+
         from foundation.observability.metrics import render_prometheus_metrics
 
         return PlainTextResponse(
@@ -1910,24 +1912,77 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         ).order_by(Conversation.updated_at.desc(), Conversation.id.desc()).limit(30))
         return [describe_conversation(row) for row in rows]
 
+    def recorded_plan_summaries(events, saved_plans):
+        # Start with the saved snapshot, then apply recorded events in sequence.
+        # A stale snapshot must not overwrite a later recorded plan state.
+        candidates = list(saved_plans) if isinstance(saved_plans, list) else []
+        for event in events:
+            try:
+                payload = json.loads(event.payload_json)
+            except (ValueError, TypeError):
+                continue
+            if not isinstance(payload, dict):
+                continue
+            if event.kind == "plan_approval_required" and not payload.get("status"):
+                payload["status"] = "APPROVAL_REQUESTED"
+            elif event.kind == "plan_created" and payload.get("approval_required") is True and not payload.get("status"):
+                payload["status"] = "APPROVAL_REQUIRED_AT_CREATION"
+            candidates.append(payload)
+        plans = {}
+        for candidate in candidates:
+            if not isinstance(candidate, dict):
+                continue
+            key = candidate.get("plan_id") or candidate.get("workflow_id") or candidate.get("digest")
+            if not isinstance(key, str):
+                continue
+            previous_revision = plans.get(key, {}).get("revision")
+            revision = candidate.get("revision")
+            if isinstance(previous_revision, int) and isinstance(revision, int) and revision < previous_revision:
+                continue
+            fields = {k: candidate[k] for k in (
+                "plan_id", "workflow_id", "revision", "digest", "summary", "status", "steps", "plan_type",
+                "requested_risk_level", "objective", "dependencies", "acceptance_criteria", "source_references", "unknowns",
+            ) if candidate.get(k) is not None}
+            plans[key] = {**plans.get(key, {}), **fields}
+        return chat_contract.sanitize_payload(list(plans.values())[-20:])
+
+    def recent_plan_events(db, run_ids):
+        if not run_ids:
+            return []
+        ranked = select(
+            GraphRunEvent.run_id, GraphRunEvent.sequence,
+            func.row_number().over(partition_by=GraphRunEvent.run_id,
+                                   order_by=GraphRunEvent.sequence.desc()).label("position"),
+        ).where(GraphRunEvent.run_id.in_(run_ids), GraphRunEvent.kind.in_(chat_contract.PLAN_EVENTS)).subquery()
+        return list(db.scalars(select(GraphRunEvent).join(ranked, and_(
+            GraphRunEvent.run_id == ranked.c.run_id, GraphRunEvent.sequence == ranked.c.sequence,
+        )).where(ranked.c.position <= 100).order_by(GraphRunEvent.run_id, GraphRunEvent.sequence)))
+
     @router.get("/workspaces/{workspace_id}/runs")
     def workspace_runs(workspace_id: str, limit: int = Query(default=20, ge=1, le=100),
                        session=Depends(auth), db=Depends(get_db)):
         membership(db, session, workspace_id)
-        rows = db.scalars(select(AgentRun).where(
+        rows = list(db.scalars(select(AgentRun).where(
             AgentRun.workspace_id == workspace_id,
             AgentRun.user_id == session.user_id,
-        ).order_by(AgentRun.created_at.desc(), AgentRun.id.desc()).limit(limit))
+        ).order_by(AgentRun.created_at.desc(), AgentRun.id.desc()).limit(limit)))
+        plan_events: dict[str, list] = {}
+        if rows:
+            events = recent_plan_events(db, [row.id for row in rows])
+            for event in events:
+                plan_events.setdefault(event.run_id, []).append(event)
         items = []
         for row in rows:
             summary = row.summary
+            parsed = {}
             if row.result_json:
                 try:
                     parsed = json.loads(row.result_json)
                     if isinstance(parsed, dict) and parsed.get("answer"):
                         summary = str(parsed["answer"])[:160]
                 except Exception:
-                    pass
+                    parsed = {}
+            saved_plans = parsed.get("drafted_plans", []) if isinstance(parsed, dict) else []
             items.append({
                 "id": row.id,
                 "conversation_id": row.conversation_id,
@@ -1936,8 +1991,80 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 "summary": summary,
                 "created_at": row.created_at,
                 "cancel_requested": bool(row.cancel_requested),
+                "drafted_plans": recorded_plan_summaries(plan_events.get(row.id, []), saved_plans),
             })
         return items
+
+    def document_review_source(db, session, workspace_id, conversation_id, run_id):
+        membership(db, session, workspace_id)
+        owned_conversation(db, session, workspace_id, conversation_id)
+        source = db.get(AgentRun, run_id)
+        if source is None or (source.workspace_id, source.user_id, source.conversation_id) != (
+            workspace_id, session.user_id, conversation_id,
+        ) or source.use_case_id == "document_review":
+            raise HTTPException(404, "Source run not found.")
+        return source
+
+    @router.get("/workspaces/{workspace_id}/conversations/{conversation_id}/runs/{run_id}/document-review")
+    def get_document_review(workspace_id: str, conversation_id: str, run_id: str, plan_id: str = Query(max_length=128),
+                            session=Depends(auth), db=Depends(get_db)):
+        document_review_source(db, session, workspace_id, conversation_id, run_id)
+        rows = db.scalars(select(AgentRun).where(
+            AgentRun.workspace_id == workspace_id, AgentRun.user_id == session.user_id,
+            AgentRun.conversation_id == conversation_id, AgentRun.use_case_id == "document_review",
+        ).order_by(AgentRun.created_at.desc(), AgentRun.id.desc()).limit(100))
+        for row in rows:
+            state = json.loads(row.result_json or "{}")
+            if state.get("source_run_id") == run_id and state.get("plan_id") == plan_id:
+                return public_review(state, row.id)
+        return None
+
+    @router.post("/workspaces/{workspace_id}/conversations/{conversation_id}/runs/{run_id}/document-review")
+    def create_document_review(workspace_id: str, conversation_id: str, run_id: str, body: DocumentReviewInput,
+                               session=Depends(auth), db=Depends(get_db)):
+        source = document_review_source(db, session, workspace_id, conversation_id, run_id)
+        if source.status not in {"COMPLETED", "INTERRUPTED", "FAILED", "CANCELLED"}:
+            raise HTTPException(409, "Wait for the source run to finish before reviewing its document.")
+        saved = json.loads(source.result_json or "{}")
+        plans = recorded_plan_summaries(recent_plan_events(db, [run_id]), saved.get("drafted_plans", []))
+        if not any(plan.get("plan_id") == body.plan_id for plan in plans):
+            raise HTTPException(404, "Recorded plan not found.")
+        try:
+            state = start_review(run_id, body)
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from None
+        review_id = identifier()
+        db.add(AgentRun(id=review_id, workspace_id=workspace_id, user_id=session.user_id,
+                        conversation_id=conversation_id, use_case_id="document_review", agent_role="document_reviewer",
+                        autonomy_level="L0", status=state["status"], summary="Document review",
+                        created_at=now(), result_json=json.dumps(state)))
+        db.commit()
+        return public_review(state, review_id)
+
+    @router.post("/workspaces/{workspace_id}/conversations/{conversation_id}/runs/{run_id}/document-review/{review_id}/continue")
+    def continue_document_review(workspace_id: str, conversation_id: str, run_id: str, review_id: str,
+                                 session=Depends(auth), db=Depends(get_db)):
+        document_review_source(db, session, workspace_id, conversation_id, run_id)
+        row = db.get(AgentRun, review_id)
+        if row is None or (row.workspace_id, row.user_id, row.conversation_id, row.use_case_id) != (
+            workspace_id, session.user_id, conversation_id, "document_review",
+        ):
+            raise HTTPException(404, "Document review not found.")
+        previous = row.result_json
+        state = json.loads(previous or "{}")
+        if state.get("source_run_id") != run_id:
+            raise HTTPException(404, "Document review not found.")
+        if state.get("status") == "COMPLETED":
+            return public_review(state, review_id)
+        advanced = advance_review(state)
+        changed = db.execute(update(AgentRun).where(AgentRun.id == review_id, AgentRun.result_json == previous)
+                             .values(status=advanced["status"], result_json=json.dumps(advanced))
+                             .execution_options(synchronize_session=False))
+        if changed.rowcount != 1:
+            db.rollback()
+            raise HTTPException(409, "Review changed. Refresh the saved review before continuing.")
+        db.commit()
+        return public_review(advanced, review_id)
 
     @router.get("/workspaces/{workspace_id}/conversations/{conversation_id}/runs")
     def conversation_runs(workspace_id: str, conversation_id: str, session=Depends(auth), db=Depends(get_db)):
@@ -1946,6 +2073,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         rows = db.scalars(select(AgentRun).where(
             AgentRun.workspace_id == workspace_id, AgentRun.user_id == session.user_id,
             AgentRun.conversation_id == conversation_id,
+            AgentRun.use_case_id != "document_review",
         ).order_by(AgentRun.id.in_(select(GraphThread.active_run_id).where(GraphThread.workspace_id == workspace_id,
             GraphThread.user_id == session.user_id, GraphThread.conversation_id == conversation_id)).desc(),
             AgentRun.created_at.desc(), AgentRun.id.desc()).limit(30))
@@ -2044,7 +2172,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             "delegations": result_obj.get("delegations") or [],
             "delegation_records": result_obj.get("delegation_records") or [],
             "workflow_results": result_obj.get("workflow_results") or [],
-            "drafted_plans": result_obj.get("drafted_plans") or [],
+            "drafted_plans": recorded_plan_summaries(recent_plan_events(db, [run_id]), result_obj.get("drafted_plans")),
             "tool_calls": result_obj.get("tool_calls") or [],
             "provenance": result_obj.get("provenance"),
             "re_grounding_applied": bool(result_obj.get("re_grounding_applied")),
@@ -3883,7 +4011,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                                 if repo_res.get("ok"):
                                     oc_live_repos = repo_res.get("repos") or []
                                 target_slug = (
-                                    getattr(repo_intent_for_turn, "repository_full_name", None)
+                                    getattr(repo_intent_for_turn, "full_name", None)
                                     or (repository_name if repository_name and "/" in repository_name else None)
                                 )
                                 if target_slug and repo_intent_for_turn.intent in {
@@ -3896,6 +4024,27 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                                         max_chars_per_file=1800,
                                     )
                                     if snap_res.get("ok"):
+                                        oc_docs = [
+                                            SimpleNamespace(
+                                                path=str(f.get("path") or ""),
+                                                blob=str(snap_res.get("commit_sha") or ""),
+                                                text=str(f.get("content") or ""),
+                                            )
+                                            for f in (snap_res.get("files") or [])
+                                            if f.get("path") and f.get("content")
+                                        ]
+                                        snap_sha = str(snap_res.get("commit_sha") or "")
+                                        existing_sha = str(getattr(ctx, "commit_sha", None) or "")
+                                        actually_shared = False
+                                        if oc_docs and (
+                                            not getattr(ctx, "documents", None)
+                                            or (snap_sha and existing_sha and snap_sha != existing_sha)
+                                        ):
+                                            ctx.documents = oc_docs
+                                            ctx.repository_name = str(snap_res.get("repository") or ctx.repository_name or "")
+                                            ctx.commit_sha = snap_sha or existing_sha
+                                            ctx.needs_index = False
+                                            actually_shared = True
                                         oc_repo_snapshot = {
                                             "provider": "openconnector",
                                             "repository": snap_res.get("repository"),
@@ -3905,6 +4054,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                                             "total_blobs": snap_res.get("total_blobs"),
                                             "selected_files": snap_res.get("selected_files"),
                                             "excluded_count": snap_res.get("excluded_count"),
+                                            "shared_with_specialist_index": actually_shared,
                                             "has_github_workflows": snap_res.get("has_github_workflows"),
                                             "has_dockerfile": snap_res.get("has_dockerfile"),
                                             "has_compose": snap_res.get("has_compose"),
@@ -4005,6 +4155,12 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 )
 
             def invoke_agent():
+                from foundation.observability.metrics import record_agent_run
+
+                turn_started = time.monotonic()
+                terminal_outcome = "failed"
+                repo_read_receipts = 0
+                has_plan = False
                 try:
                     res = deep_runtime.run_turn(
                         question=runtime_question,
@@ -4023,6 +4179,29 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                         fallback_resolution=fallback_resolution,
                         fallback_authority_fn=fallback_authority,
                     )
+                    if res is not None:
+                        if getattr(res, "cancelled", False):
+                            terminal_outcome = "cancelled"
+                        elif getattr(res, "interrupted", False):
+                            terminal_outcome = "interrupted"
+                        elif getattr(res, "rate_limited", False):
+                            terminal_outcome = "rate_limited"
+                        else:
+                            vs = str(getattr(res, "verification_status", "") or "").lower()
+                            terminal_outcome = vs if vs in {
+                                "partial_completion", "insufficient_evidence", "failed", "verified_success",
+                            } else "completed"
+                            if terminal_outcome == "verified_success":
+                                terminal_outcome = "completed"
+                        raw_calls = getattr(res, "tool_calls", None) or ()
+                        repo_read_receipts = sum(
+                            1 for ev in raw_calls
+                            if isinstance(ev, dict)
+                            and ev.get("allowed") is True
+                            and str(ev.get("capability_id") or ev.get("capability") or "") == "mercurivops.repository.read"
+                            and str(ev.get("outcome") or ev.get("status") or "ok").lower() not in {"blocked", "denied", "error", "inaccessible", "disconnected", "missing_index"}
+                        )
+                        has_plan = bool(getattr(res, "drafted_plans", None))
                     if res is not None and getattr(res, "answer", None):
                         from foundation.agent_runtime.repository_intent import (
                             annotate_planning_evidence_status,
@@ -4041,20 +4220,31 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                                     or f"/workspaces/{workspace_id}/managed-integrations/github/connect-link"
                                 ),
                             )
-                            allowed_receipts = sum(
-                                1 for ev in (getattr(res, "tool_receipts", None) or ())
-                                if isinstance(ev, dict) and ev.get("allowed") is not False
-                            )
-                            has_plan = bool(getattr(res, "drafted_plans", None))
                             res.answer = annotate_planning_evidence_status(
                                 res.answer,
                                 intent=str(capability_preflight_result.get("intent") or ""),
                                 has_snapshot_evidence=bool(capability_preflight_result.get("openconnector_repo_snapshot")),
-                                has_tool_receipts=allowed_receipts > 0,
+                                has_tool_receipts=repo_read_receipts > 0,
                                 has_drafted_plan=has_plan,
                             )
                     return res
+                except TimeoutError:
+                    terminal_outcome = "timed_out"
+                    raise
                 finally:
+                    duration_ms = round((time.monotonic() - turn_started) * 1000)
+                    record_agent_run(outcome=terminal_outcome)
+                    logger.info(
+                        "turn_telemetry run_id=%s intent=%s outcome=%s duration_ms=%s has_oc_snapshot=%s repo_read_receipts=%s drafted_plan=%s commit_sha=%s",
+                        control.run_id,
+                        capability_preflight_result.get("intent") if capability_preflight_result else "none",
+                        terminal_outcome,
+                        duration_ms,
+                        bool(capability_preflight_result.get("openconnector_repo_snapshot")) if capability_preflight_result else False,
+                        repo_read_receipts,
+                        has_plan,
+                        getattr(ctx, "commit_sha", None) or "none",
+                    )
                     active_graph_controls.pop(control.run_id, None)
 
             def mark_dev_failed(error_type):
@@ -4089,7 +4279,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             deferred_sse = []
             agent_res = None
             try:
-                iterator = stream_call(invoke_agent, control, lambda item: item)
+                iterator = stream_call(invoke_agent, control, lambda item: item, max_wait_seconds=160.0)
                 while True:
                     try:
                         item = next(iterator)
@@ -4440,12 +4630,10 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         needs_index = bool(not repo_record.commit or repo_record.needs_index) if repo_record is not None else False
         if repo_record is not None:
             repository_name = repo_record.name
-            commit_raw = repo_record.commit or "HEAD"
             commit_sha = repo_record.commit if repo_record.commit and repo_record.commit != "HEAD" else None
         else:
             source = db.get(ProjectSourceRecord, project_record.active_source_id) if project_record is not None and project_record.active_source_id else None
             repository_name = source.label if source is not None else None
-            commit_raw = (source.commit_sha if source is not None else None) or "HEAD"
             commit_sha = source.commit_sha if source is not None and source.commit_sha else None
         evidence_revision = _documents_evidence_revision(docs_list)
         resolution, key = workspace_model_resolution(db, workspace_id, agent=True)
@@ -4685,12 +4873,10 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         needs_index = bool(not repo_record.commit or repo_record.needs_index) if repo_record is not None else False
         if repo_record is not None:
             repository_name = repo_record.name
-            commit_raw = repo_record.commit or "HEAD"
             commit_sha = repo_record.commit if repo_record.commit and repo_record.commit != "HEAD" else None
         else:
             source = db.get(ProjectSourceRecord, project_record.active_source_id) if project_record is not None and project_record.active_source_id else None
             repository_name = source.label if source is not None else None
-            commit_raw = (source.commit_sha if source is not None else None) or "HEAD"
             commit_sha = source.commit_sha if source is not None and source.commit_sha else None
         evidence_revision = _documents_evidence_revision(docs_list)
         approved_digests: set[str] = set()
@@ -6947,7 +7133,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 if op is None:
                     raise
                 if op.request_hash != req_hash:
-                    raise HTTPException(409, "Operation key was already used with a different onboarding payload.")
+                    raise HTTPException(409, "Operation key was already used with a different onboarding payload.") from None
                 if op.status == "SOURCE_ATTACHED" and op.project_id and op.source_id:
                     existing_proj = db.get(Project, op.project_id)
                     return {
@@ -8951,6 +9137,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
     ):
         """Persist Flagship 3 manifests into an isolated local dir and validate via Docker Compose (no push/apply)."""
         import re as _re
+
         from foundation.execution.docker_flagship import persist_and_validate_flagship3
 
         membership(db, session, workspace_id)

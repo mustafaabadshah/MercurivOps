@@ -540,6 +540,7 @@ def main():
     add_gcp_fixture_routes(application, gcp_state)
     add_kube_fixture_routes(application, kube_state)
     add_local_fixture_routes(application)
+    add_document_fixture_routes(application)
 
     def run_mage_worker_fixture():
         import subprocess
@@ -815,6 +816,27 @@ def add_local_fixture_routes(application):
                 row.result_json = json.dumps(receipt)
             outcome = worker(operation_id, "local-worker", reconcile=True)
         return {"status": outcome["status"]}
+
+
+def add_document_fixture_routes(application):
+    """Seed a saved document plan for the isolated browser fixture only."""
+    from foundation.store import AgentRun, Conversation
+
+    @application.app.post("/__browser_fixture/document-plan")
+    def seed(body: dict):
+        conversation_id, run_id = application.identifier(), application.identifier()
+        with application.app.state.database.begin() as db:
+            db.add(Conversation(id=conversation_id, workspace_id=body["workspace_id"], user_id=body["user_id"],
+                                project_id=body["project_id"], title="Document review fixture", updated_at=application.now()))
+            db.flush()
+            db.add(AgentRun(id=run_id, workspace_id=body["workspace_id"], user_id=body["user_id"],
+                            conversation_id=conversation_id, use_case_id="chat", agent_role="supervisor",
+                            autonomy_level="L0", status="COMPLETED", summary="Document plan fixture",
+                            created_at=application.now(), result_json=json.dumps({"drafted_plans": [{
+                                "plan_id": "guide-plan", "summary": "Team guide", "steps": ["Write guide"],
+                                "acceptance_criteria": ["Include FAQ", "Name an owner"],
+                            }]})))
+        return {"conversation_id": conversation_id, "run_id": run_id}
 
 
 if __name__ == "__main__":

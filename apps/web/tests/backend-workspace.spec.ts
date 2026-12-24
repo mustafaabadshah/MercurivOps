@@ -317,7 +317,7 @@ test("registers and persists streamed chat against FastAPI", async ({ page }) =>
   const projectId = (await project.json()).project_id;
   await page.reload();
   await selectWorkspace(page, (await workspace.json()).id);
-  await expect(page.getByRole("heading", { name: "What can I help with?" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "What are we working on?" })).toBeVisible();
   await capture(page, "new-chat");
   await page.locator("textarea").fill("Hello from the browser");
   await page.getByRole("button", { name: "Send", exact: true }).click();
@@ -333,7 +333,7 @@ test("registers and persists streamed chat against FastAPI", async ({ page }) =>
   await capture(page, "saved-conversation");
   const generalId = new URL(page.url()).searchParams.get("conversation");
   await page.getByRole("button", { name: "Projects", exact: true }).click();
-  await page.getByLabel("Project", { exact: true }).selectOption(projectId);
+  await page.getByTestId(`project-${projectId}`).getByRole("button", { name: "Details" }).click();
   await expect(page.getByText("0 indexed files · 0 symbols")).toBeVisible();
   await capture(page, "projects");
   await page.getByRole("button", { name: "Open project chat" }).click();
@@ -1675,7 +1675,7 @@ test("M57 verifies AWS scope and approves a graceful stop from chat", async ({ p
   await page.reload();
   await selectWorkspace(page, id);
   await selectChatContext(page, "project:" + (await project.json()).project_id);
-  await expect(page.getByRole("heading", { name: "What can I help with?" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "What are we working on?" })).toBeVisible();
   await expect(page.getByLabel("Message")).toBeInViewport();
   await expect(page.getByText("AWS role and resource inspection", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("region", { name: "Comparative architecture explorer" })).toHaveCount(0);

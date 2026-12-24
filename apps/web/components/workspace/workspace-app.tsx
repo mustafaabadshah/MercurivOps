@@ -69,10 +69,12 @@ function WorkspaceExperience({ user, workspaces, workspace, choose, signOut, cre
   const [inspectedProject, setInspectedProject] = useState("");
   const [providerGuide, setProviderGuide] = useState("");
   const [error, setError] = useState("");
+  const [refreshing, setRefreshing] = useState(false);
   const recordProject = (project: Project) => setProjects(items => items.some(item => item.id === project.id)
     ? items : [project, ...items]);
   const chat = useConversation(base, recordProject, user.id);
-  const projectId = inspectedProject || chat.context.project_id || "";
+  const projectId = inspectedProject;
+  useEffect(() => { setInspectedProject(chat.context.project_id || ""); }, [chat.context.project_id]);
   const projectPicker = (label: string) => <label className="standalone-field">{label}
     <select value={projectId} onChange={event => setInspectedProject(event.target.value)}>
       <option value="">Select a project</option>
@@ -80,12 +82,24 @@ function WorkspaceExperience({ user, workspaces, workspace, choose, signOut, cre
     </select>
   </label>;
   const refresh = useCallback(async () => {
-    const [repos, saved] = await Promise.all([
+    const [repos, saved] = await Promise.allSettled([
       load<Repository[]>(base + "/repositories"), load<Project[]>(base + "/projects"),
     ]);
-    setRepositories(repos);
-    setProjects(saved);
+    if (repos.status === "fulfilled" && Array.isArray(repos.value)) setRepositories(repos.value);
+    if (saved.status === "fulfilled" && Array.isArray(saved.value)) setProjects(saved.value);
+    if (repos.status === "rejected" || saved.status === "rejected" ||
+      (repos.status === "fulfilled" && !Array.isArray(repos.value)) ||
+      (saved.status === "fulfilled" && !Array.isArray(saved.value))) {
+      throw new Error("Some workspace lists could not be loaded. Previously loaded items have been kept.");
+    }
+    setError("");
   }, [base]);
+
+  async function retryRefresh() {
+    setRefreshing(true);
+    try { await refresh(); } catch (failure) { setError(failureMessage(failure)); }
+    finally { setRefreshing(false); }
+  }
 
   useEffect(() => {
     let current = true;
@@ -98,7 +112,10 @@ function WorkspaceExperience({ user, workspaces, workspace, choose, signOut, cre
     changeWorkspace={choose} signOut={signOut}
     newConversation={() => { chat.reset(); navigate("chat"); }}
     openConversation={item => { chat.open(item); navigate("chat"); }}>
-    {error && <p className="banner error" role="alert">{error}</p>}
+    {error && <div className="banner error row" role="alert"><span>{error}</span>
+      <button type="button" className="ghost" disabled={refreshing} onClick={() => void retryRefresh()}>
+        {refreshing ? "Retrying…" : "Retry workspace lists"}
+      </button></div>}
     {view === "history" && <ConversationHistory base={base} busy={chat.busy}
       open={item => { chat.open(item); navigate("chat"); }} />}
     {view === "chat" && <ChatView key={chat.navigationVersion}
@@ -125,7 +142,7 @@ function WorkspaceExperience({ user, workspaces, workspace, choose, signOut, cre
       openExecutions={() => { setPlanRepo(chat.context.repository_id ?? ""); navigate("plans"); }} />}
     {view === "repositories" && <>
       <ProjectsView base={base} user={user} owner={owner} repositories={repositories}
-        projects={projects} activeProject={chat.context.project_id ?? ""} refresh={refresh}
+        projects={projects} activeProject={projectId} selectProject={setInspectedProject} refresh={refresh}
         openApps={() => navigate("integrations")}
         openChat={id => { chat.reset({ ...generalContext, project_id: id }); navigate("chat"); }}
         openPlans={id => { setPlanRepo(id); navigate("plans"); }} />
@@ -152,6 +169,7 @@ function WorkspaceExperience({ user, workspaces, workspace, choose, signOut, cre
         <ConnectorReceipts key={chat.active + "-receipts"} base={base} conversation={chat.active} />
       </details>}
       <ExecutionsView base={base} repositories={repositories} owner={owner}
+        currentPlans={chat.plans} currentConversation={chat.active}
         projects={projects} projectId={projectId} setProjectId={setInspectedProject}
         repoId={planRepo} choose={setPlanRepo} objective={chat.messages.filter(item => item.role === "user").at(-1)?.content} />
     </>}

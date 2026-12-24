@@ -19,6 +19,7 @@ from langchain.agents.middleware import AgentMiddleware
 from langchain_core.messages import ToolMessage
 from langchain_core.tools import tool
 from langchain_core.utils.function_calling import convert_to_openai_tool
+from langgraph.types import Command
 from pydantic import Field
 
 from foundation.agent_runtime.chat_contract import safe_text
@@ -173,6 +174,20 @@ def _message_status(result: object) -> tuple[str, str]:
     if '"status": "blocked"' in lowered or '"status": "error"' in lowered or '"status": "denied"' in lowered:
         return "failed", content
     return "completed", content
+
+
+def _document_handoff_from_result(result: object, content: str, call_id: str) -> dict | None:
+    from foundation.agent_runtime.document_handoff import parse_document_handoff
+
+    handoff_content: object = content
+    if isinstance(result, Command) and isinstance(result.update, dict):
+        messages = result.update.get("messages", [])
+        if isinstance(messages, list):
+            message = next((item for item in reversed(messages)
+                            if isinstance(item, ToolMessage) and item.tool_call_id == call_id), None)
+            if message is not None:
+                handoff_content = message.content
+    return parse_document_handoff(handoff_content)
 
 
 class ProgressiveTools(AgentMiddleware):
@@ -413,6 +428,9 @@ class ProgressiveTools(AgentMiddleware):
                 "policy_constraints": ["no_credential_inheritance", "scoped_tools_only"],
                 "evidence_refs": [evidence_ref],
             }
+            document_handoff = _document_handoff_from_result(result, content, call_id)
+            if document_handoff:
+                record["document_handoff"] = document_handoff
             self.ctx.add_delegation_record(record)
             emit_event(
                 "delegation_completed" if delegation_status == "completed" else "delegation_failed",

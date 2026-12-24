@@ -6,7 +6,7 @@ import { Conversation, Context, Evidence, failureMessage, generalContext, load, 
 import { webClient } from "../../lib/web-client";
 import { ConversationWorkflowItem, listConversationWorkflows } from "../../lib/workflow-api";
 import type { Activity, MessagePage, PlanSummary, ResumeResult, RunEvent, RunSnapshot } from "./conversation-types";
-import { activityFromEvent, buildManagedInterrupt, planFromPayload } from "./conversation-helpers";
+import { activityFromEvent, buildManagedInterrupt, mergePlanSummary, planFromPayload } from "./conversation-helpers";
 
 export function useConversation(base: string, onProject: (project: Project) => void, userId?: string) {
   const scope = userId || "anonymous";
@@ -73,6 +73,10 @@ export function useConversation(base: string, onProject: (project: Project) => v
   const [structuredError, setStructuredError] = useState<{ state?: string; reason?: string; details?: unknown } | null>(null);
   const [recoveredRunId, setRecoveredRunId] = useState("");
   const [wasRecovered, setWasRecovered] = useState(false);
+  const [savedRunStatus, setSavedRunStatus] = useState("");
+  const [progressRefresh, setProgressRefresh] = useState<"idle" | "loading" | "loaded" | "error">("idle");
+  const progressTarget = useRef({ active, recoveredRunId, busy });
+  progressTarget.current = { active, recoveredRunId, busy };
   const runConversation = useRef("");
   const recoveredCheckKey = useRef("");
   const [hydrated, setHydrated] = useState(false);
@@ -114,25 +118,19 @@ export function useConversation(base: string, onProject: (project: Project) => v
     if (Array.isArray(result.drafted_plans) && result.drafted_plans.length) {
       const incomingPlans = (result.drafted_plans as Record<string, unknown>[])
         .filter(item => item && typeof item === "object")
-        .map(item => ({
-          plan_id: typeof item.plan_id === "string" ? item.plan_id : undefined,
-          revision: typeof item.revision === "number" ? item.revision : undefined,
-          digest: typeof item.digest === "string" ? item.digest : undefined,
-          summary: typeof item.summary === "string" ? item.summary : undefined,
-          status: typeof item.status === "string" ? item.status : undefined,
-          steps: Array.isArray(item.steps) ? item.steps : undefined,
-        }));
+        .map(planFromPayload);
       setPlans(previous => {
         const next = [...previous];
         for (const plan of incomingPlans) {
           const idx = plan.plan_id ? next.findIndex(item => item.plan_id === plan.plan_id) : -1;
-          if (idx >= 0) next[idx] = { ...next[idx], ...plan };
+          if (idx >= 0) next[idx] = mergePlanSummary(next[idx], plan);
           else next.push(plan);
         }
         return next.slice(-20);
       });
     }
-    if (Array.isArray(result.delegations)) setDelegations(result.delegations);
+    if (Array.isArray(result.delegation_records) && result.delegation_records.length) setDelegations(result.delegation_records);
+    else if (Array.isArray(result.delegations)) setDelegations(result.delegations);
     if (result.provenance && typeof result.provenance === "object" && !Array.isArray(result.provenance)) {
       setProvenance(result.provenance as Record<string, unknown>);
     }
@@ -152,7 +150,7 @@ export function useConversation(base: string, onProject: (project: Project) => v
       const next = [...previous];
       const key = plan.plan_id || plan.workflow_id || plan.digest;
       const idx = key ? next.findIndex(item => (item.plan_id || item.workflow_id || item.digest) === key) : -1;
-      if (idx >= 0) next[idx] = { ...next[idx], ...plan };
+      if (idx >= 0) next[idx] = mergePlanSummary(next[idx], plan);
       else next.push(plan);
       return next.slice(-20);
     });
@@ -177,6 +175,7 @@ export function useConversation(base: string, onProject: (project: Project) => v
       workflow_results: meta.workflowResults,
       drafted_plans: meta.draftedPlans,
       delegations: meta.delegations,
+      delegation_records: meta.delegationRecords,
       provenance: meta.provenance,
       model_resolution: meta.modelResolution,
       re_grounding_applied: meta.reGroundingApplied,
@@ -184,6 +183,7 @@ export function useConversation(base: string, onProject: (project: Project) => v
   }
 
   function applySnapshot(snapshot: RunSnapshot, mode: "replace" | "append") {
+    setSavedRunStatus(snapshot.status);
     const events = Array.isArray(snapshot.events) ? snapshot.events : [];
     const built: Activity[] = [];
     for (const item of events) {
@@ -201,9 +201,10 @@ export function useConversation(base: string, onProject: (project: Project) => v
     for (const item of events) {
       if (!["plan_created", "plan_updated", "plan_approval_required"].includes(item.type)) continue;
       const plan = planFromPayload(item.payload || {});
+      if (item.type === "plan_approval_required" && (!plan.status || plan.status === "APPROVAL_REQUIRED_AT_CREATION")) plan.status = "APPROVAL_REQUESTED";
       if (!plan.plan_id && !plan.digest && !plan.workflow_id) continue;
       const idx = eventPlans.findIndex(existing => (existing.plan_id || existing.workflow_id || existing.digest) === (plan.plan_id || plan.workflow_id || plan.digest));
-      if (idx >= 0) eventPlans[idx] = { ...eventPlans[idx], ...plan };
+      if (idx >= 0) eventPlans[idx] = mergePlanSummary(eventPlans[idx], plan);
       else eventPlans.push(plan);
     }
     if (mode === "replace") {
@@ -240,6 +241,7 @@ export function useConversation(base: string, onProject: (project: Project) => v
       workflow_results: (snapshot.workflow_results && snapshot.workflow_results.length ? snapshot.workflow_results : result.workflow_results),
       drafted_plans: Array.isArray(snapshot.drafted_plans) && snapshot.drafted_plans.length ? snapshot.drafted_plans : result.drafted_plans,
       delegations: snapshot.delegations && snapshot.delegations.length ? snapshot.delegations : result.delegations,
+      delegation_records: snapshot.delegation_records ?? result.delegation_records,
       provenance: snapshot.provenance ?? result.provenance,
       re_grounding_applied: result.re_grounding_applied ?? snapshot.re_grounding_applied,
     }, false);
@@ -511,6 +513,8 @@ export function useConversation(base: string, onProject: (project: Project) => v
     setStructuredError(null);
     setRecoveredRunId("");
     setWasRecovered(false);
+    setSavedRunStatus("");
+    setProgressRefresh("idle");
     setActiveRun("");
     setCancelRequested(false);
     setReady(!savedId && !useLegacy);
@@ -519,6 +523,7 @@ export function useConversation(base: string, onProject: (project: Project) => v
 
   function open(item: Conversation) {
     if (busy) return;
+    if (item.id === active) return;
     clear({
       repository_id: item.repository_id,
       project_id: item.project_id,
@@ -561,6 +566,8 @@ export function useConversation(base: string, onProject: (project: Project) => v
     setModelResolution(null);
     setRecoveredRunId("");
     setWasRecovered(false);
+    setSavedRunStatus("");
+    setProgressRefresh("idle");
     setLocalDirectoryGrantRequired(null);
     setContext({
       repository_id: updated.repository_id,
@@ -785,6 +792,7 @@ export function useConversation(base: string, onProject: (project: Project) => v
             break;
           case "conversation_saved": id = event.conversationId; savedPrompt = true; remember(id); break;
           case "done":
+            if (event.status) setSavedRunStatus(event.status);
             if (event.conversationId) id = event.conversationId;
             if (event.runtimeEngine) setRuntimeEngine(event.runtimeEngine);
             if (event.runId) { setRecoveredRunId(event.runId); setWasRecovered(false); }
@@ -819,10 +827,9 @@ export function useConversation(base: string, onProject: (project: Project) => v
             const digest = event.digest || (typeof event.plan.digest === "string" ? event.plan.digest : "");
             const summary = typeof event.plan.summary === "string" ? event.plan.summary : "";
             upsertPlan({
-              plan_id: typeof event.plan.plan_id === "string" ? event.plan.plan_id : undefined,
+              ...planFromPayload(event.plan),
               digest: digest || undefined,
               summary: summary || undefined,
-              steps: Array.isArray(event.plan.steps) ? event.plan.steps : undefined,
             });
             setActivity(items => [...items, {
               kind: "plan",
@@ -883,6 +890,44 @@ export function useConversation(base: string, onProject: (project: Project) => v
       if (!controller.signal.aborted) {
         setPendingQuestion("");
         setBusy(false);
+      }
+    }
+  }
+
+  // Read the persisted snapshot only. This never resumes or replays a run.
+  async function refreshSavedProgress() {
+    if (!active || !recoveredRunId || busy || activeRun || progressRefresh === "loading") return;
+    const target = { active, recoveredRunId };
+    setProgressRefresh("loading");
+    try {
+      const snapshot = await load<RunSnapshot>(base + "/conversations/" + encodeURIComponent(active)
+        + "/runs/" + encodeURIComponent(recoveredRunId) + "/events?after=0");
+      if (progressTarget.current.active !== target.active || progressTarget.current.recoveredRunId !== target.recoveredRunId
+        || progressTarget.current.busy) return;
+      if (snapshot.run_id && snapshot.run_id !== target.recoveredRunId) throw new Error("Unexpected run snapshot");
+      const recorded: Activity[] = [];
+      for (const event of snapshot.events || []) {
+        const item = activityFromEvent(event.type, event.payload || {});
+        if (!item) continue;
+        const index = item.callId ? recorded.findIndex(old => old.kind === item.kind && old.callId === item.callId) : -1;
+        if (index >= 0) recorded[index] = item;
+        else recorded.push(item);
+      }
+      if (recorded.length) setActivity(recorded.slice(-100));
+      applyResultMeta({
+        drafted_plans: snapshot.drafted_plans,
+        delegation_records: snapshot.delegation_records,
+        delegations: snapshot.delegations,
+        verification_status: snapshot.verification_status,
+        verification_reasons: snapshot.verification_reasons,
+        verification_checks: snapshot.verification_checks,
+        unverified_claims: snapshot.unverified_claims,
+      });
+      setSavedRunStatus(snapshot.status);
+      setProgressRefresh("loaded");
+    } catch {
+      if (progressTarget.current.active === target.active && progressTarget.current.recoveredRunId === target.recoveredRunId) {
+        setProgressRefresh("error");
       }
     }
   }
@@ -1012,6 +1057,7 @@ export function useConversation(base: string, onProject: (project: Project) => v
     recent, active, navigationVersion, title: activeTitle.current, context, messages, pendingQuestion, answer, evidence, activity, model, error, ready, busy, open, send, draft, setDraft,
     activeRun, cancelRequested, stop, verification, workflowResults, provenance, modelResolution, modelMode,
     runtimeEngine, delegations, reGroundingApplied, localDirectoryGrantRequired, resumePhase, structuredError, recoveredRunId, wasRecovered, plans,
+    savedRunStatus, progressRefresh, refreshSavedProgress,
     awsConnection, chooseAwsConnection, azureConnection, chooseAzureConnection, gcpConnection, chooseGcpConnection,
     kubeConnection, chooseKubeConnection,
     excluded, setConnectionEnabled, reconcileInventory,

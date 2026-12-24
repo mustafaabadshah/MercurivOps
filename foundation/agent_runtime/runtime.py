@@ -70,7 +70,7 @@ SUPERVISOR_CORE_RULES = (
     "Operating rules:\n"
     "1. Educational Q&A: answer directly using ONLY bracketed placeholders like [EXAMPLE_ACCESS_TOKEN], [EXAMPLE_CLIENT_SECRET], [EXAMPLE_AUTH_CODE]. Never answer MercurivOps platform/Composio/GitHub connection or capability questions from pretraining—use the [Runtime capability & integration preflight] context and/or discover_capabilities.\n"
     "2. Never suggest manual GitHub.com login, PAT (Personal Access Token), GITHUB_TOKEN, SSH, or `gh` CLI for MercurivOps' managed integration flow. On integration_connection, integration_status, or platform_status turns, do NOT delegate to repository_intelligence. Report the active broker from `active_broker` (Open Connector Cloud or self-hosted per `self_hosted`, or Composio). Distinguish provider configuration (backend process vs .env-only key) from active user account connection. If `opt_in_requires_managed_mode` is true, state that `COMPOSIO_API_KEY` stays opt-in until `COMPOSIO_EXECUTION_MODE=session` is set—do NOT say a restart alone will load it.\n"
-    "3. Repo/codebase/deployment tasks: run discover_capabilities if unknown, delegate evidence gathering to repository_intelligence with the canonical URL (read-only), verify real files/commit SHA BEFORE stating stack or workflow facts, then register plans via draft_governed_plan (never prose-only when execution is requested). Label outcome honestly: PLAN_CREATED | PLAN_VERIFIED | IMPLEMENTATION_COMPLETED | DEPLOYMENT_VERIFIED. Prefer simplest viable topology (managed container or single-host Docker Compose before K8s/Argo/Terraform unless justified), GITHUB_TOKEN + OIDC (no long-lived KUBECONFIG secrets), and Prometheus ratio `sum(rate(5xx))/clamp_min(sum(rate(all)),1e-9)`. Never output ASCII/Unicode progress bars.\n"
+    "3. Repo/codebase/deployment tasks: run discover_capabilities if unknown, delegate evidence gathering to repository_intelligence AT MOST ONCE per turn (do NOT re-delegate to it after it returns—use its result and call draft_governed_plan directly), verify real files/commit SHA BEFORE stating stack or workflow facts, then register plans via draft_governed_plan (never prose-only when execution is requested). Label outcome honestly: PLAN_CREATED | PLAN_VERIFIED | IMPLEMENTATION_COMPLETED | DEPLOYMENT_VERIFIED. Prefer simplest viable topology (managed container or single-host Docker Compose before K8s/Argo/Terraform unless justified), GITHUB_TOKEN + OIDC (no long-lived KUBECONFIG secrets), and Prometheus ratio `sum(rate(5xx))/clamp_min(sum(rate(all)),1e-9)`. Never output ASCII/Unicode progress bars.\n"
     "4. Distinguish retrieve_repository_evidence states: disconnected (guide to connect), inaccessible (denied/revoked), missing_index, empty_matches. Never default to ZIP/clone.\n"
     "5. Failing GitHub Actions CI: delegate to cicd_engineer or run_ci_investigation_workflow; verify with verify_task_evidence.\n"
     "6. Never fabricate paths, SHAs, run IDs, test outputs, or cluster/connection states.\n"
@@ -272,6 +272,8 @@ class MercurivOpsAgentRuntime:
                 else SUPERVISOR_SYSTEM_PROMPT
             )
             subagents = build_specialist_subagents(governed, ctx=ctx, parent_run_id=parent_run_id, thread_id=thread_id)
+        from foundation.agent_runtime.document_handoff import DOCUMENT_HANDOFF_INSTRUCTION
+        prompt = f"{prompt}\n\n{DOCUMENT_HANDOFF_INSTRUCTION}"
         from deepagents.backends import StateBackend
         backend = StateBackend()
         summary = native_summarization(llm, backend, budget, disclosure) if budget else None
@@ -600,7 +602,31 @@ class MercurivOpsAgentRuntime:
                     model_mode=ctx.model_mode, task_contract=ctx.task_contract,
                 )
             if isinstance(exc, ProviderCooldownError) or self.reliability._is_rate_limit_or_transient(exc):
+                from foundation.agent_runtime.reliability import classify_provider_error
+
                 _persist_working_memory(ctx)
+                err_class = classify_provider_error(exc) if not isinstance(exc, ProviderCooldownError) else "TRANSIENT_RATE_LIMIT"
+                is_timeout = err_class == "NETWORK_FAILURE"
+                if is_timeout:
+                    return AgentTurnResult(
+                        answer=(
+                            f"Paused: Provider `{provider}` timed out or encountered a network error ({type(exc).__name__}). "
+                            "This is a timeout, not a rate/quota limit. Retry or switch models."
+                        ),
+                        thread_id=thread_id,
+                        runtime_engine="deepagents",
+                        run_id=ctx.run_control.run_id if ctx.run_control else None,
+                        interrupted=True,
+                        interrupt_payload={"reason": "provider_timeout", "provider": provider, "error_type": type(exc).__name__},
+                        tool_calls=list(ctx.tool_log),
+                        status_events=[*status_events, "Provider timeout paused"],
+                        usage_summary=dict(budget.reported_usage),
+                        rate_limited=False,
+                        verification_status="PARTIAL_COMPLETION",
+                        verification_reasons=[f"Provider timeout or network failure ({type(exc).__name__}) paused execution."],
+                        verification_checks=[{"name": "execution_state", "status": "gap", "detail": f"Provider timeout ({type(exc).__name__}).", "evidence_ref": None}],
+                        model_mode=ctx.model_mode, task_contract=ctx.task_contract,
+                    )
                 return AgentTurnResult(
                     answer=(
                         f"Paused: Provider `{provider}` rate/quota limit reached ({type(exc).__name__}). "

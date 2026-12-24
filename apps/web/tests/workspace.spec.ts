@@ -133,6 +133,8 @@ test.beforeEach(async ({ page }) => {
       "/workspaces/work/account-authorization": { github: true, gitlab: false },
       "/workspaces/work/account-resources": [],
       "/workspaces/work/managed-integrations/catalog": { configured: false, toolkits: [] },
+      "/workspaces/work/integrations/broker": { provider: "openconnector", status: "unconfigured",
+        credential_configured: false, self_hosted: false, reason: "Fixture broker is unavailable." },
       "/workspaces/work/runs": [],
       "/workspaces/work/connections/v31": { connections: [{
         connection_id: "conn_tools", provider_id: "aws", display_name: "Tools AWS",
@@ -151,13 +153,93 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
+test("shows connector directory loading failure and recovers on retry", async ({ page }) => {
+  let fail = true;
+  await page.route("**/api/v1/workspaces/work/connections/v31/providers", route => route.fulfill({
+    status: fail ? 503 : 200,
+    json: fail ? { detail: "Directory unavailable" } : { providers: directProviders },
+  }));
+  await page.goto("/");
+  await page.getByRole("button", { name: "Connectors", exact: true }).click();
+  const directory = page.getByRole("region", { name: "Discover connectors" });
+  await expect(directory.getByText(/Connector directory could not be refreshed/)).toBeVisible();
+  fail = false;
+  await directory.getByRole("button", { name: "Retry" }).click();
+  await expect(directory.getByText(/Connector directory could not be refreshed/)).toHaveCount(0);
+  await expect(directory.getByRole("article", { name: "GitHub", exact: true })).toBeVisible();
+});
+
+test("retries unavailable knowledge queue status", async ({ page }) => {
+  let attempts = 0;
+  await page.route("**/api/v1/workspaces/work/knowledge/catalogue", route => {
+    attempts += 1;
+    return route.fulfill({ status: attempts === 1 ? 503 : 200,
+      json: attempts === 1 ? { detail: "Queue unavailable" } : { refresh_sources: [], queue_status: {} } });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Knowledge", exact: true }).click();
+  await page.getByText("Shared ingestion queue").click();
+  await expect(page.getByRole("button", { name: "Retry queue status" })).toBeVisible();
+  await page.getByRole("button", { name: "Retry queue status" }).click();
+  await expect(page.getByText("No refresh sources are recorded.")).toBeVisible();
+  await expect(page.getByText("Queue empty")).toBeVisible();
+});
+
+test("keeps available workspace lists and retries a failed list", async ({ page }) => {
+  let attempts = 0;
+  await page.route("**/api/v1/workspaces/work/projects", route => {
+    attempts += 1;
+    return route.fulfill({ status: attempts === 1 ? 503 : 200,
+      json: attempts === 1 ? { detail: "Projects unavailable" } : [{ id: "proj-tools", name: "Tools project" }] });
+  });
+  await page.goto("/");
+  await expect(page.getByText(/Some workspace lists could not be loaded/)).toBeVisible();
+  await page.getByRole("button", { name: "Retry workspace lists" }).click();
+  await expect(page.getByText(/Some workspace lists could not be loaded/)).toHaveCount(0);
+  await page.getByRole("button", { name: "Projects", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Tools project" })).toBeVisible();
+});
+
+test("recovers execution history after a failed request", async ({ page }) => {
+  let attempts = 0;
+  await page.route("**/api/v1/workspaces/work/runs?limit=20", route => {
+    attempts += 1;
+    return route.fulfill({ status: attempts === 1 ? 503 : 200, json: attempts === 1 ? { detail: "History unavailable" } : [] });
+  });
+  await page.goto("/");
+  await page.getByTitle("Workspace tools").click();
+  await page.getByRole("navigation", { name: "Workspace tools" }).getByRole("button", { name: "Executions" }).click();
+  await expect(page.getByText(/Execution history could not be refreshed/)).toBeVisible();
+  await expect(page.getByText("No Chat or agent runs recorded yet.")).toHaveCount(0);
+  await page.getByRole("button", { name: "Retry" }).click();
+  await expect(page.getByText("No Chat or agent runs recorded yet.")).toBeVisible();
+});
+
+test("shows available project details when one details request fails", async ({ page }) => {
+  await page.route("**/api/v1/workspaces/work/projects/proj-tools/intelligence", route =>
+    route.fulfill({ status: 503, json: { detail: "Unavailable" } }));
+  await page.route("**/api/v1/workspaces/work/projects/proj-tools", route =>
+    route.fulfill({ status: 200, json: { active_source_id: null, sources: [{ id: "source", label: "Saved source", provider: "Local", commit_sha: null, stale: false, selectable: false }] } }));
+  await page.goto("/");
+  await page.getByRole("button", { name: "Projects", exact: true }).click();
+  await page.getByRole("article").filter({ hasText: "Tools project" }).getByRole("button", { name: "Details" }).click();
+  const details = page.getByRole("region", { name: "Selected project details" });
+  await expect(details.getByText("Some project details could not be loaded. Please retry.")).toBeVisible();
+  await details.getByText("Project sources").click();
+  await expect(details.getByText(/Saved source/)).toBeVisible();
+});
+
 test("renders the reference chat layout and one searchable Connectors destination", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.emulateMedia({ colorScheme: "light" });
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "What can I help with?" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "What are we working on?" })).toBeVisible();
   const composer = page.getByRole("textbox", { name: "Message" });
   await expect(composer).toHaveAttribute("placeholder", "Ask anything");
+  await page.getByRole("button", { name: /Draft a work plan/ }).click();
+  await expect(composer).toHaveValue("Help me draft a step-by-step work plan for ");
+  await expect(composer).toBeFocused();
+  await composer.fill("");
   await expect(page.getByRole("button", { name: "Search chats" })).toBeVisible();
   const connectors = page.getByRole("navigation", { name: "Workspace", exact: true })
     .getByRole("button", { name: "Connectors", exact: true });
@@ -203,7 +285,7 @@ test("keeps an active prompt and progress in the transcript and drafts a follow-
     await waiting;
     await route.fulfill({ status: 200, contentType: "text/event-stream", headers: {
       "access-control-allow-origin": "http://127.0.0.1:3100", "access-control-allow-credentials": "true",
-    }, body: 'event: delta\ndata: "The fixture review is ready."\n\nevent: done\ndata: {}\n\n' });
+    }, body: 'event: status\ndata: {"stage":"Outline recorded"}\n\nevent: delta\ndata: "The fixture review is ready."\n\nevent: done\ndata: {}\n\n' });
   });
   await page.goto("/");
   const message = page.getByRole("textbox", { name: "Message" });
@@ -215,6 +297,9 @@ test("keeps an active prompt and progress in the transcript and drafts a follow-
     await expect(transcript.getByRole("status")).toHaveText("Working on your request…");
   } finally { release(); }
   await expect(page.getByText("The fixture review is ready.")).toBeVisible();
+  const activity = page.getByRole("region", { name: "Recorded run activity" });
+  await expect(activity).toContainText("Run updates");
+  await expect(page.getByText("Activity ·", { exact: false })).toBeVisible();
   await expect(page.getByRole("log").getByText("Review my deployment", { exact: true })).toHaveCount(1);
   await page.getByText("Suggested next steps", { exact: true }).click();
   await page.getByRole("button", { name: "Ask for next steps" }).click();
@@ -499,4 +584,171 @@ test("routes MCP and Local agent to dedicated onboarding and surfaces retry on p
   await page.getByRole("button", { name: "Discover", exact: true }).click();
   await page.getByRole("button", { name: "Connect Local agent", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Local agents" })).toBeVisible();
+});
+
+test("retains the inspected project across workspace pages", async ({ page }) => {
+  await page.route("**/api/v1/workspaces/work/projects/proj-tools/intelligence", route => route.fulfill({ status: 200,
+    json: { revision: "HEAD", files_count: 3, symbols_count: 2, consistency_findings: [] } }));
+  await page.route("**/api/v1/workspaces/work/projects/proj-tools", route => route.fulfill({ status: 200,
+    json: { active_source_id: null, sources: [] } }));
+  await page.goto("/");
+  await page.getByRole("button", { name: "Projects", exact: true }).click();
+  await page.getByTestId("project-proj-tools").getByRole("button", { name: "Details" }).click();
+  await expect(page.getByText("3 indexed files · 2 symbols")).toBeVisible();
+  await openSummary(page, "Workspace tools");
+  await page.getByRole("navigation", { name: "Workspace tools" }).getByRole("button", { name: "Executions" }).click();
+  await expect(page.getByLabel("Project for Mage operations")).toHaveValue("proj-tools");
+  await page.getByRole("button", { name: "Projects", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Selected project details" })).toContainText("Tools project");
+});
+
+test("shows the same recorded plan details in Chat and Executions", async ({ page }) => {
+  const plan = { plan_id: "plan-fixture", revision: 2, digest: "abc123", summary: "Team outline",
+    status: "PENDING_APPROVAL", steps: ["Write outline", { title: "Review outline" }],
+    objective: "Create an onboarding guide", dependencies: ["Team notes"], acceptance_criteria: ["Include a FAQ"],
+    source_references: ["guide-notes.md"], unknowns: ["Who owns updates?"] };
+  const headers = { "access-control-allow-origin": "http://127.0.0.1:3100", "access-control-allow-credentials": "true" };
+  await page.route("**/api/v1/workspaces/work/chat", async route => {
+    if (route.request().method() !== "POST") return route.fallback();
+    await route.fulfill({ status: 200, contentType: "text/event-stream", headers,
+      body: `event: plan\ndata: ${JSON.stringify(plan)}\n\nevent: delta\ndata: "Outline ready."\n\nevent: done\ndata: {}\n\n` });
+  });
+  await page.route("**/api/v1/workspaces/work/runs?limit=20", route => route.fulfill({ status: 200, headers,
+    json: [{ id: "run-fixture", conversation_id: null, status: "COMPLETED", summary: "Outline", created_at: 1796500000,
+      cancel_requested: false, drafted_plans: [plan] }] }));
+  await page.goto("/");
+  await page.getByRole("textbox", { name: "Message" }).fill("Draft a team outline");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  const chatPlan = page.getByTestId("chat-plan-card");
+  await expect(chatPlan).toContainText("PENDING_APPROVAL");
+  await expect(chatPlan).toContainText("Review outline");
+  await expect(chatPlan).toContainText("Include a FAQ");
+  await expect(chatPlan).toContainText("guide-notes.md");
+  await openSummary(page, "Workspace tools");
+  await page.getByRole("navigation", { name: "Workspace tools" }).getByRole("button", { name: "Executions", exact: true }).click();
+  const executions = page.getByTestId("executions-drafted-plans");
+  await expect(executions).toContainText("Team outline");
+  await expect(executions).toContainText("PENDING_APPROVAL");
+  await expect(executions).toContainText("revision 2");
+  await expect(executions).toContainText("Review outline");
+  await expect(executions).toContainText("Include a FAQ");
+  await expect(executions).toContainText("Who owns updates?");
+});
+
+test("shows recorded specialist handoffs and stage updates", async ({ page }) => {
+  const headers = { "access-control-allow-origin": "http://127.0.0.1:3100", "access-control-allow-credentials": "true" };
+  const event = (sequence: number, type: string, payload: Record<string, unknown>) =>
+    `event: runtime\ndata: ${JSON.stringify({ run_id: "fixture-run", sequence, type, payload })}\n\n`;
+  await page.route("**/api/v1/workspaces/work/chat", route => route.fulfill({ status: 200,
+    contentType: "text/event-stream", headers, body:
+      event(1, "delegation_started", { delegation_id: "d1", specialist: "Reviewer", objective: "Review outline" }) +
+      event(2, "delegation_completed", { delegation_id: "d1", specialist: "Reviewer", objective: "Review outline" }) +
+      'event: delta\ndata: "Outline reviewed."\n\nevent: done\ndata: {}\n\n' }));
+  await page.goto("/");
+  await page.getByRole("textbox", { name: "Message" }).fill("Review a team outline");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  const handoffs = page.locator('[aria-label="Specialist handoffs"]');
+  await expect(handoffs).toContainText("Reviewer");
+  await expect(handoffs).toContainText("completed");
+  await expect(handoffs).toContainText("Review outline");
+  await page.getByText("Recorded stage progress", { exact: true }).click();
+  await expect(page.locator("details.activity-detail").getByText("Delegation finished: Reviewer — Review outline", { exact: true })).toBeVisible();
+});
+
+test("continues a saved document review without repeating recorded checks", async ({ page }) => {
+  const headers = { "access-control-allow-origin": "http://127.0.0.1:3100", "access-control-allow-credentials": "true" };
+  let review: Record<string, unknown> | null = null;
+  let starts = 0;
+  let continues = 0;
+  const first = { kind: "contains", expected: "FAQ", passed: true, observed: null };
+  const second = { kind: "contains", expected: "Owner", passed: false, observed: null };
+  await page.route("**/api/v1/workspaces/work/conversations/review-chat**", route => {
+    const path = new URL(route.request().url()).pathname;
+    const json = path.endsWith("/events") ? { run_id: "source-run", status: "INTERRUPTED", next_sequence: 0,
+      events: [], drafted_plans: [{ plan_id: "guide-plan", summary: "Guide" }] }
+      : path.endsWith("/messages") ? { items: [{ role: "user", content: "Draft a guide" }], next_cursor: null }
+      : path.endsWith("/runs") ? [{ id: "source-run", status: "INTERRUPTED" }] : { status: "INTERRUPTED" };
+    return route.fulfill({ status: 200, headers, json });
+  });
+  await page.route("**/document-review**", route => {
+    if (route.request().method() === "GET") return route.fulfill({ status: 200, headers, contentType: "application/json",
+      body: JSON.stringify(review) });
+    if (new URL(route.request().url()).pathname.endsWith("/continue")) {
+      continues++;
+      review = { id: "review-1", status: "COMPLETED", verdict: "FAIL", checks: [first, second], results: [first, second] };
+    } else {
+      starts++;
+      review = { id: "review-1", status: "INTERRUPTED", verdict: null, checks: [first, second], results: [first] };
+    }
+    return route.fulfill({ status: 200, headers, json: review });
+  });
+  await page.goto("/?conversation=review-chat");
+  await page.getByText("Review a document").click();
+  await page.getByLabel("Document text").fill("Guide FAQ");
+  await page.getByLabel("Required phrases, one per line").fill("FAQ\nOwner");
+  await page.getByRole("button", { name: "Start document review" }).click();
+  await expect(page.getByText("1 of 2 checks recorded.")).toBeVisible();
+  await page.reload();
+  await page.getByText("Review a document").click();
+  await expect(page.getByText("1 of 2 checks recorded.")).toBeVisible();
+  await page.getByRole("button", { name: "Continue review" }).click();
+  await expect(page.getByText("Document review · COMPLETED · FAIL")).toBeVisible();
+  await expect(page.getByText("2 of 2 checks recorded.")).toBeVisible();
+  expect(starts).toBe(1);
+  expect(continues).toBe(1);
+});
+
+test("reloads saved planning progress without replaying interrupted work", async ({ page }) => {
+  const headers = { "access-control-allow-origin": "http://127.0.0.1:3100", "access-control-allow-credentials": "true" };
+  let failRefresh = false;
+  let completed = false;
+  let recoveryPosts = 0;
+  await page.route("**/api/v1/workspaces/work/conversations", route => route.fulfill({ status: 200, headers,
+    json: [{ id: "plan-recovery", title: "Guide planning", updated_at: 1796500000, project_id: null, repository_id: null }] }));
+  await page.route("**/api/v1/workspaces/work/conversations/plan-recovery**", async route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/recover")) {
+      recoveryPosts++;
+      return route.fulfill({ status: 200, headers, json: { status: "INTERRUPTED" } });
+    }
+    if (path.endsWith("/events")) return route.fulfill({ status: failRefresh ? 500 : 200, headers,
+      json: failRefresh ? { detail: "Unavailable" } : {
+        run_id: "guide-run", status: completed ? "COMPLETED" : "INTERRUPTED", next_sequence: 2,
+        events: [{ sequence: 1, type: "delegation_completed", payload: { delegation_id: "d1", specialist: "Writer", objective: "Outline guide" } },
+          { sequence: 2, type: completed ? "delegation_completed" : "delegation_failed", payload: {
+            delegation_id: "d2", specialist: "Reviewer", ...(completed ? {} : { reason: "Review paused" }),
+          } }],
+        drafted_plans: [{ plan_id: "guide-plan", summary: "Team guide", status: "PENDING_APPROVAL", steps: ["Draft guide"] }],
+        delegation_records: [{ specialist: "Writer", delegation_id: "d1", document_handoff: {
+          contract_version: "document-planning-handoff.v1", findings: ["Include a FAQ"], unknowns: ["Owner name"], evidence_refs: ["guide-notes"],
+        } }],
+        verification_status: completed ? "VERIFIED_SUCCESS" : "PARTIAL_COMPLETION", verification_reasons: completed ? [] : ["Review paused"],
+      } });
+    const json = path.endsWith("/messages") ? { items: [{ role: "user", content: "Draft a team guide" }], next_cursor: null }
+      : path.endsWith("/runs") ? [{ id: "guide-run", status: "INTERRUPTED" }] : [];
+    return route.fulfill({ status: 200, headers, json });
+  });
+  await page.goto("/?conversation=plan-recovery");
+  const progress = page.getByRole("region", { name: "Saved planning progress" });
+  await expect(progress).toContainText("INTERRUPTED");
+  await progress.getByText("Saved specialist findings").click();
+  await expect(progress).toContainText("Include a FAQ");
+  await expect(progress).toContainText("Owner name");
+  const postsBefore = recoveryPosts;
+  failRefresh = true;
+  await progress.getByRole("button", { name: "Refresh saved progress" }).click();
+  await expect(progress.getByRole("alert")).toContainText("Existing details are still shown");
+  await expect(progress).toContainText("Include a FAQ");
+  failRefresh = false;
+  await progress.getByRole("button", { name: "Refresh saved progress" }).click();
+  await expect(progress.getByRole("status")).toHaveText("Saved progress refreshed.");
+  expect(recoveryPosts).toBe(postsBefore);
+  completed = true;
+  await progress.getByRole("button", { name: "Refresh saved progress" }).click();
+  await expect(progress).toContainText("Recorded run status · COMPLETED");
+  await expect(progress).toContainText("Include a FAQ");
+  await expect(progress.getByRole("button", { name: "Refresh saved progress" })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Verification result" })).toContainText("VERIFIED_SUCCESS");
+  await expect(page.locator('[aria-label="Specialist handoffs"]')).toContainText("Reviewer · completed");
+  expect(recoveryPosts).toBe(postsBefore);
 });

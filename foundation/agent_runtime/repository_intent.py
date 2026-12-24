@@ -694,18 +694,18 @@ def annotate_planning_evidence_status(
     has_tool_receipts: bool,
     has_drafted_plan: bool,
 ) -> str:
-    """Deterministically label planning answers with truthful outcome status (PLAN_CREATED vs PLAN_VERIFIED)."""
+    """Deterministically prepend an evidence-derived status badge (never trusts LLM self-claims)."""
     if not answer or intent not in {"deployment_analysis", "cicd_audit", "repository_investigation"}:
         return answer
-    if any(tok in answer for tok in ("PLAN_VERIFIED", "PLAN_CREATED", "IMPLEMENTATION_COMPLETED", "DEPLOYMENT_VERIFIED")):
-        return answer
-    verified = bool(has_snapshot_evidence or has_tool_receipts)
-    if verified and has_drafted_plan:
-        badge = "> **Plan status:** `PLAN_VERIFIED` — grounded in commit-pinned repository evidence and registered as a governed plan."
-    elif verified:
-        badge = "> **Plan status:** `PLAN_VERIFIED` (advisory) — grounded in repository evidence. No governed plan mutation was executed yet."
+    reviewed = bool(has_snapshot_evidence or has_tool_receipts)
+    if reviewed and has_drafted_plan:
+        badge = "> **Status:** `Plan registered (repository reviewed)` — repository evidence was obtained and the plan is stored for approval. Execution and independent verification have not run."
+    elif has_drafted_plan:
+        badge = "> **Status:** `Plan registered (unverified draft)` — plan is stored, but no live repository read receipt was recorded for this turn."
+    elif reviewed:
+        badge = "> **Status:** `Repository reviewed` — advisory analysis grounded in repository evidence. No plan has been registered or executed yet."
     else:
-        badge = "> **Plan status:** `PLAN_CREATED` (unverified draft) — no live repository tool receipt was recorded for this turn."
+        badge = "> **Status:** `Draft (unverified)` — no live repository read receipt or stored plan was recorded for this turn."
     return f"{badge}\n\n{answer}"
 
 

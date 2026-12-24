@@ -163,6 +163,15 @@ summary { cursor: pointer; }
 .chat-message .md-body { margin-top: .3rem; }
 .conversation-evidence { background: var(--surface); padding: .55rem .7rem; border: 1px solid var(--border); border-radius: 7px; overflow-wrap: anywhere; }
 .conversation-evidence ul { margin-block: .5rem; }
+.activity-summary { border: 1px solid var(--border); border-radius: 8px; padding: .75rem; background: var(--surface); overflow-wrap: anywhere; }
+.activity-summary p { margin: .35rem 0; }
+.activity-summary ul { display: flex; flex-wrap: wrap; gap: .4rem; list-style: none; padding: 0; margin: .5rem 0 0; }
+.activity-summary li { border: 1px solid var(--border); border-radius: 999px; padding: .2rem .55rem; font-size: .8rem; }
+.activity-summary li span { font-weight: 600; margin-inline-start: .2rem; }
+.activity-detail { margin-top: .65rem; }
+.activity-detail ol { padding-inline-start: 1.5rem; margin-block: .35rem; }
+.activity-detail li { border: 0; border-radius: 0; padding: .2rem 0; font-size: inherit; }
+.activity-detail summary { cursor: pointer; }
 .conversation-composer { position: relative; z-index: 1; margin-top: auto; border: 1px solid var(--border-strong); background: var(--surface-elevated); box-shadow: 0 9px 26px #11151f0e; border-radius: 21px; display: grid; gap: .25rem; padding: .6rem .75rem; }
 .conversation[data-empty="true"] .conversation-composer { margin-top: 0; position: relative; bottom: auto; }
 .conversation[data-empty="true"] .messages:empty { display: none; }
@@ -281,4 +290,34 @@ summary { cursor: pointer; }
 @media (max-width: 480px) {
   .app-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .55rem; }
   .app-tile-link, .account-card { padding: .65rem; }
+}
+
+/* Chat workspace welcome and conversation starters */
+.conversation[data-empty="true"] { gap: 1.15rem; justify-content: center; padding-block: 2rem 3rem; }
+.chat-welcome { display: grid; justify-items: center; text-align: center; gap: .45rem; margin-bottom: .4rem; }
+.chat-welcome-mark { display: grid; place-items: center; width: 49px; height: 49px; margin-bottom: .35rem; border: 1px solid var(--border); border-radius: 15px; background: var(--accent-soft); color: var(--accent); }
+.chat-welcome-mark svg { width: 29px; height: 29px; }
+.chat-welcome-eyebrow { font-size: .72rem; font-weight: 700; letter-spacing: .13em; text-transform: uppercase; color: var(--accent); }
+.chat-welcome h2 { font-size: clamp(2rem, 4.3vw, 3.3rem); font-weight: 620; line-height: 1.12; letter-spacing: -.055em; }
+.chat-welcome > p:last-child { color: var(--text-secondary); max-width: 42ch; font-size: 1rem; }
+.conversation[data-empty="true"] .conversation-composer { border-radius: 19px; padding: .8rem 1rem; box-shadow: 0 8px 26px #19373b12; }
+.conversation[data-empty="true"] .conversation-composer textarea { min-height: 64px; padding: .4rem .25rem; }
+.chat-starters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .7rem; }
+.chat-starter { display: grid; align-content: start; justify-items: start; gap: .3rem; text-align: start; padding: .9rem 1rem; border: 1px solid var(--border); border-radius: 14px; background: var(--surface-elevated); font-weight: 400; }
+.chat-starter:hover:not(:disabled) { border-color: var(--accent); background: var(--accent-soft); }
+.chat-starter-icon { display: grid; place-items: center; width: 30px; height: 30px; margin-bottom: .2rem; border-radius: 9px; color: var(--accent); background: var(--accent-soft); }
+.chat-starter strong { font-size: .93rem; }
+.chat-starter > span:last-child { color: var(--text-secondary); font-size: .81rem; line-height: 1.4; }
+.workspace-topbar { border-bottom: 1px solid var(--border); }
+.rail-new { border-color: var(--border-strong); background: var(--surface-elevated); font-weight: 650; }
+.workspace-page-heading { display: grid; justify-items: start; gap: .35rem; margin-bottom: 1.6rem; }
+.workspace-page-heading .workspace-page-title { margin: 0; font-weight: 620; }
+.workspace-page-heading .workspace-eyebrow { margin: 0; color: var(--accent); }
+.workspace-page-heading .section-desc { font-size: .95rem; }
+.broker-account-card { display: grid; justify-items: start; gap: .4rem; }
+@media (max-width: 600px) {
+  .conversation[data-empty="true"] { justify-content: flex-start; padding-block: 2rem; }
+  .chat-starters { grid-template-columns: 1fr; gap: .5rem; }
+  .chat-starter { grid-template-columns: auto 1fr; column-gap: .7rem; align-items: center; padding: .65rem .8rem; }
+  .chat-starter-icon { grid-row: span 2; margin: 0; }
 }

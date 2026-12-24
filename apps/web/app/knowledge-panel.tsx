@@ -27,12 +27,13 @@ export default function KnowledgePanel({ base, load, refreshEvidence }: {
     worker_result: { status: string; outcome?: string; job_id?: string; evidence_id?: string } }>;
 }) {
   const [matches, setMatches] = useState<Evidence[] | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"search" | "refresh" | null>(null);
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
   const [queue, setQueue] = useState<Record<string, number>>();
   const [refreshStatus, setRefreshStatus] = useState("");
   const [sources, setSources] = useState<RefreshSource[]>([]);
+  const [sourceState, setSourceState] = useState<"idle" | "loading" | "loaded" | "error">("idle");
 
   useEffect(() => {
     if (!query) return;
@@ -56,7 +57,7 @@ export default function KnowledgePanel({ base, load, refreshEvidence }: {
     if (busy) return;
     const question = String(new FormData(event.currentTarget).get("q") ?? "").trim();
     if (question.length < 2) return;
-    setBusy(true);
+    setBusy("search");
     setMatches(null);
     setQuery("");
     setError("");
@@ -69,13 +70,13 @@ export default function KnowledgePanel({ base, load, refreshEvidence }: {
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Unable to search stored evidence.");
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   }
 
   async function refresh() {
     if (!refreshEvidence || busy) return;
-    setBusy(true);
+    setBusy("refresh");
     setError("");
     setRefreshStatus("");
     setMatches(null);
@@ -89,16 +90,19 @@ export default function KnowledgePanel({ base, load, refreshEvidence }: {
       await readSources();
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Refresh failed.");
-    } finally { setBusy(false); }
+    } finally { setBusy(null); }
   }
 
   async function readSources() {
+    setSourceState("loading");
     try {
       const result = await load<{ refresh_sources: RefreshSource[]; queue_status: Record<string, number> }>(
         base + "/knowledge/catalogue");
       setSources(result.refresh_sources);
       setQueue(result.queue_status);
+      setSourceState("loaded");
     } catch (failure) {
+      setSourceState("error");
       setError(failure instanceof Error ? failure.message : "Refresh status unavailable.");
     }
   }
@@ -108,15 +112,18 @@ export default function KnowledgePanel({ base, load, refreshEvidence }: {
       <label htmlFor="knowledge-query">Search stored technology evidence</label>
       <div className="row">
         <input id="knowledge-query" name="q" type="search" minLength={2} maxLength={160} required />
-        <button type="submit" className="primary" disabled={busy}>{busy ? "Searching…" : "Search"}</button>
+        <button type="submit" className="primary" disabled={Boolean(busy)}>{busy === "search" ? "Searching…" : "Search"}</button>
       </div>
     </form>
     {(refreshEvidence || queue) && <details className="card" onToggle={event => {
       if (event.currentTarget.open && refreshEvidence) void readSources();
     }}>
       <summary>Shared ingestion queue</summary>
+      {sourceState === "loading" && <p role="status">Loading queue status…</p>}
+      {sourceState === "error" && <button type="button" className="ghost" onClick={() => { setError(""); void readSources(); }}>Retry queue status</button>}
       {queue && <p>{Object.entries(queue).map(([state, count]) => state.toLowerCase() + " " + count).join(" · ") || "Queue empty"}</p>}
-      {refreshEvidence && <button disabled={busy} onClick={() => void refresh()}>Refresh stored evidence</button>}
+      {sourceState === "loaded" && sources.length === 0 && <p className="muted">No refresh sources are recorded.</p>}
+      {refreshEvidence && <button disabled={Boolean(busy)} onClick={() => void refresh()}>{busy === "refresh" ? "Refreshing…" : "Refresh stored evidence"}</button>}
       {refreshStatus && <p role="status">{refreshStatus}</p>}
       {sources.length > 0 && <ul>{sources.map(source => <li key={source.id}>
         {source.technology} · {source.freshness} · {source.last_refresh_at

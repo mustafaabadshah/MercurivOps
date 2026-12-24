@@ -130,9 +130,29 @@ def stream_call(call, control, encode, *, heartbeat_seconds: float = 10.0, max_w
         finally:
             finished.set()
 
+    def _request_cancel():
+        cancel_fn = getattr(control, "cancel", None)
+        if callable(cancel_fn):
+            try:
+                cancel_fn()
+            except Exception:
+                pass
+        else:
+            ev = getattr(control, "cancelled", None)
+            if hasattr(ev, "set"):
+                ev.set()
+
     threading.Thread(target=work, name="mercurivops-graph", daemon=True).start()
     try:
         while not finished.is_set() or not outbound.empty():
+            now_check = time.monotonic()
+            if not finished.is_set() and now_check - started_at >= max_wait_seconds:
+                _request_cancel()
+                detached.set()
+                raise TimeoutError(
+                    f"Agent run exceeded {int(max_wait_seconds)}s without completing. "
+                    "Cancellation was requested; retry or switch models."
+                )
             try:
                 yield encode(outbound.get(timeout=.25))
                 last_heartbeat = time.monotonic()
@@ -140,9 +160,11 @@ def stream_call(call, control, encode, *, heartbeat_seconds: float = 10.0, max_w
                 now = time.monotonic()
                 elapsed = int(now - started_at)
                 if not finished.is_set() and now - started_at >= max_wait_seconds:
+                    _request_cancel()
+                    detached.set()
                     raise TimeoutError(
                         f"Agent run exceeded {int(max_wait_seconds)}s without completing. "
-                        "The model provider or a tool call stalled; retry or switch models."
+                        "Cancellation was requested; retry or switch models."
                     )
                 if not finished.is_set() and now - last_heartbeat >= heartbeat_seconds:
                     last_heartbeat = now

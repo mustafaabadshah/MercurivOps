@@ -14,29 +14,38 @@ type ProjectSources = {
   sources: { id: string; label: string; provider: string | null; commit_sha: string | null; stale: boolean; selectable: boolean }[];
 };
 
-export default function ProjectContext({ base, projects, active, load, openChat, localWorkspace, chooseSource }: {
+export default function ProjectContext({ base, projects, active, select, load, openChat, localWorkspace, chooseSource }: {
   base: string;
   projects: ProjectSummary[];
   active: string;
+  select: (id: string) => void;
   load: <T>(path: string) => Promise<T>;
   openChat: (projectId: string) => void;
   localWorkspace?: (projectId: string, reload: () => void) => ReactNode;
   chooseSource?: (projectId: string, sourceId: string) => Promise<unknown>;
 }) {
-  const [projectId, setSelected] = useState(active);
+  const projectId = active;
   const [evidence, setEvidence] = useState<ProjectEvidence | null>(null);
   const [error, setError] = useState("");
   const [sources, setSources] = useState<ProjectSources>();
   const [revision, setRevision] = useState(0);
   const [switching, setSwitching] = useState(false);
+  const [loading, setLoading] = useState(false);
   useEffect(() => {
     if (!projectId) return;
     let current = true;
+    setEvidence(null);
+    setSources(undefined);
+    setLoading(true);
+    setError("");
     const project = `${base}/projects/${encodeURIComponent(projectId)}`;
-    Promise.all([load<ProjectEvidence>(project + "/intelligence"), load<ProjectSources>(project)]).then(([result, details]) => {
-      if (current) { setEvidence(result); setSources(details); }
-    }).catch(failure => {
-      if (current) setError(failure instanceof Error ? failure.message : "Project evidence is unavailable.");
+    Promise.allSettled([load<ProjectEvidence>(project + "/intelligence"), load<ProjectSources>(project)]).then(([result, details]) => {
+      if (!current) return;
+      if (result.status === "fulfilled") setEvidence(result.value);
+      if (details.status === "fulfilled") setSources(details.value);
+      const failures = [result, details].filter(item => item.status === "rejected");
+      if (failures.length) setError("Some project details could not be loaded. Please retry.");
+      setLoading(false);
     });
     return () => { current = false; };
   }, [base, load, projectId, revision]);
@@ -55,7 +64,7 @@ export default function ProjectContext({ base, projects, active, load, openChat,
   }
 
   function selectProject(id: string) {
-    setSelected(id);
+    select(id);
     setEvidence(null);
     setSources(undefined);
     setError("");
@@ -65,23 +74,20 @@ export default function ProjectContext({ base, projects, active, load, openChat,
     <h2 id="saved-projects-heading">Saved projects</h2>
     {projects.length === 0 ? <p className="muted">Projects onboarded through chat appear here.</p> : <>
       <div className="project-grid" aria-label="Saved project cards">
-        {projects.map(project => <article className="project-tile" key={project.id}>
+        {projects.map(project => <article className="project-tile" key={project.id} data-testid={`project-${project.id}`}>
           <h3>{project.name}</h3>
           <div className="row"><button type="button" onClick={() => openChat(project.id)}>Open chat</button>
             <button type="button" className="ghost" aria-pressed={projectId === project.id}
               onClick={() => { if (projectId !== project.id) selectProject(project.id); }}>Details</button></div>
         </article>)}
       </div>
-      <div className="standalone-field stack">
-        <label htmlFor="saved-project">Project</label>
-        <select id="saved-project" value={projectId} disabled={switching} onChange={event => selectProject(event.target.value)}>
-          <option value="">Select a project</option>
-          {projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}
-        </select>
-      </div>
-      {projectId && <button type="button" onClick={() => openChat(projectId)}>Open project chat</button>}
-      {projectId && !error && !evidence && <p role="status">Loading project evidence…</p>}
-      {error && <p role="alert">{error}</p>}
+      {!projectId && <p className="muted">Select Details on a project to inspect its saved context.</p>}
+      {projectId && <section className="card stack" aria-label="Selected project details">
+      <div className="section-row"><h3>{projects.find(project => project.id === projectId)?.name || "Project details"}</h3>
+        <button type="button" onClick={() => openChat(projectId)}>Open project chat</button></div>
+      {loading && <p role="status">Loading project details…</p>}
+      {error && <div className="row" role="alert"><span>{error}</span>
+        <button type="button" className="ghost" onClick={() => setRevision(value => value + 1)}>Retry</button></div>}
       {sources && sources.sources.length > 0 && <details>
         <summary>Project sources</summary>
         <ul>{sources.sources.map(item => <li key={item.id}>
@@ -98,6 +104,7 @@ export default function ProjectContext({ base, projects, active, load, openChat,
           <li key={index}>{finding.path && <code>{finding.path}</code>} {finding.message}</li>)}</ul>}
       </div>}
       {projectId && localWorkspace?.(projectId, () => setRevision(value => value + 1))}
+      </section>}
     </>}
   </section>;
 }

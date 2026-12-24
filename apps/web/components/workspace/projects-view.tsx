@@ -12,9 +12,9 @@ type Inspection = {
   security: { verdict: string; findings: { path: string; line: number; message: string }[] };
 };
 
-export function ProjectsView({ base, user, owner, repositories, projects, activeProject, refresh, openChat, openPlans, openApps }: {
+export function ProjectsView({ base, user, owner, repositories, projects, activeProject, selectProject, refresh, openChat, openPlans, openApps }: {
   base: string; user: User; owner: boolean; repositories: Repository[]; projects: Project[];
-  activeProject: string; refresh: () => Promise<void>; openChat: (id: string) => void; openPlans: (id: string) => void; openApps: () => void;
+  activeProject: string; selectProject: (id: string) => void; refresh: () => Promise<void>; openChat: (id: string) => void; openPlans: (id: string) => void; openApps: () => void;
 }) {
   const [available, setAvailable] = useState<Available[]>([]);
   const [discovered, setDiscovered] = useState(false);
@@ -60,7 +60,7 @@ export function ProjectsView({ base, user, owner, repositories, projects, active
   return <div className="workspace-sections">
     {error && <p role="alert" className="banner error">{error}</p>}
     {notice && <p role="status">{notice}</p>}
-    <ProjectContext base={base} projects={projects} active={activeProject} load={load} openChat={openChat}
+    <ProjectContext base={base} projects={projects} active={activeProject} select={selectProject} load={load} openChat={openChat}
       chooseSource={owner ? (project, source) => post(base + "/projects/" + encodeURIComponent(project) +
         "/sources/" + encodeURIComponent(source) + "/select") : undefined}
       localWorkspace={owner ? (id, reload) => <ProjectLocalWorkspace key={id} base={base} project={id} onSnapshot={reload} /> : undefined} />
@@ -70,7 +70,7 @@ export function ProjectsView({ base, user, owner, repositories, projects, active
           setAvailable(await load<Available[]>(base + "/github/repositories"));
           setDiscovered(true);
         })}>List available repositories</button>}
-        {owner && githubAccount === false && <button type="button" onClick={openApps}>Connect GitHub</button>}
+        {owner && githubAccount === false && <button type="button" onClick={openApps}>Manage connections</button>}
       </div>
       {discovered && available.length === 0 && <p role="status">GitHub returned no available repositories.</p>}
       {available.map(item => <div className="data-row" key={item.github_id}>
@@ -80,7 +80,10 @@ export function ProjectsView({ base, user, owner, repositories, projects, active
           setAvailable(rows => rows.filter(row => row.github_id !== item.github_id));
         })}>Connect repository</button>
       </div>)}
-      {repositories.length === 0 && <p className="muted">No GitHub repositories connected.</p>}
+      {repositories.length === 0 && <div className="stack">
+        <p className="muted">No repositories have been added to this workspace list yet. Account connections are shown in Connectors.</p>
+        <button type="button" className="ghost" onClick={openApps}>View connectors</button>
+      </div>}
       {repositories.map(repo => <div className="data-row" key={repo.id}>
         <div><strong>{repo.name}</strong><div className="muted">
           {repo.commit ? `Commit ${repo.commit.slice(0, 8)}` : "Awaiting index"}

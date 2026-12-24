@@ -1,6 +1,9 @@
 import type { Message } from "../../lib/workspace-api";
 
-export type Activity = { kind: string; text: string; callId?: string; detail?: string };
+export type Activity = {
+  kind: string; text: string; callId?: string; detail?: string;
+  specialist?: string; objective?: string; phase?: "started" | "completed" | "failed";
+};
 
 export type PlanSummary = {
   plan_id?: string;
@@ -8,9 +11,16 @@ export type PlanSummary = {
   digest?: string;
   summary?: string;
   status?: string;
+  plan_type?: string;
+  requested_risk_level?: string;
   steps?: unknown[];
   workflow_id?: string;
   validation?: unknown;
+  objective?: string;
+  dependencies?: unknown[];
+  acceptance_criteria?: unknown[];
+  source_references?: unknown[];
+  unknowns?: unknown[];
 };
 
 export type MessagePage = { items: Message[]; next_cursor: number | null };
@@ -43,6 +53,7 @@ export type RunSnapshot = {
   verification_checks?: unknown[];
   unverified_claims?: string[];
   delegations?: unknown[];
+  delegation_records?: unknown[];
   workflow_results?: Record<string, unknown>[];
   drafted_plans?: Record<string, unknown>[];
   tool_calls?: Record<string, unknown>[];

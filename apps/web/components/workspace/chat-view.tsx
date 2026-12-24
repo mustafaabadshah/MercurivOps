@@ -7,6 +7,10 @@ import { AccountChoice, buildChatToolGroups, ChatTools, ConnectorInstanceChoice 
 import { useConversation } from "./use-conversation";
 import { WorkspaceIcon } from "./workspace-icon";
 import { ApprovalReview } from "./approval-review";
+import { ActivitySummary } from "./activity-summary";
+import { PlanContent } from "./plan-content";
+import { PlanningProgress } from "./planning-progress";
+import { DocumentReview } from "./document-review";
 import { InlineGitHubConnectCard } from "./inline-github-connect";
 import { ModelReadiness, ModelSetup } from "./model-setup";
 import { approveProjectWorkflow, getProjectWorkflow, rejectProjectWorkflow, WorkflowDecisionPayload } from "../../lib/workflow-api";
@@ -424,7 +428,14 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
     {setup && <ModelSetup base={base} reason={readiness && !readiness.ready_to_attempt ? readiness.reason : undefined}
       close={() => { setSetup(false); composer.current?.focus(); }}
       configured={refreshReadiness} advanced={() => { setSetup(false); openModels(); }} />}
-    {empty && <h2 className="chat-empty">What can I help with?</h2>}
+    {empty && <div className="chat-welcome">
+      <span className="chat-welcome-mark" aria-hidden="true">
+        <svg viewBox="0 0 32 32" fill="none"><path d="M5 24V10l11 10 11-13v17" stroke="currentColor" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
+      </span>
+      <p className="chat-welcome-eyebrow">MercurivOps workspace</p>
+      <h2>What are we working on?</h2>
+      <p>Explore a project, develop an idea, or pick up where you left off.</p>
+    </div>}
     <div className="messages" role="log" aria-live="polite">
       {chat.hasEarlier && <button type="button" className="ghost" onClick={() => void chat.loadEarlier()}
         disabled={chat.busy || chat.loadingEarlier}>{chat.loadingEarlier ? "Loading earlier messages…" : "Load earlier messages"}</button>}
@@ -457,7 +468,25 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
       </article>}
     </div>
     {(chat.recoveredRunId || chat.runtimeEngine || chat.modelMode === "local_evidence" || chat.reGroundingApplied) && <div className="row chat-execution-status" data-testid="chat-recovery-status">
-      {chat.recoveredRunId && <small>Execution trace · run {chat.recoveredRunId.slice(0, 12)} · {chat.activeRun ? "running" : chat.managedInterrupt ? "interrupted" : chat.busy ? "running" : chat.error ? "failed" : chat.wasRecovered ? "recovered" : "completed"}</small>}
+      {chat.recoveredRunId && (() => {
+        const isCancelled = chat.activity.some(item => item.kind === "status" && /^Run cancelled/i.test(item.text));
+        const label = chat.activeRun || chat.busy
+          ? "running"
+          : isCancelled
+            ? "cancelled"
+            : chat.error
+              ? "failed"
+              : chat.managedInterrupt
+                ? "interrupted"
+                : chat.verification?.status === "PARTIAL_COMPLETION"
+                  ? "partial completion"
+                  : chat.verification?.status === "VERIFIED_FAILURE"
+                    ? "failed"
+                  : chat.wasRecovered
+                        ? "recovered"
+                        : "completed";
+        return <small>Execution trace · run {chat.recoveredRunId.slice(0, 12)} · {label}</small>;
+      })()}
       {chat.runtimeEngine && <small>{chat.runtimeEngine}</small>}
       {(chat.modelMode === "local_evidence" || chat.model.startsWith("Local evidence")) && <strong data-testid="chat-local-evidence-badge" title="Deterministic local evidence mode does not call a live reasoning model">Local evidence · deterministic (no live model reasoning)</strong>}
       {chat.reGroundingApplied && <small data-testid="chat-regrounded">Repository evidence changed — prior claims marked stale and re-grounded.</small>}
@@ -480,12 +509,17 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
         <ul>{chat.verification.unverified_claims.map((claim, index) => <li key={index}>{claim}</li>)}</ul>
       </div>}
     </section>}
+    <PlanningProgress plans={chat.plans} activity={chat.activity} delegations={chat.delegations}
+      status={chat.savedRunStatus} verificationStatus={chat.verification?.status}
+      canRefresh={Boolean(chat.active && chat.recoveredRunId && !chat.busy && !chat.activeRun)}
+      refresh={chat.progressRefresh} onRefresh={() => void chat.refreshSavedProgress()} />
     {chat.plans.length > 0 && <section className="card stack" role="region" aria-label="Execution plan" data-testid="chat-plan-card">
       <strong>Execution plan</strong>
       {chat.plans.map((plan, planIndex) => <div key={plan.plan_id || plan.workflow_id || plan.digest || planIndex} className="stack" data-plan-digest={plan.digest || ""}>
-        <div className="row"><span>{plan.summary || "Approval-gated plan"}</span><small>{plan.status || "awaiting approval"}</small></div>
-        <small className="muted">Plan {plan.plan_id || "—"} · revision {plan.revision ?? "—"} · digest {plan.digest ? plan.digest.slice(0, 16) : "—"}</small>
-        {(plan.steps?.length ?? 0) > 0 && <ol>{plan.steps!.map((step, index) => <li key={index}>{stepText(step, index)}</li>)}</ol>}
+        <PlanContent plan={plan} />
+        {chat.active && chat.recoveredRunId && plan.plan_id && !chat.busy && !chat.activeRun &&
+          <DocumentReview key={`${chat.recoveredRunId}:${plan.plan_id}`} base={base} conversation={chat.active}
+            run={chat.recoveredRunId} plan={plan.plan_id} />}
         <div className="row">
           <button
             type="button"
@@ -533,6 +567,7 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
         ))}
       </>;
     })()}
+    <ActivitySummary activity={chat.activity} delegations={chat.delegations} />
     {chat.activity.length > 0 && <details className="conversation-evidence">
       <summary>Activity · {chat.activity.length} {chat.activity.length === 1 ? "event" : "events"}</summary>
       <ol className="activity-timeline">{chat.activity.map((item, index) => <li key={index} data-kind={item.kind}>
@@ -756,6 +791,16 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
     </form>
     {readiness && !readiness.ready_to_attempt && <p className="chat-hint" role="status">{readiness.reason} Your question will be preserved.</p>}
     {readinessError && <p role="alert">{readinessError}</p>}
-    {empty && <p className="chat-hint">Start a conversation or bring an existing project</p>}
+    {empty && <div className="chat-starters" aria-label="Conversation starters">
+      {([
+        { icon: "projects", title: "Explore a project", description: "Understand its structure and purpose.", prompt: "Help me understand this project’s structure and purpose." },
+        { icon: "activity", title: "Draft a work plan", description: "Break a goal into practical steps.", prompt: "Help me draft a step-by-step work plan for " },
+        { icon: "knowledge", title: "Compare approaches", description: "Weigh options and trade-offs.", prompt: "Help me compare approaches for " },
+      ] as const).map(starter => <button type="button" className="chat-starter" key={starter.title}
+        onClick={() => suggest(starter.prompt)}>
+        <span className="chat-starter-icon"><WorkspaceIcon name={starter.icon} /></span>
+        <strong>{starter.title}</strong><span>{starter.description}</span>
+      </button>)}
+    </div>}
   </section>;
 }

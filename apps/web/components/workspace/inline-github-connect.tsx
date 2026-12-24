@@ -34,6 +34,8 @@ export function InlineGitHubConnectCard({
   const [reposLoaded, setReposLoaded] = useState(false);
   const [reposError, setReposError] = useState("");
   const [selectedRepo, setSelectedRepo] = useState("");
+  const [connectState, setConnectState] = useState<"idle" | "opening" | "popup_open" | "popup_blocked" | "completed" | "closed_unconfirmed" | "error">("idle");
+  const [continuationUrl, setContinuationUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
@@ -45,11 +47,13 @@ export function InlineGitHubConnectCard({
       const data = await load<{ connected: boolean; repos: GitHubRepoItem[]; reason?: string }>(
         base + "/integrations/openconnector/github/repos",
       );
-      setRepos(data.repos || []);
+      const nextRepos = data.repos || [];
+      setRepos(nextRepos);
       setReposLoaded(true);
-      if ((data.repos || []).length > 0) {
-        setSelectedRepo(prev => prev || data.repos[0].html_url);
-      }
+      setSelectedRepo(prev => {
+        if (!prev) return "";
+        return nextRepos.some(r => r.html_url === prev) ? prev : "";
+      });
     } catch (err) {
       setReposError(failureMessage(err));
       setReposLoaded(true);
@@ -91,14 +95,17 @@ export function InlineGitHubConnectCard({
 
   const startInlineConnect = useCallback(async () => {
     setBusy(true);
+    setConnectState("opening");
     setError("");
     setNotice("");
+    setContinuationUrl("");
     try {
       const res = await post<{ ok: boolean; url?: string; message?: string; fix?: string }>(
         base + "/integrations/openconnector/github/connect-link",
         {},
       );
       if (res.url && /^https?:\/\//i.test(res.url)) {
+        setContinuationUrl(res.url);
         const w = 620;
         const h = 720;
         const left = Math.max(0, Math.round(window.screenX + (window.outerWidth - w) / 2));
@@ -108,29 +115,38 @@ export function InlineGitHubConnectCard({
           "mercurivops_github_connect",
           `width=${w},height=${h},left=${left},top=${top},resizable=yes,scrollbars=yes`,
         );
-        setNotice("Complete GitHub sign-in in the popup window — this chat will update automatically.");
-        if (popup) {
-          if (popupTimer.current !== null) window.clearInterval(popupTimer.current);
-          popupTimer.current = window.setInterval(() => {
-            if (popup.closed) {
-              if (popupTimer.current !== null) {
-                window.clearInterval(popupTimer.current);
-                popupTimer.current = null;
-              }
-              void checkStatus().then(updated => {
-                if (updated?.github_connected) {
-                  setNotice("GitHub connected! You can now ask to list your repositories and generate a deployment plan.");
-                } else {
-                  setNotice("Sign-in window closed. Click Refresh status if you finished authorizing.");
-                }
-              });
-            }
-          }, 800);
+        if (!popup) {
+          setConnectState("popup_blocked");
+          setNotice("Your browser blocked the sign-in popup. Use the Continue GitHub sign-in link below, then click Refresh status.");
+          return;
         }
+        setConnectState("popup_open");
+        setNotice("Complete GitHub sign-in in the popup window — this chat will update automatically.");
+        if (popupTimer.current !== null) window.clearInterval(popupTimer.current);
+        popupTimer.current = window.setInterval(() => {
+          if (popup.closed) {
+            if (popupTimer.current !== null) {
+              window.clearInterval(popupTimer.current);
+              popupTimer.current = null;
+            }
+            void checkStatus().then(updated => {
+              if (updated?.github_connected) {
+                setConnectState("completed");
+                setContinuationUrl("");
+                setNotice("GitHub connected! Select a repository below to generate a deployment plan.");
+              } else {
+                setConnectState("closed_unconfirmed");
+                setNotice("Sign-in window closed before completion was confirmed. Click Refresh status or continue using the link below.");
+              }
+            });
+          }
+        }, 800);
       } else {
+        setConnectState("idle");
         setNotice(res.message || "Connect link created.");
       }
     } catch (err) {
+      setConnectState("error");
       setError(failureMessage(err));
     } finally {
       setBusy(false);
@@ -176,6 +192,13 @@ export function InlineGitHubConnectCard({
             : "Sign in right here in a popup window — no need to leave this chat. Sessions stay active until revoked, and mutating actions remain approval-gated."}
       </small>
       {notice && <p role="status">{notice}</p>}
+      {(connectState === "popup_blocked" || connectState === "closed_unconfirmed") && continuationUrl && (
+        <p>
+          <a href={continuationUrl} target="_blank" rel="noopener noreferrer">
+            Continue GitHub sign-in
+          </a>
+        </p>
+      )}
       {error && <p className="banner error" role="alert">{error}</p>}
       {isConnected && (
         <div className="stack" style={{ marginTop: "0.25rem" }}>
@@ -188,7 +211,11 @@ export function InlineGitHubConnectCard({
               disabled={!repos.length}
               style={{ flex: "1 1 240px" }}
             >
-              {repos.length === 0 && <option value="">{reposLoaded ? "No repositories found" : "Loading repositories…"}</option>}
+              {repos.length === 0 ? (
+                <option value="">{reposLoaded ? "No repositories found" : "Loading repositories…"}</option>
+              ) : (
+                <option value="">Select a repository…</option>
+              )}
               {repos.map(r => (
                 <option key={r.html_url} value={r.html_url}>
                   {r.full_name}{r.private ? " (private)" : ""}{r.language ? ` · ${r.language}` : ""}

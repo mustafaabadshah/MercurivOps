@@ -39,25 +39,34 @@ def test_annotate_planning_evidence_status() -> None:
         has_tool_receipts=False,
         has_drafted_plan=False,
     )
-    assert "`PLAN_CREATED`" in unverified
+    assert "`Draft (unverified)`" in unverified
 
-    verified = annotate_planning_evidence_status(
+    verified_plan = annotate_planning_evidence_status(
         "Here is a verified plan.",
         intent="cicd_audit",
         has_snapshot_evidence=True,
         has_tool_receipts=False,
         has_drafted_plan=True,
     )
-    assert "`PLAN_VERIFIED`" in verified
+    assert "`Plan registered (repository reviewed)`" in verified_plan
 
-    already = annotate_planning_evidence_status(
-        "Status: IMPLEMENTATION_COMPLETED",
+    advisory = annotate_planning_evidence_status(
+        "Here is an analysis.",
+        intent="repository_investigation",
+        has_snapshot_evidence=False,
+        has_tool_receipts=True,
+        has_drafted_plan=False,
+    )
+    assert "`Repository reviewed`" in advisory
+
+    self_claimed = annotate_planning_evidence_status(
+        "Status: PLAN_VERIFIED",
         intent="deployment_analysis",
         has_snapshot_evidence=False,
         has_tool_receipts=False,
         has_drafted_plan=False,
     )
-    assert already == "Status: IMPLEMENTATION_COMPLETED"
+    assert "`Draft (unverified)`" in self_claimed
 
 
 def test_prometheus_metrics_bounded_labels() -> None:

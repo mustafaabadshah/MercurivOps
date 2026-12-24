@@ -15,34 +15,41 @@ import { providerLabel } from "./chat-tools";
 import { WorkspaceIcon } from "./workspace-icon";
 import { AccountAuthorization } from "./account-authorization";
 import { GitHubAccountResources } from "./github-account-resources";
+import { PlanContent } from "./plan-content";
+import type { PlanSummary } from "./conversation-types";
 
 type ViewProps = { base: string; repositories: Repository[]; owner: boolean };
-type DraftedPlanItem = {
-  plan_id?: string; digest?: string; summary?: string; plan_type?: string;
-  requested_risk_level?: string; steps?: { id?: string; title?: string }[];
-};
+type DraftedPlanItem = PlanSummary & { plan_type?: string; requested_risk_level?: string };
 type WorkspaceRun = {
   id: string; conversation_id: string | null; thread_id: string | null;
   status: string; summary: string; created_at: number; cancel_requested: boolean;
   drafted_plans?: DraftedPlanItem[];
 };
 
-export function ExecutionsView({ base, repositories, owner, repoId, choose, objective, projects, projectId, setProjectId }: ViewProps & {
+export function ExecutionsView({ base, repositories, owner, repoId, choose, objective, projects, projectId, setProjectId, currentPlans, currentConversation }: ViewProps & {
   repoId: string; choose: (id: string) => void; objective?: string;
   projects: Project[]; projectId: string; setProjectId: (id: string) => void;
+  currentPlans: PlanSummary[]; currentConversation: string | null;
 }) {
   const [recentRuns, setRecentRuns] = useState<WorkspaceRun[]>([]);
   const [runsLoaded, setRunsLoaded] = useState(false);
+  const [runsError, setRunsError] = useState("");
+  const [runsRevision, setRunsRevision] = useState(0);
   useEffect(() => {
     let current = true;
+    setRunsLoaded(false);
+    setRunsError("");
     load<WorkspaceRun[]>(base + "/runs?limit=20")
-      .then(items => { if (current) { setRecentRuns(Array.isArray(items) ? items : []); setRunsLoaded(true); } })
-      .catch(() => { if (current) setRunsLoaded(true); });
+      .then(items => { if (current) {
+        if (!Array.isArray(items)) throw new Error("The execution history response was invalid.");
+        setRecentRuns(items); setRunsLoaded(true);
+      } })
+      .catch(error => { if (current) { setRunsError(failureMessage(error)); setRunsLoaded(true); } });
     return () => { current = false; };
-  }, [base]);
+  }, [base, runsRevision]);
 
   const repo = repositories.find(item => item.id === repoId);
-  const draftedPlans = recentRuns.flatMap(run =>
+  const recordedPlans = recentRuns.flatMap(run =>
     (Array.isArray(run.drafted_plans) ? run.drafted_plans : []).map(plan => ({
       ...plan,
       runId: run.id,
@@ -50,6 +57,10 @@ export function ExecutionsView({ base, repositories, owner, repoId, choose, obje
       createdAt: run.created_at,
     })),
   );
+  const draftedPlans = [...recordedPlans, ...currentPlans
+    .filter(plan => !recordedPlans.some(record =>
+      (plan.plan_id && plan.plan_id === record.plan_id) || (plan.digest && plan.digest === record.digest)))
+    .map(plan => ({ ...plan, runId: "", conversationId: currentConversation, createdAt: 0 }))];
   return <div className="workspace-sections">
     <div className="status-band" aria-label="Execution status summary">
       <span className={["pill", repo ? (repo.needs_index ? "warn" : "success") : ""].filter(Boolean).join(" ")}>
@@ -58,20 +69,17 @@ export function ExecutionsView({ base, repositories, owner, repoId, choose, obje
       <span className={["pill", projectId ? "success" : ""].filter(Boolean).join(" ")}>
         {projectId ? "Mage project selected" : "Awaiting project selection"}
       </span>
-      {draftedPlans.length > 0 && <span className="pill warn">{draftedPlans.length} drafted plan{draftedPlans.length === 1 ? "" : "s"} awaiting review</span>}
+      {draftedPlans.length > 0 && <span className="pill">{draftedPlans.length} recorded plan{draftedPlans.length === 1 ? "" : "s"}</span>}
     </div>
     {draftedPlans.length > 0 && <section className="card stack" aria-label="Drafted execution plans" data-testid="executions-drafted-plans">
       <h2>Drafted execution plans</h2>
       <ul className="stack">{draftedPlans.map((plan, idx) => <li key={plan.plan_id || plan.digest || idx} className="card stack">
+        <PlanContent plan={plan} />
         <div className="row">
-          <strong>{plan.summary || "Governed execution plan"}</strong>
           {plan.requested_risk_level && <span className="pill warn">{plan.requested_risk_level}</span>}
           {plan.plan_type && <small className="muted">{plan.plan_type}</small>}
         </div>
-        <small className="muted">
-          Plan <code>{(plan.plan_id || "—").slice(0, 16)}</code> · Digest <code>{(plan.digest || "—").slice(0, 16)}</code> · Run <code>{plan.runId.slice(0, 12)}</code>
-        </small>
-        {(plan.steps?.length ?? 0) > 0 && <ol>{plan.steps!.map((s, si) => <li key={s.id || si}>{s.title || `Step ${si + 1}`}</li>)}</ol>}
+        {plan.runId && <small className="muted">Run <code>{plan.runId.slice(0, 12)}</code></small>}
         <div className="row">
           {plan.digest && <button type="button" className="ghost" onClick={() => { void navigator.clipboard?.writeText(plan.digest!); }}>Copy digest</button>}
           {plan.conversationId && <a className="ghost" href={`/?conversation=${encodeURIComponent(plan.conversationId)}`}>Open conversation</a>}
@@ -80,7 +88,9 @@ export function ExecutionsView({ base, repositories, owner, repoId, choose, obje
     </section>}
     <section className="card stack" aria-label="Recent Chat executions">
       <h2>Recent Chat & agent executions</h2>
-      {!runsLoaded ? <p className="muted">Loading recent executions…</p>
+      {!runsLoaded ? <p role="status" className="muted">Loading recent executions…</p>
+        : runsError ? <div className="row" role="alert"><span>Execution history could not be refreshed. {runsError}</span>
+          <button type="button" className="ghost" onClick={() => setRunsRevision(value => value + 1)}>Retry</button></div>
         : recentRuns.length === 0 ? <p className="muted">No Chat or agent runs recorded yet.</p>
         : <ul className="stack">{recentRuns.map(run => <li key={run.id} className="data-row">
           <div className="stack">
@@ -260,12 +270,11 @@ export function ConnectionsView({ base, repositories, projects, owner, userId, g
 
   const refreshDirectProviders = useCallback(async () => {
     setDirectProvidersLoading(true);
+    setDirectProviderError("");
     try {
       const items = await loadDirectProviders(base);
       setDirectProviders(items);
-      setDirectProviderError("");
     } catch (error) {
-      setDirectProviders([]);
       setDirectProviderError(failureMessage(error));
     } finally {
       setDirectProvidersLoading(false);
@@ -503,7 +512,9 @@ export function ConnectionsView({ base, repositories, projects, owner, userId, g
   }
 
   const connectedTotal = accounts.filter(item => item.status === "CONNECTED" && item.verified_at).length
-    + projectConnectors.filter(item => item.status === "active" && item.availability === "available" && item.last_verified_at).length;
+    + projectConnectors.filter(item => item.status === "active" && item.availability === "available" && item.last_verified_at).length
+    + (broker?.provider === "openconnector" && ocStatus?.github_connected ? 1 : 0);
+  const brokerGitHubConnected = broker?.provider === "openconnector" && Boolean(ocStatus?.github_connected);
   function openAccount(provider: DirectProviderMetadata, additional = false) {
     setAdditionalAccount(additional);
     setFocusedError("");
@@ -548,10 +559,16 @@ export function ConnectionsView({ base, repositories, projects, owner, userId, g
         </div>
       </div>
       {connectionError && <p role="alert">{connectionError}</p>}
+      {brokerGitHubConnected && <div className="account-card broker-account-card">
+        <div className="row"><strong>GitHub</strong><span className="pill success">Connected</span></div>
+        <small>Open Connector · {broker?.self_hosted ? "Self-hosted" : "Cloud"}</small>
+        <button type="button" className="ghost" disabled={ocBusy} onClick={() => void refreshOpenConnector()}>Refresh status</button>
+      </div>}
       {!accountsReady ? !connectionError && <p role="status">Loading connected accounts…</p>
-        : accounts.length + projectConnectors.length === 0
+        : accounts.length + projectConnectors.length === 0 && !brokerGitHubConnected
         ? <div className="row"><p className="muted">No accounts connected yet.</p>
           <button className="ghost" type="button" onClick={() => changeTab("discover")}>Find an app</button></div>
+        : accounts.length + projectConnectors.length === 0 ? null
         : <div className="app-grid">
           {accounts.map(item => <div key={item.connection_id} className="account-card">
             <div className="row" style={{ justifyContent: "space-between" }}>
@@ -658,9 +675,9 @@ export function ConnectionsView({ base, repositories, projects, owner, userId, g
 
     {tab === "discover" && <section className="stack apps-directory" aria-label="Discover connectors">
       {connectionError && <p role="alert">{connectionError}</p>}
-      {directProviderError && <div className="row" role="alert"><span>{directProviderError}</span><button type="button" className="ghost" onClick={() => void refreshDirectProviders()}>Retry</button></div>}
-      {directProvidersLoading && !directProviders.length && !directProviderError && <p role="status">Loading provider options…</p>}
-      <label className="app-search"><span className="sr-only">Search connectors</span><input type="search" name="connector-search" autoComplete="off" value={search}
+      {directProviderError && <div className="row banner error" role="alert"><span>Connector directory could not be refreshed. {directProviderError}</span><button type="button" className="ghost" onClick={() => void refreshDirectProviders()}>Retry</button></div>}
+      {directProvidersLoading && <p role="status">{directProviders.length ? "Refreshing connector directory…" : "Loading connector directory…"}</p>}
+      <label className="app-search"><span className="sr-only">Search connectors</span><input type="text" role="searchbox" name="connector-filter-query" autoComplete="off" aria-autocomplete="none" data-lpignore="true" data-1p-ignore="true" readOnly onFocus={event => { event.currentTarget.readOnly = false; }} onPointerDown={event => { event.currentTarget.readOnly = false; }} value={search}
         onChange={event => setSearch(event.target.value)} placeholder="Search connectors" /></label>
       <div className="app-grid">
         {visibleEntries.map(item => {
@@ -668,7 +685,10 @@ export function ConnectionsView({ base, repositories, projects, owner, userId, g
           const tile = <><AppMark name={item.name} category={item.category} /><span className="app-tile-name">{item.name}</span>
             <span className="app-tile-description">{item.description}</span></>;
           return <article key={item.key} className="app-tile" aria-label={item.name}>
-            {canConnect ? <button type="button" className="app-tile-link" aria-label={`${item.action === "guided" ? "Set up" : "Connect"} ${item.name}`}
+            {item.connectorId === "github" && brokerGitHubConnected
+              ? <button type="button" className="app-tile-link" aria-label="View GitHub connection" onClick={() => switchTab("connected")}>
+                {tile}<small className="pill success">Connected</small></button>
+              : canConnect ? <button type="button" className="app-tile-link" aria-label={`${item.action === "guided" ? "Set up" : "Connect"} ${item.name}`}
               onClick={() => {
                 if (item.action === "guided" || item.connectorId === "ssh") guide(item.connectorId);
                 else if (item.connectorId === "mcp") { setAdvancedOpen(true); window.requestAnimationFrame(() => document.getElementById("custom-connector")?.querySelector("input")?.focus()); }
@@ -679,7 +699,8 @@ export function ConnectionsView({ base, repositories, projects, owner, userId, g
               : <div className="app-tile-link">{tile}<small>{item.action === "planned" ? "Planned" : "Owner access required"}</small></div>}
           </article>;
         })}
-        {visibleEntries.length === 0 && <p role="status">No connectors match this search.</p>}
+        {visibleEntries.length === 0 && !directProvidersLoading && !directProviderError && <p role="status">
+          {search.trim() ? "No connectors match this search." : "No connectors are available in the directory."}</p>}
       </div>
     </section>}
 

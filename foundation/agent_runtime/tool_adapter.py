@@ -457,7 +457,13 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
         ctx.record(capability_id, {"allowed": True, "reason": "Retrieved or proposed a governed operation."})
         return json.dumps(result)
 
-    retrieval_state: dict[str, Any] = {"count": 0, "seen": set()}
+    retrieval_state: dict[str, Any] = {
+        "attempted": 0,
+        "succeeded": 0,
+        "matches_found": 0,
+        "unique_paths": set(),
+        "seen": set(),
+    }
     max_retrieval_calls = 4
 
     @tool
@@ -469,22 +475,40 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
         if norm_q and norm_q in retrieval_state["seen"]:
             return json.dumps({
                 "status": "duplicate_query_skipped",
-                "outcome": "ok",
+                "outcome": "duplicate_query",
                 "repository": ctx.repository_name,
                 "commit_sha": ctx.commit_sha,
                 "matches": [],
-                "reason": "This query was already executed in this turn. Stop searching and synthesize your findings or call draft_governed_plan.",
+                "coverage": {
+                    "attempted": retrieval_state["attempted"],
+                    "succeeded": retrieval_state["succeeded"],
+                    "matches_found": retrieval_state["matches_found"],
+                    "unique_files_examined": len(retrieval_state["unique_paths"]),
+                },
+                "reason": "This query was already executed in this turn. Stop searching and synthesize findings or report remaining uncertainty.",
             })
-        if retrieval_state["count"] >= max_retrieval_calls:
+        if retrieval_state["attempted"] >= max_retrieval_calls:
+            unique_count = len(retrieval_state["unique_paths"])
             return json.dumps({
                 "status": "evidence_cap_reached",
-                "outcome": "ok",
+                "outcome": "limit_reached",
                 "repository": ctx.repository_name,
                 "commit_sha": ctx.commit_sha,
                 "matches": [],
-                "reason": f"Sufficient evidence gathered ({max_retrieval_calls} retrieval batches completed). Do NOT call retrieve_repository_evidence again; return your concise findings or call draft_governed_plan now.",
+                "coverage": {
+                    "attempted": retrieval_state["attempted"],
+                    "succeeded": retrieval_state["succeeded"],
+                    "matches_found": retrieval_state["matches_found"],
+                    "unique_files_examined": unique_count,
+                },
+                "reason": (
+                    f"Retrieval limit reached ({max_retrieval_calls} attempts, "
+                    f"{retrieval_state['succeeded']} succeeded, {unique_count} unique file(s) examined). "
+                    "Do NOT call retrieve_repository_evidence again; synthesize findings from obtained evidence "
+                    "and explicitly note any remaining uncertainty."
+                ),
             })
-        retrieval_state["count"] += 1
+        retrieval_state["attempted"] += 1
         if norm_q:
             retrieval_state["seen"].add(norm_q)
 
@@ -535,6 +559,12 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
             repo_revoked=ctx.repo_revoked,
             needs_index=ctx.needs_index,
         )
+        if outcome == "ok":
+            retrieval_state["succeeded"] += 1
+            retrieval_state["matches_found"] += len(hits)
+            for item in hits:
+                if item.get("path"):
+                    retrieval_state["unique_paths"].add(str(item["path"]))
         payload = {
             "status": "ok" if outcome in {"ok", "empty_matches"} else outcome,
             "outcome": outcome,

@@ -24,11 +24,21 @@ export function planFromPayload(payload: Record<string, unknown>): PlanSummary {
     revision: typeof payload.revision === "number" ? payload.revision : undefined,
     digest: typeof payload.digest === "string" ? payload.digest : typeof payload.plan_digest === "string" ? payload.plan_digest : undefined,
     summary: typeof payload.summary === "string" ? payload.summary : typeof payload.step_summary === "string" ? payload.step_summary : undefined,
-    status: typeof payload.status === "string" ? payload.status : typeof payload.approval_state === "string" ? payload.approval_state : undefined,
+    status: typeof payload.status === "string" ? payload.status : typeof payload.approval_state === "string" ? payload.approval_state
+      : payload.approval_required === true ? "APPROVAL_REQUIRED_AT_CREATION" : undefined,
     steps: Array.isArray(payload.steps) ? payload.steps : undefined,
     workflow_id: typeof payload.workflow_id === "string" ? payload.workflow_id : undefined,
     validation: payload.validation,
+    objective: typeof payload.objective === "string" ? payload.objective : undefined,
+    dependencies: Array.isArray(payload.dependencies) ? payload.dependencies : undefined,
+    acceptance_criteria: Array.isArray(payload.acceptance_criteria) ? payload.acceptance_criteria : undefined,
+    source_references: Array.isArray(payload.source_references) ? payload.source_references : undefined,
+    unknowns: Array.isArray(payload.unknowns) ? payload.unknowns : undefined,
   };
+}
+
+export function mergePlanSummary(previous: PlanSummary, incoming: PlanSummary): PlanSummary {
+  return { ...previous, ...Object.fromEntries(Object.entries(incoming).filter(([, value]) => value !== undefined)) };
 }
 
 export function activityFromEvent(type: string, payload: Record<string, unknown>): Activity | null {
@@ -65,6 +75,9 @@ export function activityFromEvent(type: string, payload: Record<string, unknown>
         text: `${label}: ${specialist}${objective ? " — " + objective.slice(0, 160) : ""}`,
         callId: textOf(payload.delegation_id) || undefined,
         detail: textOf(payload.reason) || undefined,
+        specialist,
+        objective: objective || undefined,
+        phase: type === "delegation_started" ? "started" : type === "delegation_completed" ? "completed" : "failed",
       };
     }
     case "plan_created":

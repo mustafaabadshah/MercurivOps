@@ -14,6 +14,17 @@ export const views = [
 ] as const;
 export type View = typeof views[number]["id"];
 
+const viewDescriptions: Partial<Record<View, string>> = {
+  repositories: "Organize projects and their repository sources.",
+  integrations: "Discover integrations and manage connected accounts.",
+  connectors: "Discover integrations and manage connected accounts.",
+  history: "Find and reopen your saved conversations.",
+  knowledge: "Search stored engineering knowledge and inspect its status.",
+  plans: "Review plans and recent workspace activity.",
+  operations: "Review workspace automation activity.",
+  settings: "Manage workspace preferences and model settings.",
+};
+
 type Props = {
   user: User;
   workspaces: Workspace[];
@@ -73,7 +84,8 @@ export function WorkspaceShell(props: Props) {
         </nav>
         {props.recent.length > 0 && <section aria-labelledby="recent-chats-title" className="rail-history">
           <h2 id="recent-chats-title">Recent</h2>
-          {props.recent.slice(0, 10).map(item => <button key={item.id} disabled={props.busy}
+          {props.recent.slice(0, 10).map(item => <button key={item.id} disabled={props.busy} title={item.title}
+            style={{ lineHeight: 1.4, minHeight: "2rem", paddingBlock: "0.375rem", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", flexShrink: 0 }}
             aria-current={props.view === "chat" && props.active === item.id ? "page" : undefined}
             onClick={() => select(() => props.openConversation(item))}>{item.title}</button>)}
         </section>}
@@ -116,7 +128,11 @@ export function WorkspaceShell(props: Props) {
         </details>
       </header>
       <div className="workspace-page">
-        <h1 className={props.view === "chat" ? "sr-only" : "workspace-page-title"}>{views.find(item => item.id === props.view)?.title}</h1>
+        {props.view === "chat" ? <h1 className="sr-only">Chat</h1> : <header className="workspace-page-heading">
+          <p className="workspace-eyebrow">Workspace</p>
+          <h1 className="workspace-page-title">{views.find(item => item.id === props.view)?.title}</h1>
+          {viewDescriptions[props.view] && <p className="section-desc">{viewDescriptions[props.view]}</p>}
+        </header>}
         {props.children}
       </div>
     </main>
