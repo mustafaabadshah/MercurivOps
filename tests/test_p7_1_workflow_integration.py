@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import subprocess
@@ -18,7 +17,6 @@ from sqlalchemy import create_engine, inspect, select, text, update
 import foundation.app as app_module
 from foundation.persistence import (
     SCHEMA_REVISION,
-    PersistenceUnavailable,
     require_revision,
     validate_schema,
 )
@@ -34,8 +32,6 @@ from foundation.store import (
     Repository,
     ResourceGrantRecord,
     SelfServiceConnectionRecord,
-    User,
-    Workspace,
     WorkspaceControl,
 )
 from foundation.v3.composio_adapter import (
@@ -51,10 +47,8 @@ from foundation.v3.engineering_workflow import (
     READ_ONLY_PROVIDER_OPERATIONS,
     ModelInvestigationProposal,
     ProposedEdit,
-    issue_workflow_approval,
 )
 from foundation.v3.github_engineering import (
-    GitHubExecutionEngine,
     StatefulGitHubHarness,
 )
 from foundation.v3.workflow_integration import (
@@ -63,7 +57,6 @@ from foundation.v3.workflow_integration import (
     WorkflowIntegrationError,
     WorkflowManagedEvidenceBridge,
     approve_workflow,
-    resume_workflow,
 )
 from services.migrate_database import upgrade
 
@@ -1631,7 +1624,6 @@ def test_p7_1_negative_authorization_and_tenant_isolation(tmp_path, monkeypatch)
                 db.commit()
 
         # Model/agent cannot approve: route spoof rejected and service maps PermissionError to 403.
-        import foundation.v3.workflow_integration as workflow_integration
 
         direct_deps = WorkflowDependencies(github_engine_for=lambda *args, **kwargs: None)
         with app.state.database() as db:

@@ -5,6 +5,7 @@ import re
 import socket
 from dataclasses import dataclass
 from types import SimpleNamespace
+from typing import Any
 from urllib.parse import urlsplit
 
 import httpx
@@ -50,7 +51,7 @@ def rank_repository_tree_path(path: str) -> tuple[int, str, str]:
     ):
         return (0, lower, norm)
     if (
-        name.startswith("requirements") and name.endswith(".txt")
+        (name.startswith("requirements") and name.endswith(".txt"))
         or name in {
             "pyproject.toml", "setup.py", "setup.cfg", "pipfile",
             "package.json", "go.mod", "cargo.toml", "pom.xml",
@@ -59,7 +60,7 @@ def rank_repository_tree_path(path: str) -> tuple[int, str, str]:
     ):
         return (1, lower, norm)
     if (
-        lower.startswith(".github/workflows/") and lower.endswith((".yml", ".yaml"))
+        (lower.startswith(".github/workflows/") and lower.endswith((".yml", ".yaml")))
         or lower.startswith(("k8s/", "kubernetes/", "helm/", "charts/", "terraform/", "infra/", "deploy/"))
         or lower.endswith((".tf", ".tfvars.example"))
     ):

@@ -10,6 +10,7 @@ import httpx
 import pytest
 
 from foundation.v3.composio_adapter import (
+    _ACTIVE_BOUND_IDENTITY,
     ALLOWED_GITHUB_READ_TOOLS,
     EXCLUDED_META_TOOLS,
     BoundExecutionIdentity,
@@ -17,7 +18,6 @@ from foundation.v3.composio_adapter import (
     ComposioSessionAdapter,
     ComposioSessionManager,
     ComposioUnavailable,
-    _ACTIVE_BOUND_IDENTITY,
     build_stateful_composio_harness,
     composio_user_id,
     get_app_composio_session_manager,

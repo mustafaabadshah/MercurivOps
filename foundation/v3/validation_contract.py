@@ -28,8 +28,7 @@ import os
 import re
 import stat
 import sys
-import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -284,7 +283,7 @@ def resolve_workspace_path(workspace_root: str | Path, raw_path: str) -> tuple[P
 
 
 def _validate_argument(
-    raw: Any, tool: TrustedTool, workspace_root: None | Path = None
+    raw: Any, tool: TrustedTool, workspace_root: Path | None = None
 ) -> tuple[str, Path | None]:
     if not isinstance(raw, str) or not raw or len(raw) > 400:
         raise ValidationContractError("Validation arguments must be bounded strings.", code="VALIDATION_ARG_REJECTED")
@@ -611,7 +610,7 @@ class ValidationRunner:
                 isolation=isolation_info,
                 args=list(invocation.args),
             )
-        except Exception as exc:  # noqa: BLE001 - isolation backend failure fails closed
+        except Exception as exc:
             result = self._blocked(
                 tool_id=invocation.tool_id,
                 tool=self.contract.tools.get(invocation.tool_id),

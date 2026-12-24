@@ -4,9 +4,7 @@ Routes only record workflow state and human decisions. No execute route exists a
 no GitHub write operation is invoked from this module.
 """
 
-from __future__ import annotations
-
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Header, Query, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -96,10 +94,10 @@ def install_engineering_workflow_routes(
         workspace_id: str,
         project_id: str,
         response: Response,
+        session: Annotated[Any, Depends(auth)],
+        db: Annotated[Any, Depends(get_db)],
         body: WorkflowStartBody | None = None,
         idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
-        session=Depends(auth),
-        db=Depends(get_db),
     ):
         member = membership(db, session, workspace_id)
         project_in_workspace(db, workspace_id, project_id)
@@ -123,9 +121,9 @@ def install_engineering_workflow_routes(
     def list_project_workflows(
         workspace_id: str,
         project_id: str,
+        session: Annotated[Any, Depends(auth)],
+        db: Annotated[Any, Depends(get_db)],
         limit: int = Query(default=50, ge=1, le=100),
-        session=Depends(auth),
-        db=Depends(get_db),
     ):
         membership(db, session, workspace_id)
         project_in_workspace(db, workspace_id, project_id)
@@ -141,10 +139,10 @@ def install_engineering_workflow_routes(
     def list_project_workflow_runs(
         workspace_id: str,
         project_id: str,
+        session: Annotated[Any, Depends(auth)],
+        db: Annotated[Any, Depends(get_db)],
         limit: int = Query(default=20, ge=1, le=50),
         repository_id: str | None = Query(default=None, max_length=64),
-        session=Depends(auth),
-        db=Depends(get_db),
     ):
         member = membership(db, session, workspace_id)
         project_in_workspace(db, workspace_id, project_id)
@@ -165,8 +163,8 @@ def install_engineering_workflow_routes(
         workspace_id: str,
         project_id: str,
         workflow_id: str,
-        session=Depends(auth),
-        db=Depends(get_db),
+        session: Annotated[Any, Depends(auth)],
+        db: Annotated[Any, Depends(get_db)],
     ):
         membership(db, session, workspace_id)
         project_in_workspace(db, workspace_id, project_id)
@@ -183,8 +181,8 @@ def install_engineering_workflow_routes(
         workspace_id: str,
         project_id: str,
         workflow_id: str,
-        session=Depends(auth),
-        db=Depends(get_db),
+        session: Annotated[Any, Depends(auth)],
+        db: Annotated[Any, Depends(get_db)],
     ):
         member = membership(db, session, workspace_id, owner=True)
         project_in_workspace(db, workspace_id, project_id)
@@ -204,9 +202,9 @@ def install_engineering_workflow_routes(
         workspace_id: str,
         project_id: str,
         workflow_id: str,
+        session: Annotated[Any, Depends(auth)],
+        db: Annotated[Any, Depends(get_db)],
         body: WorkflowApproveBody | None = None,
-        session=Depends(auth),
-        db=Depends(get_db),
     ):
         member = membership(db, session, workspace_id, owner=True)
         project_in_workspace(db, workspace_id, project_id)
@@ -232,9 +230,9 @@ def install_engineering_workflow_routes(
         workspace_id: str,
         project_id: str,
         workflow_id: str,
+        session: Annotated[Any, Depends(auth)],
+        db: Annotated[Any, Depends(get_db)],
         body: WorkflowRejectBody | None = None,
-        session=Depends(auth),
-        db=Depends(get_db),
     ):
         member = membership(db, session, workspace_id, owner=True)
         project_in_workspace(db, workspace_id, project_id)

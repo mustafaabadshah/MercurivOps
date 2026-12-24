@@ -12,11 +12,11 @@ from sqlalchemy.exc import OperationalError
 from foundation import app as application
 from foundation.store import ResourceGrantRecord
 from foundation.v3.composio_adapter import (
+    _ACTIVE_BOUND_IDENTITY,
     BoundExecutionIdentity,
     ComposioSessionAdapter,
     ComposioSessionManager,
     ComposioUnavailable,
-    _ACTIVE_BOUND_IDENTITY,
     build_stateful_composio_harness,
     composio_user_id,
     get_app_composio_session_manager,

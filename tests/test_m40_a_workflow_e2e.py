@@ -21,6 +21,21 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
+from test_p7_3_ci_investigation import (
+    ACCOUNT_ID,
+    EXPECTED_EXCLUDED_META,
+    EXPECTED_TOOLS,
+    FAILED_RUN_ID,
+    RAW_LOG_SECRET,
+    _add_member,
+    _bootstrap,
+    _login_headers,
+    _make_git_repo,
+    _make_harness,
+    _seed_managed_binding,
+    _wf_url,
+    build_p73_transport,
+)
 
 import foundation.app as app_module
 from foundation.store import (
@@ -39,21 +54,6 @@ from foundation.v3.composio_adapter import (
     inspect_composio_tool_policy,
 )
 from foundation.v3.workflow_integration import WRITE_EXECUTION_DISABLED
-from test_p7_3_ci_investigation import (
-    ACCOUNT_ID,
-    EXPECTED_EXCLUDED_META,
-    EXPECTED_TOOLS,
-    FAILED_RUN_ID,
-    RAW_LOG_SECRET,
-    _add_member,
-    _bootstrap,
-    _login_headers,
-    _make_git_repo,
-    _make_harness,
-    _seed_managed_binding,
-    _wf_url,
-    build_p73_transport,
-)
 
 
 @pytest.fixture(autouse=True)

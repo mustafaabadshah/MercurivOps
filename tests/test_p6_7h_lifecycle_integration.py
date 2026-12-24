@@ -1,8 +1,6 @@
 """P6.7H application lifecycle integration & revocation race verification."""
 from __future__ import annotations
 
-import concurrent.futures
-import json
 from types import SimpleNamespace
 
 import httpx
@@ -12,7 +10,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from foundation import app as application
-from foundation.store import Member, OrganizationMember, ResourceGrantRecord, User, Workspace
+from foundation.store import ResourceGrantRecord
 from foundation.v3.composio_adapter import (
     ComposioSessionManager,
     build_stateful_composio_harness,

@@ -15,8 +15,6 @@ import copy
 import json
 import logging
 import time
-import uuid
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -76,8 +74,8 @@ from tests.test_p7_3_ci_investigation import (
     ACCOUNT_ID,
     CONN_ID,
     FAILED_RUN_ID,
-    FakeP73Proposer,
     JOB_ID,
+    FakeP73Proposer,
     _bootstrap,
     _make_app,
     _make_git_repo,
@@ -1531,7 +1529,6 @@ def broker_ctx(tmp_path, monkeypatch):
 
 def test_c5_broker_owned_connection_resolves_vault_token(broker_ctx, monkeypatch, caplog):
     caplog.set_level(logging.DEBUG)
-    app = broker_ctx.app
     client = broker_ctx.client
     ctx = broker_ctx.ctx
     resolved: list[dict] = []

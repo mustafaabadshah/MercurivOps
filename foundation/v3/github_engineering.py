@@ -22,10 +22,6 @@ from foundation import github, policy
 from foundation.approval_binding import ApprovalBindingError, validate_approval_actor
 from foundation.v3.artifact_compiler import ArtifactBundle
 from foundation.v3.credential_http import redact_connected_account_refs
-from foundation.v3.github_mutation_gateway import (
-    build_approval_digest_payload,
-    consume_github_mutation_authorization,
-)
 from foundation.v3.github_connector import (
     GITHUB_PERMISSION_MATRIX,
     ActionsJobsResult,
@@ -41,6 +37,10 @@ from foundation.v3.github_connector import (
     PullsListResult,
     RepoInspectResult,
     WorkflowControlResult,
+)
+from foundation.v3.github_mutation_gateway import (
+    build_approval_digest_payload,
+    consume_github_mutation_authorization,
 )
 from foundation.v3.recommendation_workflow import M50EngineeringIntegrationHandoff
 

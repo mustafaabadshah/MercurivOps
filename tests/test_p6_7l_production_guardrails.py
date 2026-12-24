@@ -632,7 +632,7 @@ def test_p67l_grant_verification_audit_records_session_and_purpose(managed_env):
 
 def test_p67l_execution_denial_audit_includes_session_and_zero_direct_fallback(managed_env):
     conn_id, res_id = _connect_and_grant(managed_env.owner, managed_env.base)
-    session_id = next(iter(get_app_composio_session_manager(managed_env.app.state)._cache.values())).session_id
+    _ = next(iter(get_app_composio_session_manager(managed_env.app.state)._cache.values())).session_id
     acc_id = next(iter(managed_env.state["accounts"]))
     managed_env.state["accounts"][acc_id]["repositories"] = []
 

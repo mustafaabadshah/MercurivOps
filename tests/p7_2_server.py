@@ -19,7 +19,7 @@ import sys
 import time
 from collections import Counter
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
@@ -241,7 +241,7 @@ def _install_fixture_routes(
         return _safe_state()
 
     @app.post("/__p7_2_fixture/config")
-    def fixture_config(body: dict[str, Any] = Body(default_factory=dict)):
+    def fixture_config(body: Annotated[dict[str, Any], Body(default_factory=dict)]):
         if "fail_next" in body:
             control["fail_next"] = bool(body["fail_next"])
         if "proposer_delay_seconds" in body:
@@ -256,7 +256,7 @@ def _install_fixture_routes(
         }
 
     @app.post("/__p7_2_fixture/bind-repo")
-    def fixture_bind_repo(body: dict[str, Any] = Body(default_factory=dict)):
+    def fixture_bind_repo(body: Annotated[dict[str, Any], Body(default_factory=dict)]):
         workspace_id = str(body.get("workspace_id") or "").strip()
         project_id = str(body.get("project_id") or "").strip()
         if not workspace_id or not project_id:
@@ -337,7 +337,7 @@ def _install_fixture_routes(
             }
 
     @app.post("/__p7_2_fixture/add-member")
-    def fixture_add_member(body: dict[str, Any] = Body(default_factory=dict)):
+    def fixture_add_member(body: Annotated[dict[str, Any], Body(default_factory=dict)]):
         workspace_id = str(body.get("workspace_id") or "").strip()
         user_id = str(body.get("user_id") or "").strip()
         role = str(body.get("role") or "member").strip()

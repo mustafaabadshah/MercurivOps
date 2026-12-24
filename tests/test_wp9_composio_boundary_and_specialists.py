@@ -46,7 +46,6 @@ from foundation.v3.composio_adapter import (
 )
 from foundation.v3.connection_broker import ResourceGrantView, SelfServiceConnectionView
 
-
 # ---------------------------------------------------------------------------
 # 1. Composio transport classification & centralized resolver (Section 3 P0)
 # ---------------------------------------------------------------------------

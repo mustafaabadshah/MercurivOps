@@ -23,7 +23,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import time
 import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -58,12 +57,12 @@ from foundation.v3.github_mutation_gateway import (
     issue_github_mutation_authorization,
     verify_github_approval,
 )
-from foundation.v3.verification import _dir_hashes, verify_engineering_outcome
 from foundation.v3.validation_contract import (
     ValidationContract,
     ValidationRunner,
     default_validation_invocation,
 )
+from foundation.v3.verification import _dir_hashes, verify_engineering_outcome
 from services.local_agent.terminal_exec import CommandRequest, execute_governed_command
 
 DEFAULT_APPROVAL_OPERATIONS: tuple[str, ...] = (
@@ -232,7 +231,7 @@ class _AuditTrail:
         if self.sink is not None:
             try:
                 self.sink(event)
-            except Exception as exc:  # noqa: BLE001 - sink failures are recorded, not hidden
+            except Exception as exc:
                 self.sink_errors.append(f"{type(exc).__name__}: {str(exc)[:160]}")
         return event
 
@@ -677,7 +676,7 @@ def _describe_proposer(proposer: EngineeringModelProposer) -> dict[str, Any]:
             data = describe()
             if isinstance(data, dict):
                 return _sanitize_detail(data)
-        except Exception:  # noqa: BLE001 - metadata must not block workflow start
+        except Exception:
             pass
     return {"provider": type(proposer).__name__, "model": "injected"}
 
@@ -966,7 +965,7 @@ def run_first_engineering_workflow(
                 evidence_files=pinned_evidence,
             )
             model_proposal = _coerce_proposal(raw_proposal)
-        except Exception as exc:  # noqa: BLE001 - fail closed and audit
+        except Exception as exc:
             _fail("model_proposal", f"Model proposer failed: {type(exc).__name__}: {str(exc)[:300]}")
 
         root_cause = _redact_text(model_proposal.root_cause.strip(), max_bytes=2_000).strip()
@@ -1236,7 +1235,7 @@ def run_first_engineering_workflow(
         )
     except EngineeringWorkflowError:
         raise
-    except Exception as exc:  # noqa: BLE001 - map any unexpected provider/runtime error to a typed failure
+    except Exception as exc:
         reason = f"{type(exc).__name__}: {str(exc)[:300]}"
         trail.emit(current_stage, "FAILED", {"reason": reason})
         trail.emit("workflow_failed", "FAILED", {"stage": current_stage, "reason": reason})
@@ -1245,7 +1244,7 @@ def run_first_engineering_workflow(
         if ew is not None and not ew_cleaned and cleanup_workspace:
             try:
                 ws_mgr.cleanup_workspace(ew.exec_workspace_id)
-            except Exception:  # noqa: BLE001 - best-effort cleanup after failure
+            except Exception:
                 pass
 
 

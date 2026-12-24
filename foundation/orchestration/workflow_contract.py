@@ -3,10 +3,10 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass, field
-from enum import Enum
+from enum import StrEnum
 
 
-class WorkflowState(str, Enum):
+class WorkflowState(StrEnum):
     CREATED = "CREATED"
     CONTEXT_RESOLVED = "CONTEXT_RESOLVED"
     PLANNING = "PLANNING"

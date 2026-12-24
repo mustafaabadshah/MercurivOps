@@ -4,26 +4,23 @@ from __future__ import annotations
 
 import json
 import os
-import stat
-import sys
 from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
+from support_m40a_validation import TestOnlySimulatedIsolationBackend
 
 from foundation.v3.validation_contract import (
-    FailClosedIsolationBackend,
     MAX_ARGS,
+    FailClosedIsolationBackend,
     ValidationContractError,
     ValidationInvocation,
-    ValidationIsolationBackend,
     ValidationRunner,
     build_default_validation_contract,
     compute_validation_result_digest,
     resolve_workspace_path,
     sanitize_environment,
 )
-from support_m40a_validation import TestOnlySimulatedIsolationBackend
 
 
 class _FakeBackend:

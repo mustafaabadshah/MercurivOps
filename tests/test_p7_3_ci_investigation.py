@@ -11,12 +11,11 @@ import sys
 import time
 from pathlib import Path
 from types import SimpleNamespace
-from concurrent.futures import ThreadPoolExecutor
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select, update
+from sqlalchemy import select
 
 import foundation.app as app_module
 from foundation.store import (
@@ -35,8 +34,8 @@ from foundation.store import (
 from foundation.v3.ci_investigation import (
     CAPABILITY_GAP_CI_JOB_LOGS,
     COMPOSIO_SOURCE,
-    MANAGED_EVIDENCE_MODE,
     M50_SOURCE,
+    MANAGED_EVIDENCE_MODE,
     DiagnosisValidationError,
     InvestigationDiagnosis,
     parse_investigation_diagnosis,
@@ -720,7 +719,7 @@ def _login_headers(client: TestClient, email: str) -> dict[str, str]:
 
 
 def _recorder_raising_on(action: str):
-    def _recorder(db, workspace_id, actor_id, action_name, *args, **kwargs):  # noqa: ARG001
+    def _recorder(db, workspace_id, actor_id, action_name, *args, **kwargs):
         if action_name == action:
             raise RuntimeError(f"injected audit failure for {action}")
         return None

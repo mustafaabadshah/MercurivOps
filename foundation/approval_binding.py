@@ -8,7 +8,7 @@ altered, expired, or replayed approvals fail closed before policy consumption.
 from __future__ import annotations
 
 import json
-import time                    
+import time
 from typing import Any
 
 from foundation import plans

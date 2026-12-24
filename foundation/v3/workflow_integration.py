@@ -14,24 +14,19 @@ import re
 import subprocess
 import time
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Callable, Protocol
+from typing import Any
 
 from fastapi import HTTPException
 from sqlalchemy import and_, or_, select, update
-from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from sqlalchemy.exc import IntegrityError
 
 from foundation.approval_binding import (
     ApprovalBindingError,
     validate_approval_actor,
-)
-from foundation.trusted_principal import (
-    PrincipalTrustError,
-    VerifiedHumanPrincipal,
-    require_verified_human_principal,
-    verify_human_principal,
 )
 from foundation.store import (
     AgentRun,
@@ -48,12 +43,32 @@ from foundation.store import (
     SelfServiceConnectionRecord,
     WorkspaceControl,
 )
+from foundation.trusted_principal import (
+    PrincipalTrustError,
+    VerifiedHumanPrincipal,
+    require_verified_human_principal,
+    verify_human_principal,
+)
+from foundation.v3.ci_investigation import (
+    COMPOSIO_SOURCE,
+    M50_SOURCE,
+    MANAGED_EVIDENCE_MODE,
+    P73_CONTRACT_VERSION,
+    CIInvestigationError,
+    compute_investigation_digest,
+    derive_p73_view_fields,
+    discover_candidate_workflow_runs,
+    resolve_managed_investigation_binding,
+    run_ci_investigation,
+    serialize_investigation_result_ids,
+)
 from foundation.v3.composio_adapter import (
     ALLOWED_GITHUB_READ_TOOLS,
     EXCLUDED_META_TOOLS,
     MANAGED_GITHUB_TOOL_SCHEMAS,
     ComposioDenied,
 )
+from foundation.v3.composio_routes import READ_OP
 from foundation.v3.engineering_workflow import (
     DEFAULT_APPROVAL_OPERATIONS,
     EngineeringWorkflowError,
@@ -63,31 +78,17 @@ from foundation.v3.engineering_workflow import (
     run_first_engineering_workflow,
     verify_workflow_audit_chain,
 )
-from foundation.v3.github_engineering import (
-    GitHubChangeProposal,
-    redact_ci_logs,
-    validate_safe_repo_path,
-)
-from foundation.v3.ci_investigation import (
-    CIInvestigationError,
-    COMPOSIO_SOURCE,
-    M50_SOURCE,
-    MANAGED_EVIDENCE_MODE,
-    P73_CONTRACT_VERSION,
-    compute_investigation_digest,
-    derive_p73_view_fields,
-    discover_candidate_workflow_runs,
-    resolve_managed_investigation_binding,
-    run_ci_investigation,
-    serialize_investigation_result_ids,
-)
-from foundation.v3.composio_routes import READ_OP
 from foundation.v3.execution_plan import (
     PlanIntegrityError,
     assert_transition,
     persist_plan_revision,
     plans_for_workflow_view,
     verify_approval_plan_binding,
+)
+from foundation.v3.github_engineering import (
+    GitHubChangeProposal,
+    redact_ci_logs,
+    validate_safe_repo_path,
 )
 
 logger = logging.getLogger(__name__)
@@ -457,7 +458,7 @@ def _record_denial(
     try:
         _record_audit(deps, db, workspace_id, actor_id, action, target, "denied", detail)
         db.commit()
-    except Exception:  # noqa: BLE001 - denial audit must not mask the primary failure
+    except Exception:
         db.rollback()
 
 
@@ -569,7 +570,7 @@ def _workspace_chain_valid(deps: WorkflowDependencies, db, workspace_id: str) ->
         return True
     try:
         return bool(deps.verify_workspace_chain(db, workspace_id).get("valid"))
-    except Exception:  # noqa: BLE001 - verification failure fails closed
+    except Exception:
         return False
 
 
@@ -1086,7 +1087,7 @@ def _resolve_source_root(
         )
     except WorkflowIntegrationError:
         raise
-    except Exception as exc:  # noqa: BLE001 - resolver failure fails closed
+    except Exception as exc:
         raise WorkflowIntegrationError(
             f"Source resolver failed: {type(exc).__name__}.",
             status_code=409,
@@ -1146,7 +1147,7 @@ def _resolve_proposer(
             code=str(getattr(exc, "code", None) or "MODEL_NOT_AUTHORIZED"),
             details={"authorization_decision": decision} if isinstance(decision, dict) else None,
         ) from None
-    except Exception as exc:  # noqa: BLE001 - proposer setup fails closed without live calls
+    except Exception as exc:
         raise WorkflowIntegrationError(
             f"Model proposer is unavailable: {type(exc).__name__}.",
             status_code=409,
@@ -1285,7 +1286,7 @@ def resolve_workflow_context(
         ) from None
     except WorkflowIntegrationError:
         raise
-    except Exception as exc:  # noqa: BLE001 - programming errors are distinct from provider unavailability
+    except Exception as exc:
         logger.error(
             "workflow.github_provider_resolution_internal_error workspace_id=%s project_id=%s error_class=%s",
             workspace_id,
@@ -1397,7 +1398,7 @@ def _recheck_persisted_repository(
         raise WorkflowIntegrationError(
             "Repository grant is revoked.", status_code=403, code="REPOSITORY_REVOKED"
         )
-    candidates, active_source, sources = _project_repo_candidates(
+    candidates, _active_source, sources = _project_repo_candidates(
         db, row.workspace_id, row.project_id
     )
     if candidates and repo.id not in {item.id for item in candidates}:
@@ -1444,7 +1445,7 @@ def _verify_persisted_proposal(
         )
     try:
         proposal = GitHubChangeProposal.model_validate(raw)
-    except Exception:  # noqa: BLE001 - malformed persisted proposal fails closed
+    except Exception:
         raise WorkflowIntegrationError(
             "Persisted proposal is malformed.", status_code=409, code="PROPOSAL_INTEGRITY_FAILED"
         ) from None
@@ -1865,7 +1866,7 @@ def _persist_p73_success(
             exc.reason,
             list(exc.audit_events),
         )
-    except Exception:  # noqa: BLE001 - fail closed on persistence/audit failure
+    except Exception:
         db.rollback()
         raise WorkflowIntegrationError(
             "Workflow result or audit persistence failed; no approvable result was exposed.",
@@ -2014,7 +2015,7 @@ def _persist_success(
             exc.reason,
             list(exc.audit_events),
         )
-    except Exception as exc:  # noqa: BLE001 - fail closed on persistence/audit failure
+    except Exception as exc:
         db.rollback()
         if isinstance(exc, WorkflowIntegrationError):
             raise
@@ -2086,7 +2087,7 @@ def _persist_failure(
         if context is not None and getattr(context, "proposer", None) is not None:
             try:
                 describe = context.proposer.describe()
-            except Exception:  # noqa: BLE001 - metadata best-effort only
+            except Exception:
                 describe = None
             if isinstance(describe, dict) and (
                 "proposal_permission" in describe or "live_provider_authorization" in describe
@@ -2117,7 +2118,7 @@ def _persist_failure(
     except WorkflowIntegrationError:
         db.rollback()
         raise
-    except Exception:  # noqa: BLE001 - audit/db failure after orchestration fails closed with 503
+    except Exception:
         db.rollback()
         raise WorkflowIntegrationError(
             "Workflow failure or audit persistence failed; state was not committed.",
@@ -2217,7 +2218,7 @@ def start_workflow(
                     receipt_json=json.dumps(auth_decision, sort_keys=True),
                 )
                 db.commit()
-            except Exception:  # noqa: BLE001 - denial audit must not mask the primary failure
+            except Exception:
                 db.rollback()
         _record_denial(
             deps,
@@ -2316,7 +2317,7 @@ def start_workflow(
         raise WorkflowIntegrationError(
             "Workflow could not be persisted.", status_code=503, code="WORKFLOW_PERSISTENCE_FAILED"
         ) from None
-    except Exception:  # noqa: BLE001 - DB/audit unavailable at start
+    except Exception:
         db.rollback()
         raise WorkflowIntegrationError(
             "Workflow persistence is unavailable; no orchestration was started.",
@@ -2342,7 +2343,7 @@ def start_workflow(
         return view, 200  # pragma: no cover - _persist_failure always raises
     except WorkflowIntegrationError:
         raise
-    except Exception as exc:  # noqa: BLE001 - map unexpected orchestrator errors to FAILED
+    except Exception as exc:
         _persist_failure(
             db,
             app_state,
@@ -2355,7 +2356,7 @@ def start_workflow(
             f"{type(exc).__name__}: {exc}",
             [],
         )
-        raise RuntimeError("unreachable")  # pragma: no cover
+        raise RuntimeError("unreachable") from exc  # pragma: no cover
     view = _persist_success(db, app_state, deps, row, context, result, lease_token)
     return view, 201
 
@@ -2673,7 +2674,7 @@ def _approve_p73_diagnosis_only(
     except WorkflowIntegrationError:
         db.rollback()
         raise
-    except Exception:  # noqa: BLE001 - audit/db failure rolls back approval transition
+    except Exception:
         db.rollback()
         raise WorkflowIntegrationError(
             "Approval or audit persistence failed; decision was not recorded.",
@@ -3113,7 +3114,7 @@ def approve_workflow(
     except WorkflowIntegrationError:
         db.rollback()
         raise
-    except Exception:  # noqa: BLE001 - audit/db failure rolls back approval transition
+    except Exception:
         db.rollback()
         raise WorkflowIntegrationError(
             "Approval or audit persistence failed; decision was not recorded.",
@@ -3351,7 +3352,7 @@ def reject_workflow(
     except WorkflowIntegrationError:
         db.rollback()
         raise
-    except Exception:  # noqa: BLE001
+    except Exception:
         db.rollback()
         raise WorkflowIntegrationError(
             "Rejection or audit persistence failed; decision was not recorded.",
@@ -3533,7 +3534,7 @@ def resume_workflow(
     except WorkflowIntegrationError:
         db.rollback()
         raise
-    except Exception:  # noqa: BLE001 - audit/db failure during claim
+    except Exception:
         db.rollback()
         raise WorkflowIntegrationError(
             "Workflow resume claim or audit persistence failed.",
@@ -3563,7 +3564,7 @@ def resume_workflow(
         raise  # pragma: no cover
     except WorkflowIntegrationError:
         raise
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         _persist_failure(
             db,
             app_state,
@@ -3576,7 +3577,7 @@ def resume_workflow(
             f"{type(exc).__name__}: {exc}",
             [],
         )
-        raise RuntimeError("unreachable")  # pragma: no cover
+        raise RuntimeError("unreachable") from exc  # pragma: no cover
     return _persist_success(db, app_state, deps, refreshed, context, result, lease_token)
 
 
@@ -3624,7 +3625,7 @@ def list_candidate_workflow_runs(
                 "bypass_allowed": False,
             },
         )
-    candidates, active_source, sources = _project_repo_candidates(db, workspace_id, project_id)
+    candidates, _active_source, sources = _project_repo_candidates(db, workspace_id, project_id)
     if repository_id:
         repo = db.get(Repository, repository_id)
         if repo is None or repo.workspace_id != workspace_id:

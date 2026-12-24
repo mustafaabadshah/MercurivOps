@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 import pytest
 from sqlalchemy import create_engine
@@ -23,7 +22,6 @@ from foundation.v3.workflow_proposer import (
     OfflineDeterministicProposer,
     OfflineScriptedFixtureProposer,
     ProposerAuthorizationError,
-    WorkflowConfigurationError,
     WorkflowProposerConfig,
     evaluate_proposer_authorization,
     make_workflow_proposer_factory,

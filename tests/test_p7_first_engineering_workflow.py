@@ -12,6 +12,7 @@ from pathlib import Path
 import httpx
 import pytest
 
+from foundation.trusted_principal import controlled_verified_human_principal
 from foundation.v3.engineering_workflow import (
     DEFAULT_APPROVAL_OPERATIONS,
     READ_ONLY_PROVIDER_OPERATIONS,
@@ -30,7 +31,6 @@ from foundation.v3.github_engineering import (
     GitHubExecutionEngine,
     StatefulGitHubHarness,
 )
-from foundation.trusted_principal import controlled_verified_human_principal
 from foundation.v3.verification import _dir_hashes
 
 BUGGY_CALCULATOR = "def multiply(a, b):\n    return a + b\n"
@@ -343,7 +343,7 @@ def test_p7_approval_gate_and_execution_verification(tmp_path):
             kill_switch_state="emergency_halt",
         )
     tampered_proposal = proposal.model_copy(update={"proposal_digest": "0" * 64})
-    with pytest.raises(PermissionError, match="digest|scope|mismatch"):
+    with pytest.raises(PermissionError, match=r"digest|scope|mismatch"):
         execute_approved_github_change(
             engine=engine,
             proposal=tampered_proposal,

@@ -12,7 +12,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any
 
-from foundation.approval_binding import ApprovalBindingError, APPROVAL_BOUND_ROLES
+from foundation.approval_binding import APPROVAL_BOUND_ROLES, ApprovalBindingError
 from foundation.authorization import READ, Principal, authorize, current_membership
 from foundation.identity import credential_current
 

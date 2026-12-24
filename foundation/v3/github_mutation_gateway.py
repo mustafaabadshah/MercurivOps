@@ -21,9 +21,10 @@ import json
 import secrets
 import threading
 import time
+from collections.abc import Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
-from typing import Any, Sequence
+from typing import Any
 
 from foundation import policy
 from foundation.approval_binding import ApprovalBindingError, validate_approval_actor
@@ -387,8 +388,8 @@ def verify_github_approval(
 
     cur = now if now is not None else int(time.time())
     try:
-        approval_expires = int(getattr(approval, "expires_at"))
-        proposal_expires = int(getattr(proposal, "expires_at"))
+        approval_expires = int(approval.expires_at)
+        proposal_expires = int(proposal.expires_at)
     except (TypeError, ValueError):
         raise PermissionError("Approval or proposal expiry is malformed.") from None
     if cur >= approval_expires or cur >= proposal_expires:
@@ -402,11 +403,9 @@ def verify_github_approval(
         recomputed_approval_digest = approval_envelope_digest(approval)
     except PermissionError:
         raise
-    except Exception:  # noqa: BLE001 - any malformed approval fails closed
+    except Exception:
         raise PermissionError("Approval digest cannot be verified.") from None
-    if not isinstance(getattr(approval, "approval_digest", None), str) or recomputed_approval_digest != getattr(
-        approval, "approval_digest"
-    ):
+    if not isinstance(getattr(approval, "approval_digest", None), str) or recomputed_approval_digest != approval.approval_digest:
         raise PermissionError("Approval digest mismatch or approval was altered after issuance.")
     for name in ("approval_id", "base_commit", "target_branch", "proposal_id", "proposal_digest"):
         value = getattr(approval, name, None)
@@ -433,9 +432,9 @@ def verify_github_approval(
             raise PermissionError(decision.reason)
 
     return {
-        "approval_id": getattr(approval, "approval_id"),
+        "approval_id": approval.approval_id,
         "approval_digest": recomputed_approval_digest,
-        "proposal_digest": getattr(proposal, "proposal_digest"),
+        "proposal_digest": proposal.proposal_digest,
         "actor_id": principal.user_id,
         "actor_role": verified_role,
         "workspace_id": proposal_workspace,
@@ -451,20 +450,20 @@ class GitHubMutationAuthorization:
     """Opaque, sealed, single-use gateway lease for one GitHub engine mutation."""
 
     __slots__ = (
-        "lease_id",
-        "engine_id",
-        "operation_type",
-        "approval_id",
-        "approval_digest",
-        "proposal_digest",
+        "_seal",
         "actor_id",
         "actor_role",
-        "workspace_id",
-        "project_id",
-        "repository_id",
-        "installation_id",
+        "approval_digest",
+        "approval_id",
+        "engine_id",
         "expires_at",
-        "_seal",
+        "installation_id",
+        "lease_id",
+        "operation_type",
+        "project_id",
+        "proposal_digest",
+        "repository_id",
+        "workspace_id",
     )
 
     def __init__(self, *args: Any, **kwargs: Any):
@@ -582,7 +581,7 @@ def consume_github_mutation_authorization(
         recomputed_approval = approval_envelope_digest(approval)
     except PermissionError:
         raise
-    except Exception:  # noqa: BLE001
+    except Exception:
         raise PermissionError("GitHub mutation authorization binding cannot be verified.") from None
     if (
         recomputed_proposal != record["proposal_digest"]
@@ -619,7 +618,7 @@ def consume_github_mutation_authorization(
     if status not in {"APPROVED", "ACTIVE"}:
         raise PermissionError(f"Approval is not approved (status={status}).")
     try:
-        if cur >= int(getattr(approval, "expires_at")) or cur >= int(getattr(proposal, "expires_at")):
+        if cur >= int(approval.expires_at) or cur >= int(proposal.expires_at):
             raise PermissionError("Approval or proposal has expired.")
     except (TypeError, ValueError):
         raise PermissionError("Approval or proposal expiry is malformed.") from None
@@ -680,21 +679,21 @@ class LegacyGitHubBranchPRGrant:
     """Sealed single-use grant allowing only the exact legacy branch+PR mutation."""
 
     __slots__ = (
-        "grant_id",
-        "workspace_id",
-        "project_id",
-        "plan_id",
-        "plan_digest",
-        "installation_id",
-        "repo_id",
-        "base_commit",
-        "branch_name",
-        "files",
-        "title",
-        "body",
+        "_seal",
         "actor_id",
         "actor_role",
-        "_seal",
+        "base_commit",
+        "body",
+        "branch_name",
+        "files",
+        "grant_id",
+        "installation_id",
+        "plan_digest",
+        "plan_id",
+        "project_id",
+        "repo_id",
+        "title",
+        "workspace_id",
     )
 
     def __init__(self, *args: Any, **kwargs: Any):

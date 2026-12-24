@@ -14,9 +14,7 @@ import base64
 import binascii
 import hashlib
 import json
-import os
 import re
-import time
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -40,7 +38,6 @@ from foundation.v3.composio_adapter import (
     EXECUTION_MODE_SESSION,
     MANAGED_GITHUB_TOOL_SCHEMAS,
     ComposioDenied,
-    ComposioSessionAdapter,
     ComposioUnavailable,
     create_composio_adapter_for_app,
     get_app_composio_session_manager,
@@ -62,7 +59,6 @@ from foundation.v3.engineering_workflow import (
     DEFAULT_APPROVAL_OPERATIONS,
     EngineeringWorkflowError,
     WorkflowAuditEvent,
-    verify_workflow_audit_chain,
 )
 from foundation.v3.execution_workspace import (
     ExecutionWorkspaceError,
@@ -428,7 +424,7 @@ def _build_state_epoch_fn(app_state: Any):
                 return hashlib.sha256(raw_epoch.encode("utf-8")).hexdigest()[:24]
         except (ComposioDenied, ComposioUnavailable):
             raise
-        except Exception:  # noqa: BLE001 - fail closed on datastore failure
+        except Exception:
             raise ComposioUnavailable("Authorization state could not be verified; failing closed.") from None
 
     return _epoch
@@ -461,7 +457,7 @@ def _build_managed_adapter(app_state: Any, db: Any, binding: ManagedInvestigatio
                 code="MANAGED_INTEGRATION_UNAVAILABLE",
                 details={"fallback_allowed": False, "bypass_allowed": False},
             ) from None
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             raise CIInvestigationError(
                 f"Managed adapter factory failed: {type(exc).__name__}.",
                 status_code=409,
@@ -1454,7 +1450,7 @@ def _file_content_result(
         raise EvidencePayloadError("EVIDENCE_MALFORMED", "Repository content was not valid base64.") from None
     original_size = len(decoded)
     text = decoded.decode("utf-8", errors="replace")
-    redacted, redacted_count, red_truncated = redact_ci_logs(text, max_bytes=max_file_bytes)
+    redacted, _redacted_count, red_truncated = redact_ci_logs(text, max_bytes=max_file_bytes)
     was_truncated = bool(red_truncated or original_size > max_file_bytes)
     blob_sha = data.get("sha") if isinstance(data.get("sha"), str) else None
     return (
@@ -2104,7 +2100,7 @@ def _collect_m50_log(
             },
         )
         return item.model_dump(), None
-    except Exception as exc:  # noqa: BLE001 - unavailable logs are reported honestly, never fabricated
+    except Exception as exc:
         failure_reason = _redact(f"{type(exc).__name__}: {exc}", max_bytes=500)
         marker = {
             "evidence_id": evidence_id,
@@ -2159,7 +2155,7 @@ class PinnedEvidenceProvider:
 
     def read_file_pinned(
         self, installation_id: int, repo_id: int, path: str, commit_sha: str
-    ) -> str | None:  # noqa: ARG002
+    ) -> str | None:
         if str(commit_sha).lower() != self._commit_sha:
             raise PermissionError("Pinned evidence provider rejected a non-failing commit read.")
         return self._files.get(path)
@@ -2372,7 +2368,7 @@ def _validate_and_build_patch(
     try:
         try:
             ew = ws_mgr.create_workspace(str(source_root), prefer_worktree=prefer_worktree)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             return {
                 "proposed_edits": [],
                 "patch": None,
@@ -2804,7 +2800,7 @@ def _validate_and_build_patch(
             try:
                 ws_mgr.cleanup_workspace(ew.exec_workspace_id)
                 trail.emit("workspace_cleaned", "OK", {"exec_workspace_id": ew.exec_workspace_id, "mode": ew.mode})
-            except Exception as exc:  # noqa: BLE001 - cleanup failure must not hide the validated result
+            except Exception as exc:
                 trail.emit(
                     "workspace_cleanup_failed",
                     "FAILED",
@@ -2907,7 +2903,7 @@ def run_ci_investigation(
     base_branch: str | None = None,
     run_id: int | str | None = None,
     evidence_paths: list[str] | None = None,
-    target_branch: str | None = None,  # noqa: ARG001 - P7.3 chooses a safe isolated branch
+    target_branch: str | None = None,
     validation_executable: str = "python",
     validation_args: list[str] | None = None,
     validation_timeout_seconds: int = 60,
@@ -3193,7 +3189,7 @@ def run_ci_investigation(
             trail.emit("workflow_failed", "FAILED", {"stage": exc.stage, "reason": _redact(exc.reason, max_bytes=500)})
             raise EngineeringWorkflowError(exc.stage, exc.reason, audit_events=trail.events) from None
         raise
-    except Exception as exc:  # noqa: BLE001 - model failures fail closed with a safe structured reason
+    except Exception as exc:
         _fail(
             "model_diagnosis",
             f"MODEL_DIAGNOSIS_FAILED: {type(exc).__name__}: {_redact(str(exc), max_bytes=300)}",
@@ -3412,7 +3408,7 @@ def derive_p73_view_fields(
         triage_payload = triage.model_dump(mode="json")
         if isinstance(triage_payload, dict) and "run_id" in triage_payload:
             triage_payload["run_id"] = _decimal_id_text(triage_payload.get("run_id"))
-    except Exception:  # noqa: BLE001 - triage is an auxiliary deterministic summary
+    except Exception:
         triage_payload = None
     repo_evidence = next((item for item in items if item.get("evidence_type") == "repository"), None)
     repository = {

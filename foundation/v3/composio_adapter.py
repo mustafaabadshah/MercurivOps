@@ -686,7 +686,7 @@ def _attach_session_context(exc: Exception) -> None:
     session_id = _LAST_SESSION_ID.get()
     if session_id and not getattr(exc, "session_id", None):
         try:
-            setattr(exc, "session_id", session_id)
+            exc.session_id = session_id
         except Exception:
             pass
 
@@ -790,7 +790,7 @@ def get_app_composio_session_manager(app_state: Any) -> ComposioSessionManager:
         if isinstance(existing, ComposioSessionManager):
             return existing
         mgr = ComposioSessionManager()
-        setattr(app_state, "composio_session_manager", mgr)
+        app_state.composio_session_manager = mgr
         return mgr
 
 

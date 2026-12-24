@@ -11,7 +11,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from foundation.approval_binding import ApprovalBindingError
-from foundation.store import Base, EngineeringExecutionPlanRecord
+from foundation.store import Base
 from foundation.v3.execution_plan import (
     ALLOWED_TRANSITIONS,
     PLAN_CONTRACT_VERSION,
@@ -131,7 +131,7 @@ def test_plan_revision_creation_immutability_and_reuse(db):
     verify_plan_record(rec1)
     db.commit()
 
-    unchanged, created_again, doc_same = persist_plan_revision(db, row, copy.deepcopy(result), created_at=2000)
+    unchanged, created_again, _doc_same = persist_plan_revision(db, row, copy.deepcopy(result), created_at=2000)
     assert created_again is False
     assert unchanged.id == rec1.id
     assert unchanged.revision == 1

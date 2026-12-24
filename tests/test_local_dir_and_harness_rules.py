@@ -48,6 +48,7 @@ def test_opt_in_composio_wording_mentions_managed_mode() -> None:
 
 def test_local_grants_route_helpers() -> None:
     import pytest
+
     from foundation.routes.local_grants import (
         build_local_dir_preflight_payload,
         filter_grant_capabilities,

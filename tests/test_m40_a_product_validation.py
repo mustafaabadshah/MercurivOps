@@ -12,8 +12,8 @@ GitHub write (DISABLED).
 
 from __future__ import annotations
 
-import json
 import hashlib
+import json
 import os
 import subprocess
 import sys
@@ -23,26 +23,6 @@ from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
-
-import foundation.app as app_module
-from foundation import models
-from foundation.store import (
-    Document,
-    EngineeringExecutionPlanRecord,
-    EngineeringWorkflowRunRecord,
-    Project,
-    ProjectSourceRecord,
-    Repository,
-    ResourceGrantRecord,
-    SelfServiceConnectionRecord,
-    WorkingMemoryRecord,
-)
-from foundation.v3.composio_adapter import (
-    ALLOWED_GITHUB_READ_TOOLS,
-    EXCLUDED_META_TOOLS,
-)
-from foundation.v3.ci_investigation import CAPABILITY_GAP_CI_JOB_LOGS
 from m40_a_product_validation import (
     TWELVE_AREAS,
     ConnectorRequest,
@@ -57,6 +37,7 @@ from m40_a_product_validation import (
     make_offline_scripted_chat_model,
     render_defect_register_md,
 )
+from sqlalchemy import select
 from test_m40_a_workflow_e2e import _dispose_app, _make_e2e_app
 from test_p7_3_ci_investigation import (
     ACCOUNT_ID,
@@ -72,6 +53,24 @@ from test_p7_3_ci_investigation import (
     _seed_managed_binding,
     _wf_url,
     build_p73_transport,
+)
+
+import foundation.app as app_module
+from foundation import models
+from foundation.store import (
+    Document,
+    EngineeringExecutionPlanRecord,
+    Project,
+    ProjectSourceRecord,
+    Repository,
+    ResourceGrantRecord,
+    SelfServiceConnectionRecord,
+    WorkingMemoryRecord,
+)
+from foundation.v3.ci_investigation import CAPABILITY_GAP_CI_JOB_LOGS
+from foundation.v3.composio_adapter import (
+    ALLOWED_GITHUB_READ_TOOLS,
+    EXCLUDED_META_TOOLS,
 )
 
 QUALIFICATION = "OFFLINE_SCRIPTED_ONLY_NOT_LIVE_MODEL_QUALITY"
@@ -706,8 +705,6 @@ def test_m40_a_product_validation_scenarios_and_artifacts(tmp_path, monkeypatch)
         c_plan_id = plan["plan_id"]
         c_plan_digest = plan["content_digest"]
         c_wf_id = c_body["workflow_id"]
-        c_diagnosis = diagnosis
-        c_workflow_id = c_body["workflow_id"]
 
         # ------------------------------------------------------------------
         # Scenario E — Connector and permission failure
@@ -931,7 +928,7 @@ def test_m40_a_product_validation_scenarios_and_artifacts(tmp_path, monkeypatch)
                 ("/reject", "post"),
                 ("/resume", "post"),
             ):
-                url = f"{_wf_url(ctx)}/{c_wf_id}{suffix}" if suffix not in ("/approve", "/reject", "/resume") else f"{_wf_url(ctx)}/{c_wf_id}{suffix}"
+                url = f"{_wf_url(ctx)}/{c_wf_id}{suffix}"
                 if method == "get":
                     response = member_client.get(url, headers=member_headers)
                     expected = (200,) if suffix == "" else (403, 409, 404)

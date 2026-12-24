@@ -168,9 +168,20 @@ from foundation.v3.cost_engine import (
     estimate_architecture_cost,
     estimate_for_pipeline,
 )
+from foundation.v3.engineering_graph import (
+    analyze_change_impact,
+    build_engineering_graph,
+    hybrid_search,
+    query_engineering_graph,
+    run_consistency_checks,
+)
 from foundation.v3.engineering_workflow import (
-    DEFAULT_APPROVAL_OPERATIONS,
-    EngineeringModelProposer,
+    DEFAULT_APPROVAL_OPERATIONS as DEFAULT_APPROVAL_OPERATIONS,
+)
+from foundation.v3.engineering_workflow import (
+    EngineeringModelProposer as EngineeringModelProposer,
+)
+from foundation.v3.engineering_workflow import (
     EngineeringWorkflowError,
     FirstEngineeringWorkflowResult,
     GatewayEngineeringModel,
@@ -183,13 +194,6 @@ from foundation.v3.engineering_workflow import (
     parse_model_proposal_json,
     run_first_engineering_workflow,
     verify_workflow_audit_chain,
-)
-from foundation.v3.engineering_graph import (
-    analyze_change_impact,
-    build_engineering_graph,
-    hybrid_search,
-    query_engineering_graph,
-    run_consistency_checks,
 )
 from foundation.v3.github_connector import (
     GITHUB_API_CONTRACT_SOURCES,

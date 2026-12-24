@@ -15,10 +15,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Callable, Protocol, runtime_checkable
+from typing import Any, Protocol, runtime_checkable
 
 TRACE_VERSION = "m40a.trace.v1"
 EXECUTION_MODE = "offline"
@@ -70,7 +71,7 @@ def digest(value: Any) -> str:
 
 
 def utc_now() -> str:
-    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    return datetime.now(UTC).isoformat().replace("+00:00", "Z")
 
 
 # ---------------------------------------------------------------------------
@@ -209,7 +210,7 @@ class OfflineScriptedAdapter:
         from foundation.v3.composio_adapter import ComposioDenied, validate_managed_tool_arguments
 
         try:
-            slug, normalized = validate_managed_tool_arguments(request.tool_slug, request.arguments)
+            _slug, normalized = validate_managed_tool_arguments(request.tool_slug, request.arguments)
         except ComposioDenied as exc:
             return ToolResponse(
                 allowed=False,

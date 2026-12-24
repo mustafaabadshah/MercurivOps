@@ -17,9 +17,10 @@ import json
 import os
 import tempfile
 import time
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from sqlalchemy import select
 
@@ -37,7 +38,6 @@ from foundation.v3.validation_contract import (
     build_default_validation_contract,
 )
 from foundation.v3.workflow_proposer import (
-    PROPOSER_MODES,
     WorkflowConfigurationError,
     WorkflowProposerConfig,
     make_workflow_proposer_factory,
@@ -92,14 +92,14 @@ class WorkflowRuntimeConfig:
     evidence_mode: str = "m50"
     lease_seconds: int = 300
     workspace_base_dir: str = ""
-    proposer: WorkflowProposerConfig = WorkflowProposerConfig()
+    proposer: WorkflowProposerConfig = field(default_factory=WorkflowProposerConfig)
     source_resolver_mode: str = "disabled"
     source_roots: dict[str, str] | None = None
     validation_tool_python: str | None = None
     validation_isolation_mode: str = "fail_closed"
 
     @classmethod
-    def from_env(cls, env: dict[str, str] | None = None) -> "WorkflowRuntimeConfig":
+    def from_env(cls, env: dict[str, str] | None = None) -> WorkflowRuntimeConfig:
         source = os.environ if env is None else env
         evidence_mode = str(source.get("MERCURIVOPS_WORKFLOW_EVIDENCE_MODE", "m50")).strip().lower() or "m50"
         if evidence_mode not in EVIDENCE_MODES:

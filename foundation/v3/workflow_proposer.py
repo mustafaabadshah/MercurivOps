@@ -18,9 +18,9 @@ labelled in ``describe()`` as not live-model quality evidence.
 from __future__ import annotations
 
 import os
-import re
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import Any
 
 from foundation.models import NATIVE_PROVIDERS, PROVIDERS
 from foundation.store import (
@@ -80,7 +80,7 @@ class WorkflowProposerConfig:
     operator_live_enabled: bool = False
 
     @classmethod
-    def from_env(cls, env: dict[str, str] | None = None) -> "WorkflowProposerConfig":
+    def from_env(cls, env: dict[str, str] | None = None) -> WorkflowProposerConfig:
         source = os.environ if env is None else env
         mode = str(source.get("MERCURIVOPS_WORKFLOW_PROPOSER_MODE", "disabled")).strip().lower() or "disabled"
         if mode not in PROPOSER_MODES:
@@ -222,7 +222,7 @@ def evaluate_proposer_authorization(
             try:
                 resolved_key = credential_resolver(db, workspace_id, live_provider)
                 credential_ok = bool(resolved_key) or not byok["provider_requires_key"]
-            except Exception:  # noqa: BLE001 - credential resolution failures never leak secrets
+            except Exception:
                 resolved_key = None
                 credential_ok = False
             if not credential_ok:

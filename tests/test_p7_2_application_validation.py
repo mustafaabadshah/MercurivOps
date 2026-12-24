@@ -35,7 +35,7 @@ from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
 from langgraph.checkpoint.postgres import PostgresSaver
 from psycopg import sql as psql_sql
-from sqlalchemy import create_engine, inspect, select, text
+from sqlalchemy import inspect, text
 
 import foundation.app as app_module
 from foundation.persistence import (
@@ -46,7 +46,6 @@ from foundation.persistence import (
 )
 from foundation.store import (
     Base,
-    EngineeringWorkflowAuditEventRecord,
     EngineeringWorkflowRunRecord,
     Project,
     ProjectSourceRecord,
@@ -55,9 +54,9 @@ from foundation.store import (
 )
 from foundation.v3.engineering_workflow import (
     DEFAULT_APPROVAL_OPERATIONS,
+    READ_ONLY_PROVIDER_OPERATIONS,
     ModelInvestigationProposal,
     ProposedEdit,
-    READ_ONLY_PROVIDER_OPERATIONS,
 )
 from foundation.v3.github_engineering import StatefulGitHubHarness
 from foundation.v3.workflow_integration import CAPABILITY_GAP_CI_JOB_LOGS
@@ -347,7 +346,7 @@ class WorkerHandle:
                 if response.status_code == 200:
                     return
                 last_error = f"HTTP {response.status_code}"
-            except Exception as exc:  # noqa: BLE001 - server not ready yet
+            except Exception as exc:
                 last_error = str(exc)
             time.sleep(0.25)
         self.log_file.flush()

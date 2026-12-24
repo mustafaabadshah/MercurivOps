@@ -165,7 +165,7 @@ def stream_call(call, control, encode, *, heartbeat_seconds: float = 10.0, max_w
                     raise TimeoutError(
                         f"Agent run exceeded {int(max_wait_seconds)}s without completing. "
                         "Cancellation was requested; retry or switch models."
-                    )
+                    ) from None
                 if not finished.is_set() and now - last_heartbeat >= heartbeat_seconds:
                     last_heartbeat = now
                     remaining = max(0, int(max_wait_seconds - elapsed))

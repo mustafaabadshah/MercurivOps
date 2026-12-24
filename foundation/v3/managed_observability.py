@@ -11,7 +11,8 @@ import json
 import logging
 import re
 import threading
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 from foundation.v3.github_engineering import redact_ci_logs
 
@@ -196,5 +197,5 @@ def get_app_managed_metrics(app_state: Any) -> ManagedExecutionMetrics:
         if isinstance(existing, ManagedExecutionMetrics):
             return existing
         metrics = ManagedExecutionMetrics()
-        setattr(app_state, "managed_execution_metrics", metrics)
+        app_state.managed_execution_metrics = metrics
         return metrics

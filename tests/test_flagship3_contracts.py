@@ -83,6 +83,7 @@ def test_validate_compose_with_local_docker(tmp_path) -> None:
 
 def test_generate_and_validate_flagship3_tool_and_halt_guard(tmp_path) -> None:
     import json
+
     from foundation.agent_runtime.tool_adapter import ToolRuntimeContext, build_governed_tools
 
     (tmp_path / "docker-compose.yml").write_text("services:\n  api:\n    image: python:3.12-slim\n", encoding="utf-8")

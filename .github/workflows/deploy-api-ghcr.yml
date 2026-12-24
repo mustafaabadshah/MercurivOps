@@ -1,16 +1,10 @@
 name: Build and Publish API Image (GHCR)
 
 on:
-  push:
+  workflow_run:
+    workflows: ["Phase 1 checks"]
+    types: [completed]
     branches: ["main", "codex/product-recovery"]
-    paths:
-      - "Dockerfile.api"
-      - "foundation/**"
-      - "services/**"
-      - "migrations/**"
-      - "requirements*.txt"
-      - ".github/workflows/deploy-api-ghcr.yml"
-  workflow_dispatch:
 
 permissions:
   contents: read
@@ -18,10 +12,18 @@ permissions:
 
 jobs:
   build-and-push:
+    if: >-
+      github.event.workflow_run.name == 'Phase 1 checks' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      (github.event.workflow_run.head_branch == 'main' || github.event.workflow_run.head_branch == 'codex/product-recovery')
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
+      - name: Checkout exact validated commit
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -33,14 +35,29 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Determine immutable image tags
+        id: meta
+        env:
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          TAGS="ghcr.io/${OWNER}/mercurivops-api:${HEAD_SHA}"
+          if [ "${HEAD_BRANCH}" = "main" ]; then
+            TAGS="${TAGS}\nghcr.io/${OWNER}/mercurivops-api:latest"
+          fi
+          {
+            echo 'tags<<EOF'
+            printf "%b\n" "${TAGS}"
+            echo 'EOF'
+          } >> "$GITHUB_OUTPUT"
+
       - name: Build and push immutable API image
         uses: docker/build-push-action@v6
         with:
           context: .
           file: Dockerfile.api
           push: true
-          tags: |
-            ghcr.io/${{ github.repository_owner }}/mercurivops-api:latest
-            ghcr.io/${{ github.repository_owner }}/mercurivops-api:${{ github.sha }}
+          tags: ${{ steps.meta.outputs.tags }}
           cache-from: type=gha
           cache-to: type=gha,mode=max

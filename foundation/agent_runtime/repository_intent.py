@@ -11,8 +11,9 @@ This module enforces the MercurivOps orchestration invariants:
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Any, Iterable
+from typing import Any
 from urllib.parse import urlsplit
 
 SUPPORTED_PROVIDERS = {"github.com": "github"}

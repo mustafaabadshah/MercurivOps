@@ -37,12 +37,10 @@ from langgraph.checkpoint.postgres import PostgresSaver
 from psycopg import sql as psql_sql
 from sqlalchemy import select, text
 
+from foundation.persistence import SCHEMA_REVISION, require_revision, validate_schema
 from foundation.store import (
     Base,
-    EngineeringWorkflowAuditEventRecord,
     EngineeringWorkflowRunRecord,
-    Member,
-    OrganizationMember,
     Project,
     ProjectSourceRecord,
     Repository,
@@ -53,14 +51,13 @@ from foundation.store import (
 from foundation.v3.ci_investigation import (
     CAPABILITY_GAP_CI_JOB_LOGS,
     COMPOSIO_SOURCE,
-    MANAGED_EVIDENCE_MODE,
     M50_SOURCE,
+    MANAGED_EVIDENCE_MODE,
 )
 from foundation.v3.composio_adapter import ALLOWED_GITHUB_READ_TOOLS, composio_user_id
 from foundation.v3.connection_broker import ResourceGrantView, SelfServiceConnectionView
 from foundation.v3.engineering_workflow import DEFAULT_APPROVAL_OPERATIONS
 from foundation.v3.github_engineering import StatefulGitHubHarness
-from foundation.persistence import SCHEMA_REVISION, require_revision, validate_schema
 from services.migrate_database import upgrade
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -296,7 +293,7 @@ class WorkerHandle:
                     if response.status_code == 200:
                         return
                     last_error = f"HTTP {response.status_code}"
-                except Exception as exc:  # noqa: BLE001
+                except Exception as exc:
                     last_error = f"{type(exc).__name__}: {exc}"
                 time.sleep(0.25)
         self.log_file.flush()
@@ -1401,7 +1398,7 @@ def test_p7_3_closure_postgres_persistence_restart_and_authorization(tmp_path):
                             "exit_code": stop_info["exit_code"],
                         }
                     )
-                except Exception as exc:  # noqa: BLE001
+                except Exception as exc:
                     evidence.setdefault("cleanup_errors", []).append(
                         f"{worker.name}: {type(exc).__name__}"
                     )
@@ -1420,7 +1417,7 @@ def test_p7_3_closure_postgres_persistence_restart_and_authorization(tmp_path):
                             )
                         )
                 cleanup = {"database_dropped": True}
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 cleanup = {
                     "database_dropped": False,
                     "error": f"{type(exc).__name__}: {str(exc)[:200]}",
@@ -1448,6 +1445,7 @@ def test_p7_3_closure_production_managed_credential_path_uses_managed_session(
     * preserve 64-bit run IDs as decimal strings and expose actual provenance.
     """
     import base64
+
     import foundation.app as app_module
     from foundation.authorization import authorize_grant
     from foundation.v3.connection_broker import (

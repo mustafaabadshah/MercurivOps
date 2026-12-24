@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -46,7 +45,8 @@ from foundation.agent_runtime.tool_adapter import (
 )
 from foundation.agent_runtime.turn_budget import TurnBudget, TurnBudgetExceeded
 from foundation.agent_runtime.verification import verify_orchestrator_results_detailed
-from foundation.github import CREDENTIAL, is_safe_model_answer, safe_text
+from foundation.github import CREDENTIAL, _is_illustrative_credential_match, is_safe_model_answer
+from foundation.persistence import PersistenceUnavailable, persistence_mode
 
 
 def _credential_match_category(match_text: str) -> str:
@@ -64,7 +64,6 @@ def _credential_match_category(match_text: str) -> str:
     if lower.startswith("bearer "):
         return "bearer_token"
     return "quoted_secret_assignment"
-from foundation.persistence import PersistenceUnavailable, persistence_mode
 
 SUPERVISOR_CORE_RULES = (
     "Operating rules:\n"

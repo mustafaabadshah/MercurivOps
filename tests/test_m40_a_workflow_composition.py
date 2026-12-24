@@ -19,6 +19,7 @@ from foundation.store import (
     Workspace,
     WorkspaceProviderKey,
 )
+from foundation.v3.validation_contract import FailClosedIsolationBackend
 from foundation.v3.workflow_composition import (
     WorkflowRuntimeConfig,
     _configured_roots_resolver,
@@ -27,7 +28,6 @@ from foundation.v3.workflow_composition import (
     compose_workflow_runtime,
 )
 from foundation.v3.workflow_proposer import WorkflowConfigurationError
-from foundation.v3.validation_contract import FailClosedIsolationBackend
 
 
 @pytest.fixture()
