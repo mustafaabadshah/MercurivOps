@@ -9058,7 +9058,12 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         return result
 
     @router.get("/workspaces/{workspace_id}/integrations/openconnector/github/repos")
-    def list_openconnector_github_repos(workspace_id: str, session=Depends(auth), db=Depends(get_db)):
+    def list_openconnector_github_repos(
+        workspace_id: str,
+        connection_id: str | None = None,
+        session=Depends(auth),
+        db=Depends(get_db),
+    ):
         from foundation.integrations.openconnector_adapter import (
             list_github_repos_via_openconnector,
             list_openconnector_connections,
@@ -9079,9 +9084,19 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         ]
         if not active:
             return {"connected": False, "repos": [], "reason": "No active GitHub connection for this user in this workspace."}
-        if len(active) > 1:
-            raise HTTPException(409, "Multiple active GitHub connections found for this user; keep one active connection.")
-        conn_id = str(active[0]["id"])
+        if connection_id:
+            selected = [c for c in active if str(c.get("id")) == connection_id]
+            if not selected:
+                raise HTTPException(404, "Selected GitHub connection is not active for this user in this workspace.")
+            conn_id = str(selected[0]["id"])
+        elif len(active) > 1:
+            raise HTTPException(409, {
+                "code": "MULTIPLE_CONNECTIONS",
+                "message": "Multiple active GitHub connections found for this user; pass connection_id explicitly.",
+                "connection_ids": [str(c.get("id")) for c in active],
+            })
+        else:
+            conn_id = str(active[0]["id"])
         result = list_github_repos_via_openconnector(connection_id=conn_id, per_page=30)
         if not result.get("ok"):
             raise HTTPException(502, result.get("reason") or "Failed to list GitHub repositories via Open Connector.")
@@ -9092,6 +9107,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         workspace_id: str,
         owner: str,
         repo: str,
+        connection_id: str | None = None,
         session=Depends(auth),
         db=Depends(get_db),
     ):
@@ -9115,10 +9131,21 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         ]
         if not active:
             raise HTTPException(409, "No active GitHub connection for this user in this workspace.")
-        if len(active) > 1:
-            raise HTTPException(409, "Multiple active GitHub connections found for this user; keep one active connection.")
+        if connection_id:
+            selected = [c for c in active if str(c.get("id")) == connection_id]
+            if not selected:
+                raise HTTPException(404, "Selected GitHub connection is not active for this user in this workspace.")
+            conn_id = str(selected[0]["id"])
+        elif len(active) > 1:
+            raise HTTPException(409, {
+                "code": "MULTIPLE_CONNECTIONS",
+                "message": "Multiple active GitHub connections found for this user; pass connection_id explicitly.",
+                "connection_ids": [str(c.get("id")) for c in active],
+            })
+        else:
+            conn_id = str(active[0]["id"])
         snap = fetch_github_repo_snapshot_via_openconnector(
-            connection_id=str(active[0]["id"]),
+            connection_id=conn_id,
             full_name=f"{owner}/{repo}",
             max_files=16,
             max_chars_per_file=3500,

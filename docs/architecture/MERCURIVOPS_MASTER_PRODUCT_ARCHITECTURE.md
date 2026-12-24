@@ -3,7 +3,8 @@
 > **Single source of truth for MercurivOps product direction, architecture, Open Connector transition, and zero-to-production roadmap.**
 >
 > **Audited against live repository:** `E:\MM Office\MercurivOps`
-> **Branch:** `codex/product-recovery` · **HEAD:** `adc26d88a3093e461f104150f975392ab50ddf25` · **Audit Date:** `2026-12-23`
+> **Branch:** `codex/product-recovery` · **HEAD:** `9e4972a` (M43 + R1–R10 checkpoint commit; 10 local commits ahead of `2fef8d9`, no remote configured) · **Updated:** `2026-12-24`
+> **M43 modules added:** `foundation/agent_runtime/document_handoff.py`, `foundation/document_review.py`, `apps/web/components/workspace/{activity-summary,document-review,plan-content,planning-progress}.tsx`, `foundation/agent_runtime/repo_handoff.py` (`R4–R6` contract). See [M43_IMPLEMENTATION_REPORT.md](../milestones/M43_IMPLEMENTATION_REPORT.md).
 > **Scope separation:** **MercurivOps** is the platform itself. **Multi-Agent AI Chess Arena** (`mustafaabadshah/Multi-Agent-AI-Chess-Arena`, commit `6a890039fa112be932d1984a64df3f1fa924fd08`) is an external target application used as a reference test case — **not** the platform.
 > **Protected evidence check:** `artifacts/p7/p7_3_corrections/production_credential_path_corrected_evidence.json` SHA-256 = `4152B35264CF363AC5C20A60BA2CC54ACB58B45B911991F6ECF7FCA760EC9135` (unchanged).
 

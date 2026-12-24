@@ -10,5 +10,11 @@ COPY services ./services
 COPY migrations ./migrations
 COPY lab/scripts/fault_inject.py ./lab/scripts/fault_inject.py
 
+RUN useradd --create-home --shell /usr/sbin/nologin mercurivops && chown -R mercurivops:mercurivops /app
+USER mercurivops
+
 EXPOSE 8100
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+  CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8100/ready', timeout=3)"
+
 CMD ["uvicorn", "foundation.app:app", "--host", "0.0.0.0", "--port", "8100", "--no-access-log"]

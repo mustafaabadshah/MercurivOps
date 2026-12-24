@@ -457,55 +457,69 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
         ctx.record(capability_id, {"allowed": True, "reason": "Retrieved or proposed a governed operation."})
         return json.dumps(result)
 
-    retrieval_state: dict[str, Any] = {
-        "attempted": 0,
-        "succeeded": 0,
-        "matches_found": 0,
-        "unique_paths": set(),
-        "seen": set(),
-    }
-    max_retrieval_calls = 4
+    retrieval_by_stage: dict[str, dict[str, Any]] = {}
+    stage_limits = {"investigation": 4, "architecture": 2, "cicd": 3}
+
+    def _stage_state(stage: str) -> tuple[str, dict[str, Any], int]:
+        key = (stage or "investigation").strip().lower()
+        if key not in stage_limits:
+            key = "investigation"
+        state = retrieval_by_stage.get(key)
+        if state is None:
+            state = {"attempted": 0, "succeeded": 0, "matches_found": 0, "unique_paths": set(), "seen": set()}
+            retrieval_by_stage[key] = state
+        return key, state, stage_limits[key]
 
     @tool
-    def retrieve_repository_evidence(query: str, limit: int = 5) -> str:
+    def retrieve_repository_evidence(query: str, limit: int = 5, stage: str = "investigation") -> str:
         """Search indexed repository documents for evidence matching a technical query."""
+        from foundation.agent_runtime.repo_handoff import build_repo_evidence_handoff
         from foundation.agent_runtime.repository_intent import classify_repository_retrieval_outcome
 
+        stage_key, retrieval_state, max_retrieval_calls = _stage_state(stage)
         norm_q = re.sub(r"\s+", " ", (query or "").strip().lower())
         if norm_q and norm_q in retrieval_state["seen"]:
+            handoff = build_repo_evidence_handoff(
+                repository=ctx.repository_name,
+                commit_sha=ctx.commit_sha,
+                files_examined=sorted(retrieval_state["unique_paths"]),
+                attempted_retrievals=retrieval_state["attempted"],
+                succeeded_retrievals=retrieval_state["succeeded"],
+                max_retrievals=max_retrieval_calls,
+            )
             return json.dumps({
                 "status": "duplicate_query_skipped",
                 "outcome": "duplicate_query",
+                "stage": stage_key,
                 "repository": ctx.repository_name,
                 "commit_sha": ctx.commit_sha,
                 "matches": [],
-                "coverage": {
-                    "attempted": retrieval_state["attempted"],
-                    "succeeded": retrieval_state["succeeded"],
-                    "matches_found": retrieval_state["matches_found"],
-                    "unique_files_examined": len(retrieval_state["unique_paths"]),
-                },
-                "reason": "This query was already executed in this turn. Stop searching and synthesize findings or report remaining uncertainty.",
+                "handoff": handoff.as_dict(),
+                "reason": "This query was already executed in this stage. Stop searching and synthesize findings or report remaining uncertainty.",
             })
         if retrieval_state["attempted"] >= max_retrieval_calls:
+            handoff = build_repo_evidence_handoff(
+                repository=ctx.repository_name,
+                commit_sha=ctx.commit_sha,
+                files_examined=sorted(retrieval_state["unique_paths"]),
+                attempted_retrievals=retrieval_state["attempted"],
+                succeeded_retrievals=retrieval_state["succeeded"],
+                max_retrievals=max_retrieval_calls,
+            )
             unique_count = len(retrieval_state["unique_paths"])
             return json.dumps({
                 "status": "evidence_cap_reached",
                 "outcome": "limit_reached",
+                "stage": stage_key,
                 "repository": ctx.repository_name,
                 "commit_sha": ctx.commit_sha,
                 "matches": [],
-                "coverage": {
-                    "attempted": retrieval_state["attempted"],
-                    "succeeded": retrieval_state["succeeded"],
-                    "matches_found": retrieval_state["matches_found"],
-                    "unique_files_examined": unique_count,
-                },
+                "handoff": handoff.as_dict(),
                 "reason": (
-                    f"Retrieval limit reached ({max_retrieval_calls} attempts, "
+                    f"Retrieval limit reached for stage '{stage_key}' ({max_retrieval_calls} attempts, "
                     f"{retrieval_state['succeeded']} succeeded, {unique_count} unique file(s) examined). "
-                    "Do NOT call retrieve_repository_evidence again; synthesize findings from obtained evidence "
-                    "and explicitly note any remaining uncertainty."
+                    "Do NOT call retrieve_repository_evidence again in this stage; synthesize findings "
+                    "and note any remaining uncertainty."
                 ),
             })
         retrieval_state["attempted"] += 1

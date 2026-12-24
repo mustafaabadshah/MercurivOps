@@ -1,0 +1,18 @@
+{$API_DOMAIN} {
+  # Automatic free Let's Encrypt HTTPS + full long-lived SSE streaming (>160s)
+  encode gzip
+
+  reverse_proxy api:8100 {
+    flush_interval -1
+    transport http {
+      read_timeout 300s
+      write_timeout 300s
+    }
+  }
+
+  header {
+    X-Content-Type-Options nosniff
+    Referrer-Policy strict-origin-when-cross-origin
+    -Server
+  }
+}

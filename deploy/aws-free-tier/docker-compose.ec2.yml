@@ -1,0 +1,40 @@
+# Option A — 100% AWS Free Tier (EC2 t2.micro/t3.micro + Caddy auto-HTTPS)
+# Build image in GitHub Actions -> GHCR (free); do NOT run `docker build` on 1 GB EC2.
+# Load secrets from SSM Parameter Store (Standard SecureString, always free) into `.env` on EC2.
+
+services:
+  api:
+    image: ${MERCURIVOPS_API_IMAGE:-ghcr.io/mustafaabadshah/mercurivops-api:latest}
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      MERCURIVOPS_PERSISTENCE_MODE: production
+    expose:
+      - "8100"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8100/ready', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      API_DOMAIN: ${API_DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - api
+
+volumes:
+  caddy_data:
+  caddy_config:

@@ -364,10 +364,9 @@ def build_specialist_subagents(
             description="Inspects indexed repository files, symbols, and tech stack with read-only evidence tools.",
             system_prompt=(
                 "You are the MercurivOps Repository Intelligence specialist. "
-                "Call inspect_repository_stack ONCE and retrieve_repository_evidence at most 3 targeted queries "
+                "Call inspect_repository_stack ONCE and retrieve_repository_evidence (stage='investigation') at most 3 targeted queries "
                 "(e.g., Docker/CI, dependencies/config, entrypoints/tests). Do NOT loop or repeat similar searches. "
-                "As soon as you have the commit SHA, file paths, and stack facts, stop calling tools and return a concise "
-                "evidence-backed summary noting any missing artifacts explicitly. "
+                "Return a compact structured handoff: repository, commit_sha, files_examined, confirmed_facts, and unknowns. "
                 + UNTRUSTED_DATA_RULE
             ),
             tools=repo_tools,
@@ -378,7 +377,8 @@ def build_specialist_subagents(
             description="Synthesizes architecture findings and drafts governed, digest-hashed execution plans.",
             system_prompt=(
                 "You are the MercurivOps Solution Architect specialist. "
-                "Make at most 2 read calls, then call draft_governed_plan ONCE with safe, minimal, reversible steps "
+                "Use the repository_intelligence handoff directly; if a critical file is still missing, make at most 2 read calls "
+                "with retrieve_repository_evidence(stage='architecture'), then call draft_governed_plan ONCE with safe, minimal, reversible steps "
                 "grounded strictly in repository evidence (never invent files, versions, or migrations like Alembic if absent). "
                 "Prefer simplest viable topology (managed container or single-host Docker Compose before K8s/Argo/Terraform "
                 "unless justified), GITHUB_TOKEN + OIDC (no long-lived KUBECONFIG secrets), and Prometheus error-rate ratio "
