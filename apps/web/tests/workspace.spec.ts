@@ -258,6 +258,8 @@ test("renders the reference chat layout and one searchable Connectors destinatio
   if (evidence) await page.screenshot({ path: resolve(evidence, "connectors-discover.png"), animations: "disabled" });
   await page.getByRole("button", { name: "Custom app" }).click();
   await expect(page.getByLabel("MCP server name")).toBeFocused();
+  // Read-only until focused, so browsers do not autofill it.
+  await page.getByRole("searchbox", { name: "Search connectors" }).click();
   await page.getByRole("searchbox", { name: "Search connectors" }).fill("GitLab");
   await expect(page.getByRole("article")).toHaveCount(1);
   await page.getByRole("button", { name: "Connect GitLab", exact: true }).click();
@@ -404,8 +406,10 @@ test("recovers from an interrupted stream and presents controlled reconciliation
   await expect(message).toHaveValue("");
   await message.fill("Provider pause fixture");
   await page.getByRole("button", { name: "Send", exact: true }).click();
+  await openSummary(page, null, "details.run-details > summary");
+  await openSummary(page, null, 'summary:text-is("Technical log")');
   await openSummary(page, null, 'summary:text-matches("^Activity")');
-  await expect(page.getByText("Model provider paused this run.")).toBeVisible();
+  await expect(page.getByText("Model provider paused this run.").first()).toBeVisible();
   await page.goto("/?conversation=reconciliation-fixture");
   await expect(page.getByText("Reconciliation required", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Approve exact changes" })).toHaveCount(0);
@@ -637,6 +641,49 @@ test("shows the same recorded plan details in Chat and Executions", async ({ pag
   await expect(executions).toContainText("Who owns updates?");
 });
 
+test("starts work only after the server records the plan approval", async ({ page }) => {
+  const headers = { "access-control-allow-origin": "http://127.0.0.1:3100", "access-control-allow-credentials": "true",
+    "access-control-allow-headers": "content-type,x-csrf-token", "access-control-allow-methods": "GET,POST" };
+  const plan = { plan_id: "plan-1", digest: "d".repeat(64), summary: "Turn off debug", status: "APPROVAL_REQUESTED",
+    steps: [{ title: "Set debug=False in app.py" }] };
+  const sent: Record<string, unknown>[] = [];
+  const approvals: unknown[] = [];
+  let refuse = true;
+  await page.route("**/api/v1/workspaces/work/conversations/plan-chat**", route => {
+    const path = new URL(route.request().url()).pathname;
+    const json = path.endsWith("/events") ? { run_id: "plan-run", status: "COMPLETED", next_sequence: 0, events: [], drafted_plans: [plan] }
+      : path.endsWith("/messages") ? { items: [{ role: "user", content: "Plan it" }], next_cursor: null }
+      : path.endsWith("/runs") ? [{ id: "plan-run", status: "COMPLETED" }]
+      : path.endsWith("/plan-chat") ? { id: "plan-chat", title: "Plan it", repository_id: null, project_id: null, updated_at: 1796500000 }
+      : { status: "COMPLETED" };
+    return route.fulfill({ status: 200, headers, json });
+  });
+  await page.route("**/conversations/plan-chat/runs/plan-run/plans/plan-1/approve", route => {
+    if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+    approvals.push(route.request().postDataJSON());
+    return refuse
+      ? route.fulfill({ status: 409, headers, json: { detail: "GitHub has newer commits than this plan." } })
+      : route.fulfill({ status: 200, headers, json: { status: "approved", digest: "a".repeat(64) } });
+  });
+  await page.route("**/api/v1/workspaces/work/chat", route => {
+    if (route.request().method() !== "POST") return route.fallback();
+    sent.push(route.request().postDataJSON());
+    return route.fulfill({ status: 200, contentType: "text/event-stream", headers,
+      body: 'event: delta\ndata: "Started."\n\nevent: done\ndata: {}\n\n' });
+  });
+  await page.goto("/?conversation=plan-chat");
+  const card = page.getByTestId("chat-plan-card");
+  await card.getByRole("button", { name: "Approve & start" }).click();
+  await expect(card.getByRole("alert")).toContainText("Not approved. GitHub has newer commits than this plan.");
+  expect(sent).toHaveLength(0);
+  refuse = false;
+  await card.getByRole("button", { name: "Approve & start" }).click();
+  await expect(page.getByText("Started.")).toBeVisible();
+  expect(approvals).toEqual([{ digest: "d".repeat(64) }, { digest: "d".repeat(64) }]);
+  expect(sent).toHaveLength(1);
+  expect(String(sent[0].question)).toContain("a".repeat(64));
+});
+
 test("shows recorded specialist handoffs and stage updates", async ({ page }) => {
   const headers = { "access-control-allow-origin": "http://127.0.0.1:3100", "access-control-allow-credentials": "true" };
   const event = (sequence: number, type: string, payload: Record<string, unknown>) =>
@@ -671,7 +718,9 @@ test("continues a saved document review without repeating recorded checks", asyn
     const json = path.endsWith("/events") ? { run_id: "source-run", status: "INTERRUPTED", next_sequence: 0,
       events: [], drafted_plans: [{ plan_id: "guide-plan", summary: "Guide" }] }
       : path.endsWith("/messages") ? { items: [{ role: "user", content: "Draft a guide" }], next_cursor: null }
-      : path.endsWith("/runs") ? [{ id: "source-run", status: "INTERRUPTED" }] : { status: "INTERRUPTED" };
+      : path.endsWith("/runs") ? [{ id: "source-run", status: "INTERRUPTED" }]
+      : path.endsWith("/review-chat") ? { id: "review-chat", title: "Guide", repository_id: null, project_id: null, updated_at: 1796500000 }
+      : { status: "INTERRUPTED" };
     return route.fulfill({ status: 200, headers, json });
   });
   await page.route("**/document-review**", route => {
@@ -734,6 +783,8 @@ test("reloads saved planning progress without replaying interrupted work", async
   });
   await page.goto("/?conversation=plan-recovery");
   const progress = page.getByRole("region", { name: "Saved planning progress" });
+  await openSummary(page, null, "details.run-details > summary");
+  await openSummary(page, null, 'summary:text-is("Technical log")');
   await expect(progress).toContainText("INTERRUPTED");
   await progress.getByText("Saved specialist findings").click();
   await expect(progress).toContainText("Include a FAQ");

@@ -7,6 +7,7 @@ import { AccountChoice, buildChatToolGroups, ChatTools, ConnectorInstanceChoice 
 import { useConversation } from "./use-conversation";
 import { WorkspaceIcon } from "./workspace-icon";
 import { ApprovalReview } from "./approval-review";
+import { PlanApproval } from "./plan-approval";
 import { PlanContent } from "./plan-content";
 import { ActivitySummary } from "./activity-summary";
 import { UnifiedApprovalCard } from "./unified-approval-card";
@@ -597,22 +598,14 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
           <DocumentReview key={`${chat.recoveredRunId}:${plan.plan_id}`} base={base} conversation={chat.active}
             run={chat.recoveredRunId} plan={plan.plan_id} />}
         <div className="row">
-          <button
-            type="button"
-            className="primary"
-            disabled={chat.busy}
-            onClick={() => {
-              const id = plan.plan_id || "plan";
-              const dig = plan.digest ? ` (digest ${plan.digest})` : "";
-              void chat.send(
-                `Approved plan ${id}${dig}. Proceed now to execute the plan steps and generate the concrete artifacts (files, configs, manifests, and verification checks) right here in chat. Keep any live cloud/cluster applies paused for final confirmation.`,
-                "execute",
-                "engineering",
-              );
-            }}
-          >
-            {chat.busy ? "Working…" : "Approve & start"}
-          </button>
+          {/* Workflow plans are decided in their own workflow card. */}
+          {!plan.workflow_id && <PlanApproval base={base} conversation={chat.active} run={chat.recoveredRunId}
+            plan={plan} owner={owner} busy={chat.busy || Boolean(chat.activeRun)}
+            onApproved={digest => void chat.send(
+              `Approved plan ${plan.plan_id} (digest ${digest}). Proceed now to execute the plan steps and generate the concrete artifacts (files, configs, manifests, and verification checks) right here in chat. Keep any live cloud/cluster applies paused for final confirmation.`,
+              "execute",
+              "engineering",
+            )} />}
           {plan.digest && <button type="button" className="ghost" onClick={() => { void navigator.clipboard?.writeText(plan.digest!); }}>Copy digest</button>}
           <button type="button" className="ghost" onClick={openExecutions}>Executions</button>
         </div>

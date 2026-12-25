@@ -987,6 +987,9 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
             "summary": f"{objective} ({effective_risk})",
             "agent_steps_summary": steps_summary[:1000],
             "requested_risk_level": effective_risk,
+            # What the plan was written against; approval refuses if either has changed.
+            "base_commit": ctx.commit_sha,
+            "evidence_revision": ctx.evidence_revision,
             **details,
         }
         ctx.drafted_plans.append(draft)
@@ -1003,6 +1006,9 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
                     "steps_count": len(steps_out),
                     "approval_required": True,
                     "source": "draft_governed_plan",
+                    "requested_risk_level": effective_risk,
+                    "base_commit": ctx.commit_sha,
+                    "evidence_revision": ctx.evidence_revision,
                     **details,
                 },
             )

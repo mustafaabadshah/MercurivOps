@@ -1890,9 +1890,28 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             fields = {k: candidate[k] for k in (
                 "plan_id", "workflow_id", "revision", "digest", "summary", "status", "steps", "plan_type",
                 "requested_risk_level", "objective", "dependencies", "acceptance_criteria", "source_references", "unknowns",
+                "base_commit", "evidence_revision",
             ) if candidate.get(k) is not None}
             plans[key] = {**plans.get(key, {}), **fields}
         return chat_contract.sanitize_payload(list(plans.values())[-20:])
+
+    def with_approvals(db, workspace_id, user_id, summaries):
+        """Show the recorded human decision on a chat plan instead of its status at creation."""
+        ids = [item["plan_id"] for item in summaries if isinstance(item.get("plan_id"), str)]
+        rows = {row.id: row for row in db.scalars(select(Plan).where(
+            Plan.workspace_id == workspace_id, Plan.author_id == user_id, Plan.id.in_(ids),
+        ))} if ids else {}
+        shown = []
+        for item in summaries:
+            row = rows.get(item.get("plan_id"))
+            if row is not None and row.approved_at is not None:
+                expires_at = row.approved_at + plans.APPROVAL_TTL
+                status = row.status.upper()
+                if row.status == "approved" and now() >= expires_at:
+                    status = "APPROVAL_EXPIRED"
+                item = {**item, "status": status, "approval_expires_at": expires_at}
+            shown.append(item)
+        return shown
 
     def recent_plan_events(db, run_ids):
         if not run_ids:
@@ -1939,7 +1958,8 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 "summary": summary,
                 "created_at": row.created_at,
                 "cancel_requested": bool(row.cancel_requested),
-                "drafted_plans": recorded_plan_summaries(plan_events.get(row.id, []), saved_plans),
+                "drafted_plans": with_approvals(db, workspace_id, session.user_id, recorded_plan_summaries(
+                    plan_events.get(row.id, []), saved_plans)),
             })
         return items
 
@@ -1974,8 +1994,8 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         if source.status not in {"COMPLETED", "INTERRUPTED", "FAILED", "CANCELLED"}:
             raise HTTPException(409, "Wait for the source run to finish before reviewing its document.")
         saved = json.loads(source.result_json or "{}")
-        plans = recorded_plan_summaries(recent_plan_events(db, [run_id]), saved.get("drafted_plans", []))
-        if not any(plan.get("plan_id") == body.plan_id for plan in plans):
+        recorded = recorded_plan_summaries(recent_plan_events(db, [run_id]), saved.get("drafted_plans", []))
+        if not any(plan.get("plan_id") == body.plan_id for plan in recorded):
             raise HTTPException(404, "Recorded plan not found.")
         try:
             state = start_review(run_id, body)
@@ -2120,7 +2140,8 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             "delegations": result_obj.get("delegations") or [],
             "delegation_records": result_obj.get("delegation_records") or [],
             "workflow_results": result_obj.get("workflow_results") or [],
-            "drafted_plans": recorded_plan_summaries(recent_plan_events(db, [run_id]), result_obj.get("drafted_plans")),
+            "drafted_plans": with_approvals(db, workspace_id, session.user_id, recorded_plan_summaries(
+                recent_plan_events(db, [run_id]), result_obj.get("drafted_plans"))),
             "tool_calls": result_obj.get("tool_calls") or [],
             "provenance": result_obj.get("provenance"),
             "re_grounding_applied": bool(result_obj.get("re_grounding_applied")),
@@ -2701,6 +2722,22 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             return next((row for row in rows if (row.name or "").strip().lower() == label), None)
         return None
 
+    def _source_needs_index(db, repo_record, project):
+        """Whether the evidence for this context is behind the granted repository commit.
+
+        A git project reads its own snapshot, so the repository file index does not matter while the
+        snapshot is of the granted commit. A repository granted through Open Connector is never indexed.
+        """
+        if repo_record is None:
+            return False
+        if not repo_record.commit:
+            return True
+        if not repo_record.needs_index:
+            return False
+        source = db.get(ProjectSourceRecord, project.active_source_id) if project and project.active_source_id else None
+        return not (source is not None and source.source_type == "git_repository" and not source.stale
+                    and source.commit_sha == repo_record.commit and source.snapshot_json not in ("", "[]"))
+
     def _managed_source_repo_binding(db, session, workspace_id, project):
         if project is None or project.workspace_id != workspace_id:
             return None
@@ -2918,7 +2955,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                     "repo": SimpleNamespace(name=source.label, commit=commit_raw),
                     "repo_record": repo_record,
                     "repo_revoked": bool(repo_record.revoked) if repo_record is not None else False,
-                    "needs_index": bool(not repo_record.commit or repo_record.needs_index) if repo_record is not None else False,
+                    "needs_index": _source_needs_index(db, repo_record, project),
                     "commit_raw": commit_raw,
                     "commit_sha": source.commit_sha,
                     "repository_name": source.label,
@@ -2936,7 +2973,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                     "repo": SimpleNamespace(name=source.label, commit=commit_raw),
                     "repo_record": repo_record,
                     "repo_revoked": bool(repo_record.revoked) if repo_record is not None else False,
-                    "needs_index": bool(not repo_record.commit or repo_record.needs_index) if repo_record is not None else False,
+                    "needs_index": _source_needs_index(db, repo_record, project),
                     "commit_raw": commit_raw,
                     "commit_sha": source.commit_sha,
                     "repository_name": source.label,
@@ -3431,7 +3468,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 repo = SimpleNamespace(name=source.label, commit=source.commit_sha or "HEAD")
                 repo_record = _repository_for_project_source(db, session, workspace_id, project)
                 repo_revoked = bool(repo_record.revoked) if repo_record is not None else False
-                needs_index = bool(not repo_record.commit or repo_record.needs_index) if repo_record is not None else False
+                needs_index = _source_needs_index(db, repo_record, project)
             elif source and project_source_access(db, source, workspace_id, project.id, actor_id=session.user_id):
                 snapshot = json.loads(source.snapshot_json or "[]")
                 docs_list = [SimpleNamespace(path=item["path"], blob=item.get("blob", ""), text=item.get("text", ""))
@@ -3439,7 +3476,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 repo = SimpleNamespace(name=source.label, commit=source.commit_sha or "HEAD")
                 repo_record = _repository_for_project_source(db, session, workspace_id, project)
                 repo_revoked = bool(repo_record.revoked) if repo_record is not None else False
-                needs_index = bool(not repo_record.commit or repo_record.needs_index) if repo_record is not None else False
+                needs_index = _source_needs_index(db, repo_record, project)
                 evidence = models.retrieve(question, docs_list)
                 for item in evidence:
                     item["commit"] = source.commit_sha or ""
@@ -3569,7 +3606,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                         context_kind = "project"
                         repo_record = _repository_for_project_source(db, session, workspace_id, existing_proj)
                         repo_revoked = bool(repo_record.revoked) if repo_record is not None else False
-                        needs_index = bool(not repo_record.commit or repo_record.needs_index) if repo_record is not None else False
+                        needs_index = _source_needs_index(db, repo_record, existing_proj)
                         evidence = models.retrieve(question, docs_list)
                         for item in evidence:
                             item["commit"] = commit_val
@@ -4588,7 +4625,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 repo_record = _repository_for_project_source(db, session, workspace_id, project_record)
         repo_record_id = repo_record.id if repo_record is not None else None
         repo_revoked = bool(repo_record.revoked) if repo_record is not None else False
-        needs_index = bool(not repo_record.commit or repo_record.needs_index) if repo_record is not None else False
+        needs_index = _source_needs_index(db, repo_record, project_record)
         if repo_record is not None:
             repository_name = repo_record.name
             commit_sha = repo_record.commit if repo_record.commit and repo_record.commit != "HEAD" else None
@@ -4831,7 +4868,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 repo_record = _repository_for_project_source(db, session, workspace_id, project_record)
         repo_record_id = repo_record.id if repo_record is not None else None
         repo_revoked = bool(repo_record.revoked) if repo_record is not None else False
-        needs_index = bool(not repo_record.commit or repo_record.needs_index) if repo_record is not None else False
+        needs_index = _source_needs_index(db, repo_record, project_record)
         if repo_record is not None:
             repository_name = repo_record.name
             commit_sha = repo_record.commit if repo_record.commit and repo_record.commit != "HEAD" else None
@@ -9907,6 +9944,118 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         db.commit()
         return plans.serialize(db, plan)
 
+    def live_repository_head(db, session, workspace_id, project_id, repo):
+        """Check access now and return the current default-branch commit, or None if it cannot be read here."""
+        if getattr(app.state, "github_harness", None) is None and active_integration_broker() is None:
+            current_grant(github_user_token(session, db, workspace_id), repo)
+            return None
+        try:
+            engine, installation_id, repository_id, *_ = _github_engine_for(
+                repo, db=db, workspace_id=workspace_id, project_id=project_id, actor_id=session.user_id,
+                operation_id="github.repo.inspect",
+            )
+            return engine.inspect_repo(installation_id, repository_id).head_commit
+        except HTTPException:
+            raise
+        except PermissionError:
+            raise HTTPException(403, "GitHub access to this repository is no longer allowed.") from None
+        except Exception:
+            raise HTTPException(502, "Could not check the repository with GitHub. Try again.") from None
+
+    @router.post("/workspaces/{workspace_id}/conversations/{conversation_id}/runs/{run_id}/plans/{plan_id}/approve")
+    def approve_chat_plan(workspace_id: str, conversation_id: str, run_id: str, plan_id: str, body: PlanDecision,
+                          session=Depends(auth), db=Depends(get_db)):
+        """Record a person's approval of the exact plan saved in their own chat run. Writes nothing to GitHub."""
+        membership(db, session, workspace_id, owner=True)
+        enforce_control(db, workspace_id, mutating=True)
+        source = document_review_source(db, session, workspace_id, conversation_id, run_id)
+        if source.status not in {"COMPLETED", "INTERRUPTED", "FAILED", "CANCELLED"}:
+            raise HTTPException(409, "Wait for the run to finish before approving its plan.")
+        try:
+            saved = json.loads(source.result_json or "{}").get("drafted_plans", [])
+        except (AttributeError, ValueError):
+            saved = []
+        recorded = next((item for item in recorded_plan_summaries(recent_plan_events(db, [run_id]), saved)
+                         if item.get("plan_id") == plan_id), None)
+        if recorded is None:
+            raise HTTPException(404, "Plan not found in this conversation.")
+        if recorded.get("workflow_id"):
+            raise HTTPException(409, "This plan belongs to a workflow. Decide on it in the workflow card.")
+        if recorded.get("digest") != body.digest:
+            raise HTTPException(409, "The plan changed. Reload the conversation and review it again.")
+
+        def context():
+            conversation = owned_conversation(db, session, workspace_id, conversation_id)
+            found = _resume_context_for_conversation(db, session, workspace_id, conversation)
+            repo = found["repo_record"]
+            if repo is None:
+                raise HTTPException(409, "Connect this project's GitHub repository before approving. "
+                                         "You can still ask in chat for draft files.")
+            if repo.revoked or repo.connected_by != session.user_id:
+                raise HTTPException(403, "Repository access is unavailable or revoked.")
+            evidence = _documents_evidence_revision(found["docs_list"])
+            if not recorded.get("base_commit") or not recorded.get("evidence_revision"):
+                raise HTTPException(409, "This plan is not tied to a version of your code. "
+                                         "Load the project source and ask for a new plan.")
+            if (recorded["base_commit"] != repo.commit or found["commit_sha"] != repo.commit
+                    or recorded["evidence_revision"] != evidence or found["needs_index"]):
+                raise HTTPException(409, "The code changed since this plan was written. "
+                                         "Refresh the project source and ask for a new plan.")
+            return conversation.project_id, repo, evidence
+
+        project_id, repo, evidence = context()
+        checked = (repo.id, repo.commit, repo.head_epoch, repo.installation_id)
+        head = live_repository_head(db, session, workspace_id, project_id, repo)
+        # Do not hold a transaction across the GitHub call; reload and recheck everything after it.
+        db.rollback()
+        verified = _verified_human_or_http(db, session, workspace_id, project_id=project_id,
+                                           allowed_roles=("owner",), action="plan.approve")
+        enforce_control(db, workspace_id, mutating=True)
+        db.scalar(select(Repository.id).where(Repository.id == checked[0]).with_for_update())
+        project_id, repo, evidence = context()
+        if checked != (repo.id, repo.commit, repo.head_epoch, repo.installation_id):
+            raise HTTPException(409, "The repository changed during approval. Try again.")
+        if head != repo.commit and (head is not None or repo.needs_index):
+            raise HTTPException(409, "GitHub has newer commits than this plan. "
+                                     "Refresh the project source and ask for a new plan.")
+
+        payload = plans.chat_plan_payload(
+            plan_id, workspace_id, repo, recorded, project_id=project_id, evidence_revision=evidence,
+            from_snapshot=project_id is not None,
+        )
+
+        def existing_decision():
+            row = db.get(Plan, plan_id, populate_existing=True)
+            if row is None:
+                return None
+            if row.workspace_id != workspace_id or row.author_id != session.user_id:
+                raise HTTPException(404, "Plan not found in this conversation.")
+            if row.status != "approved" or row.digest != plans.fingerprint(payload):
+                raise HTTPException(409, "This plan was already decided. Ask for a new plan.")
+            if row.approved_at is None or now() >= row.approved_at + plans.APPROVAL_TTL:
+                raise HTTPException(409, "This approval expired. Ask for a new plan.")
+            return plans.serialize(db, row)
+
+        existing = existing_decision()
+        if existing is not None:
+            return existing
+        row = Plan(id=plan_id, workspace_id=workspace_id, author_id=verified.user_id, repository_id=repo.id,
+                   revision=1, digest=plans.fingerprint(payload), payload=payload, created_at=now(),
+                   status="approved", approved_by=verified.user_id, approved_at=now())
+        db.add(row)
+        record_audit(db, workspace_id, verified.user_id, "plan.approve", plan_id, "allowed",
+                     f"digest={row.digest[:12]}", conversation_id=conversation_id)
+        try:
+            db.commit()
+        except IntegrityError:
+            # A second click won the race; return that one decision.
+            db.rollback()
+            existing = existing_decision()
+            if existing is None:
+                raise HTTPException(409, "The plan could not be approved. Try again.") from None
+            return existing
+        return plans.serialize(db, row)
+
     @router.post("/workspaces/{workspace_id}/plans/{plan_id}/cancel")
     def cancel_repository_plan(workspace_id: str, plan_id: str, session=Depends(auth), db=Depends(get_db)):
         plan, repo = plan_record(db, session, workspace_id, plan_id, mutation=True)
@@ -9931,6 +10080,8 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 or now() >= plan.approved_at + plans.APPROVAL_TTL or not plans.matches_policy(plan, repo)):
             raise HTTPException(409, "Plan is stale, expired, or missing approval for this step.")
         policy_version = json.loads(plan.payload).get("policy_version", plans.POLICY_VERSION)
+        if policy_version == plans.CHAT_PLAN_POLICY_VERSION:
+            raise HTTPException(409, "This plan was approved in chat and is carried out there.")
         steps = plans.steps_for(policy_version)
         if body.position >= len(steps):
             raise HTTPException(422, "Invalid step position for this plan.")

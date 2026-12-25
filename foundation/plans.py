@@ -61,6 +61,7 @@ GITOPS_DEPLOY_POLICY_VERSION = "gitops-deploy-1"
 CI_AUTOFIX_POLICY_VERSION = "ci-autofix-1"
 IAC_REVIEW_POLICY_VERSION = "iac-review-1"
 K8S_REMEDIATE_POLICY_VERSION = "k8s-remediate-1"
+CHAT_PLAN_POLICY_VERSION = "chat-plan-1"
 APPROVAL_TTL = 900
 
 
@@ -124,9 +125,50 @@ def draft(plan_id, workspace, repo, question, plan_type="ci_review", *,
     return canonical(payload)
 
 
+def chat_plan_payload(plan_id, workspace, repo, recorded, *, project_id, evidence_revision, from_snapshot):
+    """Bind a plan recorded in a chat run to one repository commit so a person can approve it."""
+    return canonical({
+        "plan_id": plan_id,
+        "revision": 1,
+        "workspace_id": workspace,
+        "repository_id": repo.id,
+        "repository": repo.name,
+        "base_commit": repo.commit,
+        "index_epoch": repo.head_epoch,
+        "objective": str(recorded.get("summary") or ""),
+        "risk": str(recorded.get("requested_risk_level") or "R2"),
+        "policy_version": CHAT_PLAN_POLICY_VERSION,
+        "steps": recorded.get("steps") or [],
+        "acceptance_criteria": recorded.get("acceptance_criteria") or [],
+        "source_references": recorded.get("source_references") or [],
+        "chat_digest": recorded["digest"],
+        "project_id": project_id,
+        "evidence_revision": evidence_revision,
+        "from_project_snapshot": bool(from_snapshot),
+    })
+
+
+def uses_project_snapshot(proposed):
+    """The plan was written from a project's own snapshot, not from the repository file index.
+
+    The live head is checked at approval and `index_epoch` catches any later push.
+    """
+    return (proposed.get("policy_version") == CHAT_PLAN_POLICY_VERSION
+            and proposed.get("from_project_snapshot") is True)
+
+
 def matches_policy(plan, repo):
     proposed = json.loads(plan.payload)
     pv = proposed.get("policy_version", POLICY_VERSION)
+    if pv == CHAT_PLAN_POLICY_VERSION:
+        return (
+            not repo.revoked
+            and (not repo.needs_index or uses_project_snapshot(proposed))
+            and repo.commit == proposed["base_commit"]
+            and repo.head_epoch == proposed["index_epoch"]
+            and plan.revision == 1
+            and fingerprint(plan.payload) == plan.digest
+        )
     plan_type = {
         READINESS_POLICY_VERSION: "readiness_audit",
         CI_GENERATE_POLICY_VERSION: "ci_generate",

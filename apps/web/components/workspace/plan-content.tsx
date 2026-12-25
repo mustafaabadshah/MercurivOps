@@ -14,7 +14,8 @@ function stepLabel(step: unknown, index: number) {
 /** Shared read-only representation of the plan fields supplied by the workspace. */
 export function PlanContent({ plan }: { plan: PlanSummary }) {
   const status = plan.status === "APPROVAL_REQUIRED_AT_CREATION" ? "Approval required at creation"
-    : plan.status === "APPROVAL_REQUESTED" ? "Approval requested" : plan.status || "Status unavailable";
+    : plan.status === "APPROVAL_REQUESTED" ? "Approval requested" : plan.status === "APPROVED" ? "Approved"
+    : plan.status === "APPROVAL_EXPIRED" ? "Approval expired" : plan.status || "Status unavailable";
   const missing = [
     !plan.objective && "objective", !Array.isArray(plan.dependencies) && "dependencies",
     !Array.isArray(plan.acceptance_criteria) && "acceptance criteria",

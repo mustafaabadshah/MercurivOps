@@ -257,7 +257,7 @@ def validate_plan_approval_binding(
             raise ApprovalBindingError("Execution repository belongs to a different workspace.", code="APPROVAL_WORKSPACE_MISMATCH", status_code=403)
         if getattr(repo, "revoked", False):
             raise ApprovalBindingError("Repository grant was revoked after approval.", code="APPROVAL_REPOSITORY_REVOKED", status_code=403)
-        if getattr(repo, "needs_index", False):
+        if getattr(repo, "needs_index", False) and not plans.uses_project_snapshot(payload):
             raise ApprovalBindingError("Repository index changed after approval.", code="APPROVAL_REPOSITORY_STALE")
         if getattr(repo, "id", None) != plan_repository_id:
             raise ApprovalBindingError("Execution repository does not match the approved repository.", code="APPROVAL_REPOSITORY_MISMATCH")
