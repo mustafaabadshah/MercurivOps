@@ -3,8 +3,8 @@
 Decision (2026-12-25): Open Connector is the only GitHub integration for this journey.
 Decision (2026-12-26): the sign-in uses the owner's own private GitHub App,
 `mercurivops-governed-dev`, through an unmanaged `github.oauth2` auth config.
-Status: writes are checked against a fake transport; sign-in and reads are checked live.
-**No write has run against live GitHub.** Architecture and security review are pending.
+Status: one live branch, commit and pull request ran on a staging repository (below).
+Architecture and security review are pending.
 
 ## Live read-only checks (2026-12-26, cloud service)
 
@@ -49,6 +49,20 @@ Actions runs filtered by head SHA.
 - Through `OpenConnectorBroker`: found the repository and its installation, read CI status
   (the head commit's `test` check had failed) and built the write engine.
 - Permissions: metadata, actions, checks, statuses read; contents and pull requests write.
+
+### Live write (authorized by the owner, 2026-12-26)
+
+Run through the app's routes (register, propose, approve, execute) with the real broker, in
+a throwaway local database with a throwaway workspace owner.
+
+- Branch `mercurivops/live-check` from `5a4517062dc5571a7136abdc2176455f981151a3`, commit
+  `b3f5b5c124768a2ee54b65aa4bbc92b5ea3ba42e`, one file, pull request
+  [#1](https://github.com/mustafaabadshah/mercurivops-p3l-staging/pull/1). Not merged.
+- All three operations ended `SUCCEEDED` and verified by read-back. The diff was also
+  checked on github.com.
+- CI on the new commit: `failure`. The `test` check also fails on the base commit;
+  GitGuardian passed.
+- The first sign-in for the throwaway user failed with no reason; a second link worked.
 
 ### What did not work
 
@@ -111,8 +125,6 @@ left marked as needing indexing, and the existing index route still uses direct 
 
 ## Needs live verification
 
-- The proxy accepts `POST` and `PATCH`, and reports GitHub errors in `status`.
-- Percent-encoded branch names and paths are not encoded twice.
 - The sign-in still works after the App's 8-hour user token expires (refresh).
-- One approved branch, commit and pull request on the staging repository, then its CI
-  result. This needs the user's explicit authorization.
+- Denial cases (revoked connection, stale base) against the live service.
+- Branch names or paths that need percent-encoding.
