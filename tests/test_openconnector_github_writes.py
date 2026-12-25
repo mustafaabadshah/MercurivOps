@@ -500,3 +500,35 @@ def test_repository_registration_verifies_installation_and_owner(tmp_path: Path,
     assert len(refreshed) == 1 and refreshed[0].commit == "b" * 40
     assert refreshed[0].head_epoch == first.head_epoch + 1 and refreshed[0].needs_index
     assert fake.writes == []
+
+
+@pytest.mark.parametrize("configured, expected", [("ac_mine", 200), ("", 409), ("ac_gone", 409)])
+def test_connect_link_uses_the_configured_auth_config_among_several(
+    tmp_path: Path, monkeypatch, configured: str, expected: int
+) -> None:
+    import foundation.integrations.openconnector_adapter as adapter
+
+    for key, value in ENV.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setenv("OPEN_CONNECTOR_GITHUB_AUTH_CONFIG_ID", configured)
+    monkeypatch.setenv("MERCURIVOPS_LOCAL_VAULT_DIR", str(tmp_path / "vault"))
+    used: list[str] = []
+    monkeypatch.setattr(adapter, "list_openconnector_auth_configs", lambda **_: {
+        "ok": True, "items": [{"id": "ac_old", "auth_method_id": "github.oauth2"}, {"id": "ac_mine"}],
+    })
+    monkeypatch.setattr(
+        adapter, "create_openconnector_connect_link",
+        lambda **kwargs: used.append(kwargs["auth_config_id"]) or {"ok": True},
+    )
+    client = TestClient(app_module.create_app(database_url=f"sqlite:///{tmp_path / 'link.db'}"))
+    registered = client.post(
+        "/auth/register", headers={"Origin": app_module.ORIGIN},
+        json={"email": "owner@example.com", "password": "Password123!"},
+    )
+    headers = {"Origin": app_module.ORIGIN, "x-csrf-token": registered.cookies.get("mercurivops_csrf", "")}
+    ws_id = client.post("/workspaces", headers=headers, json={"name": "OC"}).json()["id"]
+
+    response = client.post(f"/workspaces/{ws_id}/integrations/openconnector/github/connect-link", headers=headers)
+
+    assert response.status_code == expected, response.text
+    assert used == (["ac_mine"] if expected == 200 else [])

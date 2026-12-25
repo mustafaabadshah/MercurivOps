@@ -8992,7 +8992,9 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                     "fix": "In Open Connector Cloud (https://openconnector.dev), open your project -> Auth Configs -> create a GitHub OAuth or GitHub App Auth Config (read:user, repo). Then click Connect GitHub again.",
                 },
             )
-        if len(items) > 1:
+        configured = os.getenv("OPEN_CONNECTOR_GITHUB_AUTH_CONFIG_ID", "").strip()
+        chosen = next((i for i in items if i.get("id") == configured), None)
+        if chosen is None and len(items) > 1:
             raise HTTPException(
                 409,
                 {
@@ -9002,10 +9004,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 },
             )
         scoped_user_id = f"{workspace_id}:{session.user_id}"
-        configured = os.getenv("OPEN_CONNECTOR_GITHUB_AUTH_CONFIG_ID", "").strip()
-        chosen = next((i for i in items if i.get("id") == configured), None) or next(
-            (i for i in items if i.get("auth_method_id") == "github.app"), items[0]
-        )
+        chosen = chosen or items[0]
         result = create_openconnector_connect_link(
             toolkit="github",
             user_id=scoped_user_id,
