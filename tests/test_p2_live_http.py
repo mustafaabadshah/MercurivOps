@@ -23,7 +23,7 @@ def test_sse_tool_start_reaches_real_client_before_handler_finishes(app, monkeyp
     original = module.build_governed_tools
     def build(ctx):
         tools = original(ctx)
-        def read(query, limit=5):
+        def read(query, limit=5, **_kwargs):
             entered.set()
             assert release.wait(15)
             completed.set()

@@ -740,6 +740,11 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
                 for item in hits
             ],
         }
+        if outcome == "empty_matches":
+            # Name what is indexed so the caller can ask for a real path instead of guessing.
+            payload["indexed_paths"] = sorted(
+                str(getattr(doc, "path", "") or "") for doc in ctx.documents if getattr(doc, "path", None)
+            )[:20]
         if outcome == "ok" and norm_q:
             ctx.evidence_query_cache[norm_q] = {
                 "repository": ctx.repository_name,
@@ -1107,6 +1112,7 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
                 extra={
                     "approval_validated": bool(verdict_obj.get("approval_validated", False)),
                     "approval_consumed": False,
+                    "replay": bool((detail_extra or {}).get("replay", False)),
                     "policy_authorized": bool(verdict_obj.get("policy_authorized", False)),
                 },
             )

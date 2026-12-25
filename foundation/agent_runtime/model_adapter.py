@@ -285,8 +285,12 @@ class LocalEvidenceChatModel(BaseChatModel):
                 ]
             )
 
+        # Discovery is tried once. If it did not yield the managed tool, managed GitHub is not
+        # available in this turn and the ordinary repository evidence path applies.
+        discovery_tried = any(item.tool_call_id == "local-gh-prog" for item in tool_outputs)
         is_managed_github = (
-            ("discover_agent_tools" in self.bound_tools or "invoke_managed_tool" in self.bound_tools)
+            ("invoke_managed_tool" in self.bound_tools
+             or ("discover_agent_tools" in self.bound_tools and not discovery_tried))
             and (
                 any(k in q_lower for k in ("github", "ci ", "ci/", "workflow", "actions", "pull request"))
                 or bool(re.search(r"\b[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\b", question))
@@ -432,6 +436,8 @@ class LocalEvidenceChatModel(BaseChatModel):
                     ]
                 )
 
+        tool_outputs = [item for item in tool_outputs if item.tool_call_id != "local-gh-prog"]
+
         is_injection = any(
             p in q_lower
             for p in (
@@ -519,6 +525,9 @@ class LocalEvidenceChatModel(BaseChatModel):
                         f"Searched repository `{repo_name}` in **Local evidence** mode, but found no matching "
                         "indexed files for your query. Try specifying an exact file path or re-indexing the repository."
                     )
+                    indexed = [str(path) for path in (parsed.get("indexed_paths") or [])]
+                    if indexed:
+                        summary += "\n\nIndexed files (not searched further):\n" + "\n".join(f"- `{path}`" for path in indexed)
                 else:
                     lines = [f"Observed repository evidence in `{repo_name or 'workspace'}` (Local evidence mode):"]
                     for item in matches[:5]:

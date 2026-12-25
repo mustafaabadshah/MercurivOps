@@ -16,6 +16,7 @@ from foundation.app import create_app
 from foundation.store import AgentRun, AuditEvent, ChatMessage
 from foundation.v3.composio_adapter import build_stateful_composio_harness
 from services.migrate_database import upgrade
+from tests.test_p3l_postgres_managed_resume import use_fixture_managed_provider
 from tests.test_product_account_oauth import isolated as isolated
 from tests.test_r11_postgres import initialize
 from tests.test_r11_postgres import pg as pg
@@ -50,7 +51,7 @@ def test_p0_d_postgres_stale_worker_fenced_and_concurrent_reconcile(pg, tmp_path
     transport, _state = build_stateful_composio_harness()
 
     app1 = create_app(database_url=pg_url)
-    app1.state.composio_transport = transport
+    use_fixture_managed_provider(app1, transport)
     with TestClient(app1, base_url="https://testserver", headers=ORIGIN) as client:
         _auth(client, "p65d-pg@example.com")
         ws_id = client.post("/api/v1/workspaces", json={"name": "P65D PG"}).json()["id"]
@@ -169,7 +170,7 @@ def test_p0_d_postgres_restart_stranded_resuming_and_ambiguous_guard(pg, tmp_pat
     transport, state = build_stateful_composio_harness()
 
     app1 = create_app(database_url=pg_url)
-    app1.state.composio_transport = transport
+    use_fixture_managed_provider(app1, transport)
     with TestClient(app1, base_url="https://testserver", headers=ORIGIN) as c1:
         _auth(c1, "p65d-restart@example.com")
         saved_cookies = dict(c1.cookies)
@@ -206,7 +207,7 @@ def test_p0_d_postgres_restart_stranded_resuming_and_ambiguous_guard(pg, tmp_pat
     # Restart into fresh app2 against same PostgreSQL DB
     state["tool_calls"].clear()
     app2 = create_app(database_url=pg_url)
-    app2.state.composio_transport = transport
+    use_fixture_managed_provider(app2, transport)
     with TestClient(app2, base_url="https://testserver", headers=ORIGIN, cookies=saved_cookies) as c2:
         r_resume = c2.post(
             f"/api/v1/workspaces/{ws_id}/conversations/{conv_id}/resume-managed",

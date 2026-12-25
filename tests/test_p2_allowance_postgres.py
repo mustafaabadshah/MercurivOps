@@ -1,6 +1,7 @@
 import json
 
 import pytest
+from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
 from langgraph.types import Command
 from sqlalchemy import select
@@ -251,6 +252,7 @@ def test_direct_api_and_explicit_fallback_share_one_durable_allowance(pg, monkey
 
     monkeypatch.setattr(models, "stream_model", forbidden_stream)
     monkeypatch.setattr(agent_runtime, "build_chat_model", builder)
+    monkeypatch.setenv("MERCURIVOPS_ENCRYPTION_KEY", Fernet.generate_key().decode())
     app = production_app(monkeypatch, engine)
     with TestClient(app, headers={"Authorization": "Bearer " + issue(factory, "u1")}) as client:
         base = "/api/v1/workspaces/w1"

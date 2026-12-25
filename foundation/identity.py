@@ -140,6 +140,26 @@ def resolve_authentication(db, request, *, cookie_name, route_scopes, methods, p
     return record
 
 
+def bind_session_principal(db, record, *, methods):
+    """Attach a Principal to a stored session reloaded outside request authentication.
+
+    Applies the same expiry, account, credential-version and sign-in method checks as a request.
+    """
+    if record is None or record.expires <= int(time.time()):
+        raise HTTPException(401, "Sign in to continue.")
+    user = active_user(db, record.user_id)
+    if record.auth_version != user.auth_version or record.auth_method not in methods:
+        raise HTTPException(401, "Sign in to continue.")
+    record.principal = Principal(
+        record.user_id,
+        record.user_id,
+        credential_id=record.id,
+        authentication_method=record.auth_method,
+        expires_at=record.expires,
+    )
+    return record
+
+
 def credential_current(db, principal):
     """Recheck before an agent/tool consequential boundary; never reuse a decision."""
     try:

@@ -2,6 +2,7 @@
 
 from contextvars import ContextVar
 from dataclasses import dataclass
+from types import SimpleNamespace
 
 from foundation.authorization import Principal, current_membership
 from foundation.store import ConnectorOperation, MageOperationRecord, MageProposalRecord
@@ -11,6 +12,35 @@ _executor = ContextVar("scoped_worker_principal", default=None)
 
 def current_worker_principal():
     return _executor.get()
+
+
+def worker_actor(user_id, workspace_id, operation_id):
+    """Actor for a queued operation; current membership is still checked at each use.
+
+    Inside an installed worker boundary this is the scoped principal. Without one (allowed only
+    outside production) it is a principal limited to the operation's workspace.
+    """
+    principal = _executor.get()
+    if principal is None:
+        principal = WorkerScope("unscoped", workspace_id, "").principal(user_id, operation_id)
+    elif (principal.user_id, principal.scoped_workspace_id) != (user_id, workspace_id):
+        raise PermissionError("Operation actor does not match the worker's authority.")
+    return SimpleNamespace(user_id=user_id, principal=principal)
+
+
+def operator_actor(user_id, workspace_id):
+    """Actor for operator-process provisioning, which has no HTTP or model entry point."""
+    return SimpleNamespace(
+        user_id=user_id,
+        principal=Principal(
+            user_id,
+            "operator:provisioning",
+            kind="service",
+            authentication_method="operator_process",
+            channel="operator",
+            scoped_workspace_id=workspace_id,
+        ),
+    )
 
 
 @dataclass(frozen=True)

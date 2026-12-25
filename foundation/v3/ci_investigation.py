@@ -2001,6 +2001,11 @@ def discover_candidate_workflow_runs(
     }
 
 
+def _exposes_read_logs(engine: Any) -> bool:
+    """The managed read-only sentinel answers every method name, so callability alone proves nothing."""
+    return not getattr(engine, "managed_read_only", False) and callable(getattr(engine, "read_logs", None))
+
+
 def _collect_m50_log(
     *,
     engine: Any,
@@ -2013,7 +2018,7 @@ def _collect_m50_log(
 ) -> tuple[dict[str, Any], dict[str, Any] | None]:
     retrieved_at = _now_iso()
     evidence_id = f"ev_log_{failing_run_id}"
-    if not callable(getattr(engine, "read_logs", None)):
+    if not _exposes_read_logs(engine):
         failure_reason = "M50 GitHub engine does not expose the authorized bounded read_logs operation."
         marker = {
             "evidence_id": evidence_id,
@@ -3083,7 +3088,7 @@ def run_ci_investigation(
     m50_items = [item for item in items if item.get("retrieval_source") == M50_SOURCE]
     evidence_retrieved_via = COMPOSIO_SOURCE if composio_items else (M50_SOURCE if m50_items else None)
     m50_log_item = bool(log_item and log_item.get("retrieval_source") == M50_SOURCE)
-    m50_log_used = m50_log_item and callable(getattr(engine, "read_logs", None))
+    m50_log_used = m50_log_item and _exposes_read_logs(engine)
     allowlist_unchanged = all(tool in ALLOWED_GITHUB_READ_TOOLS for tool in managed_tools_used)
     provenance = {
         "evidence_mode": MANAGED_EVIDENCE_MODE,

@@ -51,7 +51,7 @@ def test_delegated_work_shares_parent_allowance_and_cancellation(pg, monkeypatch
     original = module.build_governed_tools
     def build(ctx):
         offered = original(ctx)
-        def read(query, limit=5):
+        def read(query, limit=5, **_kwargs):
             entered.set()
             assert release.wait(20)
             return "Controlled scoped child read"

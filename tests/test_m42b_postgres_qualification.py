@@ -132,6 +132,12 @@ def _assert_contiguous_events(rows: list[GraphRunEvent]) -> None:
         assert RAW_LOG_SECRET not in row.payload_json
 
 
+def _api_message(row):
+    """The full record the conversation messages endpoint returns for a stored message."""
+    return {"id": row.id, "message_id": row.id, "role": row.role, "content": row.text,
+            "run_id": row.run_id, "project_id": row.project_id, "workflow_links": []}
+
+
 def test_b3_conversation_reload_and_tenant_isolation_postgres(pg, tmp_path, monkeypatch):
     engine, factory = pg
     assert engine.dialect.name == "postgresql"
@@ -237,10 +243,14 @@ def test_b3_conversation_reload_and_tenant_isolation_postgres(pg, tmp_path, monk
         )
         messages_resp = reloaded.get(f"/api/v1/workspaces/{wid_a}/conversations/{conv_id}/messages")
         assert messages_resp.status_code == 200, messages_resp.text
-        assert messages_resp.json()["items"] == [
-            {"role": "user", "content": "Explain runbook.md"},
-            {"role": "assistant", "content": first["answer"]},
+        with factory() as db:
+            stored = list(db.scalars(
+                select(ChatMessage).where(ChatMessage.conversation_id == conv_id).order_by(ChatMessage.id)
+            ))
+        assert [(row.role, row.text) for row in stored] == [
+            ("user", "Explain runbook.md"), ("assistant", first["answer"]),
         ]
+        assert messages_resp.json()["items"] == [_api_message(row) for row in stored]
         history_resp = reloaded.get(f"/api/v1/workspaces/{wid_a}/chat", params={"conversation_id": conv_id})
         assert history_resp.status_code == 200, history_resp.text
         assert history_resp.json() == [
@@ -988,6 +998,7 @@ def test_b6_process_restart_recovery_postgres(pg, tmp_path, monkeypatch):
             "run_id": run_id,
             "first_answer": first["answer"],
             "message_rows": [{"role": m.role, "content": m.text} for m in message_rows],
+            "api_messages": [_api_message(m) for m in message_rows],
             "event_pairs": [[row.sequence, row.kind] for row in event_rows],
             "event_payloads": [(row.sequence, row.kind, row.payload_json) for row in event_rows],
             "thread_generation": thread.generation,
@@ -1130,6 +1141,8 @@ with TestClient(
     result["followup_error"] = second["error_text"][:300]
     result["followup_run_id"] = second["meta"].get("run_id") if second["meta"] else None
     result["followup_answer"] = second["answer"]
+    result["followup_events"] = [label for label, _ in second["events"]]
+    result["followup_errors"] = str(second["errors"])[:600]
     with app.state.database() as db:
         rows = list(db.scalars(
             select(ChatMessage).where(ChatMessage.conversation_id == conv_id).order_by(ChatMessage.id)
@@ -1189,7 +1202,7 @@ print("M42B_B6_CHILD_RESULT " + json.dumps(result, default=str))
     child_result = json.loads(marker.split(" ", 1)[1])
     assert child_result["pid"] != parent_pid
     assert isinstance(child_result["ppid"], int) and child_result["ppid"] != child_result["pid"]
-    assert child_result["messages_status"] == 200 and child_result["messages"] == state["message_rows"]
+    assert child_result["messages_status"] == 200 and child_result["messages"] == state["api_messages"]
     assert child_result["history_status"] == 200 and child_result["history"] == state["message_rows"]
     assert child_result["events_status"] == 200
     assert child_result["events_pairs"] == state["event_pairs"]
@@ -1217,7 +1230,7 @@ print("M42B_B6_CHILD_RESULT " + json.dumps(result, default=str))
 
     followup_run_id = child_result["followup_run_id"]
     assert child_result["followup_status"] == 200, child_result["followup_error"]
-    assert followup_run_id and followup_run_id != run_id
+    assert followup_run_id and followup_run_id != run_id, child_result
     assert "Alpha deployment notes" in child_result["followup_answer"]
     assert child_result["after_message_roles"] == ["user", "assistant", "user", "assistant"]
     assert child_result["after_message_texts"][:2] == [row["content"] for row in state["message_rows"]]
