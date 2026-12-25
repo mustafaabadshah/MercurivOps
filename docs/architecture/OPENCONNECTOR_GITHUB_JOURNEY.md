@@ -36,6 +36,18 @@ connection made with the configured auth config.
 `read_github_ci_status` has no HTTP route yet. The existing verification route reads
 Actions runs filtered by head SHA.
 
+## Blocker: the managed App is private (2026-12-26)
+
+Signing in through a managed `github.app` config on the cloud service ended at GitHub's
+"OpenConnector.dev is a private GitHub App." GitHub lets only the owning account install a
+private App
+([visibility](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/making-a-github-app-public-or-private)).
+The connection stayed `pending`.
+
+The server's `github.app` method also accepts your own App's slug, client ID and client
+secret (seen in `GET /api/v1/toolkits/github`; no private key). The docs do not describe
+this or the cloud callback URL, so it is unverified.
+
 ## Two products share the name
 
 - **openconnector.dev** (what this code calls: `/api/v1`, `x-api-key`). Its GitHub page
