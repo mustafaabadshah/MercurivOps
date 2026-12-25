@@ -986,6 +986,10 @@ class GitHubExecutionEngine:
         )
         if not decision.allowed or decision.effective_autonomy not in {"L2", "L3", "L4"}:
             raise PermissionError(decision.reason)
+        # Providers that guard their own writes learn which mutation was just authorized.
+        bind = getattr(self.provider, "bind_authorized_mutation", None)
+        if bind is not None:
+            bind(operation_type, proposal, approval)
         return approval
 
     def _check_idempotency(self, operation_id: str, params_digest: str) -> GitHubOperationReceipt | None:

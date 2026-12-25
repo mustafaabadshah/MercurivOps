@@ -277,10 +277,114 @@ def list_openconnector_connections(
                 "user_id": row_user,
                 "status": str(row.get("status") or "unknown").lower(),
                 "label": str(row.get("label") or row.get("displayName") or ""),
+                "auth_config_id": str(row.get("authConfigId") or ""),
             })
         return {"ok": True, "status": "ok", "http_status": 200, "items": items, "reason": f"Found {len(items)} connection(s)."}
     except httpx.HTTPError as exc:
         return {"ok": False, "status": "unreachable", "items": [], "reason": f"Open Connector unreachable ({type(exc).__name__})."}
+
+
+class UnsupportedBrokerCapabilityError(RuntimeError):
+    """The active integration broker cannot perform the requested operation."""
+
+
+def _require_openconnector(environ: Mapping[str, str] | None) -> IntegrationBrokerConfig:
+    cfg = resolve_integration_broker_config(environ=environ)
+    if cfg.provider != "openconnector" or cfg.status != "configured":
+        raise PermissionError(f"Open Connector is not usable: {cfg.reason}")
+    return cfg
+
+
+def _require_connection_id(connection_id: str) -> str:
+    cid = (connection_id or "").strip()
+    if not cid or any(token in cid for token in ("/", "..", "?", "#")):
+        raise PermissionError("Invalid Open Connector connection ID.")
+    return cid
+
+
+def require_active_openconnector_github_connection(
+    *,
+    connection_id: str,
+    user_id: str,
+    auth_config_id: str | None = None,
+    environ: Mapping[str, str] | None = None,
+    transport: httpx.BaseTransport | None = None,
+    timeout_sec: float = 8.0,
+) -> dict[str, Any]:
+    """Re-read one connection and fail closed unless it is this user's active GitHub connection."""
+    cfg = _require_openconnector(environ)
+    cid = _require_connection_id(connection_id)
+    try:
+        with _broker_client("get_connection", transport, timeout_sec) as client:
+            resp = client.get(f"{cfg.base_url}/api/v1/connections/{cid}", headers=build_openconnector_headers(environ=environ))
+        row = resp.json() if resp.status_code == 200 else None
+    except (httpx.HTTPError, ValueError) as exc:
+        raise PermissionError(f"Open Connector connection could not be verified ({type(exc).__name__}).") from None
+    if not isinstance(row, dict):
+        raise PermissionError(f"Open Connector connection could not be verified (HTTP {resp.status_code}).")
+    if str(row.get("id") or "") != cid or str(row.get("toolkitSlug") or row.get("toolkit") or "").lower() != "github":
+        raise PermissionError("Open Connector connection does not match the requested GitHub connection.")
+    if not user_id or str(row.get("userId") or "") != user_id:
+        raise PermissionError("Open Connector connection belongs to a different user.")
+    if str(row.get("status") or "").lower() != "active" or row.get("disabled"):
+        raise PermissionError("Open Connector GitHub connection is revoked, disabled or inactive.")
+    if auth_config_id and str(row.get("authConfigId") or "") != auth_config_id:
+        raise PermissionError("Open Connector connection was not created with the configured GitHub App auth config.")
+    return row
+
+
+def openconnector_github_proxy(
+    *,
+    connection_id: str,
+    user_id: str,
+    method: str,
+    endpoint: str,
+    query: dict[str, str] | None = None,
+    body: Any = None,
+    environ: Mapping[str, str] | None = None,
+    transport: httpx.BaseTransport | None = None,
+    timeout_sec: float = 20.0,
+) -> tuple[int, Any]:
+    """Send one GitHub REST request through the connection proxy; return (upstream status, data).
+
+    A write whose outcome cannot be known raises TimeoutError so the caller reconciles
+    by reading, never by retrying.
+    """
+    cfg = _require_openconnector(environ)
+    cid = _require_connection_id(connection_id)
+    verb = method.upper()
+    if verb not in {"GET", "POST", "PATCH"}:
+        raise UnsupportedBrokerCapabilityError(f"HTTP method {verb} is not permitted through the GitHub proxy.")
+    request: dict[str, Any] = {"userId": user_id, "method": verb, "endpoint": endpoint}
+    if query:
+        request["query"] = query
+    if body is not None:
+        request["body"] = body
+    unknown = TimeoutError if verb != "GET" else RuntimeError
+    try:
+        with _broker_client("github_proxy", transport, timeout_sec) as client:
+            resp = client.post(
+                f"{cfg.base_url}/api/v1/connections/{cid}/proxy",
+                headers={**build_openconnector_headers(environ=environ), "Content-Type": "application/json"},
+                json=request,
+            )
+    except httpx.TransportError as exc:
+        raise unknown(f"Open Connector did not answer ({type(exc).__name__}).") from None
+    if resp.status_code in {401, 403, 404, 409, 410}:
+        # The broker itself refused; GitHub errors arrive inside a 200 envelope.
+        raise PermissionError(f"Open Connector refused the GitHub request (HTTP {resp.status_code}).")
+    if resp.status_code >= 500 or resp.status_code == 408:
+        raise unknown(f"Open Connector proxy returned HTTP {resp.status_code}.")
+    if resp.status_code != 200:
+        raise RuntimeError(f"Open Connector proxy returned HTTP {resp.status_code}.")
+    try:
+        payload = resp.json()
+        upstream = payload["status"]
+    except (ValueError, KeyError, TypeError):
+        raise unknown("Open Connector proxy returned an unrecognised response.") from None
+    if not isinstance(upstream, int):
+        raise unknown("Open Connector proxy returned an unrecognised response.")
+    return upstream, payload.get("data")
 
 
 def create_openconnector_connect_link(

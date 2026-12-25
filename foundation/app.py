@@ -64,6 +64,8 @@ from foundation.env_loader import load_local_env
 from foundation.github_account_routes import install_github_account_routes
 from foundation.identity import active_user, allowed_methods, credential_current, resolve_authentication
 from foundation.identity_routes import install_identity_routes
+from foundation.integrations.broker import UnsupportedBrokerCapabilityError
+from foundation.integrations.broker import get_active_integration_broker as active_integration_broker
 from foundation.local_vault import windows_local_key
 from foundation.login_throttle import LoginThrottle
 from foundation.model_gateway import ModelConfigurationError, resolve_model
@@ -1152,6 +1154,10 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         raise PersistenceUnavailable("Configure the exact supported desktop origin.")
     app.add_middleware(CORSMiddleware, allow_origins=[ORIGIN, DESKTOP_ORIGIN], allow_credentials=True,
                        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"], allow_headers=["Content-Type", "Authorization", "X-Request-ID", "Idempotency-Key"])
+
+    @app.exception_handler(UnsupportedBrokerCapabilityError)
+    async def unsupported_broker_capability(_request, exc):
+        return JSONResponse({"detail": str(exc)}, status_code=501)
 
     @app.exception_handler(RequestValidationError)
     async def invalid_request(_request, _error):
@@ -11277,6 +11283,19 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         operation_id: str = "dispatch_workflow",
     ) -> tuple[GitHubExecutionEngine, int, int, str, str]:
         harness = getattr(app.state, "github_harness", None)
+        broker = active_integration_broker()
+        if harness is None and broker is not None:
+            # Open Connector is the only GitHub path when selected; never fall back to a direct one.
+            if repo_row is None or repo_row.revoked or not repo_row.commit:
+                raise HTTPException(409, "No authorized GitHub repository grant is available.")
+            try:
+                engine = broker.github_engine(
+                    user_id=f"{repo_row.workspace_id}:{repo_row.connected_by}", repository_id=repo_row.github_id,
+                    full_name=repo_row.name, installation_id=repo_row.installation_id,
+                )
+            except PermissionError as exc:
+                raise HTTPException(403, str(exc)) from None
+            return engine, repo_row.installation_id, repo_row.github_id, repo_row.name, repo_row.commit
         if db is not None and workspace_id and project_id:
             ctrl = workspace_control(db, workspace_id)
             managed_res = _resolve_v31_managed_github_engine(

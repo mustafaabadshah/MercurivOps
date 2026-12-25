@@ -1,0 +1,79 @@
+# Governed GitHub journey through Open Connector
+
+Decision (2026-12-25): Open Connector is the only GitHub integration for this journey.
+Status: implemented and checked against a fake transport only. **Nothing here has run
+against a live Open Connector or GitHub.** Architecture and security review are pending.
+
+## What the code does
+
+With `INTEGRATION_PROVIDER=openconnector`, project GitHub routes use
+`OpenConnectorBroker.github_engine`, with no fallback to a direct GitHub client.
+
+| Operation | How |
+| --- | --- |
+| Create branch, commit files, open pull request | `GitHubExecutionEngine` (approval, one-time lease, receipt, read-back) over the connection proxy |
+| CI result | `OpenConnectorBroker.read_github_ci_status`: check runs and commit statuses for one full head SHA |
+| Actions runs and jobs | Connection proxy reads |
+| Job logs, workflow dispatch, rerun, cancel | `UnsupportedBrokerCapabilityError` (HTTP 501) |
+
+Each write requires the approved repository, target branch, base SHA and files, a base
+branch that still points at that SHA, and the repository owner-of-grant's active
+connection made with the configured auth config.
+
+`read_github_ci_status` has no HTTP route yet. The existing verification route reads
+Actions runs filtered by head SHA.
+
+## Two products share the name
+
+- **openconnector.dev** (what this code calls: `/api/v1`, `x-api-key`). Its GitHub page
+  lists "GitHub App (Managed App)" as an OAuth sign-in. A bring-your-own GitHub App with
+  app ID, private key and installation ID is not documented.
+  [GitHub toolkit](https://openconnector.dev/docs/tools/github),
+  [proxy](https://openconnector.dev/docs/api-reference/connections/proxy),
+  [connections](https://openconnector.dev/docs/api-reference/connections/getConnection)
+- **OOMOL OpenConnector** (`/v1`, Bearer tokens). It does accept app ID, installation ID
+  and private key.
+  [definition](https://github.com/oomol-lab/open-connector/blob/main/src/providers/github/definition.ts).
+  This code does not support it.
+
+## Tokens and hosting (openconnector.dev)
+
+GitHub credentials stay in Open Connector, encrypted with AES-256-GCM
+([credential vault](https://openconnector.dev/docs/security/credential-vault)).
+MercurivOps holds only the project key. Self-hosting is documented and needs PostgreSQL
+and `CONNECTOR_ENCRYPTION_KEY`
+([self-hosting](https://openconnector.dev/docs/self-hosting)). Losing that key makes
+stored credentials unreadable.
+
+## Setup steps (the user does these; nothing was registered or installed)
+
+1. Pick the cloud service or a self-hosted server.
+2. Create one GitHub auth config for the GitHub App sign-in. Keep only one GitHub auth
+   config: the connect-link route takes the first one listed.
+3. Check the permissions GitHub shows for the App. Needed: Metadata read, Contents write,
+   Pull requests write, Actions read, Checks read, Commit statuses read. Add Workflows
+   write only if changes touch `.github/workflows/`. A managed App's permissions cannot be
+   edited by you; if one is missing, stop there.
+4. Install the App on the one target repository only.
+5. Create a project key allowed to execute tools (`tool:execute`).
+6. Set `INTEGRATION_PROVIDER=openconnector`, `OPEN_CONNECTOR_BASE_URL`,
+   `OPEN_CONNECTOR_PROJECT_KEY` and `OPEN_CONNECTOR_GITHUB_AUTH_CONFIG_ID`.
+7. Connect GitHub from MercurivOps as the member who connected the repository.
+
+## Gap before a live run
+
+A project's repository grant is still created only by
+`POST /workspaces/{workspace_id}/repositories`, which verifies the repository through the
+direct GitHub App sign-in. An Open Connector equivalent is needed for a setup without it.
+
+## Needs live verification
+
+- A GitHub App auth config exists and its sign-in returns the permissions above.
+- Check runs are readable with that sign-in.
+- The connection's `authConfigId`, `userId` and `status` fields match the documented shape.
+- The proxy returns `{status, headers, data}` with GitHub's status in `status`, and accepts
+  `userId`, `POST` and `PATCH`.
+- Percent-encoded branch names and paths are not encoded twice.
+- How the proxy reports a revoked connection.
+- One approved branch, commit and pull request on a disposable repository, then its CI
+  result. This needs the user's explicit authorization.
