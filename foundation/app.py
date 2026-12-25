@@ -9002,10 +9002,14 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 },
             )
         scoped_user_id = f"{workspace_id}:{session.user_id}"
+        configured = os.getenv("OPEN_CONNECTOR_GITHUB_AUTH_CONFIG_ID", "").strip()
+        chosen = next((i for i in items if i.get("id") == configured), None) or next(
+            (i for i in items if i.get("auth_method_id") == "github.app"), items[0]
+        )
         result = create_openconnector_connect_link(
             toolkit="github",
             user_id=scoped_user_id,
-            auth_config_id=str(items[0]["id"]),
+            auth_config_id=str(chosen["id"]),
             scopes=None,
         )
         if not result.get("ok"):

@@ -3,8 +3,19 @@
 Decision (2026-12-25): Open Connector is the only GitHub integration for this journey.
 Decision (2026-12-26): the sign-in is openconnector.dev's managed GitHub App, not a
 bring-your-own App.
-Status: implemented and checked against a fake transport only. **Nothing here has run
-against a live Open Connector or GitHub.** Architecture and security review are pending.
+Status: implemented and checked against a fake transport. **No write has run against live
+Open Connector or GitHub.** Architecture and security review are pending.
+
+## Live read-only checks (2026-12-26, cloud service)
+
+- Confirmed: the connection record carries `userId`, `status`, `toolkitSlug`,
+  `authMethodId` and `authConfigId`.
+- Confirmed: the proxy accepts `userId` and returns `{status, headers, data}` (`GET /rate_limit`).
+- Confirmed: a wrong user or a dropped connection is refused with HTTP 404
+  `connection_not_found`.
+- The managed GitHub App is offered as auth method `github.app`.
+- The existing auth config and connections use `github.oauth2` (classic OAuth, `repo` scope).
+  The code refuses these for governed access.
 
 ## What the code does
 
@@ -50,8 +61,8 @@ stored credentials unreadable.
 ## Setup steps (the user does these; nothing was registered or installed)
 
 1. Pick the cloud service or a self-hosted server.
-2. Create one GitHub auth config for the GitHub App sign-in. Keep only one GitHub auth
-   config: the connect-link route takes the first one listed.
+2. Create a GitHub auth config with the method **GitHub App (Managed App)**, `github.app`.
+   An existing `github.oauth2` config does not count.
 3. Check the permissions GitHub shows for the App. Needed: Metadata read, Contents write,
    Pull requests write, Actions read, Checks read, Commit statuses read. Add Workflows
    write only if changes touch `.github/workflows/`. A managed App's permissions cannot be
@@ -76,13 +87,10 @@ left marked as needing indexing, and the existing index route still uses direct 
 
 ## Needs live verification
 
-- A GitHub App auth config exists and its sign-in returns the permissions above.
+- A `github.app` auth config can be created and its sign-in returns the permissions above.
 - Check runs are readable with that sign-in.
 - `/user/installations` and its repository list are readable with that sign-in.
-- The connection's `authConfigId`, `userId` and `status` fields match the documented shape.
-- The proxy returns `{status, headers, data}` with GitHub's status in `status`, and accepts
-  `userId`, `POST` and `PATCH`.
+- The proxy accepts `POST` and `PATCH`, and reports GitHub errors in `status`.
 - Percent-encoded branch names and paths are not encoded twice.
-- How the proxy reports a revoked connection.
 - One approved branch, commit and pull request on a disposable repository, then its CI
   result. This needs the user's explicit authorization.

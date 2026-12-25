@@ -284,6 +284,11 @@ def list_openconnector_connections(
         return {"ok": False, "status": "unreachable", "items": [], "reason": f"Open Connector unreachable ({type(exc).__name__})."}
 
 
+# openconnector.dev's managed GitHub App. ``github.oauth2`` is a classic OAuth App with
+# account-wide ``repo`` scope and must not be used for governed access.
+GITHUB_APP_AUTH_METHOD = "github.app"
+
+
 class UnsupportedBrokerCapabilityError(RuntimeError):
     """The active integration broker cannot perform the requested operation."""
 
@@ -330,6 +335,8 @@ def require_active_openconnector_github_connection(
         raise PermissionError("Open Connector GitHub connection is revoked, disabled or inactive.")
     if auth_config_id and str(row.get("authConfigId") or "") != auth_config_id:
         raise PermissionError("Open Connector connection was not created with the configured GitHub App auth config.")
+    if str(row.get("authMethodId") or "") != GITHUB_APP_AUTH_METHOD:
+        raise PermissionError("Open Connector connection is not a GitHub App sign-in (auth method github.app).")
     return row
 
 

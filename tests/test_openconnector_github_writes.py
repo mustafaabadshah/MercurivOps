@@ -46,6 +46,7 @@ class FakeOpenConnector:
         self.connection = {
             "id": "conn_1", "toolkitSlug": "github", "userId": USER,
             "status": "active", "disabled": False, "authConfigId": AUTH_CONFIG,
+            "authMethodId": "github.app",
         }
         self.repo_name = REPO
         self.refs = {"main": BASE_SHA}
@@ -295,7 +296,8 @@ def test_stale_base_sha_is_denied(step: str) -> None:
 
 @pytest.mark.parametrize(
     "change",
-    [{"status": "revoked"}, {"disabled": True}, {"userId": "ws_1:other"}, {"authConfigId": "ac_personal_token"}],
+    [{"status": "revoked"}, {"disabled": True}, {"userId": "ws_1:other"}, {"authConfigId": "ac_personal_token"},
+     {"authMethodId": "github.oauth2"}],
 )
 def test_unusable_connection_is_denied_before_and_after_resolution(change: dict) -> None:
     fake = FakeOpenConnector()
