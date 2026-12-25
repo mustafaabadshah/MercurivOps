@@ -50,13 +50,19 @@ this.
 
 ## Own GitHub App (live, 2026-12-26, not yet connected)
 
-- Registered a private App, `mercurivops-governed-dev`, and an unmanaged `github.app` auth
-  config. It is installed on the owner's account with **All repositories**.
+- Registered a private App, `mercurivops-governed-dev`, installed with access to
+  `mustafaabadshah/mercurivops-p3l-staging` only. The unmanaged auth config in use is
+  `ac_5dJUZMUJCujEHEEr4Msvl`; GitHub accepted its client secret before it was stored.
 - The cloud callback URL is `https://api.openconnector.dev/api/v1/connectors/github/callback`.
   `/api/v1/oauth/callback` returns 404. Turn wildcard matching off.
 - An already installed App opens its settings page instead of returning to the callback.
-  An authorize-only attempt (no `installation_id`) ended with connection status `error`.
-  The likely route is uninstall, then install again from a new connect link. Untested.
+  Authorize-only sign-ins (no `installation_id`) end with connection status `error`.
+- A fresh install has not yet been tried with the verified secret. That is the next test.
+- Open Connector gives no reason for the failure, and its audit log records only
+  `connect_link.created` and `connector.initiate`. The console's project for this key is
+  "Production", not "Personal".
+- Updating an auth config's secret does not appear to work; create a new config instead.
+- Unused configs to delete later: `ac_y0tuN0P4qnuuATe5aZkzL`, `ac_J04ITO0vBt-OLIOT10xrt`.
 
 ## Two products share the name
 
