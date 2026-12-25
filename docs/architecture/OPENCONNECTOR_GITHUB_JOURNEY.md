@@ -60,18 +60,25 @@ stored credentials unreadable.
 5. Create a project key allowed to execute tools (`tool:execute`).
 6. Set `INTEGRATION_PROVIDER=openconnector`, `OPEN_CONNECTOR_BASE_URL`,
    `OPEN_CONNECTOR_PROJECT_KEY` and `OPEN_CONNECTOR_GITHUB_AUTH_CONFIG_ID`.
-7. Connect GitHub from MercurivOps as the member who connected the repository.
+7. Connect GitHub from MercurivOps as a workspace owner, then register the repository as
+   described below.
 
-## Gap before a live run
+## Registering the repository
 
-A project's repository grant is still created only by
-`POST /workspaces/{workspace_id}/repositories`, which verifies the repository through the
-direct GitHub App sign-in. An Open Connector equivalent is needed for a setup without it.
+A workspace owner calls
+`POST /workspaces/{workspace_id}/integrations/openconnector/github/repositories` with
+`{"full_name": "owner/name"}`. It confirms through their connection that the GitHub App is
+installed on that repository, and records the default branch head. Calling it again moves
+the grant to the current head; proposals are bound to that commit.
+
+Not built: a UI for this call, and full file indexing through Open Connector. The grant is
+left marked as needing indexing, and the existing index route still uses direct GitHub.
 
 ## Needs live verification
 
 - A GitHub App auth config exists and its sign-in returns the permissions above.
 - Check runs are readable with that sign-in.
+- `/user/installations` and its repository list are readable with that sign-in.
 - The connection's `authConfigId`, `userId` and `status` fields match the documented shape.
 - The proxy returns `{status, headers, data}` with GitHub's status in `status`, and accepts
   `userId`, `POST` and `PATCH`.

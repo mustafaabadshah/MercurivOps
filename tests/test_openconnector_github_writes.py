@@ -57,6 +57,7 @@ class FakeOpenConnector:
         self.statuses: list[dict] = []
         self.writes: list[str] = []
         self.lose_response_for: str | None = None
+        self.installations_status = 200
         self.transport = httpx.MockTransport(self.handle)
 
     def handle(self, request: httpx.Request) -> httpx.Response:
@@ -78,6 +79,13 @@ class FakeOpenConnector:
         return httpx.Response(200, json={"status": status, "headers": {}, "data": data})
 
     def github(self, method, endpoint, query, body):
+        if endpoint.startswith("/user/installations"):
+            if self.installations_status != 200:
+                return self.installations_status, {}
+            if endpoint == "/user/installations":
+                return 200, {"installations": [{"id": INSTALL_ID}]}
+            assert endpoint == f"/user/installations/{INSTALL_ID}/repositories"
+            return 200, {"repositories": [{"id": REPO_ID, "full_name": self.repo_name, "default_branch": "main"}]}
         repo = f"/repos/{self.repo_name}"
         if endpoint == f"/repositories/{REPO_ID}":
             return 200, {"id": REPO_ID, "full_name": self.repo_name, "default_branch": "main"}
@@ -376,11 +384,12 @@ def test_api_propose_approve_execute_uses_only_open_connector(tmp_path: Path, mo
         fake.repo_name = source.label
         fake.connection["userId"] = f"{ws_id}:{member.user_id}"
         monkeypatch.setitem(globals(), "USER", f"{ws_id}:{member.user_id}")
-        db.add(Repository(
-            id="repo_oc", workspace_id=ws_id, connected_by=member.user_id, github_id=REPO_ID,
-            installation_id=INSTALL_ID, name=source.label, commit=BASE_SHA,
-        ))
-        db.commit()
+    registered_repo = client.post(
+        f"/workspaces/{ws_id}/integrations/openconnector/github/repositories",
+        headers=headers, json={"full_name": fake.repo_name},
+    )
+    assert registered_repo.status_code == 201, registered_repo.text
+    assert registered_repo.json()["commit"] == BASE_SHA
     base = f"/workspaces/{ws_id}/projects/{project_id}/github/proposals"
 
     created = client.post(
@@ -414,3 +423,53 @@ def test_api_propose_approve_execute_uses_only_open_connector(tmp_path: Path, mo
     assert done.status_code == 200, done.text
     assert done.json()["pull"]["verified"] is True
     assert [o["state"] for o in client.get(base).json()["operations"]] == ["SUCCEEDED"] * 3
+
+
+def test_repository_registration_verifies_installation_and_owner(tmp_path: Path, monkeypatch) -> None:
+    fake = FakeOpenConnector()
+    monkeypatch.setenv("MERCURIVOPS_LOCAL_VAULT_DIR", str(tmp_path / "vault"))
+    monkeypatch.setattr(
+        app_module, "active_integration_broker",
+        lambda: OpenConnectorBroker(environ=ENV, transport=fake.transport),
+    )
+    app = app_module.create_app(database_url=f"sqlite:///{tmp_path / 'reg.db'}")
+    client = TestClient(app)
+    registered = client.post(
+        "/auth/register", headers={"Origin": app_module.ORIGIN},
+        json={"email": "owner@example.com", "password": "Password123!"},
+    )
+    headers = {"Origin": app_module.ORIGIN, "x-csrf-token": registered.cookies.get("mercurivops_csrf", "")}
+    ws_id = client.post("/workspaces", headers=headers, json={"name": "OC"}).json()["id"]
+    url = f"/workspaces/{ws_id}/integrations/openconnector/github/repositories"
+    with app.state.database() as db:
+        user_id = f"{ws_id}:{db.scalar(select(Member).where(Member.workspace_id == ws_id)).user_id}"
+    fake.connection["userId"] = user_id
+    monkeypatch.setitem(globals(), "USER", user_id)
+
+    def register(full_name: str = REPO) -> int:
+        return client.post(url, headers=headers, json={"full_name": full_name}).status_code
+
+    def rows() -> list[Repository]:
+        with app.state.database() as db:
+            return list(db.scalars(select(Repository).where(Repository.workspace_id == ws_id)))
+
+    assert register("not-a-repository") == 400
+    assert register("sandbox/..") == 400
+    assert register("sandbox/not-installed") == 404
+    fake.connection["status"] = "revoked"
+    assert register() == 403
+    fake.connection["status"] = "active"
+    fake.installations_status = 403  # a sign-in that is not a GitHub App
+    assert register() == 403
+    fake.installations_status = 200
+    assert rows() == []
+
+    assert register() == 201
+    first = rows()[0]
+    assert (first.github_id, first.installation_id, first.commit) == (REPO_ID, INSTALL_ID, BASE_SHA)
+    fake.refs["main"] = "b" * 40
+    assert register() == 201
+    refreshed = rows()
+    assert len(refreshed) == 1 and refreshed[0].commit == "b" * 40
+    assert refreshed[0].head_epoch == first.head_epoch + 1 and refreshed[0].needs_index
+    assert fake.writes == []

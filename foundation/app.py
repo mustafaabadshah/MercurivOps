@@ -733,6 +733,10 @@ class RepositoryInput(BaseModel):
     github_id: int = Field(gt=0)
 
 
+class OpenConnectorRepositoryInput(BaseModel):
+    full_name: str = Field(min_length=3, max_length=140)
+
+
 class ChatInput(BaseModel):
     question: str = Field(min_length=1, max_length=3000)
     repository_id: str | None = Field(default=None, max_length=32)
@@ -9052,6 +9056,47 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         if not result.get("ok"):
             raise HTTPException(502, result.get("reason") or "Failed to list GitHub repositories via Open Connector.")
         return {"connected": True, "connection_id": conn_id, "repos": result["repos"], "reason": result["reason"]}
+
+    @router.post("/workspaces/{workspace_id}/integrations/openconnector/github/repositories", status_code=201)
+    def connect_openconnector_repository(
+        workspace_id: str, body: OpenConnectorRepositoryInput, session=Depends(auth), db=Depends(get_db),
+    ):
+        """Register, or refresh to the current head, a repository grant verified through Open Connector."""
+        membership(db, session, workspace_id, owner=True)
+        broker = active_integration_broker()
+        if broker is None:
+            raise HTTPException(409, "Open Connector is not the active integration provider.")
+        user_id = session.user_id
+        db.rollback()
+        try:
+            match = broker.find_github_repository(user_id=f"{workspace_id}:{user_id}", full_name=body.full_name)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from None
+        except PermissionError as exc:
+            raise HTTPException(403, str(exc)) from None
+        except (RuntimeError, KeyError, TypeError):
+            raise HTTPException(502, "Could not verify GitHub repository access.") from None
+        if not match:
+            raise HTTPException(404, "The GitHub App is not installed on that repository for this user.")
+        membership(db, session, workspace_id, owner=True)
+        repo = db.scalar(select(Repository).where(Repository.workspace_id == workspace_id,
+                                                  Repository.github_id == match["github_id"]))
+        if not repo:
+            repo = Repository(id=identifier(), workspace_id=workspace_id, connected_by=user_id, **match)
+            db.add(repo)
+        elif repo.connected_by != user_id:
+            raise HTTPException(409, "Repository is already connected by another workspace member.")
+        elif repo.revoked or any(getattr(repo, key) != value for key, value in match.items()):
+            for key, value in match.items():
+                setattr(repo, key, value)
+            repo.revoked, repo.needs_index = False, True
+            repo.head_epoch += 1
+        record_audit(db, workspace_id, user_id, "github.repository.connect", repo.id, "allowed", match["name"])
+        try:
+            db.commit()
+        except IntegrityError:
+            raise HTTPException(409, "Repository is already connected.") from None
+        return {"id": repo.id, "name": repo.name, "commit": repo.commit, "needs_index": repo.needs_index}
 
     @router.get("/workspaces/{workspace_id}/integrations/openconnector/github/repos/{owner}/{repo}/snapshot")
     def get_openconnector_github_repo_snapshot(
