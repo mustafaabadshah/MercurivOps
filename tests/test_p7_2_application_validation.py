@@ -549,7 +549,7 @@ def test_p7_2_gate2_postgres_migration_schema_and_production_startup(
             connection.execute(text("SELECT version_num FROM alembic_version")).scalars().all()
         )
         pg_version = connection.execute(text("SELECT version()")).scalar_one()
-        assert revisions == [SCHEMA_REVISION] == ["m41_001"]
+        assert revisions == [SCHEMA_REVISION] == ["r26_001"]
 
     inspector = inspect(engine)
     tables = set(inspector.get_table_names())
@@ -1085,6 +1085,10 @@ def test_p7_2_gate2_postgres_approval_audit_transaction_consistency(
     app.state.workflow_proposer_factory = lambda **kwargs: proposer
     app.state.workflow_source_resolver = lambda **kwargs: repo
     app.state.workflow_workspace_base_dir = tmp_path / "exec_ws"
+    # No OS sandbox on this host: same explicit test-only backend as the other workflow tests.
+    from support_m40a_validation import attach_test_only_validation_backend
+
+    attach_test_only_validation_backend(app)
     origin_headers = {"Origin": app_module.ORIGIN}
     with TestClient(app) as client:
         register = client.post(
@@ -1678,9 +1682,9 @@ def test_p7_2_gate4_multiprocess_concurrency_fencing_isolation(p72_pg, tmp_path)
                     break
             time.sleep(0.1)
         assert observed_claim is not None, "Worker A did not claim the resume lease."
-        remaining = (observed_claim["lease_expires_at"] or 0) - int(time.time())
-        if remaining > -0.5:
-            time.sleep(max(0.0, remaining + 0.6))
+        # The lease is valid through its expiry second; takeover is allowed only after it.
+        while int(time.time()) <= (observed_claim["lease_expires_at"] or 0):
+            time.sleep(0.1)
         assert stale_thread.is_alive(), "Worker A finished before lease takeover."
         takeover_started = time.perf_counter()
         takeover = owner_b.post(f"{wf_base}/{stale_id}/resume")

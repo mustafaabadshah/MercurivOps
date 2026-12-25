@@ -23,6 +23,9 @@ from collections import Counter
 from pathlib import Path
 from typing import Annotated, Any
 
+# Module level: postponed annotations on the fixture routes must resolve ``Body``.
+from fastapi import Body, HTTPException
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
@@ -471,7 +474,6 @@ def _install_fixture_routes(
     port: int,
     head: str,
 ) -> None:
-    from fastapi import Body, HTTPException
     from sqlalchemy import select, text
 
     from foundation.store import (

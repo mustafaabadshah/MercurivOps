@@ -34,6 +34,7 @@ from m40_a_product_validation import (
     TraceRecorder,
     automatic_fail_checks,
     build_rubric,
+    make_offline_scripted_agent_model,
     make_offline_scripted_chat_model,
     render_defect_register_md,
 )
@@ -57,6 +58,7 @@ from test_p7_3_ci_investigation import (
 
 import foundation.app as app_module
 from foundation import models
+from foundation.agent_runtime import runtime as agent_runtime
 from foundation.store import (
     Document,
     EngineeringExecutionPlanRecord,
@@ -449,7 +451,10 @@ def test_m40_a_product_validation_scenarios_and_artifacts(tmp_path, monkeypatch)
     # Shared offline setup
     # ------------------------------------------------------------------
     chat_log: list[dict] = []
-    monkeypatch.setattr(models, "stream_model", make_offline_scripted_chat_model(chat_log))
+    scripted = make_offline_scripted_chat_model(chat_log)
+    monkeypatch.setattr(models, "stream_model", scripted)
+    # Workspace chat runs through the agent runtime; without this the fixture key reaches the real provider.
+    monkeypatch.setattr(agent_runtime, "build_chat_model", make_offline_scripted_agent_model(scripted))
 
     # Workflow app: normal startup composition with offline scripted proposer and
     # production fail-closed validation isolation (no test-only backend attached).

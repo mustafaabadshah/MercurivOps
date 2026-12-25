@@ -29,6 +29,16 @@ def _auth(client: TestClient, email: str, password: str = "Passw0rd!123") -> Non
         assert reg.status_code == 200, reg.text
 
 
+def use_fixture_managed_provider(app, transport):
+    """Run this app's managed provider against the fake transport on production PostgreSQL.
+
+    Production mode refuses every managed call until a live repository binding exists, so
+    only provider resolution is marked non-production here; storage stays production.
+    """
+    app.state.composio_transport = transport
+    app.state.production_persistence = False
+
+
 def test_postgres_managed_auth_restart_resume_allowance_and_revocation(pg, tmp_path, monkeypatch):
     from foundation.agent_runtime import runtime as runtime_mod
     from tests.browser_backend import BrowserEngineeringModel
@@ -51,7 +61,7 @@ def test_postgres_managed_auth_restart_resume_allowance_and_revocation(pg, tmp_p
 
     # Process / App instance 1: initiate chat turn -> real PostgreSQL LangGraph interrupt()
     app1 = create_app(database_url=pg_url)
-    app1.state.composio_transport = transport
+    use_fixture_managed_provider(app1, transport)
     with TestClient(app1, base_url="https://testserver", headers=pg_origin) as c1:
         _auth(c1, "p3l-owner@example.com")
         saved_cookies = dict(c1.cookies)
@@ -82,7 +92,7 @@ def test_postgres_managed_auth_restart_resume_allowance_and_revocation(pg, tmp_p
 
     # Process / App instance 2 (simulating app restart): status polling, Connect Link, grant, and resume
     app2 = create_app(database_url=pg_url)
-    app2.state.composio_transport = transport
+    use_fixture_managed_provider(app2, transport)
     with TestClient(app2, base_url="https://testserver", headers=pg_origin, cookies=saved_cookies) as c2:
         st_pending = c2.get(f"/api/v1/workspaces/{ws_id}/managed-integrations/attempts/{attempt_id}/status")
         assert st_pending.status_code == 200
@@ -155,7 +165,7 @@ def test_postgres_concurrent_resume_claim_and_revocation_safety(pg, tmp_path, mo
     transport, state = build_stateful_composio_harness()
 
     app = create_app(database_url=pg_url)
-    app.state.composio_transport = transport
+    use_fixture_managed_provider(app, transport)
     with TestClient(app, headers=ORIGIN) as client:
         _auth(client, "p3l-race@example.com")
         ws_resp = client.post("/api/v1/workspaces", json={"name": "P3L PG Race"})

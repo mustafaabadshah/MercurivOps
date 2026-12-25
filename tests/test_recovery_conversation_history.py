@@ -31,8 +31,12 @@ def test_saved_prompt_survives_stream_failure_and_history_is_private(tmp_path, m
         assert first["title"] == "Review 100% uptime"
         assert owner.get(base + "/conversation-history", params={"q": "%x"}).json()["items"] == []
         route = base + "/conversations/" + first["id"] + "/messages"
-        assert owner.get(route).json() == {
-            "items": [{"role": "user", "content": "Review 100% uptime"}], "next_cursor": None,
+        history = owner.get(route).json()
+        saved, = history["items"]
+        assert history["next_cursor"] is None
+        assert saved == {
+            "id": saved["id"], "message_id": saved["id"], "role": "user", "content": "Review 100% uptime",
+            "run_id": saved["run_id"], "project_id": None, "workflow_links": [],
         }
         assert outsider.get(base + "/conversation-history").status_code == 404
         assert outsider.get(route).status_code == 404

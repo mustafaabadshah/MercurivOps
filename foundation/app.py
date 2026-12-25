@@ -62,7 +62,13 @@ from foundation.authorization import Principal, authorize, connection_visible, c
 from foundation.document_review import DocumentReviewInput, advance_review, public_review, start_review
 from foundation.env_loader import load_local_env
 from foundation.github_account_routes import install_github_account_routes
-from foundation.identity import active_user, allowed_methods, credential_current, resolve_authentication
+from foundation.identity import (
+    active_user,
+    allowed_methods,
+    bind_session_principal,
+    credential_current,
+    resolve_authentication,
+)
 from foundation.identity_routes import install_identity_routes
 from foundation.local_vault import windows_local_key
 from foundation.login_throttle import LoginThrottle
@@ -544,7 +550,7 @@ from foundation.v3.workflow_integration import (
     start_workflow,
 )
 from foundation.v3.workflow_routes import install_engineering_workflow_routes
-from foundation.worker_authority import install_worker_boundaries
+from foundation.worker_authority import install_worker_boundaries, operator_actor, worker_actor
 from services.local_agent.terminal_exec import (
     MAX_OUTPUT_BYTES,
     CommandRequest,
@@ -5057,9 +5063,10 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         excluded_connector_ids: set[str] = set()
         def current_session(db):
             row = db.get(Session, session_id, populate_existing=True)
-            if not row or row.expires <= now():
-                raise ConnectorDenied("Session is no longer authorized.")
-            return row
+            try:
+                return bind_session_principal(db, row, methods=authentication_methods)
+            except HTTPException:
+                raise ConnectorDenied("Session is no longer authorized.") from None
 
         def scoped_read(execute):
             def handle(inputs):
@@ -5128,17 +5135,11 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             return out
 
         offers = {}
-        def github_actor(actor):
-            actor.principal = Principal(actor.user_id, actor.user_id, credential_id=actor.id,
-                authentication_method=actor.auth_method, expires_at=actor.expires)
-            return actor
-
         def has_github_account(actor, _db):
-            return bool(github_accounts.resources(github_actor(actor), workspace_id, project_id))
+            return bool(github_accounts.resources(actor, workspace_id, project_id))
 
         def read_github_account(inputs, actor, _db, run_control=None):
             try:
-                actor = github_actor(actor)
                 member = membership(_db, actor, workspace_id)
                 control = enforce_control(_db, workspace_id, mutating=False)
                 return run_connector_read(github_account_connector, inputs.model_dump(), role=member.role,
@@ -10717,7 +10718,8 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
     credential_broker = UniversalCredentialBroker(broker_dir)
     install_account_oauth(router, app=app, factory=factory, broker=credential_broker, auth=auth,
                           membership=membership, get_db=get_db, enforce_control=enforce_control,
-                          credential_store_configured=bool(broker_dir), seal=seal, unseal=unseal, audit=record_audit)
+                          credential_store_configured=bool(broker_dir), seal=seal, unseal=unseal, audit=record_audit,
+                          bind_session=lambda db, row: bind_session_principal(db, row, methods=authentication_methods))
     github_accounts = install_github_account_routes(router, app=app, factory=factory, broker=credential_broker, auth=auth,
                           membership=membership, get_db=get_db, enforce_control=enforce_control, audit=record_audit)
 
@@ -14179,7 +14181,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         if production_cloud is None:
             raise PermissionError("Production cloud grant provisioning is unavailable.")
         with factory() as db:
-            actor = SimpleNamespace(user_id=owner_id)
+            actor = operator_actor(owner_id, resource.workspace_id)
             enforce_control(db, resource.workspace_id, mutating=True)
             _, connection = aws_connection(
                 db, actor, resource.workspace_id, resource.project_id, resource.connection_id, connected=True,
@@ -14418,7 +14420,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             if envelope.get("execution_mode", "controlled") != cloud_mode:
                 raise LookupError("Cloud operation belongs to another execution mode.")
             intent = CloudStopIntent.model_validate_json(plans.canonical(envelope["intent"]))
-            actor = SimpleNamespace(user_id=operation.actor_id)
+            actor = worker_actor(operation.actor_id, operation.workspace_id, operation.id)
             resource = intent.resource
             receipt = json.loads(operation.result_json)
             if reconcile:

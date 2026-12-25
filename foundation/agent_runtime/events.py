@@ -7,7 +7,7 @@ import time
 from langchain_core.callbacks import BaseCallbackHandler
 
 from foundation import github
-from foundation.agent_runtime.chat_contract import build_event
+from foundation.agent_runtime.chat_contract import CHAT_EVENT_CONTRACT_VERSION, build_event
 
 
 class RunCancelled(RuntimeError):
@@ -170,6 +170,8 @@ def stream_call(call, control, encode, *, heartbeat_seconds: float = 10.0, max_w
                     last_heartbeat = now
                     remaining = max(0, int(max_wait_seconds - elapsed))
                     yield encode({
+                        "contract_version": CHAT_EVENT_CONTRACT_VERSION,
+                        "run_id": control.run_id,
                         "type": "status",
                         "stage": f"Still working… ({elapsed}s elapsed, timeout in {remaining}s)",
                     })

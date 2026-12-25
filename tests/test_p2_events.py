@@ -14,7 +14,7 @@ def test_live_tool_event_precedes_independent_completion_barrier(tmp_path, monke
     original = module.build_governed_tools
     def build(ctx):
         tools = original(ctx)
-        def slow(query, limit=5):
+        def slow(query, limit=5, **_kwargs):
             entered.set()
             assert release.wait(10)
             return '{"observed":"read completed"}'
@@ -47,7 +47,7 @@ def test_cancellation_waits_for_read_handler_and_prevents_next_model(tmp_path, m
     original = module.build_governed_tools
     def build(ctx):
         tools = original(ctx)
-        def slow(query, limit=5):
+        def slow(query, limit=5, **_kwargs):
             entered.set()
             assert release.wait(10)
             return "Completed read only"

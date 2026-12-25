@@ -577,7 +577,7 @@ def test_p7_3_closure_postgres_persistence_restart_and_authorization(tmp_path):
             initial_events = connection.execute(
                 text("SELECT count(*) FROM engineering_workflow_audit_events")
             ).scalar_one()
-        assert revisions == [SCHEMA_REVISION] == ["m41_001"]
+        assert revisions == [SCHEMA_REVISION] == ["r26_001"]
         assert initial_runs == 0
         assert initial_events == 0
         evidence["postgres"].update(

@@ -131,7 +131,7 @@ def read_gitlab_projects(app, factory, broker, row, limit):
 
 
 def install_account_oauth(router, *, app, factory, broker, auth, membership, get_db, enforce_control,
-                          credential_store_configured, seal, unseal, audit):
+                          credential_store_configured, seal, unseal, audit, bind_session):
     base = "/workspaces/{workspace_id}/account-authorization"
     authenticated = Depends(auth)
     database = Depends(get_db)
@@ -192,6 +192,7 @@ def install_account_oauth(router, *, app, factory, broker, auth, membership, get
         session = db.get(Session, attempt.session_id)
         if not session or session.user_id != attempt.user_id or session.expires <= _now():
             raise HTTPException(400, "The initiating session is unavailable.")
+        bind_session(db, session)
         membership(db, session, attempt.workspace_id)
         enforce_control(db, attempt.workspace_id, mutating=True)
         reference = reference_from(attempt.encrypted_payload, "oauth-verifier")

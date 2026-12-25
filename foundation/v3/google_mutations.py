@@ -1,7 +1,6 @@
 """Google Cloud Compute Engine execution on the shared cloud governance tables."""
 
 import json
-from types import SimpleNamespace
 
 from fastapi import HTTPException
 from sqlalchemy import select, update
@@ -25,6 +24,7 @@ from foundation.v3.google_cloud import (
     zone_region,
 )
 from foundation.v3.google_governance import REGISTER, STOP, GcpStopIntent, gcp_instance_key
+from foundation.worker_authority import operator_actor, worker_actor
 
 
 class GoogleMutations:
@@ -64,7 +64,7 @@ class GoogleMutations:
 
     def provision(self, resource, owner_id):
         """Called by the operator, outside the API and model tool registry."""
-        actor = SimpleNamespace(user_id=owner_id)
+        actor = operator_actor(owner_id, resource.workspace_id)
         with self.factory() as db:
             self.control(db, resource.workspace_id)
             _, connection = self.connection(
@@ -275,7 +275,7 @@ class GoogleMutations:
             row = db.get(ConnectorOperation, operation_id)
             if row is None or row.capability_id != STOP:
                 raise LookupError("GCP stop operation not found.")
-            actor = SimpleNamespace(user_id=row.actor_id)
+            actor = worker_actor(row.actor_id, row.workspace_id, row.id)
             intent = self.intent(row)
             if reconcile:
                 return self.reconcile(db, row, actor, intent)

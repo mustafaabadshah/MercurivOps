@@ -225,15 +225,14 @@ class LocalDeploymentMutations:
             return tuple(due)
 
     def run(self, operation_id, worker_id, *, reconcile=False):
-        from types import SimpleNamespace
-
         from foundation.store import ConnectorOperation
+        from foundation.worker_authority import worker_actor
 
         with self.factory() as db:
             row = db.get(ConnectorOperation, operation_id)
             if row is None or row.capability_id != LAUNCH:
                 raise LookupError("Local deployment operation not found.")
-            actor = SimpleNamespace(user_id=row.actor_id)
+            actor = worker_actor(row.actor_id, row.workspace_id, row.id)
             if reconcile:
                 return self.reconcile(db, row, actor)
             if row.status != "QUEUED":

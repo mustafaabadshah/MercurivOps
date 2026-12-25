@@ -5,6 +5,7 @@ import json
 import os
 import secrets
 from contextlib import contextmanager
+from dataclasses import replace
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
@@ -464,6 +465,7 @@ def test_omniroute_gateway_without_key_and_v1_prefix(app, monkeypatch):
             'data: {"choices":[{"delta":{"content":"OmniRoute ready."},"finish_reason":"stop"}]}\n\n'
         ))
 
+    monkeypatch.delenv("LLM_BASE_URL", raising=False)
     monkeypatch.setattr(httpx, "stream", respond)
     assert list(models.stream_model("Check gateway", [], [], "", provider="omniroute", model="auto")) == [
         "OmniRoute ready.",
@@ -475,7 +477,12 @@ def test_omniroute_gateway_without_key_and_v1_prefix(app, monkeypatch):
         assert updated.status_code == 200, updated.text
         assert updated.json()["provider"] == "omniroute"
         readiness = client.post(f"/api/v1{workspace}/model/readiness", json={"question": "Check gateway"}).json()
-        assert readiness["ready_to_attempt"] and not readiness["tool_calling"] and not readiness["agent_ready"]
+        # The gateway declares tool support, so it is offered to the agent; this is configuration, not live proof.
+        assert readiness["ready_to_attempt"] and readiness["tool_calling"] and readiness["agent_ready"]
+        assert not readiness["externally_verified"]
+        adapter = models.PROVIDERS["omniroute"]
+        monkeypatch.setitem(models.PROVIDERS, "omniroute", replace(
+            adapter, capabilities=tuple(item for item in adapter.capabilities if item != "tools")))
         streamed = client.post(f"/api/v1{workspace}/chat", json={"question": "Check gateway"})
         assert streamed.status_code == 409, streamed.text
         detail = streamed.json()["detail"]

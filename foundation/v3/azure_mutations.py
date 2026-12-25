@@ -1,7 +1,6 @@
 """Azure VM execution on the shared cloud governance tables."""
 
 import json
-from types import SimpleNamespace
 from urllib.parse import urlsplit
 
 from fastapi import HTTPException
@@ -20,6 +19,7 @@ from foundation.v3.cloud_governance import (
     require_native_ownership,
 )
 from foundation.v3.connection_broker import ResourceGrantView, check_resource_authority
+from foundation.worker_authority import operator_actor, worker_actor
 
 
 class AzureMutations:
@@ -60,7 +60,7 @@ class AzureMutations:
 
     def provision(self, resource, owner_id):
         """Called by the operator, outside the API and model tool registry."""
-        actor = SimpleNamespace(user_id=owner_id)
+        actor = operator_actor(owner_id, resource.workspace_id)
         with self.factory() as db:
             self.control(db, resource.workspace_id)
             _, connection = self.connection(
@@ -266,7 +266,7 @@ class AzureMutations:
             row = db.get(ConnectorOperation, operation_id)
             if row is None or row.capability_id != DEALLOCATE:
                 raise LookupError("Azure deallocation operation not found.")
-            actor = SimpleNamespace(user_id=row.actor_id)
+            actor = worker_actor(row.actor_id, row.workspace_id, row.id)
             intent = self.intent(row)
             if reconcile:
                 return self.reconcile(db, row, actor, intent)

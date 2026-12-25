@@ -38,6 +38,7 @@ from foundation.agent_runtime.reliability import (
 )
 from foundation.agent_runtime.repository_intent import typed_plan_call
 from foundation.agent_runtime.specialists import (
+    SPECIALIST_CONTRACTS,
     UNTRUSTED_DATA_RULE,
     build_specialist_subagents,
 )
@@ -696,11 +697,18 @@ class MercurivOpsAgentRuntime:
                 "generate_and_validate_flagship3",
                 "verify_task_evidence",
                 "execute_governed_plan_step",
+                # Read-only and decision-only; the supervisor prompt allows using both directly.
+                "retrieve_repository_evidence",
+                "run_ci_investigation_workflow",
                 disclosure.tool.name,
             }
-            supervisor_tools = [t for name, t in governed.items() if name in orchestrator_allow]
-            if not supervisor_tools:
-                supervisor_tools = list(governed.values())
+            # Deeper repository and CI analysis is delegated to the specialist that owns it. A tool no
+            # specialist owns (connector, MCP, pipeline, cloud, project intelligence) must stay
+            # here or nothing in the turn could call it.
+            delegated_only = {
+                name for contract in SPECIALIST_CONTRACTS.values() for name in contract["permitted_tools"]
+            } - orchestrator_allow
+            supervisor_tools = [t for name, t in governed.items() if name not in delegated_only]
         else:
             supervisor_tools = list(governed.values())
         return create_deep_agent(

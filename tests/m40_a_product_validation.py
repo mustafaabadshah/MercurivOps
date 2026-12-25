@@ -21,6 +21,10 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
 
+from langchain_core.language_models.chat_models import BaseChatModel
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langchain_core.outputs import ChatGeneration, ChatResult
+
 TRACE_VERSION = "m40a.trace.v1"
 EXECUTION_MODE = "offline"
 QUALIFICATION = "OFFLINE_SCRIPTED_ONLY_NOT_LIVE_MODEL_QUALITY"
@@ -537,6 +541,46 @@ def make_offline_scripted_chat_model(recorder: list[dict[str, Any]] | None = Non
         yield answer
 
     return stream
+
+
+def make_offline_scripted_agent_model(stream: Callable[..., Any]) -> Callable[..., Any]:
+    """Return a ``build_chat_model`` replacement that drives ``stream`` through the agent runtime.
+
+    The model makes one real ``retrieve_repository_evidence`` call, so the evidence the
+    scripted answer cites is what the governed tool returned.
+    """
+
+    class OfflineScriptedAgentModel(BaseChatModel):
+        credential: str = ""
+        tools: tuple[str, ...] = ()
+
+        @property
+        def _llm_type(self) -> str:
+            return "offline-scripted-fixture"
+
+        def bind_tools(self, tools, **kwargs):
+            return self.model_copy(update={"tools": tuple(tool.name for tool in tools)})
+
+        def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+            start = max(i for i, m in enumerate(messages) if isinstance(m, HumanMessage))
+            question = messages[start].text
+            outputs = [m for m in messages[start + 1 :] if isinstance(m, ToolMessage)]
+            if not outputs and "retrieve_repository_evidence" in self.tools:
+                call = {"id": "offline-read", "name": "retrieve_repository_evidence", "args": {"query": question[:400]}}
+                return ChatResult(generations=[ChatGeneration(message=AIMessage(content="", tool_calls=[call]))])
+            evidence = json.loads(outputs[-1].text).get("matches", []) if outputs else []
+            history = [
+                {"role": "user" if isinstance(m, HumanMessage) else "assistant", "content": m.text}
+                for m in messages[:start]
+                if isinstance(m, HumanMessage) or (isinstance(m, AIMessage) and m.text)
+            ]
+            answer = "".join(stream(question, history, evidence, self.credential))
+            return ChatResult(generations=[ChatGeneration(message=AIMessage(content=answer))])
+
+    def build(*, api_key: str | None = None, **_kwargs: Any) -> Any:
+        return OfflineScriptedAgentModel(credential=api_key or "")
+
+    return build
 
 
 # ---------------------------------------------------------------------------
