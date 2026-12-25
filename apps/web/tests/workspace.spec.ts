@@ -297,6 +297,8 @@ test("keeps an active prompt and progress in the transcript and drafts a follow-
     await expect(transcript.getByRole("status")).toHaveText("Working on your request…");
   } finally { release(); }
   await expect(page.getByText("The fixture review is ready.")).toBeVisible();
+  await page.locator("details.run-details > summary").click();
+  await page.getByText("Technical log", { exact: true }).click();
   const activity = page.getByRole("region", { name: "Recorded run activity" });
   await expect(activity).toContainText("Run updates");
   await expect(page.getByText("Activity ·", { exact: false })).toBeVisible();
@@ -651,6 +653,8 @@ test("shows recorded specialist handoffs and stage updates", async ({ page }) =>
   await expect(handoffs).toContainText("Reviewer");
   await expect(handoffs).toContainText("completed");
   await expect(handoffs).toContainText("Review outline");
+  await page.locator("details.run-details > summary").click();
+  await page.getByText("Technical log", { exact: true }).click();
   await page.getByText("Recorded stage progress", { exact: true }).click();
   await expect(page.locator("details.activity-detail").getByText("Delegation finished: Reviewer — Review outline", { exact: true })).toBeVisible();
 });

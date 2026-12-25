@@ -6,7 +6,7 @@ import { Conversation, Context, Evidence, failureMessage, generalContext, load, 
 import { webClient } from "../../lib/web-client";
 import { ConversationWorkflowItem, listConversationWorkflows } from "../../lib/workflow-api";
 import type { Activity, BudgetInterrupt, MessagePage, PlanSummary, ResumeResult, RunEvent, RunSnapshot } from "./conversation-types";
-import { activityFromEvent, budgetInterruptFromPayload, buildManagedInterrupt, mergePlanSummary, planFromPayload } from "./conversation-helpers";
+import { activityFromEvent, budgetInterruptFromPayload, buildManagedInterrupt, mergePlanSummary, planFromPayload, plainText } from "./conversation-helpers";
 
 export function useConversation(base: string, onProject: (project: Project) => void, userId?: string) {
   const scope = userId || "anonymous";
@@ -828,7 +828,7 @@ export function useConversation(base: string, onProject: (project: Project) => v
             detail: [
               typeof event.detail.specialist === "string" ? event.detail.specialist : "",
               typeof event.detail.policy_decision === "string" ? `policy ${event.detail.policy_decision}` : "",
-              typeof event.detail.reason === "string" ? event.detail.reason : typeof event.detail.summary === "string" ? event.detail.summary : "",
+              plainText(typeof event.detail.reason === "string" ? event.detail.reason : typeof event.detail.summary === "string" ? event.detail.summary : ""),
             ].filter(Boolean).join(" · ") || undefined,
           }].slice(-100)); break;
           case "status": setActivity(items => [...items, { kind: "status", text: event.stage }].slice(-100)); break;

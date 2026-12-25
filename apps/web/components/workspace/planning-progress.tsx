@@ -26,6 +26,8 @@ export function PlanningProgress({ plans, activity, delegations, status, verific
   });
   const interrupted = ["INTERRUPTED", "UNKNOWN", "FAILED", "CANCELLED"].includes(status)
     || verificationStatus === "PARTIAL_COMPLETION";
+  // Nothing saved and nothing to refresh: an empty card only adds noise.
+  if (!plans.length && !findings.length && !(interrupted && canRefresh)) return null;
   return <section className="card stack" aria-label="Saved planning progress">
     <strong>Planning progress</strong>
     <p className="muted">Recorded run status · {status || "Status unavailable"}</p>

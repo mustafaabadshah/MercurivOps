@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from langchain.agents.middleware import AgentMiddleware
-from langchain_core.messages import ToolMessage
+from langchain_core.messages import SystemMessage, ToolMessage
 
 from foundation.agent_runtime.allowance import DEFAULT_LIMITS, OUTPUT_LIMIT, request_capacity
 from foundation.agent_runtime.reliability import ProviderReliabilityController
@@ -626,7 +626,23 @@ class StageBudgetMiddleware(AgentMiddleware):
         self.after_agent(state, runtime)
         return None
 
+    def _wrap_up_when_spent(self, request):
+        """On the last affordable call, withhold tools so the stage reports instead of looping."""
+        report = self.budget._active_stage()
+        if report is None:
+            return request
+        calls_left = min(report.model_calls_limit - report.model_calls_used,
+                         self.budget.model_calls - self.budget.reserved_model_calls)
+        if calls_left > 1 and report.tool_calls_used < report.tool_calls_limit:
+            return request
+        base = request.system_message.text if request.system_message else ""
+        return request.override(tools=[], system_message=SystemMessage(content=base + (
+            "\n\nThis is your final step and no tools are available. Write your findings now from the "
+            "evidence already collected, and list what you could not check."
+        )))
+
     def wrap_model_call(self, request, handler):
+        request = self._wrap_up_when_spent(request)
         try:
             return handler(request)
         except TurnBudgetExceeded as exc:
@@ -634,6 +650,7 @@ class StageBudgetMiddleware(AgentMiddleware):
             raise
 
     async def awrap_model_call(self, request, handler):
+        request = self._wrap_up_when_spent(request)
         try:
             return await handler(request)
         except TurnBudgetExceeded as exc:

@@ -65,6 +65,9 @@ export function MageChatOperations({ base, projectId, owner, messageCount }: {
     });
   }
 
+  // Conversations that never touched Mage should not carry an empty panel.
+  if (!latest && !operations.length && !error && !notice) return null;
+
   return <details className="mv-card stack" data-testid="mage-chat-ops">
     <summary>Mage operation</summary>
     {latest ? <div className="stack">
@@ -80,7 +83,7 @@ export function MageChatOperations({ base, projectId, owner, messageCount }: {
         <label>Mage trigger token <input type="password" autoComplete="off" value={token} onChange={event => setToken(event.target.value)} required /></label>
         <button disabled={busy || !token}>Enqueue</button>
       </form>}
-    </div> : <p className="muted">No prepared Mage proposal awaiting approval.</p>}
+    </div> : null}
     {operations.length > 0 && <ul>
       {operations.slice(0, 5).map(item => <li key={item.operation_id}>
         {item.operation_id} · {String(item.state ?? "queued").replaceAll("_", " ").toLowerCase()}

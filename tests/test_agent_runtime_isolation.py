@@ -118,3 +118,43 @@ def test_turn_and_durable_limits_share_one_source():
     budget = TurnBudget("local", None)
     for name in ("model_calls", "tool_calls", "delegations"):
         assert getattr(budget, name) == DEFAULT_LIMITS[name]
+
+
+class _ToolHungryModel(_Model):
+    """A specialist that keeps calling tools for as long as any are offered."""
+
+    has_tools: bool = False
+
+    def bind_tools(self, tools, **kwargs):
+        return super().bind_tools(tools, **kwargs).model_copy(update={"has_tools": bool(tools)})
+
+    def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+        if self.supervisor:
+            return super()._generate(messages, stop, run_manager, **kwargs)
+        if self.has_tools:
+            JOBS.append("tool")
+            message = AIMessage(content="", tool_calls=[
+                {"id": f"t{len(JOBS)}", "name": "inspect_repository_stack", "args": {}}])
+        else:
+            message = AIMessage(content="FINDINGS-FINAL")
+        return ChatResult(generations=[ChatGeneration(message=message)])
+
+
+def test_specialist_uses_its_last_call_to_report_instead_of_looping(tmp_path, monkeypatch):
+    budgets = []
+    original = runtime_module.TurnBudget
+
+    def capture(*args, **kwargs):
+        budgets.append(original(*args, **kwargs))
+        return budgets[-1]
+
+    monkeypatch.setattr(runtime_module, "TurnBudget", capture)
+    JOBS.clear()
+    runtime = runtime_module.MercurivOpsAgentRuntime(checkpointer=SqliteCheckpointSaver(tmp_path / "cp.sqlite3"))
+    model = _ToolHungryModel(script=[_delegate(0, ("repository_intelligence", "JOB-A"))])
+    runtime.run_turn(question="Inspect the repository", thread_id="t", ctx=_make_context(), chat_model=model)
+
+    stage = budgets[0].snapshot_stages()[0]
+    assert stage["status"] == "completed", stage
+    assert budgets[0].completed_stage_handoffs["repository_intelligence"]["handoff"] == "FINDINGS-FINAL"
+    assert stage["model_calls_used"] <= stage["model_calls_limit"]

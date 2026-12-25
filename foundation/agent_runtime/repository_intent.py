@@ -10,6 +10,7 @@ This module enforces the MercurivOps orchestration invariants:
 """
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -687,6 +688,61 @@ def strip_ascii_progress_bars(text: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", cleaned).strip()
 
 
+_FLASK_ROUTE_RE = re.compile(r"^@\w+\.(?:route|post|put|delete)\(\s*['\"]([^'\"]+)['\"]([^\n]*)\)", re.MULTILINE)
+_AUTH_HINT_RE = re.compile(r"auth|login|token|require|jwt|api_?key|permission", re.IGNORECASE)
+
+
+def deployment_risks(documents: list[Any] | None) -> list[str]:
+    """Exposure facts read straight from the evidence, so they do not depend on the model noticing."""
+    risks: list[str] = []
+    for doc in documents or []:
+        path, text = str(getattr(doc, "path", "") or ""), str(getattr(doc, "text", "") or "")
+        if not path.endswith(".py"):
+            continue
+        if re.search(r"\.run\([^)\n]*\bdebug\s*=\s*True", text):
+            risks.append(f"`{path}` starts the server with `debug=True`; the debugger can allow remote code execution.")
+        lines = text.splitlines()
+        for match in _FLASK_ROUTE_RE.finditer(text):
+            route, options = match.group(1), match.group(2)
+            if "methods" in options and not re.search(r"POST|PUT|DELETE", options):
+                continue
+            start = text.count("\n", 0, match.start())
+            decorators = []
+            for line in lines[start + 1:start + 6]:
+                if not line.startswith("@"):
+                    break
+                decorators.append(line)
+            if not _AUTH_HINT_RE.search("\n".join(decorators)):
+                risks.append(f"`{path}` route `{route}` changes state or does work with no sign-in decorator; check who can call it.")
+    return risks[:8]
+
+
+_JSON_BLOCK_RE = re.compile(r"```(?:json)?\s*(\{.*?\})\s*```", re.DOTALL)
+
+
+def typed_plan_call(answer: str) -> tuple[dict[str, str], str] | None:
+    """Find a plan-tool call a model typed into its reply instead of calling the tool.
+
+    Returns the draft arguments and the reply with that block removed, or None.
+    """
+    for match in _JSON_BLOCK_RE.finditer(answer or ""):
+        try:
+            data = json.loads(match.group(1))
+        except ValueError:
+            continue
+        objective, steps = data.get("objective"), data.get("steps_summary")
+        if not (isinstance(objective, str) and objective.strip() and isinstance(steps, str) and steps.strip()):
+            continue
+        risk = data.get("risk_level")
+        arguments = {
+            "objective": objective[:500], "steps_summary": re.sub(r"\s+(?=\d+\.\s)", "\n", steps)[:2000],
+            "risk_level": risk if risk in {"R0", "R1", "R2", "R3"} else "R2",
+        }
+        remaining = answer[:match.start()] + "_Saved as a draft plan below. Nothing runs until you approve it._" + answer[match.end():]
+        return arguments, remaining
+    return None
+
+
 def annotate_planning_evidence_status(
     answer: str,
     *,
@@ -694,6 +750,8 @@ def annotate_planning_evidence_status(
     has_snapshot_evidence: bool,
     has_tool_receipts: bool,
     has_drafted_plan: bool,
+    documents: list[Any] | None = None,
+    partial_index: bool = False,
 ) -> str:
     """Deterministically prepend an evidence-derived status badge (never trusts LLM self-claims)."""
     if not answer or intent not in {"deployment_analysis", "cicd_audit", "repository_investigation"}:
@@ -707,7 +765,18 @@ def annotate_planning_evidence_status(
         badge = "> **Status:** `Repository reviewed` — advisory analysis grounded in repository evidence. No plan has been registered or executed yet."
     else:
         badge = "> **Status:** `Draft (unverified)` — no live repository read receipt or stored plan was recorded for this turn."
-    return f"{badge}\n\n{answer}"
+    notes = []
+    if partial_index:
+        notes.append(f"> **Coverage:** partial. {len(documents or [])} file(s) were indexed; this is not a complete repository analysis.")
+    if intent == "deployment_analysis":
+        if not has_drafted_plan:
+            notes.append("> **Plan:** not saved. Any plan below is chat text and cannot be approved or tracked.")
+        notes.append("> **Prices:** model estimates, not checked against a provider price page.")
+    risks = deployment_risks(documents)
+    if risks:
+        notes.append("> **Check before deploying:**\n" + "\n".join(f"> - {risk}" for risk in risks))
+    header = "\n>\n".join([badge, *notes])
+    return f"{header}\n\n{answer}"
 
 
 def enforce_managed_connection_response(

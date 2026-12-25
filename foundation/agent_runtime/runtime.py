@@ -28,7 +28,7 @@ from foundation.agent_runtime.allowance import AllowanceExceeded
 from foundation.agent_runtime.chat_contract import CHAT_EVENT_CONTRACT_VERSION
 from foundation.agent_runtime.checkpointer import SqliteCheckpointSaver, TenantCheckpointError
 from foundation.agent_runtime.context import native_summarization, trusted_skill_files
-from foundation.agent_runtime.discovery import ProgressiveTools, invocation_scope
+from foundation.agent_runtime.discovery import _PLAN_REQUEST, ProgressiveTools, invocation_scope
 from foundation.agent_runtime.events import CancellationCallback, RunCancelled
 from foundation.agent_runtime.model_adapter import LocalEvidenceChatModel, build_chat_model
 from foundation.agent_runtime.persistence import coordinated_turn
@@ -36,6 +36,7 @@ from foundation.agent_runtime.reliability import (
     ProviderCooldownError,
     ProviderReliabilityController,
 )
+from foundation.agent_runtime.repository_intent import typed_plan_call
 from foundation.agent_runtime.specialists import (
     UNTRUSTED_DATA_RULE,
     build_specialist_subagents,
@@ -760,6 +761,14 @@ class MercurivOpsAgentRuntime:
             )
             answer = "Sensitive model output was withheld."
         interrupted = bool(interrupts)
+        # A plan request whose model typed the tool call as text: draft it through the same governed tool.
+        if not interrupted and not ctx.drafted_plans and _PLAN_REQUEST.search(ctx.turn_question or ""):
+            typed = typed_plan_call(answer)
+            plan_tool = build_governed_tools(ctx).get("draft_governed_plan") if typed else None
+            if plan_tool is not None:
+                plan_tool.invoke(typed[0])
+                if ctx.drafted_plans:
+                    answer = typed[1]
         interrupt_payload = None
         if interrupted:
             first = interrupts[0]

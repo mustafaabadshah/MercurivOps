@@ -47,7 +47,8 @@ export default function MarkdownBody({ content }: { content: string }) {
     const line = lines[i];
     const trimmed = line.trim();
 
-    if (!trimmed) {
+    // Internal handoff bookkeeping that some models copy into their reply.
+    if (!trimmed || /^\**Contract Version\**:/i.test(trimmed)) {
       i++;
       continue;
     }
@@ -90,10 +91,11 @@ export default function MarkdownBody({ content }: { content: string }) {
       continue;
     }
 
-    if (trimmed.startsWith("> ")) {
+    if (trimmed === ">" || trimmed.startsWith("> ")) {
       const quoteLines: string[] = [];
-      while (i < lines.length && lines[i].trim().startsWith("> ")) {
-        quoteLines.push(lines[i].trim().slice(2));
+      while (i < lines.length && (lines[i].trim() === ">" || lines[i].trim().startsWith("> "))) {
+        const quoted = lines[i].trim().slice(2).replace(/^- /, "• ");
+        if (quoted) quoteLines.push(quoted);
         i++;
       }
       blocks.push(

@@ -38,6 +38,10 @@ CORE = {
 ALWAYS_CORE = {"verify_task_evidence"}
 DISCOVERY = "discover_agent_tools"
 FRAMEWORK = {"task", "read_file"}
+# A request for a plan must be able to save one; other turns keep the smaller tool set.
+_PLAN_REQUEST = re.compile(
+    r"\b(?:save|register|draft|create)\b[^.?!]{0,40}\bplan\b|\b(?:execution|deployment)\s+plan\b", re.IGNORECASE
+)
 
 class _InvocationState:
     __slots__ = ("disclosure", "lock", "scope_id")
@@ -287,6 +291,8 @@ class ProgressiveTools(AgentMiddleware):
             selected = set(available) if self.broad else CORE | ALWAYS_CORE | set(state_map.get(scope_key, ()))
         selected &= set(available)
         selected |= {DISCOVERY} | FRAMEWORK
+        if "draft_governed_plan" in available and _PLAN_REQUEST.search(str(getattr(self.ctx, "turn_question", "") or "")):
+            selected.add("draft_governed_plan")
         # Intersect with each agent's registered tools, preserving specialist
         # scope even when sharing a parent discovery/allowance context.
         offered = list(request.tools) if self.broad else [item for item in request.tools if getattr(item, "name", None) in selected]

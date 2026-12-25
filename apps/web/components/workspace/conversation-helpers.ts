@@ -1,5 +1,10 @@
 import type { Activity, BudgetInterrupt, BudgetStageSummary, PlanSummary } from "./conversation-types";
 
+/** Raw tool payloads (JSON, Command(...)) are for logs, not for people. */
+export function plainText(value: string): string {
+  return /^\s*(\{|\[\{|Command\()/.test(value) ? "" : value;
+}
+
 export function buildManagedInterrupt(threadId: string, rawPayload: Record<string, unknown> | undefined) {
   if (!threadId || !rawPayload || typeof rawPayload.requirement !== "string") return null;
   return {
@@ -84,7 +89,7 @@ export function activityFromEvent(type: string, payload: Record<string, unknown>
       const verdict = textOf(payload.policy_decision) || (payload.allowed === false ? "blocked" : "");
       const detail = [
         textOf(payload.kind), textOf(payload.specialist),
-        textOf(payload.status), textOf(payload.reason) || textOf(payload.summary),
+        textOf(payload.status), plainText(textOf(payload.reason) || textOf(payload.summary)),
         verdict ? `policy ${verdict}` : "",
         typeof payload.duration_ms === "number" ? `${payload.duration_ms}ms` : "",
         textOf(payload.evidence_ref),

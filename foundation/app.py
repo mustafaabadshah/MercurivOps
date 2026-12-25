@@ -4162,9 +4162,14 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                             res.answer = annotate_planning_evidence_status(
                                 res.answer,
                                 intent=str(capability_preflight_result.get("intent") or ""),
-                                has_snapshot_evidence=bool(capability_preflight_result.get("openconnector_repo_snapshot")),
+                                has_snapshot_evidence=bool(
+                                    capability_preflight_result.get("openconnector_repo_snapshot")
+                                    or (ctx.commit_sha and ctx.documents)
+                                ),
                                 has_tool_receipts=repo_read_receipts > 0,
                                 has_drafted_plan=has_plan,
+                                documents=ctx.documents,
+                                partial_index=ctx.partial_index,
                             )
                     return res
                 except TimeoutError:
