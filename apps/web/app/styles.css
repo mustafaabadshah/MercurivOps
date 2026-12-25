@@ -352,9 +352,9 @@ summary { cursor: pointer; }
 .conversation-evidence { background: transparent; border: 0; padding: 0; font-size: .85rem; color: var(--text-muted); }
 .conversation-composer { border-radius: 26px; border-color: var(--border); padding: .55rem .65rem .5rem; box-shadow: 0 4px 22px #00000014; }
 .conversation:not([data-empty="true"]) .conversation-composer { position: sticky; bottom: .9rem; z-index: 6; }
-.conversation-composer:focus-within { border-color: var(--border-strong); }
+.conversation-composer:focus-within { border-color: var(--accent); }
 .conversation-composer textarea { field-sizing: content; min-height: 2.4rem; max-height: 12rem; padding: .45rem .5rem; }
-.conversation-composer textarea:focus-visible { outline-offset: 0; border-radius: 18px; }
+.conversation-composer textarea:focus-visible { outline-color: transparent; border-radius: 18px; }
 .conversation-composer .composer-readiness { font-size: .75rem; color: var(--text-muted); min-width: 0; }
 .conversation[data-empty="true"] .conversation-composer { border-radius: 26px; padding: .65rem .75rem; }
 .conversation[data-empty="true"] .conversation-composer textarea { min-height: 3rem; }

@@ -86,3 +86,37 @@ def test_a_typed_plan_call_becomes_a_governed_draft(tmp_path):
 
     assert len(result.drafted_plans) == 1, (result.answer, ctx.tool_log)
     assert "steps_summary" not in result.answer
+
+
+def test_a_plan_of_report_headings_is_rejected_and_real_tasks_keep_their_evidence():
+    import json
+
+    from foundation.agent_runtime.tool_adapter import build_governed_tools
+    from tests.test_agent_stage_budget_and_resumability import _make_context
+
+    ctx = _make_context()
+    tool = build_governed_tools(ctx)["draft_governed_plan"]
+    headings = "Stage A: Repository Assessment\nStage D: Cost Estimation"
+    assert json.loads(tool.invoke({"objective": "Deploy", "steps_summary": headings}))["status"] == "rejected"
+    assert not ctx.drafted_plans
+    # Only one push-back: a model that repeats itself still gets its plan recorded.
+    assert json.loads(tool.invoke({"objective": "Deploy", "steps_summary": headings}))["status"] == "drafted"
+    ctx.drafted_plans.clear()
+    mentions = "Document the cost estimation assumptions\nCompare trade-offs in docs/deploy.md"
+    fresh = build_governed_tools(ctx)["draft_governed_plan"]
+    assert json.loads(fresh.invoke({"objective": "Deploy", "steps_summary": mentions}))["status"] == "drafted"
+    ctx.drafted_plans.clear()
+
+    analysis = "Review repository findings\nCompare deployment options\nSubmit the plan for approval"
+    again = build_governed_tools(ctx)["draft_governed_plan"]
+    assert json.loads(again.invoke({"objective": "Deploy", "steps_summary": analysis}))["status"] == "rejected"
+
+    known = ctx.documents[0].path
+    drafted = json.loads(tool.invoke({
+        "objective": "Deploy", "steps_summary": "Set debug=False in app.py\nBuild the image from Dockerfile",
+        "acceptance_criteria": ["GET / returns 200"], "source_files": [known, "made/up.py"],
+    }))
+    assert drafted["status"] == "drafted"
+    plan = ctx.drafted_plans[0]
+    assert plan["source_references"] == [known] and plan["acceptance_criteria"] == ["GET / returns 200"]
+    assert "unknowns" not in plan

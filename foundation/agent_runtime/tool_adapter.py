@@ -440,6 +440,14 @@ def repository_inventory(documents: Any, *, max_files: int = 200, partial_index:
     }
 
 
+# "Stage B: ..." or "cost estimation" describe a report, not work someone can approve and run.
+_REPORT_HEADING_RE = re.compile(
+    r"^\W*(?:\d+[.)]\s*)?\**\s*(?:(?:stage|phase|section|part)\s+[a-z0-9]{1,2}\s*[:.)\u2013\u2014-]"
+    r"|(?:review|compare|estimate|assess|evaluate|analy[sz]e|draft|submit)\b)",
+    re.IGNORECASE,
+)
+
+
 def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
     """Create policy-enforced LangChain @tool wrappers bound to a workspace context."""
     managed_read_only = _is_managed_read_only_context(ctx)
@@ -861,9 +869,25 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
             }
         )
 
+    headings_rejected: list[bool] = []
+
     @tool
-    def draft_governed_plan(objective: str, steps_summary: str, risk_level: str = "R1") -> str:
-        """Draft a structured, digest-hashed execution plan for human approval before any mutation."""
+    def draft_governed_plan(
+        objective: str,
+        steps_summary: str,
+        risk_level: str = "R1",
+        acceptance_criteria: list[str] | None = None,
+        source_files: list[str] | None = None,
+        open_questions: list[str] | None = None,
+    ) -> str:
+        """Draft an execution plan for human approval before any mutation.
+
+        steps_summary: one concrete change or operation per line, in order, naming the file or
+        service it touches (for example "Set debug=False in app.py"). Steps are what happens AFTER
+        approval: changes to the repository or infrastructure. Reviewing, comparing, estimating and
+        writing this plan are already done, so they are not steps. acceptance_criteria: how to check the result. source_files: repository paths
+        you read. open_questions: what you could not determine.
+        """
         ks = ctx.current_kill_switch()
         verdict = tools.invoke_tool(
             "mercurivops.gitops.plan",
@@ -875,6 +899,18 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
         if not verdict["allowed"]:
             ctx.record("mercurivops.gitops.plan", verdict, {"objective": objective[:120]})
             return json.dumps({"status": "blocked", "reason": verdict["reason"]})
+
+        lines = [line for line in re.split(r"[\n;]+", steps_summary or "") if line.strip()]
+        headings = [line for line in lines if _REPORT_HEADING_RE.search(line)]
+        # Push back once on a pasted report outline; a second attempt is always recorded.
+        if len(headings) * 2 > len(lines) and not headings_rejected:
+            headings_rejected.append(True)
+            return json.dumps({
+                "status": "rejected",
+                "reason": "These describe your analysis, not work to run after approval. Call again with one "
+                          "concrete change or operation per line, naming the file or service it touches.",
+                "rejected_lines": [line.strip()[:160] for line in headings[:5]],
+            })
 
         plan_id = uuid.uuid4().hex
         repo_obj = SimpleNamespace(
@@ -927,6 +963,15 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
         payload_obj["steps"] = steps_out
         payload_obj["plan_type"] = inferred_plan_type
         payload_obj["risk_level"] = effective_risk
+        indexed = {str(getattr(doc, "path", "") or "") for doc in ctx.documents}
+        details = {
+            # Only paths this turn actually has count as sources.
+            "source_references": [path for path in (source_files or []) if path in indexed][:12],
+            "acceptance_criteria": [item.strip()[:200] for item in acceptance_criteria or [] if item.strip()][:8],
+            "unknowns": [item.strip()[:200] for item in open_questions or [] if item.strip()][:8],
+        }
+        details = {key: value for key, value in details.items() if value}
+        payload_obj.update(details)
         payload_json = json.dumps(payload_obj, sort_keys=True, separators=(",", ":"))
         digest = plans.fingerprint(payload_json)
         draft = {
@@ -937,6 +982,7 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
             "summary": f"{objective} ({effective_risk})",
             "agent_steps_summary": steps_summary[:1000],
             "requested_risk_level": effective_risk,
+            **details,
         }
         ctx.drafted_plans.append(draft)
         ctx.record("mercurivops.gitops.plan", verdict, {"plan_digest": digest, "plan_type": inferred_plan_type, "risk_level": effective_risk})
@@ -952,6 +998,7 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
                     "steps_count": len(steps_out),
                     "approval_required": True,
                     "source": "draft_governed_plan",
+                    **details,
                 },
             )
         return json.dumps(

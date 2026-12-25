@@ -646,7 +646,7 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
     {statusIsImportant && statusRow}
     {(chat.verification || chat.activity.length > 0 || chat.evidence.length > 0 || chat.recoveredRunId) &&
     <details className="run-details" ref={runDetails} open={needsAttention || undefined}>
-      <summary>{steps.length > 0 ? `Worked through ${steps.length} step${steps.length === 1 ? "" : "s"}` : "Details"}
+      <summary>{steps.length > 0 && !chat.busy ? `Worked through ${steps.length} step${steps.length === 1 ? "" : "s"}` : "Details"}
         {chat.verification ? ` · ${verificationLabel(chat.verification.status)}` : ""}</summary>
       <div className="stack">
         {steps.length > 0 && <ul className="step-lines" aria-label="Steps taken">
