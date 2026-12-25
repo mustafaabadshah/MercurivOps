@@ -1,0 +1,221 @@
+"""An approved chat plan leads to exact changes, a second approval, and only then a pull request."""
+import json
+
+import pytest
+from langchain_core.language_models.chat_models import BaseChatModel
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langchain_core.outputs import ChatGeneration, ChatResult
+from m41_uch_fixture import new_client, register
+from test_chat_plan_approval import CHAT, _approve, _change, world  # noqa: F401 - pytest fixture
+
+from foundation import plans
+from foundation.store import AuditEvent, GitHubProposalRecord, Member, Plan, Repository
+from foundation.v3.github_engineering import LiveGitHubClient, StatefulGitHubHarness, prepare_github_change_proposal
+from foundation.v3.plan_changes import PlanChangeError, PlanFileChange, outside_plan, resolve_plan_files
+
+EDIT = [{"path": "app.py", "edits": [{"find": "debug=True", "replace": "debug=False"}]}]
+STATE: dict = {}
+
+
+class _Agent(BaseChatModel):
+    """Calls propose_plan_changes once with STATE['args'], then answers."""
+    tools: tuple[str, ...] = ()
+
+    @property
+    def _llm_type(self):
+        return "scripted-fixture"
+
+    def bind_tools(self, tools, **_kwargs):
+        return self.model_copy(update={"tools": tuple(getattr(tool, "name", "") for tool in tools)})
+
+    def _generate(self, messages, stop=None, run_manager=None, **_kwargs):
+        start = max(i for i, item in enumerate(messages) if isinstance(item, HumanMessage))
+        results = [item.text for item in messages[start + 1:] if isinstance(item, ToolMessage)]
+        STATE.setdefault("offered", set()).update(self.tools)
+        if not results and STATE.get("force", True):
+            message = AIMessage(content="", tool_calls=[
+                {"id": f"call-{len(messages)}", "name": "propose_plan_changes", "args": STATE["args"]}])
+        else:
+            STATE["results"] = results
+            message = AIMessage(content="The changes are ready for your review.")
+        return ChatResult(generations=[ChatGeneration(message=message)])
+
+
+@pytest.fixture
+def chat(world, monkeypatch):  # noqa: F811
+    STATE.clear()
+    monkeypatch.setattr("foundation.agent_runtime.runtime.build_chat_model", lambda **_: _Agent())
+    world.harness.trees[world.head]["app.py"] = "app.run(debug=True)\n"
+    world.api = f"/api/v1/workspaces/{world.wid}"
+
+    def send(changes=EDIT, *, digest=None, mode="execute", title="Turn off debug mode"):
+        STATE.update(args={"plan_digest": digest or world.digest, "title": title,
+                           "summary": "Debug mode exposes a console.", "changes": changes}, offered=set(), results=[])
+        response = world.client.post(f"{world.api}/chat", json={
+            "question": "Proceed with the approved plan.", "conversation_id": CHAT, "mode": mode,
+            "task_type": "coding"})
+        assert response.status_code == 200, response.text
+        return json.loads(STATE["results"][0]) if STATE["results"] and STATE["results"][0].startswith("{") else STATE["results"]
+
+    world.send = send
+    world.digest = "0" * 64
+    return world
+
+
+def _shown(env):
+    response = env.client.get(f"{env.api}/conversations/{CHAT}/change-proposals")
+    assert response.status_code == 200, response.text
+    return response.json()["proposals"]
+
+
+def _untouched(env):
+    return env.harness.pulls == {} and len(env.harness.branches) == 1
+
+
+def _post(env, proposal, action, **body):
+    return env.client.post(f"{env.api}/projects/p/github/proposals/{proposal['id']}/{action}", json=body)
+
+
+def _execute(env, proposal):
+    return _post(env, proposal, "execute", operation_id="op_chat_one", commit_message=proposal["title"],
+                 pr_title=proposal["title"], pr_body=proposal["summary"])
+
+
+def test_the_whole_journey_from_approved_plan_to_pull_request(chat):
+    chat.digest = _approve(chat).json()["digest"]
+    result = chat.send()
+    assert result["status"] == "awaiting_user_approval" and result["written_to_github"] is False
+    assert _untouched(chat)
+
+    [proposal] = _shown(chat)
+    assert (proposal["status"], proposal["plan_id"], proposal["outside_plan"]) == ("PROPOSED", "plan-1", [])
+    [changed] = proposal["files"]
+    assert "-app.run(debug=True)\n+app.run(debug=False)\n" in changed["diff"]
+
+    # The plan approval alone never opens a pull request.
+    assert _execute(chat, proposal).status_code == 409
+    assert _untouched(chat)
+    assert _post(chat, proposal, "approve").status_code == 200
+    assert _untouched(chat)
+    opened = _execute(chat, proposal)
+    assert opened.status_code == 200, opened.text
+    [pull] = chat.harness.pulls.values()
+    assert (pull["title"], pull["head_branch"]) == ("Turn off debug mode", proposal["target_branch"])
+    assert chat.harness.trees[pull["head_sha"]]["app.py"] == "app.run(debug=False)\n"
+    [after] = _shown(chat)
+    assert after["status"] == "EXECUTED" and after["pull"]["number"] == pull["pr_number"] and after["pull"]["verified"]
+
+    # A repeated click returns the same pull request; the used changes cannot be approved again.
+    assert _execute(chat, proposal).status_code == 200
+    assert _post(chat, proposal, "approve").status_code == 409
+    assert len(chat.harness.pulls) == 1
+    with chat.app.state.database() as db:
+        assert "github.proposal.create" in {row.action for row in db.query(AuditEvent)}
+
+
+def test_without_an_approved_plan_the_tool_is_not_offered(chat):
+    chat.send()
+    assert "propose_plan_changes" not in STATE["offered"] and _shown(chat) == []
+
+
+def test_ask_mode_and_an_expired_approval_do_not_offer_it(chat):
+    chat.digest = _approve(chat).json()["digest"]
+    chat.send(mode="ask")
+    assert "propose_plan_changes" not in STATE["offered"]
+    with chat.app.state.database() as db:
+        approved = db.get(Plan, "plan-1").approved_at
+    _change(chat, Plan, "plan-1", approved_at=approved - plans.APPROVAL_TTL)
+    chat.send()
+    assert "propose_plan_changes" not in STATE["offered"] and _shown(chat) == []
+
+
+def test_another_digest_and_newer_commits_save_nothing(chat):
+    chat.digest = _approve(chat).json()["digest"]
+    assert chat.send(digest="f" * 64)["status"] == "blocked"
+    chat.harness.branches[chat.harness.default_branch] = "f" * 40
+    assert "newer commits" in chat.send()["reason"]
+    assert _shown(chat) == []
+
+
+def test_a_wrong_edit_returns_the_real_file_and_a_newer_proposal_replaces_the_old(chat):
+    chat.digest = _approve(chat).json()["digest"]
+    failed = chat.send([{"path": "app.py", "edits": [{"find": "DEBUG", "replace": "x"}]}])
+    assert failed["status"] == "blocked" and failed["current_text"] == "app.run(debug=True)\n"
+    chat.send()
+    [first] = _shown(chat)
+    chat.send([*EDIT, {"path": "docs/notes.md", "new_file_content": "Debug is off.\n"}])
+    [second] = _shown(chat)
+    assert second["id"] != first["id"] and second["outside_plan"] == ["docs/notes.md"]
+    assert _post(chat, first, "approve").status_code == 409
+    assert _untouched(chat)
+
+
+def test_expired_changes_viewers_and_other_accounts(chat):
+    chat.digest = _approve(chat).json()["digest"]
+    chat.send()
+    [proposal] = _shown(chat)
+    with new_client(chat) as other:
+        register(other, email="other@example.test", workspace_name="Other")
+        assert other.get(f"{chat.api}/conversations/{CHAT}/change-proposals").status_code == 404
+    _change(chat, Member, (chat.wid, chat.uid), role="viewer")
+    assert _post(chat, proposal, "approve").status_code in {403, 404}
+    _change(chat, Member, (chat.wid, chat.uid), role="owner")
+    with chat.app.state.database() as db:
+        row = db.get(GitHubProposalRecord, proposal["id"])
+        row.proposal_json = json.dumps({**json.loads(row.proposal_json), "expires_at": 1})
+        db.commit()
+    assert _shown(chat)[0]["status"] == "EXPIRED"
+    _post(chat, proposal, "approve")
+    assert _execute(chat, proposal).status_code == 403 and _untouched(chat)
+
+
+def test_a_revoked_repository_cannot_receive_the_pull_request(chat):
+    chat.digest = _approve(chat).json()["digest"]
+    chat.send()
+    [proposal] = _shown(chat)
+    assert _post(chat, proposal, "approve").status_code == 200
+    _change(chat, Repository, "r" * 32, revoked=True)
+    assert _execute(chat, proposal).status_code == 403 and _untouched(chat)
+
+
+def _resolve(changes, files):
+    return resolve_plan_files([PlanFileChange.model_validate(item) for item in changes], files.get)
+
+
+def test_edits_keep_windows_line_endings_and_refuse_anything_unclear():
+    edit = {"path": "a.txt", "edits": [{"find": "one\ntwo", "replace": "1\n2"}]}
+    assert _resolve([edit], {"a.txt": "one\r\ntwo\r\n"}) == {"a.txt": "1\r\n2\r\n"}
+    for changes, files in [
+        ([edit], {}), ([edit], {"a.txt": "one\ntwo\none\ntwo"}), ([edit, edit], {"a.txt": "one\ntwo"}), ([], {}),
+        ([{"path": "a.txt", "new_file_content": "x"}], {"a.txt": ""}),
+        ([edit], {"a.txt": "one\ntwo\ufffd"}),
+        ([{"path": "../a.txt", "new_file_content": "x"}], {}),
+    ]:
+        with pytest.raises(ValueError):
+            _resolve(changes, files)
+    with pytest.raises(ValueError):
+        PlanFileChange.model_validate({"path": "a.txt"})
+    with pytest.raises(PlanChangeError) as refused:
+        _resolve([{"path": "a.txt", "edits": [{"find": "zz", "replace": "y"}]}], {"a.txt": 'password = "hunter2hunter2"\n'})
+    assert refused.value.current_text is None
+    assert outside_plan(["src/app.py", "ci.yml"], "Edit app.py") == ["ci.yml"]
+
+
+def test_the_shown_diff_never_joins_lines_when_a_file_has_no_final_newline():
+    harness = StatefulGitHubHarness(base_commit="b" * 40, initial_files={"a.txt": "old"})
+    proposal = prepare_github_change_proposal(
+        workspace_id="w", project_id="p", repository_id=harness.repository_id, repository_name=harness.full_name,
+        installation_id=harness.installation_id, base_branch="main", base_commit="b" * 40, target_branch="x",
+        proposed_files={"a.txt": "new"}, provider=harness)
+    assert "\n-old\n\\ No newline at end of file\n+new\n" in proposal.files[0].diff
+
+
+def test_a_file_github_will_not_return_is_never_treated_as_missing(monkeypatch):
+    client = LiveGitHubClient()
+    monkeypatch.setattr(client, "_repo_path", lambda *_args: ("token", "/repos/a/b", {}))
+    reply = {"encoding": "none", "content": "", "size": 2_000_000}
+    monkeypatch.setattr(client, "_request", lambda *_args, **_kwargs: reply)
+    with pytest.raises(ValueError):
+        client.read_file_pinned(1, 2, "big.txt", "c" * 40)
+    reply["encoding"] = "base64"
+    assert client.read_file_pinned(1, 2, "empty.txt", "c" * 40) == ""

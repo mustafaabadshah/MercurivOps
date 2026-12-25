@@ -149,6 +149,12 @@ class GitHubChangeProposal(BaseModel):
     artifact_bundle_id: str | None = None
     artifact_bundle_fingerprint: str | None = None
     decision_id: str | None = None
+    # Set when a chat agent prepared the change for an approved plan.
+    plan_id: str | None = None
+    conversation_id: str | None = None
+    title: str | None = None
+    summary: str | None = None
+    outside_plan: list[str] = Field(default_factory=list)
     files: list[ProposedFileChange] = Field(default_factory=list)
     workflow_effects: dict[str, Any] = Field(default_factory=dict)
     required_permissions: list[str] = Field(default_factory=lambda: ["contents:write", "pull_requests:write"])
@@ -344,9 +350,10 @@ class LiveGitHubClient:
             if exc.response.status_code == 404:
                 return None
             raise
-        if isinstance(data, dict) and data.get("encoding") == "base64" and data.get("content"):
+        if isinstance(data, dict) and data.get("encoding") == "base64" and isinstance(data.get("content"), str):
             return base64.b64decode(data["content"]).decode("utf-8", errors="replace")
-        return None
+        # Only a 404 means "no such file"; saying so here would let a change overwrite a large file.
+        raise ValueError(f"'{path}' exists but GitHub did not return it as a readable file.")
 
     def list_pulls(self, installation_id: int, repo_id: int, state: str = "open", limit: int = 20) -> list[dict[str, Any]]:
         token, repo_path, _repo = self._repo_path(installation_id, repo_id)
@@ -797,7 +804,8 @@ def prepare_github_change_proposal(
             expected_base_sha256=base_sha,
             proposed_sha256=prop_sha,
             content=content,
-            diff="".join(diff_lines),
+            # A last line without a newline would otherwise run into the next one and hide it.
+            diff="".join(line if line.endswith("\n") else line + "\n\\ No newline at end of file\n" for line in diff_lines),
         ))
 
     if not file_changes:

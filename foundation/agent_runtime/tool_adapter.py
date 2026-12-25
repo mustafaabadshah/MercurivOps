@@ -16,7 +16,7 @@ from langchain_core.tools import tool
 from langgraph.types import interrupt
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from foundation import intelligence, models, plans, security_scan, tools
+from foundation import github, intelligence, models, plans, security_scan, tools
 from foundation.agent_runtime.capability_catalog import build_runtime_catalog
 from foundation.agent_runtime.chat_contract import safe_text, sanitize_payload
 from foundation.agent_runtime.turn_budget import current_stage_report
@@ -59,6 +59,7 @@ from foundation.v3 import (
 )
 from foundation.v3.connector_contract import Contract, RegisteredOperation
 from foundation.v3.knowledge_connector import CAPABILITY_ID as KNOWLEDGE_SEARCH
+from foundation.v3.plan_changes import PlanFileChange
 
 
 @dataclass(frozen=True)
@@ -225,6 +226,7 @@ class ToolRuntimeContext:
     harness_profile: str | None = None
     task_contract: dict[str, Any] | None = None
     ci_investigation_fn: Callable[[dict[str, Any]], dict[str, Any]] | None = None
+    propose_changes_fn: Callable[..., dict[str, Any]] | None = None
     working_memory_save_fn: Callable[[Any], None] | None = None
     working_memory_thread_id: str = "active"
     workflow_results: list[dict[str, Any]] = field(default_factory=list)
@@ -2305,6 +2307,38 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
             return prop.model_dump_json()
 
     @tool
+    def propose_plan_changes(plan_digest: str, title: str, summary: str, changes: list[PlanFileChange]) -> str:
+        """Save the exact file changes for an approved plan so the user can review them in chat.
+
+        Existing files take edits whose find text matches exactly once; new files take new_file_content.
+        Writes nothing to GitHub: only the user can approve the changes and open the pull request.
+        """
+        def blocked(reason: str, **extra: Any) -> str:
+            ctx.record("propose_plan_changes", {"allowed": False, "reason": reason, "risk_level": "R1"})
+            return json.dumps({"status": "blocked", "reason": reason, "written_to_github": False, **extra})
+
+        with ctx.tool_lock:
+            if ctx.propose_changes_fn is None or not ctx.allow_mutation:
+                return blocked("File changes cannot be proposed in this run.")
+            if ctx.current_kill_switch() != "normal":
+                return blocked("The workspace emergency stop is active.")
+            if ctx.repo_revoked:
+                return blocked("Repository access was revoked.")
+            if plan_digest not in ctx.approved_plan_digests:
+                return blocked("This plan is not approved, or its approval expired.")
+            if not title.strip() or len(title) > 120 or len(summary) > 2000:
+                return blocked("Give a title of at most 120 characters and a summary of at most 2000.")
+            if not (github.safe_text(title) and github.safe_text(summary)):
+                return blocked("The title or summary contains credential-like text.")
+            result = ctx.propose_changes_fn(plan_digest, " ".join(title.split()), summary.strip(), changes)
+            if result.get("error"):
+                return blocked(str(result.pop("error")), **result)
+            ctx.record("propose_plan_changes", {"allowed": True, "reason": "Saved for review.", "risk_level": "R1"},
+                       {"plan_digest": plan_digest, "files": [item["path"] for item in result["files"]]})
+            return json.dumps({"status": "awaiting_user_approval", "written_to_github": False, **result,
+                               "next": "Ask the user to review the changes in the card below and open the pull request."})
+
+    @tool
     def execute_approved_github_pr(
         operation_id: str,
         commit_message: str = "chore(mercurivops): apply approved engineering changes",
@@ -3181,6 +3215,8 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
         available["get_artifact_evidence"] = get_artifact_evidence
     if ctx.managed_execute_fn is not None:
         available["invoke_managed_tool"] = invoke_managed_tool
+    if ctx.propose_changes_fn is not None:
+        available["propose_plan_changes"] = propose_plan_changes
     if ctx.ci_investigation_fn is not None:
         available["run_ci_investigation_workflow"] = run_ci_investigation_workflow
     if ctx.authority_fn is not None:

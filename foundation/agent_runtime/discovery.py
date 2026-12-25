@@ -150,7 +150,7 @@ def _tool_kind(name: str) -> str:
         return "verification"
     if name in {"retrieve_repository_evidence", "inspect_repository_stack", "diagnose_ci_iac_k8s", "discover_agent_tools"}:
         return "repository_read"
-    if name in {"draft_governed_plan", "execute_governed_plan_step"}:
+    if name in {"draft_governed_plan", "execute_governed_plan_step", "propose_plan_changes"}:
         return "plan"
     if name in {"execute_approved_github_pr", "prepare_github_change_proposal_tool"}:
         return "github_write"
@@ -293,6 +293,8 @@ class ProgressiveTools(AgentMiddleware):
         selected |= {DISCOVERY} | FRAMEWORK
         if "draft_governed_plan" in available and _PLAN_REQUEST.search(str(getattr(self.ctx, "turn_question", "") or "")):
             selected.add("draft_governed_plan")
+        if "propose_plan_changes" in available:  # registered only while an approved plan is waiting
+            selected.add("propose_plan_changes")
         # Intersect with each agent's registered tools, preserving specialist
         # scope even when sharing a parent discovery/allowance context.
         offered = list(request.tools) if self.broad else [item for item in request.tools if getattr(item, "name", None) in selected]

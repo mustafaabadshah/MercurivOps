@@ -682,6 +682,60 @@ test("starts work only after the server records the plan approval", async ({ pag
   expect(approvals).toEqual([{ digest: "d".repeat(64) }, { digest: "d".repeat(64) }]);
   expect(sent).toHaveLength(1);
   expect(String(sent[0].question)).toContain("a".repeat(64));
+  // The server accepts only these names; any other value is refused after the approval is already recorded.
+  expect(sent[0]).toMatchObject({ mode: "execute", task_type: "coding" });
+});
+
+test("opens a pull request only after the exact file changes are approved", async ({ page }) => {
+  const headers = { "access-control-allow-origin": "http://127.0.0.1:3100", "access-control-allow-credentials": "true",
+    "access-control-allow-headers": "content-type,x-csrf-token", "access-control-allow-methods": "GET,POST" };
+  const calls: { step: string; body: unknown }[] = [];
+  let status = "PROPOSED";
+  let refuse = true;
+  const proposal = () => ({ id: "ghp_0123456789ab", project_id: "proj-tools", status, title: "Turn off debug mode",
+    summary: "Debug mode exposes a console.", repository: "team/app", base_branch: "main", target_branch: "mercurivops/plan-1",
+    expires_at: 1996500000, outside_plan: ["notes.md"], changes_workflows: false,
+    files: [
+      { path: "app.py", action: "modify", diff: "--- a/app.py\n+++ b/app.py\n@@ -1,2 +1,1 @@\n-app.run(debug=True)\n--- a/kept visible\n+app.run(debug=False)\n" },
+      { path: "notes.md", action: "create", diff: "--- a/notes.md\n+++ b/notes.md\n@@ -0,0 +1 @@\n+Debug is off.\n" }],
+    pull: status === "EXECUTED" ? { number: 7, url: "https://github.com/team/app/pull/7", verified: true } : null });
+  await page.route("**/api/v1/workspaces/work/conversations/change-chat**", route => {
+    const path = new URL(route.request().url()).pathname;
+    const json = path.endsWith("/change-proposals") ? { proposals: [proposal()] }
+      : path.endsWith("/events") ? { run_id: "r", status: "COMPLETED", next_sequence: 0, events: [], drafted_plans: [] }
+      : path.endsWith("/messages") ? { items: [{ role: "user", content: "Do it" }], next_cursor: null }
+      : path.endsWith("/runs") ? [{ id: "r", status: "COMPLETED" }]
+      : path.endsWith("/operations") || path.endsWith("/connector-receipts") ? []
+      : path.endsWith("/change-chat") ? { id: "change-chat", title: "Do it", repository_id: null, project_id: "proj-tools", updated_at: 1796500000 }
+      : [];
+    return route.fulfill({ status: 200, headers, json });
+  });
+  await page.route("**/projects/proj-tools/github/proposals/ghp_0123456789ab/*", route => {
+    if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+    const step = new URL(route.request().url()).pathname.split("/").pop()!;
+    if (step === "verification") return route.fulfill({ status: 200, headers, json: { verdict: "FAILED", reason: "1 workflow run(s) did not succeed." } });
+    calls.push({ step, body: route.request().postDataJSON() });
+    if (step === "approve") status = "APPROVED";
+    if (step === "execute" && refuse) return route.fulfill({ status: 409, headers, json: { detail: "GitHub is unavailable." } });
+    if (step === "execute") status = "EXECUTED";
+    return route.fulfill({ status: 200, headers, json: {} });
+  });
+  await page.goto("/?conversation=change-chat");
+  const card = page.getByTestId("plan-changes");
+  await expect(card).toContainText("Nothing has been written to GitHub.");
+  await expect(card.locator(".removed")).toHaveText(["-app.run(debug=True)", "--- a/kept visible"]);
+  await expect(card.locator(".added").first()).toHaveText("+app.run(debug=False)");
+  await expect(card.getByText("Not named in the plan")).toHaveCount(1);
+  expect(calls).toHaveLength(0);
+  await card.getByRole("button", { name: "Approve & open pull request" }).click();
+  await expect(card.getByRole("alert")).toContainText("GitHub is unavailable.");
+  refuse = false;
+  await card.getByRole("button", { name: "Open pull request", exact: true }).click();
+  await expect(card.getByRole("link", { name: "View pull request 7" })).toHaveAttribute("href", "https://github.com/team/app/pull/7");
+  expect(calls.map(item => item.step)).toEqual(["approve", "execute", "execute"]);
+  expect((calls[1].body as { operation_id: string }).operation_id).toBe((calls[2].body as { operation_id: string }).operation_id);
+  await card.getByRole("button", { name: "Check test results" }).click();
+  await expect(card).toContainText("Checks failed. 1 workflow run(s) did not succeed.");
 });
 
 test("shows recorded specialist handoffs and stage updates", async ({ page }) => {

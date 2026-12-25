@@ -536,6 +536,7 @@ from foundation.v3.operational_workflow import (
     compose_operational_workflow,
     register_operational,
 )
+from foundation.v3.plan_changes import PlanChangeError, outside_plan, resolve_plan_files
 from foundation.v3.project_manifest_connector import register_project_manifest
 from foundation.v3.project_proof_connector import register_project_proof
 from foundation.v3.url_onboarding import extract_urls
@@ -3103,7 +3104,24 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             wm_save_fn = wm_save
 
         approved_digests: set[str] = set()
+        chat_plan_digests: set[str] = set()
         consume_plan_fn = None
+
+        def bound_plan_digest(plan_row, repo_row):
+            return str(validate_plan_approval_binding(
+                plan_row,
+                workspace_id=workspace_id,
+                repository_record_id=context_repo_id,
+                repository_name=repository_name or repo_row.name,
+                project_id=project_id,
+                actor_id=actor_id,
+                actor_role=actor_role,
+                commit_sha=commit_sha or repo_row.commit,
+                evidence_revision=effective_evidence_revision,
+                repo=repo_row,
+                now_ts=int(time.time()),
+            )["plan_digest"])
+
         if not sdk_chat:
             if context_repo_id:
                 try:
@@ -3117,26 +3135,14 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                                     Plan.status == "approved",
                                 )
                             ).all()
-                            effective_commit = commit_sha or repo_row.commit
-                            effective_repo_name = repository_name or repo_row.name
                             for plan_row in plan_rows:
                                 if approved_plan_filter is not None and plan_row.digest not in approved_plan_filter:
                                     continue
                                 try:
-                                    binding = validate_plan_approval_binding(
-                                        plan_row,
-                                        workspace_id=workspace_id,
-                                        repository_record_id=context_repo_id,
-                                        repository_name=effective_repo_name,
-                                        project_id=project_id,
-                                        actor_id=actor_id,
-                                        actor_role=actor_role,
-                                        commit_sha=effective_commit,
-                                        evidence_revision=effective_evidence_revision,
-                                        repo=repo_row,
-                                        now_ts=int(time.time()),
-                                    )
-                                    approved_digests.add(str(binding["plan_digest"]))
+                                    digest_value = bound_plan_digest(plan_row, repo_row)
+                                    approved_digests.add(digest_value)
+                                    if json.loads(plan_row.payload).get("policy_version") == plans.CHAT_PLAN_POLICY_VERSION:
+                                        chat_plan_digests.add(digest_value)
                                 except ApprovalBindingError as exc:
                                     logger.warning(
                                         "m41.plan_binding_rejected workspace_id=%s code=%s",
@@ -3156,6 +3162,79 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                     ))
                 except Exception:
                     return False
+
+        propose_changes_fn = None
+        if chat_plan_digests and allow_mutation and project_id and conversation_id and not managed_read_only:
+            def propose_changes_fn(plan_digest, title, summary, changes):
+                """Save exact changes for one approved plan. Reads GitHub; writes only the local proposal."""
+                def load_plan(current):
+                    enforce_control(current, workspace_id, mutating=True)
+                    repo_row = current.get(Repository, context_repo_id)
+                    selected_repo = _resolve_project_repo(current, workspace_id, project_id)
+                    plan_row = current.scalar(select(Plan).where(
+                        Plan.workspace_id == workspace_id, Plan.repository_id == context_repo_id,
+                        Plan.digest == plan_digest, Plan.status == "approved"))
+                    if (plan_digest not in chat_plan_digests or plan_row is None or repo_row is None
+                            or repo_row.revoked or selected_repo is None or selected_repo.id != repo_row.id):
+                        raise HTTPException(409, "This plan is not approved for the project's current repository.")
+                    bound_plan_digest(plan_row, repo_row)
+                    return plan_row, repo_row
+
+                try:
+                    with factory() as current:
+                        plan_row, repo_row = load_plan(current)
+                        plan_id, plan_text, base_commit = plan_row.id, plan_row.payload, repo_row.commit
+                        engine, inst_id, rid, full_name, _head = _github_engine_for(
+                            repo_row, db=current, workspace_id=workspace_id, project_id=project_id,
+                            actor_id=actor_id, actor_role=actor_role, operation_id="github.repo.inspect")
+                        if rid != repo_row.github_id or inst_id != repo_row.installation_id:
+                            raise HTTPException(403, "The GitHub connection does not match the approved repository.")
+                    # No transaction is held across the GitHub reads; everything is rechecked before saving.
+                    meta = engine.inspect_repo(inst_id, rid)
+                    if meta.head_commit != base_commit:
+                        raise HTTPException(409, "GitHub has newer commits than the approved plan. Ask for a new plan.")
+                    files = resolve_plan_files(
+                        changes, lambda path: engine.provider.read_file_pinned(inst_id, rid, path, base_commit))
+                    prop = prepare_github_change_proposal(
+                        workspace_id=workspace_id, project_id=project_id, repository_id=rid,
+                        repository_name=full_name, installation_id=inst_id, base_branch=meta.default_branch,
+                        base_commit=base_commit, proposed_files=files, provider=engine.provider,
+                        target_branch=f"mercurivops/plan-{hashlib.sha256(plan_id.encode()).hexdigest()[:8]}-{secrets.token_hex(3)}",
+                    ).model_copy(update={
+                        "plan_id": plan_id, "conversation_id": conversation_id, "title": title, "summary": summary,
+                        "outside_plan": outside_plan(files, plan_text),
+                    })
+                    with factory() as current:
+                        current.scalar(select(Repository.id).where(Repository.id == context_repo_id).with_for_update())
+                        load_plan(current)
+                        # A newer proposal for the same plan replaces the ones nobody approved.
+                        for row in current.scalars(select(GitHubProposalRecord).where(
+                                GitHubProposalRecord.workspace_id == workspace_id,
+                                GitHubProposalRecord.project_id == project_id,
+                                GitHubProposalRecord.status == "PROPOSED").with_for_update()):
+                            if json.loads(row.proposal_json).get("plan_id") == plan_id:
+                                row.status = "SUPERSEDED"
+                        current.add(GitHubProposalRecord(
+                            id=prop.proposal_id, workspace_id=workspace_id, project_id=project_id, repository_id=rid,
+                            installation_id=inst_id, base_commit=base_commit, target_branch=prop.target_branch,
+                            proposal_digest=prop.proposal_digest, status="PROPOSED",
+                            proposal_json=prop.model_dump_json(), created_at=now()))
+                        record_audit(current, workspace_id, actor_id, "github.proposal.create", prop.proposal_id,
+                                     "allowed", f"plan={plan_id}", conversation_id=conversation_id)
+                        current.commit()
+                    return {"files": [{"path": item.path, "action": item.action} for item in prop.files]}
+                except PlanChangeError as exc:
+                    return {"error": str(exc), **({"path": exc.path, "current_text": exc.current_text}
+                                                  if exc.current_text is not None else {})}
+                except HTTPException as exc:
+                    return {"error": str(exc.detail)}
+                except (ApprovalBindingError, ValueError) as exc:
+                    return {"error": str(exc)}
+                except PermissionError:
+                    return {"error": "GitHub access to this repository is not allowed."}
+                except Exception as exc:
+                    logger.warning("chat.propose_changes_failed workspace_id=%s error=%s", workspace_id, type(exc).__name__)
+                    return {"error": "GitHub could not be read, so no changes were saved. Try again."}
 
         github_engine = None
         github_installation_id = None
@@ -3334,6 +3413,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             harness_profile="STRUCTURED",
             model_mode="local_evidence" if provider == "local" else "live_model",
             ci_investigation_fn=ci_investigation_fn,
+            propose_changes_fn=propose_changes_fn,
             workflow_project_id=workflow_project_id,
             workflow_repository_id=workflow_repository_id,
             workflow_repository_name=repository_name if ci_investigation_fn else None,
@@ -11739,6 +11819,45 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             "operations": [json.loads(o.receipt_json) for o in ops],
         }
 
+    @router.get("/workspaces/{workspace_id}/conversations/{conversation_id}/change-proposals")
+    def list_chat_change_proposals(workspace_id: str, conversation_id: str, session=Depends(auth), db=Depends(get_db)):
+        """The exact changes this chat prepared, with what happened to them. Reads only local records."""
+        membership(db, session, workspace_id)
+        conversation = owned_conversation(db, session, workspace_id, conversation_id)
+        if not conversation.project_id:
+            return {"proposals": []}
+        project_in_workspace(db, workspace_id, conversation.project_id)
+        pulls = {}
+        for operation in db.scalars(select(GitHubOperationRecord).where(
+                GitHubOperationRecord.workspace_id == workspace_id,
+                GitHubOperationRecord.project_id == conversation.project_id,
+                GitHubOperationRecord.operation_type == "github.pull.create")):
+            receipt = json.loads(operation.receipt_json)
+            refs = receipt.get("external_refs") or {}
+            if receipt.get("approval_digest") and refs.get("pr_number"):
+                pulls[receipt["approval_digest"]] = {
+                    "number": refs["pr_number"], "url": refs.get("html_url") or "",
+                    "verified": receipt.get("state") == "SUCCEEDED"}
+        shown = []
+        for row in db.scalars(select(GitHubProposalRecord).where(
+                GitHubProposalRecord.workspace_id == workspace_id,
+                GitHubProposalRecord.project_id == conversation.project_id,
+                GitHubProposalRecord.status != "SUPERSEDED").order_by(GitHubProposalRecord.created_at)):
+            prop = json.loads(row.proposal_json)
+            if prop.get("conversation_id") != conversation_id:
+                continue
+            expired = row.status in {"PROPOSED", "APPROVED"} and now() >= prop["expires_at"]
+            shown.append({
+                "id": row.id, "project_id": row.project_id, "status": "EXPIRED" if expired else row.status,
+                "plan_id": prop["plan_id"], "title": prop["title"], "summary": prop["summary"],
+                "repository": prop["repository_name"], "base_branch": prop["base_branch"],
+                "target_branch": prop["target_branch"], "expires_at": prop["expires_at"],
+                "outside_plan": prop["outside_plan"], "changes_workflows": bool(prop["workflow_effects"]),
+                "files": [{key: item[key] for key in ("path", "action", "diff")} for item in prop["files"]],
+                "pull": pulls.get(row.approval_digest) if row.approval_digest else None,
+            })
+        return {"proposals": shown}
+
     @router.post("/workspaces/{workspace_id}/projects/{project_id}/github/proposals/{proposal_id}/approve")
     def approve_github_proposal_endpoint(
         workspace_id: str, project_id: str, proposal_id: str, body: GitHubApproveBody,
@@ -11750,9 +11869,11 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             db, session, workspace_id, project_id=project_id,
             allowed_roles=("owner", "admin"), action="github.proposal.approve",
         )
-        row = db.get(GitHubProposalRecord, proposal_id)
+        row = db.get(GitHubProposalRecord, proposal_id, with_for_update=True)
         if not row or row.workspace_id != workspace_id or row.project_id != project_id:
             raise HTTPException(404, "GitHub change proposal not found.")
+        if row.status in {"SUPERSEDED", "EXECUTING", "EXECUTED"}:
+            raise HTTPException(409, "These changes were replaced or already used. Reload and review the latest ones.")
         prop = GitHubChangeProposal.model_validate_json(row.proposal_json)
         try:
             verify_proposal_integrity(prop)
@@ -11810,6 +11931,9 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         allowed_row_statuses = ("APPROVED", "EXECUTED", "RECONCILIATION_REQUIRED") if replay_all else ("APPROVED",)
         if not replay_all and row.status != "APPROVED":
             raise HTTPException(409, f"Proposal '{proposal_id}' cannot be executed from state '{row.status}'.")
+        if prop.plan_id and not replay_all and (
+                repo_row is None or (repo_row.github_id, repo_row.installation_id) != (prop.repository_id, prop.installation_id)):
+            raise HTTPException(403, "Access to the approved repository was removed or changed.")
         try:
             verify_github_approval(
                 prop,

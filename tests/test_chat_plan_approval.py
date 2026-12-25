@@ -20,6 +20,7 @@ from foundation.store import (
     Repository,
 )
 
+CHAT = "c" * 32
 DIGEST = "d" * 64
 DOCS = [{"path": "app.py", "blob": "b1", "text": "app.run(debug=True)\n"}]
 
@@ -45,12 +46,12 @@ def world(tmp_path, monkeypatch):
             db.add(Repository(id="r" * 32, workspace_id=wid, connected_by=uid, github_id=env.harness.repository_id,
                               installation_id=env.harness.installation_id, name=env.harness.full_name,
                               commit=env.head, needs_index=True))
-            db.add(Conversation(id="chat", workspace_id=wid, user_id=uid, title="Plan", updated_at=1, project_id="p"))
+            db.add(Conversation(id=CHAT, workspace_id=wid, user_id=uid, title="Plan", updated_at=1, project_id="p"))
             db.flush()
             db.get(Project, "p").active_source_id = "s"
             db.add(AgentRun(id="run", workspace_id=wid, user_id=uid, use_case_id="chat", agent_role="supervisor",
                             autonomy_level="L2", status="COMPLETED", summary="Plan", created_at=1,
-                            conversation_id="chat", result_json="{}"))
+                            conversation_id=CHAT, result_json="{}"))
             db.flush()
             db.add(GraphRunEvent(run_id="run", sequence=1, kind="plan_created", timestamp_ms=1, payload_json=json.dumps({
                 "plan_id": "plan-1", "digest": DIGEST, "summary": "Turn off debug (R1)", "approval_required": True,
@@ -58,7 +59,7 @@ def world(tmp_path, monkeypatch):
                 "base_commit": env.head, "evidence_revision": evidence})))
             db.commit()
         env.client, env.wid, env.uid, env.evidence = client, wid, uid, evidence
-        env.url = f"/api/v1/workspaces/{wid}/conversations/chat/runs/run/plans/plan-1/approve"
+        env.url = f"/api/v1/workspaces/{wid}/conversations/{CHAT}/runs/run/plans/plan-1/approve"
         yield env
 
 
@@ -100,7 +101,7 @@ def test_approval_is_recorded_once_and_accepted_by_the_execution_check(world):
     assert _binding(world)["plan_digest"] == first.json()["digest"]
     with world.app.state.database() as db:
         assert len(list(db.scalars(select(AuditEvent).where(AuditEvent.action == "plan.approve")))) == 1
-    shown = world.client.get(f"/api/v1/workspaces/{world.wid}/conversations/chat/runs/run/events").json()
+    shown = world.client.get(f"/api/v1/workspaces/{world.wid}/conversations/{CHAT}/runs/run/events").json()
     assert shown["drafted_plans"][0]["status"] == "APPROVED"
     assert world.harness.pulls == {} and len(world.harness.branches) == 1
 
@@ -159,7 +160,7 @@ def test_an_expired_approval_is_not_renewed_and_a_later_push_cancels_it(world):
     _change(world, Plan, "plan-1", approved_at=row.approved_at - plans.APPROVAL_TTL)
     response = _approve(world)
     assert response.status_code == 409 and "expired" in response.text
-    shown = world.client.get(f"/api/v1/workspaces/{world.wid}/conversations/chat/runs/run/events").json()
+    shown = world.client.get(f"/api/v1/workspaces/{world.wid}/conversations/{CHAT}/runs/run/events").json()
     assert shown["drafted_plans"][0]["status"] == "APPROVAL_EXPIRED"
 
 

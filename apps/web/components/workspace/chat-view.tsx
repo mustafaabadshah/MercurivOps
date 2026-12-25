@@ -9,6 +9,7 @@ import { WorkspaceIcon } from "./workspace-icon";
 import { ApprovalReview } from "./approval-review";
 import { PlanApproval } from "./plan-approval";
 import { PlanContent } from "./plan-content";
+import { PlanChanges } from "./plan-changes";
 import { ActivitySummary } from "./activity-summary";
 import { UnifiedApprovalCard } from "./unified-approval-card";
 import { PlanningProgress } from "./planning-progress";
@@ -602,15 +603,17 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
           {!plan.workflow_id && <PlanApproval base={base} conversation={chat.active} run={chat.recoveredRunId}
             plan={plan} owner={owner} busy={chat.busy || Boolean(chat.activeRun)}
             onApproved={digest => void chat.send(
-              `Approved plan ${plan.plan_id} (digest ${digest}). Proceed now to execute the plan steps and generate the concrete artifacts (files, configs, manifests, and verification checks) right here in chat. Keep any live cloud/cluster applies paused for final confirmation.`,
+              `Approved plan ${plan.plan_id} (digest ${digest}). Read the files the plan changes, then save the exact edits with propose_plan_changes so I can review them before a pull request is opened. If that tool is not available, show the complete file changes here in chat. Do not write to GitHub or apply anything to a live system.`,
               "execute",
-              "engineering",
+              "coding",
             )} />}
           {plan.digest && <button type="button" className="ghost" onClick={() => { void navigator.clipboard?.writeText(plan.digest!); }}>Copy digest</button>}
           <button type="button" className="ghost" onClick={openExecutions}>Executions</button>
         </div>
       </div>)}
     </section>}
+    {chat.active && chat.context.project_id && <PlanChanges key={chat.active} base={base} conversation={chat.active}
+      owner={owner} busy={chat.busy || Boolean(chat.activeRun)} />}
     {(() => {
       const renderedIds = new Set<string>();
       for (const msg of chat.messages) {

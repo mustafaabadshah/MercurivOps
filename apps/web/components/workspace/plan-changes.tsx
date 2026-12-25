@@ -1,0 +1,117 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { failureMessage, load, post } from "../../lib/workspace-api";
+
+type ChangeProposal = {
+  id: string; project_id: string; status: string; title: string; summary: string;
+  repository: string; base_branch: string; target_branch: string; expires_at: number;
+  outside_plan: string[]; changes_workflows: boolean;
+  files: { path: string; action: "create" | "modify"; diff: string }[];
+  pull: { number: number; url: string; verified: boolean } | null;
+};
+type Check = { verdict: string; reason: string };
+
+const statusText: Record<string, string> = {
+  PROPOSED: "Waiting for your approval. Nothing has been written to GitHub.",
+  APPROVED: "Approved, but the pull request is not open yet.",
+  EXECUTING: "Opening the pull request…",
+  EXECUTED: "Pull request opened and checked on GitHub. It has not been merged.",
+  BLOCKED: "Blocked. The pull request was not confirmed.",
+  RECONCILIATION_REQUIRED: "Not fully confirmed. Check this branch on GitHub before trying again.",
+  EXPIRED: "These changes expired. Ask for a new plan to continue.",
+};
+const checkText: Record<string, string> = {
+  VERIFIED: "Checks passed", FAILED: "Checks failed", PENDING: "Checks still running", NOT_RUN: "No checks have run",
+  INCOMPLETE: "Checks incomplete", DRIFTED: "Pull request changed",
+};
+
+function Diff({ path, diff }: { path: string; diff: string }) {
+  return <pre className="change-diff" tabIndex={0} aria-label={`Changes to ${path}`}>
+    {/* Only the two header lines are dropped; every changed line must stay visible. */}
+    {diff.split("\n").slice(2).map((line, index) =>
+      <span key={index} className={line.startsWith("+") ? "added" : line.startsWith("-") ? "removed" : undefined}>
+        {line.replace(/\r$/, "") + "\n"}</span>)}
+  </pre>;
+}
+
+/** Exact file changes prepared for an approved plan. Opening the pull request is a second, separate approval. */
+export function PlanChanges({ base, conversation, owner, busy }: {
+  base: string; conversation: string; owner: boolean; busy: boolean;
+}) {
+  const [items, setItems] = useState<ChangeProposal[]>([]);
+  const [working, setWorking] = useState("");
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [loadError, setLoadError] = useState("");
+  const [checks, setChecks] = useState<Record<string, Check>>({});
+  const read = useCallback(async () => (await load<{ proposals: ChangeProposal[] }>(
+    `${base}/conversations/${encodeURIComponent(conversation)}/change-proposals`)).proposals ?? [], [base, conversation]);
+
+  useEffect(() => {
+    if (busy) return;
+    let current = true;
+    read().then(found => { if (current) { setItems(found); setLoadError(""); } })
+      .catch(failure => { if (current) setLoadError(failureMessage(failure)); });
+    return () => { current = false; };
+  }, [busy, read]);
+
+  async function act(item: ChangeProposal, action: (url: string) => Promise<void>) {
+    if (working) return;
+    setWorking(item.id);
+    setErrors(all => ({ ...all, [item.id]: "" }));
+    const url = `${base}/projects/${encodeURIComponent(item.project_id)}/github/proposals/${encodeURIComponent(item.id)}`;
+    try { await action(url); }
+    catch (failure) { setErrors(all => ({ ...all, [item.id]: failureMessage(failure) })); }
+    finally {
+      try { setItems(await read()); } catch (failure) { setLoadError(failureMessage(failure)); }
+      setWorking("");
+    }
+  }
+
+  const openPull = (item: ChangeProposal) => act(item, async url => {
+    if (item.status === "PROPOSED") await post(`${url}/approve`, {});
+    await post(`${url}/execute`, {
+      // One fixed id per proposal: a repeated click can never open a second pull request.
+      operation_id: `op_chat_${item.id.slice(-12)}`,
+      commit_message: item.title, pr_title: item.title,
+      pr_body: `${item.summary}\n\nPrepared in MercurivOps from an approved plan. The exact changes were approved by a workspace owner.`,
+    });
+  });
+  const checkCi = (item: ChangeProposal) => act(item, async url => {
+    const result = await load<Check>(`${url}/verification`);
+    setChecks(all => ({ ...all, [item.id]: result }));
+  });
+
+  if (!items.length && !loadError) return null;
+  return <section className="card stack" aria-label="Proposed file changes" data-testid="plan-changes">
+    <strong>Proposed file changes</strong>
+    {loadError && <div className="error" role="alert">Could not load the file changes. {loadError}</div>}
+    {items.map(item => {
+      const waiting = item.status === "PROPOSED" || item.status === "APPROVED";
+      return <article key={item.id} className="stack" aria-label={item.title}>
+        <h3>{item.title}</h3>
+        {item.summary && <p>{item.summary}</p>}
+        <p role="status">{statusText[item.status] ?? item.status}</p>
+        {item.files.map(file => <details key={file.path} open={waiting && item.files.length <= 3}>
+          <summary>{file.action === "create" ? "New file" : "Edit"} <code>{file.path}</code>
+            {item.outside_plan.includes(file.path) && <span className="pill warn">Not named in the plan</span>}</summary>
+          <Diff path={file.path} diff={file.diff} />
+        </details>)}
+        {item.changes_workflows && <p className="banner warn">This changes GitHub Actions workflows, which run code in your repository.</p>}
+        <small className="muted">{item.repository}: <code>{item.target_branch}</code> into <code>{item.base_branch}</code></small>
+        {errors[item.id] && <div className="error" role="alert">{errors[item.id]}</div>}
+        <div className="row">
+          {waiting && (owner
+            ? <button type="button" className="primary" disabled={busy || Boolean(working)} onClick={() => void openPull(item)}>
+              {working === item.id ? "Opening…" : item.status === "APPROVED" ? "Open pull request" : "Approve & open pull request"}</button>
+            : <span className="muted">A workspace owner must approve these changes.</span>)}
+          {item.pull?.url.startsWith("https://") && <a href={item.pull.url} target="_blank" rel="noreferrer">
+            View pull request {item.pull.number}{item.pull.verified ? "" : " (not confirmed)"}</a>}
+          {item.status === "EXECUTED" && <button type="button" className="ghost" disabled={Boolean(working)}
+            onClick={() => void checkCi(item)}>{working === item.id ? "Checking…" : "Check test results"}</button>}
+          {checks[item.id] && <span role="status">{checkText[checks[item.id].verdict] ?? checks[item.id].verdict}. {checks[item.id].reason}</span>}
+        </div>
+      </article>;
+    })}
+  </section>;
+}

@@ -77,7 +77,7 @@ SUPERVISOR_CORE_RULES = (
     "4. Distinguish retrieve_repository_evidence states: disconnected (guide to connect), inaccessible (denied/revoked), missing_index, empty_matches. Never default to ZIP/clone.\n"
     "5. Failing GitHub Actions CI: delegate to cicd_engineer or run_ci_investigation_workflow; verify with verify_task_evidence.\n"
     "6. Never fabricate paths, SHAs, run IDs, test outputs, or cluster/connection states.\n"
-    "7. State mutations require draft_governed_plan + human approval before execute_governed_plan_step. P7 approvals never authorize GitHub writes.\n"
+    "7. State mutations require draft_governed_plan + human approval before execute_governed_plan_step. P7 approvals never authorize GitHub writes. When propose_plan_changes is offered, an approved plan is waiting: read every file it changes, then call propose_plan_changes with that plan's digest and the exact edits instead of only showing code or calling execute_governed_plan_step. It writes nothing to GitHub; only the user can approve the changes and open the pull request, so never say a branch or pull request exists.\n"
     "8. Obey emergency halt / kill-switch blocks immediately.\n"
     "9. Local directory paths pasted in chat (e.g. E:\\app or /home/dev/app) require an explicit workspace LocalDirectoryGrant before inspection; do NOT delegate to repository_intelligence and never claim to read it directly until the grant is attached."
 )
