@@ -145,3 +145,31 @@ def test_revoked_connector_discovery_and_invocation_retain_denial_contracts():
     assert not invoked
     assert [name for name, _ in receipts] == ["discover_connector_reads", "knowledge.evidence.search"]
     assert all(not receipt["allowed"] for _, receipt in receipts)
+
+
+def test_read_file_is_described_and_refused_as_skill_files_only():
+    from types import SimpleNamespace
+
+    from langchain_core.messages import ToolMessage
+    from langchain_core.tools import tool
+
+    from foundation.agent_runtime.discovery import ProgressiveTools
+    from foundation.agent_runtime.tool_adapter import ToolRuntimeContext
+
+    @tool
+    def read_file(file_path: str) -> str:
+        """Reads any file from the filesystem."""
+        return file_path
+
+    middleware = ProgressiveTools(ToolRuntimeContext(workspace_id="w"), {})
+    request = SimpleNamespace(tools=[read_file], override=lambda **changes: SimpleNamespace(**changes))
+    [offered] = middleware.prepare_model_request(request).tools
+    assert "retrieve_repository_evidence" in offered.description and read_file.description.startswith("Reads any file")
+
+    def call(content):
+        return middleware.wrap_tool_call(
+            SimpleNamespace(tool_call={"name": "read_file", "id": "1", "args": {"file_path": "/README.md"}}),
+            lambda _request: ToolMessage(content=content, tool_call_id="1")).content
+
+    assert "retrieve_repository_evidence" in call("Error: permission denied for read on /README.md")
+    assert call("skill text") == "skill text"

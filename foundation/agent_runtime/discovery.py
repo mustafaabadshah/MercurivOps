@@ -17,7 +17,7 @@ from typing import Annotated, Any
 
 from langchain.agents.middleware import AgentMiddleware
 from langchain_core.messages import ToolMessage
-from langchain_core.tools import tool
+from langchain_core.tools import BaseTool, tool
 from langchain_core.utils.function_calling import convert_to_openai_tool
 from langgraph.types import Command
 from pydantic import Field
@@ -38,6 +38,11 @@ CORE = {
 ALWAYS_CORE = {"verify_task_evidence"}
 DISCOVERY = "discover_agent_tools"
 FRAMEWORK = {"task", "read_file"}
+# The framework describes read_file as opening any file, but policy limits it to skill files.
+_READ_FILE_SCOPE = (
+    "Read a skill file under /skills/ only. It cannot open repository files: "
+    "retrieve_repository_evidence already returns their text."
+)
 # A request for a plan must be able to save one; other turns keep the smaller tool set.
 _PLAN_REQUEST = re.compile(
     r"\b(?:save|register|draft|create)\b[^.?!]{0,40}\bplan\b|\b(?:execution|deployment)\s+plan\b", re.IGNORECASE
@@ -298,6 +303,8 @@ class ProgressiveTools(AgentMiddleware):
         # Intersect with each agent's registered tools, preserving specialist
         # scope even when sharing a parent discovery/allowance context.
         offered = list(request.tools) if self.broad else [item for item in request.tools if getattr(item, "name", None) in selected]
+        offered = [item.model_copy(update={"description": _READ_FILE_SCOPE})
+                   if isinstance(item, BaseTool) and item.name == "read_file" else item for item in offered]
         schemas = [convert_to_openai_tool(item) for item in offered]
         self.measurements.append({"names": [item["function"]["name"] for item in schemas],
                                   "schema_bytes": len(json.dumps(schemas, ensure_ascii=False).encode("utf-8"))})
@@ -409,6 +416,8 @@ class ProgressiveTools(AgentMiddleware):
             })
             raise
         duration = int((time.monotonic() - start) * 1000)
+        if name == "read_file" and isinstance(result, ToolMessage) and str(result.content).startswith("Error: permission denied"):
+            result = result.model_copy(update={"content": json.dumps({"status": "blocked", "reason": _READ_FILE_SCOPE})})
         outcome_status, content = _message_status(result)
         record_entry = next(
             (entry for entry in reversed(self.ctx.tool_log)

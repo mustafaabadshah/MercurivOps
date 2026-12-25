@@ -1,5 +1,6 @@
 "use client";
 
+import { GitHubAppRepositories } from "./github-app-repositories";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import CiReview from "../../app/ci-review";
 import ConnectorConnections from "../../app/connector-connections";
@@ -172,7 +173,8 @@ type Setup =
   | { kind: "account"; provider: DirectProviderMetadata }
   | { kind: "project"; connector: CatalogConnector };
 
-export function ConnectionsView({ base, repositories, projects, owner, userId, guide, tab, changeTab }: ViewProps & {
+export function ConnectionsView({ base, repositories, projects, owner, userId, guide, tab, changeTab, refresh, openChat }: ViewProps & {
+  refresh: () => Promise<void>; openChat: (project: string) => void;
   projects: Project[]; userId?: string; guide: (id: string) => void;
   tab: "discover" | "connected"; changeTab: (tab: "discover" | "connected") => void;
 }) {
@@ -643,6 +645,8 @@ export function ConnectionsView({ base, repositories, projects, owner, userId, g
         </div>}
     </section>}
 
+    {owner && broker?.provider === "openconnector" && ocStatus?.github_connected &&
+      <GitHubAppRepositories key={base} base={base} refresh={refresh} openChat={openChat} />}
     {broker && <section className="card stack" aria-label="Active integration broker" data-testid="active-integration-broker">
       <div className="row" style={{ justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.5rem" }}>
         <div className="row">

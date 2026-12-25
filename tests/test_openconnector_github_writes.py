@@ -59,11 +59,14 @@ class FakeOpenConnector:
         self.writes: list[str] = []
         self.lose_response_for: str | None = None
         self.installations_status = 200
+        self.log: list[str] = []
+        self.revoke_after: str | None = None
         self.transport = httpx.MockTransport(self.handle)
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         assert request.headers["x-api-key"] == "oc_fake_key"
         path = request.url.path
+        self.log.append("check" if not path.endswith("/proxy") else "{method} {endpoint}".format(**json.loads(request.content)))
         if path == "/api/v1/connections":
             return httpx.Response(200, json={"items": [self.connection], "total": 1})
         if path == "/api/v1/connections/conn_1":
@@ -75,6 +78,8 @@ class FakeOpenConnector:
         status, data = self.github(method, endpoint, sent.get("query") or {}, sent.get("body"))
         if method != "GET":
             self.writes.append(f"{method} {endpoint}")
+            if self.revoke_after and endpoint.endswith(self.revoke_after):
+                self.connection["status"] = "revoked"
             if self.lose_response_for and endpoint.endswith(self.lose_response_for):
                 raise httpx.ReadTimeout("lost", request=request)
         return httpx.Response(200, json={"status": status, "headers": {}, "data": data})
@@ -108,6 +113,9 @@ class FakeOpenConnector:
             sha = f"blob{len(self.blobs)}"
             self.blobs[sha] = base64.b64decode(body["content"]).decode()
             return 201, {"sha": sha}
+        if tail.startswith("git/trees/") and method == "GET":
+            return 200, {"tree": [{"path": p, "type": "blob", "size": len(c), "sha": "sha-" + p}
+                                  for p, c in self.commits[tail.rsplit("/", 1)[-1]].items()]}
         if tail == "git/trees":
             files = dict(self.commits[body["base_tree"].removeprefix("tree_")])
             files.update({e["path"]: self.blobs[e["sha"]] for e in body["tree"]})
@@ -532,3 +540,90 @@ def test_connect_link_uses_the_configured_auth_config_among_several(
 
     assert response.status_code == expected, response.text
     assert used == (["ac_mine"] if expected == 200 else [])
+
+
+def test_every_write_is_preceded_by_a_fresh_connection_check_without_repeating_it_for_reads() -> None:
+    fake = FakeOpenConnector()
+    fake.connection.update({"authMethodId": "github.oauth2", "grantedScopes": []})
+    engine = _engine(fake)
+    proposal, approval = _approved(engine)
+    fake.log.clear()
+
+    _branch(engine, proposal, approval)
+    _commit(engine, proposal, approval)
+    _pull(engine, proposal, approval)
+
+    writes = [index for index, entry in enumerate(fake.log) if not entry.startswith(("check", "GET"))]
+    assert len(writes) == len(fake.writes) == 6
+    assert all(fake.log[index - 1] == "check" for index in writes)
+    # The proof that this is a GitHub App sign-in is renewed for each of the three approved writes.
+    assert fake.log.count("GET /user/installations") == 3
+    assert len(fake.log) <= 40, fake.log
+
+
+def test_access_revoked_halfway_through_a_commit_stops_before_the_branch_moves() -> None:
+    fake = FakeOpenConnector()
+    engine = _engine(fake)
+    proposal, approval = _approved(engine)
+    _branch(engine, proposal, approval)
+    fake.revoke_after = "/git/blobs"
+
+    with pytest.raises(PermissionError):
+        _commit(engine, proposal, approval)
+    assert fake.refs[proposal.target_branch] == BASE_SHA
+    assert fake.writes[-1].endswith("/git/blobs")
+
+
+def test_owner_connects_and_refreshes_a_repository_as_a_project(tmp_path: Path, monkeypatch) -> None:
+    fake = FakeOpenConnector()
+    fake.commits[BASE_SHA] = {"app.py": "app = 1\n", "README.md": "# Example\n", "settings.py": 'password = "hunter2hunter2"\n'}
+    fake.commits["b" * 40] = {"app.py": "app = 2\n"}
+    monkeypatch.setenv("MERCURIVOPS_LOCAL_VAULT_DIR", str(tmp_path / "vault"))
+    monkeypatch.setattr(
+        app_module, "active_integration_broker",
+        lambda: OpenConnectorBroker(environ=ENV, transport=fake.transport),
+    )
+    app = app_module.create_app(database_url=f"sqlite:///{tmp_path / 'connect.db'}")
+    client = TestClient(app)
+    registered = client.post(
+        "/auth/register", headers={"Origin": app_module.ORIGIN},
+        json={"email": "owner@example.com", "password": "Password123!"},
+    )
+    headers = {"Origin": app_module.ORIGIN, "x-csrf-token": registered.cookies.get("mercurivops_csrf", "")}
+    ws_id = client.post("/workspaces", headers=headers, json={"name": "OC"}).json()["id"]
+    base = f"/workspaces/{ws_id}/integrations/openconnector/github"
+    with app.state.database() as db:
+        user_id = f"{ws_id}:{db.scalar(select(Member).where(Member.workspace_id == ws_id)).user_id}"
+    assert client.get(f"{base}/app-repositories").status_code == 403  # no sign-in for this user yet
+    fake.connection["userId"] = user_id
+    monkeypatch.setitem(globals(), "USER", user_id)
+
+    def listed() -> list[dict]:
+        return client.get(f"{base}/app-repositories").json()["repositories"]
+
+    def connect(name: str = REPO):
+        return client.post(f"{base}/projects", headers=headers, json={"full_name": name})
+
+    assert listed() == [{"github_id": REPO_ID, "name": REPO, "private": False, "project_id": None}]
+    assert connect("sandbox/not-installed").status_code == 404
+    first = connect()
+    assert first.status_code == 201, first.text
+    project_id = first.json()["project_id"]
+    assert listed()[0]["project_id"] == project_id
+
+    def source() -> tuple[str, dict[str, str]]:
+        with app.state.database() as db:
+            [row] = db.scalars(select(ProjectSourceRecord).where(ProjectSourceRecord.project_id == project_id))
+            return row.commit_sha, {item["path"]: item["text"] for item in json.loads(row.snapshot_json)}
+
+    # The file holding a credential is left out.
+    assert source() == (BASE_SHA, {"app.py": "app = 1\n", "README.md": "# Example\n"})
+    fake.refs["main"] = "b" * 40
+    assert connect().json()["project_id"] == project_id
+    assert source() == ("b" * 40, {"app.py": "app = 2\n"})
+    with app.state.database() as db:
+        db.scalar(select(Member).where(Member.workspace_id == ws_id)).role = "viewer"
+        db.commit()
+    assert client.get(f"{base}/app-repositories").status_code in {403, 404}
+    assert connect().status_code in {403, 404}
+    assert fake.writes == []

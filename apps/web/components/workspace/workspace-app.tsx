@@ -174,7 +174,8 @@ function WorkspaceExperience({ user, workspaces, workspace, choose, signOut, cre
         repoId={planRepo} choose={setPlanRepo} objective={chat.messages.filter(item => item.role === "user").at(-1)?.content} />
     </>}
     {(view === "integrations" || view === "connectors") && <>
-      <ConnectionsView base={base} repositories={repositories} projects={projects} owner={owner} userId={user.id}
+      <ConnectionsView refresh={refresh}
+        openChat={id => { chat.reset({ ...generalContext, project_id: id }); navigate("chat"); }} base={base} repositories={repositories} projects={projects} owner={owner} userId={user.id}
         tab={view === "integrations" ? "discover" : "connected"}
         changeTab={changeAppTab} guide={id => {
         setProviderGuide(id);

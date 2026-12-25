@@ -2,6 +2,7 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import ProjectContext from "../../app/project-context";
+import { GitHubAppRepositories } from "./github-app-repositories";
 import { ProjectLocalWorkspace } from "./project-local-workspace";
 import { failureMessage, load, post, Project, Repository, User } from "../../lib/workspace-api";
 
@@ -23,6 +24,15 @@ export function ProjectsView({ base, user, owner, repositories, projects, active
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [githubAccount, setGithubAccount] = useState<boolean>();
+  const [viaOpenConnector, setViaOpenConnector] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    load<{ provider: string; status: string }>(base + "/integrations/broker", controller.signal)
+      .then(broker => setViaOpenConnector(broker.provider === "openconnector" && broker.status === "configured"))
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [base]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -64,9 +74,10 @@ export function ProjectsView({ base, user, owner, repositories, projects, active
       chooseSource={owner ? (project, source) => post(base + "/projects/" + encodeURIComponent(project) +
         "/sources/" + encodeURIComponent(source) + "/select") : undefined}
       localWorkspace={owner ? (id, reload) => <ProjectLocalWorkspace key={id} base={base} project={id} onSnapshot={reload} /> : undefined} />
+    {owner && viaOpenConnector && <GitHubAppRepositories key={base} base={base} refresh={refresh} openChat={openChat} />}
     <section className="card stack">
       <div className="section-row"><h2>GitHub repositories</h2>
-        {owner && githubAccount && <button disabled={busy} onClick={() => void run(async () => {
+        {owner && githubAccount && !viaOpenConnector && <button disabled={busy} onClick={() => void run(async () => {
           setAvailable(await load<Available[]>(base + "/github/repositories"));
           setDiscovered(true);
         })}>List available repositories</button>}

@@ -692,6 +692,8 @@ test("opens a pull request only after the exact file changes are approved", asyn
   const calls: { step: string; body: unknown }[] = [];
   let status = "PROPOSED";
   let refuse = true;
+  let release = () => {};
+  const held = new Promise<void>(resolve => { release = resolve; });
   const proposal = () => ({ id: "ghp_0123456789ab", project_id: "proj-tools", status, title: "Turn off debug mode",
     summary: "Debug mode exposes a console.", repository: "team/app", base_branch: "main", target_branch: "mercurivops/plan-1",
     expires_at: 1996500000, outside_plan: ["notes.md"], changes_workflows: false,
@@ -710,14 +712,14 @@ test("opens a pull request only after the exact file changes are approved", asyn
       : [];
     return route.fulfill({ status: 200, headers, json });
   });
-  await page.route("**/projects/proj-tools/github/proposals/ghp_0123456789ab/*", route => {
+  await page.route("**/projects/proj-tools/github/proposals/ghp_0123456789ab/*", async route => {
     if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers });
     const step = new URL(route.request().url()).pathname.split("/").pop()!;
     if (step === "verification") return route.fulfill({ status: 200, headers, json: { verdict: "FAILED", reason: "1 workflow run(s) did not succeed." } });
     calls.push({ step, body: route.request().postDataJSON() });
     if (step === "approve") status = "APPROVED";
     if (step === "execute" && refuse) return route.fulfill({ status: 409, headers, json: { detail: "GitHub is unavailable." } });
-    if (step === "execute") status = "EXECUTED";
+    if (step === "execute") { await held; status = "EXECUTED"; }
     return route.fulfill({ status: 200, headers, json: {} });
   });
   await page.goto("/?conversation=change-chat");
@@ -731,11 +733,49 @@ test("opens a pull request only after the exact file changes are approved", asyn
   await expect(card.getByRole("alert")).toContainText("GitHub is unavailable.");
   refuse = false;
   await card.getByRole("button", { name: "Open pull request", exact: true }).click();
-  await expect(card.getByRole("link", { name: "View pull request 7" })).toHaveAttribute("href", "https://github.com/team/app/pull/7");
+  await expect(card.getByRole("status").first()).toContainText("Opening the pull request on GitHub.");
+  await expect(card).not.toContainText("Nothing has been written to GitHub.");
+  // A reload during the work follows it to the real outcome instead of offering the button again.
+  status = "EXECUTING";
+  await page.reload();
+  await expect(card.getByRole("status").first()).toContainText("Opening the pull request on GitHub.");
+  await expect(card.getByRole("button", { name: /open pull request/i })).toHaveCount(0);
+  status = "EXECUTED";
+  release();
+  await expect(card.getByRole("link", { name: "View pull request 7" })).toHaveAttribute("href", "https://github.com/team/app/pull/7", { timeout: 9000 });
   expect(calls.map(item => item.step)).toEqual(["approve", "execute", "execute"]);
   expect((calls[1].body as { operation_id: string }).operation_id).toBe((calls[2].body as { operation_id: string }).operation_id);
   await card.getByRole("button", { name: "Check test results" }).click();
   await expect(card).toContainText("Checks failed. 1 workflow run(s) did not succeed.");
+});
+
+test("an owner connects a GitHub App repository and opens its chat", async ({ page }) => {
+  const headers = { "access-control-allow-origin": "http://127.0.0.1:3100", "access-control-allow-credentials": "true",
+    "access-control-allow-headers": "content-type,x-csrf-token", "access-control-allow-methods": "GET,POST" };
+  const connected: unknown[] = [];
+  await page.route("**/api/v1/workspaces/work/integrations/broker", route => route.fulfill({ status: 200, headers,
+    json: { provider: "openconnector", status: "configured", credential_configured: true, self_hosted: false, reason: "" } }));
+  await page.route("**/api/v1/workspaces/work/integrations/openconnector/**", route => {
+    if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/app-repositories")) return route.fulfill({ status: 200, headers,
+      json: { repositories: [{ github_id: 5, name: "team/app", private: true, project_id: null }] } });
+    if (path.endsWith("/github/projects")) {
+      connected.push(route.request().postDataJSON());
+      return route.fulfill({ status: 201, headers, json: { project_id: "proj-tools", name: "team/app", commit: "a".repeat(40), files: 2 } });
+    }
+    return route.fulfill({ status: 200, headers, json: { reachable: true, github_ready: true, github_connected: true,
+      github_auth_configs: [], github_connections: [], reason: "GitHub is connected." } });
+  });
+  await page.goto("/?view=repositories");
+  const card = page.getByTestId("github-app-repositories");
+  await card.getByRole("button", { name: "Connect repository" }).click();
+  await expect(card).toContainText("Private");
+  await card.getByRole("button", { name: "Connect", exact: true }).click();
+  await expect(card.getByRole("status")).toContainText("team/app is connected at commit aaaaaaaa.");
+  expect(connected).toEqual([{ full_name: "team/app" }]);
+  await card.getByRole("button", { name: "Open chat" }).click();
+  await expect(page.getByLabel("Chat context")).toHaveValue("project:proj-tools");
 });
 
 test("shows recorded specialist handoffs and stage updates", async ({ page }) => {

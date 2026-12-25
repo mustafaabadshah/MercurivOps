@@ -27,8 +27,17 @@ _FAILED_CONCLUSIONS = frozenset({"failure", "cancelled", "timed_out", "action_re
 _PASSED_CONCLUSIONS = frozenset({"success", "neutral", "skipped"})
 
 
+# How long one full access check covers the reads that follow it. Writes never rely on it.
+READ_CHECK_SECONDS = 30.0
+
+
 class OpenConnectorGitHubProvider(LiveGitHubClient):
-    """``GitHubProviderProtocol`` bound to one connection, one user and one repository."""
+    """``GitHubProviderProtocol`` bound to one connection, one user and one repository.
+
+    Each approved write starts with a full access check, and the connection is read again right
+    before every request that changes GitHub. Reads in between reuse the last full check for a few
+    seconds; Open Connector itself refuses them if the connection was revoked meanwhile.
+    """
 
     def __init__(
         self,
@@ -51,16 +60,32 @@ class OpenConnectorGitHubProvider(LiveGitHubClient):
         self.auth_config_id = auth_config_id
         self.environ = environ
         self._authorized: tuple[str, Any, Any] | None = None
+        self._checked_until = 0.0
+        self._repository: tuple[str, str, dict[str, Any]] | None = None
 
     # -- transport -----------------------------------------------------------
+
+    def _forget_checks(self) -> None:
+        self._checked_until, self._repository = 0.0, None
+
+    def connection_was_checked(self) -> None:
+        """The broker has just run the full check for this exact connection."""
+        self._checked_until = time.monotonic() + READ_CHECK_SECONDS
 
     def verify_connection(self) -> None:
         if not self.auth_config_id:
             raise PermissionError("OPEN_CONNECTOR_GITHUB_AUTH_CONFIG_ID is not configured.")
-        require_active_openconnector_github_connection(
-            connection_id=self.connection_id, user_id=self.user_id, auth_config_id=self.auth_config_id,
-            environ=self.environ, transport=self.transport,
-        )
+        proven = time.monotonic() < self._checked_until
+        try:
+            require_active_openconnector_github_connection(
+                connection_id=self.connection_id, user_id=self.user_id, auth_config_id=self.auth_config_id,
+                github_app_proven=proven, environ=self.environ, transport=self.transport,
+            )
+        except PermissionError:
+            self._forget_checks()
+            raise
+        if not proven:
+            self.connection_was_checked()
 
     def _token(self, installation_id: int, repo_id: int, **_: Any) -> str:
         return ""  # Open Connector injects the credential server-side.
@@ -91,7 +116,11 @@ class OpenConnectorGitHubProvider(LiveGitHubClient):
     def _repo_path(self, installation_id: int, repo_id: int, **kwargs: Any) -> tuple[str, str, dict[str, Any]]:
         if installation_id != self.installation_id or repo_id != self.repository_id:
             raise PermissionError("Repository is outside this Open Connector grant.")
-        self.verify_connection()
+        if time.monotonic() >= self._checked_until:
+            self._forget_checks()
+            self.verify_connection()
+        elif self._repository is not None:
+            return self._repository
         token, repo_path, repo = super()._repo_path(installation_id, repo_id, **kwargs)
         if (
             not isinstance(repo, dict)
@@ -99,7 +128,8 @@ class OpenConnectorGitHubProvider(LiveGitHubClient):
             or str(repo.get("full_name") or "").lower() != self.full_name.lower()
         ):
             raise PermissionError("Open Connector resolved a different repository than the authorized one.")
-        return token, repo_path, repo
+        self._repository = (token, repo_path, repo)
+        return self._repository
 
     # -- approved writes -----------------------------------------------------
 
@@ -110,6 +140,7 @@ class OpenConnectorGitHubProvider(LiveGitHubClient):
 
     def _consume_authorization(self, operation_type: str, installation_id: int, repo_id: int, branch_name: str) -> Any:
         authorized, self._authorized = self._authorized, None
+        self._forget_checks()  # every approved write starts from a full, fresh access check
         if authorized is None or authorized[0] != operation_type:
             raise PermissionError(f"No approved proposal authorizes {operation_type}.")
         _, proposal, approval = authorized

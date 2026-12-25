@@ -9219,6 +9219,72 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             raise HTTPException(409, "Repository is already connected.") from None
         return {"id": repo.id, "name": repo.name, "commit": repo.commit, "needs_index": repo.needs_index}
 
+    @router.get("/workspaces/{workspace_id}/integrations/openconnector/github/app-repositories")
+    def list_openconnector_app_repositories(workspace_id: str, session=Depends(auth), db=Depends(get_db)):
+        """Repositories this owner let the GitHub App reach, and which are already connected here."""
+        membership(db, session, workspace_id, owner=True)
+        broker = active_integration_broker()
+        if broker is None:
+            raise HTTPException(409, "Open Connector is not the active integration provider.")
+        user_id = session.user_id
+        db.rollback()
+        try:
+            found = broker.list_app_repositories(user_id=f"{workspace_id}:{user_id}")
+        except PermissionError:
+            raise HTTPException(403, "Connect GitHub first: there is no active GitHub App sign-in for you here.") from None
+        except (RuntimeError, KeyError, TypeError, ValueError):
+            raise HTTPException(502, "Could not read your repositories from GitHub. Try again.") from None
+        projects_by_name = {project.name.casefold(): project.id for project in db.scalars(
+            select(Project).where(Project.workspace_id == workspace_id))}
+        connected = {row.github_id for row in db.scalars(select(Repository).where(
+            Repository.workspace_id == workspace_id, Repository.connected_by == user_id, ~Repository.revoked))}
+        return {"repositories": [
+            {**item, "project_id": projects_by_name.get(item["name"].casefold()) if item["github_id"] in connected else None}
+            for item in found]}
+
+    @router.post("/workspaces/{workspace_id}/integrations/openconnector/github/projects", status_code=201)
+    def connect_openconnector_project(
+        workspace_id: str, body: OpenConnectorRepositoryInput, session=Depends(auth), db=Depends(get_db),
+    ):
+        """Connect a repository, or refresh it to GitHub's newest commit, as a project ready for chat and pull requests."""
+        granted = connect_openconnector_repository(workspace_id, body, session, db)
+        user_id = session.user_id
+        db.rollback()
+        try:
+            documents = active_integration_broker().read_repository_documents(
+                user_id=f"{workspace_id}:{user_id}", full_name=granted["name"], commit=granted["commit"])
+        except PermissionError:
+            raise HTTPException(403, "GitHub access to this repository is not allowed.") from None
+        except (RuntimeError, KeyError, TypeError, ValueError):
+            raise HTTPException(502, "The repository is connected, but its files could not be read. Try again.") from None
+        membership(db, session, workspace_id, owner=True)
+        repo = db.get(Repository, granted["id"])
+        if repo is None or repo.revoked or repo.commit != granted["commit"]:
+            raise HTTPException(409, "The repository changed while it was being read. Try again.")
+        moment = now()
+        project = db.scalar(select(Project).where(
+            Project.workspace_id == workspace_id, func.lower(Project.name) == repo.name.lower()))
+        if project is None:
+            project = Project(id=identifier(), workspace_id=workspace_id, name=repo.name, created_at=moment, updated_at=moment)
+            db.add(project)
+            db.flush()
+        source = db.scalar(select(ProjectSourceRecord).where(
+            ProjectSourceRecord.workspace_id == workspace_id, ProjectSourceRecord.project_id == project.id,
+            ProjectSourceRecord.source_type == "git_repository", ProjectSourceRecord.label == repo.name,
+        ).order_by(ProjectSourceRecord.updated_at.desc()).limit(1))
+        if source is None:
+            source = ProjectSourceRecord(id=identifier(), project_id=project.id, workspace_id=workspace_id,
+                                         source_type="git_repository", label=repo.name, provider="github",
+                                         maturity="T3", created_at=moment, updated_at=moment)
+            db.add(source)
+        source.commit_sha, source.snapshot_json = repo.commit, json.dumps(documents)
+        source.stale, source.updated_at = False, moment
+        db.flush()
+        project.active_source_id, project.updated_at = source.id, moment
+        record_audit(db, workspace_id, user_id, "project.connect_github", repo.name, "allowed", f"commit={repo.commit[:12]}")
+        db.commit()
+        return {"project_id": project.id, "name": repo.name, "commit": repo.commit, "files": len(documents)}
+
     @router.get("/workspaces/{workspace_id}/integrations/openconnector/github/repos/{owner}/{repo}/snapshot")
     def get_openconnector_github_repo_snapshot(
         workspace_id: str,

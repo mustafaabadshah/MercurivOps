@@ -7,14 +7,17 @@ audit, and verification ownership.
 """
 from __future__ import annotations
 
+import base64
 import os
 import re
 from collections.abc import Iterator, Mapping
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Protocol, runtime_checkable
 from urllib.parse import quote
 
 import httpx
 
+from foundation import github
 from foundation.integrations.openconnector_adapter import (
     UnsupportedBrokerCapabilityError,
     create_openconnector_connect_link,
@@ -115,11 +118,13 @@ class OpenConnectorBroker:
         Branch, commit and pull request writes go through the engine's ``create_branch``,
         ``create_commit`` and ``create_pull``, which require approval and record receipts.
         """
-        return GitHubExecutionEngine(OpenConnectorGitHubProvider(
+        provider = OpenConnectorGitHubProvider(
             connection_id=self._github_app_connection_id(user_id), user_id=user_id, repository_id=repository_id,
             full_name=full_name, installation_id=installation_id, auth_config_id=self._github_auth_config_id(),
             environ=self._environ, transport=self._transport,
-        ))
+        )
+        provider.connection_was_checked()
+        return GitHubExecutionEngine(provider)
 
     def _github_read(self, connection_id: str, user_id: str, endpoint: str, query: dict[str, str] | None = None) -> Any:
         status, data = openconnector_github_proxy(
@@ -142,6 +147,43 @@ class OpenConnectorBroker:
             if len(items) < 100:
                 return
 
+    def _app_repositories(self, connection_id: str, user_id: str) -> Iterator[tuple[dict[str, Any], dict[str, Any]]]:
+        for installation in self._github_pages(connection_id, user_id, "/user/installations", "installations"):
+            path = f"/user/installations/{int(installation['id'])}/repositories"
+            for repo in self._github_pages(connection_id, user_id, path, "repositories"):
+                yield installation, repo
+
+    def list_app_repositories(self, *, user_id: str) -> list[dict[str, Any]]:
+        """Every repository this user has let the GitHub App reach."""
+        return [
+            {"github_id": int(repo["id"]), "name": str(repo["full_name"]), "private": bool(repo.get("private"))}
+            for _, repo in self._app_repositories(self._github_app_connection_id(user_id), user_id)
+        ]
+
+    def read_repository_documents(self, *, user_id: str, full_name: str, commit: str) -> list[dict[str, str]]:
+        """A bounded text snapshot at one exact commit, with the same file selection as a public import."""
+        from foundation.v3.url_onboarding import select_repository_tree_items
+
+        if not _REPOSITORY_NAME.fullmatch(full_name or "") or not re.fullmatch(r"[0-9a-f]{40}", commit or ""):
+            raise ValueError("A repository name and a full commit are required.")
+        cid = self._github_app_connection_id(user_id)
+        tree = self._github_read(cid, user_id, f"/repos/{full_name}/git/trees/{commit}", {"recursive": "1"})
+        if not isinstance(tree, dict) or not isinstance(tree.get("tree"), list):
+            raise RuntimeError("GitHub returned an unrecognised file list.")
+        selected, _ = select_repository_tree_items(tree["tree"], max_files=25, max_file_bytes=32_768)
+
+        def read(item: dict[str, Any]) -> dict[str, str] | None:
+            data = self._github_read(cid, user_id, f"/repos/{full_name}/contents/{quote(item['path'], safe='/')}", {"ref": commit})
+            if not isinstance(data, dict) or data.get("encoding") != "base64":
+                return None
+            text = base64.b64decode(str(data.get("content") or "")).decode("utf-8", errors="replace")
+            if "\x00" in text or "\ufffd" in text or not github.safe_text(text):
+                return None
+            return {"path": item["path"], "blob": str(item.get("sha") or ""), "text": text}
+
+        with ThreadPoolExecutor(max_workers=5) as pool:
+            return [document for document in pool.map(read, selected) if document is not None]
+
     def find_github_repository(self, *, user_id: str, full_name: str) -> dict[str, Any] | None:
         """A repository the GitHub App is installed on and this user can reach, with its head commit.
 
@@ -150,11 +192,8 @@ class OpenConnectorBroker:
         if not _REPOSITORY_NAME.fullmatch(full_name or ""):
             raise ValueError("Repository must be given as owner/name.")
         cid = self._github_app_connection_id(user_id)
-        for installation in self._github_pages(cid, user_id, "/user/installations", "installations"):
-            path = f"/user/installations/{int(installation['id'])}/repositories"
-            for repo in self._github_pages(cid, user_id, path, "repositories"):
-                if str(repo.get("full_name") or "").lower() != full_name.lower():
-                    continue
+        for installation, repo in self._app_repositories(cid, user_id):
+            if str(repo.get("full_name") or "").lower() == full_name.lower():
                 branch = quote(str(repo["default_branch"]), safe="")
                 head = self._github_read(cid, user_id, f"/repos/{repo['full_name']}/commits/{branch}")
                 commit = str(head.get("sha") or "") if isinstance(head, dict) else ""

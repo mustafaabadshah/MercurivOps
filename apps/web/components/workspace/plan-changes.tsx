@@ -15,7 +15,7 @@ type Check = { verdict: string; reason: string };
 const statusText: Record<string, string> = {
   PROPOSED: "Waiting for your approval. Nothing has been written to GitHub.",
   APPROVED: "Approved, but the pull request is not open yet.",
-  EXECUTING: "Opening the pull request…",
+  EXECUTING: "Opening the pull request on GitHub. This can take a minute or two; the branch and commit appear there first.",
   EXECUTED: "Pull request opened and checked on GitHub. It has not been merged.",
   BLOCKED: "Blocked. The pull request was not confirmed.",
   RECONCILIATION_REQUIRED: "Not fully confirmed. Check this branch on GitHub before trying again.",
@@ -41,6 +41,7 @@ export function PlanChanges({ base, conversation, owner, busy }: {
 }) {
   const [items, setItems] = useState<ChangeProposal[]>([]);
   const [working, setWorking] = useState("");
+  const [opening, setOpening] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [loadError, setLoadError] = useState("");
   const [checks, setChecks] = useState<Record<string, Check>>({});
@@ -55,6 +56,16 @@ export function PlanChanges({ base, conversation, owner, busy }: {
     return () => { current = false; };
   }, [busy, read]);
 
+  // Another tab, or a reload, can find a pull request still being opened: follow it to its real outcome.
+  const following = !working && items.some(item => item.status === "EXECUTING");
+  useEffect(() => {
+    if (!following) return;
+    const timer = window.setInterval(() => {
+      read().then(found => { setItems(found); setLoadError(""); }).catch(failure => setLoadError(failureMessage(failure)));
+    }, 4000);
+    return () => window.clearInterval(timer);
+  }, [following, read]);
+
   async function act(item: ChangeProposal, action: (url: string) => Promise<void>) {
     if (working) return;
     setWorking(item.id);
@@ -64,11 +75,12 @@ export function PlanChanges({ base, conversation, owner, busy }: {
     catch (failure) { setErrors(all => ({ ...all, [item.id]: failureMessage(failure) })); }
     finally {
       try { setItems(await read()); } catch (failure) { setLoadError(failureMessage(failure)); }
-      setWorking("");
+      setWorking(""); setOpening("");
     }
   }
 
   const openPull = (item: ChangeProposal) => act(item, async url => {
+    setOpening(item.id);
     if (item.status === "PROPOSED") await post(`${url}/approve`, {});
     await post(`${url}/execute`, {
       // One fixed id per proposal: a repeated click can never open a second pull request.
@@ -91,7 +103,7 @@ export function PlanChanges({ base, conversation, owner, busy }: {
       return <article key={item.id} className="stack" aria-label={item.title}>
         <h3>{item.title}</h3>
         {item.summary && <p>{item.summary}</p>}
-        <p role="status">{statusText[item.status] ?? item.status}</p>
+        <p role="status">{statusText[opening === item.id ? "EXECUTING" : item.status] ?? item.status}</p>
         {item.files.map(file => <details key={file.path} open={waiting && item.files.length <= 3}>
           <summary>{file.action === "create" ? "New file" : "Edit"} <code>{file.path}</code>
             {item.outside_plan.includes(file.path) && <span className="pill warn">Not named in the plan</span>}</summary>

@@ -13,6 +13,9 @@ import os
 from collections.abc import Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
+from functools import lru_cache, partial
+from http.cookiejar import CookieJar, DefaultCookiePolicy
+from types import SimpleNamespace
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -123,18 +126,35 @@ def resolve_integration_broker_config(
     )
 
 
+@lru_cache(maxsize=1)
+def _shared_client() -> httpx.Client:
+    """One thread-safe client per process, so consecutive broker calls skip the TLS handshake.
+
+    It holds no credential: every call passes its own headers, and cookies are not kept.
+    """
+    return httpx.Client(cookies=CookieJar(DefaultCookiePolicy(allowed_domains=[])))
+
+
 @contextmanager
 def _broker_client(operation: str, transport: Any, timeout: float):
     """An HTTP client whose every broker call is counted by operation and outcome."""
     def count(outcome: str) -> None:
         record_broker_call(provider="openconnector", operation=operation, outcome=outcome)
 
-    def on_response(response: httpx.Response) -> None:
+    def send(client: httpx.Client, method: str, url: str, **kwargs: Any) -> httpx.Response:
+        response = client.request(method, url, timeout=timeout, **kwargs)
         count("success" if response.status_code < 400 else "error")
+        return response
+
+    def calls(client: httpx.Client) -> SimpleNamespace:
+        return SimpleNamespace(get=partial(send, client, "GET"), post=partial(send, client, "POST"))
 
     try:
-        with httpx.Client(transport=transport, timeout=timeout, event_hooks={"response": [on_response]}) as client:
-            yield client
+        if transport is None:
+            yield calls(_shared_client())
+        else:
+            with httpx.Client(transport=transport) as client:
+                yield calls(client)
     except httpx.TransportError:
         count("unreachable")
         raise
@@ -314,11 +334,16 @@ def require_active_openconnector_github_connection(
     connection_id: str,
     user_id: str,
     auth_config_id: str | None = None,
+    github_app_proven: bool = False,
     environ: Mapping[str, str] | None = None,
     transport: httpx.BaseTransport | None = None,
     timeout_sec: float = 8.0,
 ) -> dict[str, Any]:
-    """Re-read one connection and fail closed unless it is this user's active GitHub connection."""
+    """Re-read one connection and fail closed unless it is this user's active GitHub connection.
+
+    ``github_app_proven`` skips only the extra GitHub call that proves the token kind, for a caller
+    that has just made it. The connection itself is always read again.
+    """
     cfg = _require_openconnector(environ)
     cid = _require_connection_id(connection_id)
     try:
@@ -341,6 +366,8 @@ def require_active_openconnector_github_connection(
     if method == GITHUB_APP_AUTH_METHOD:
         return row
     if method == GITHUB_OAUTH_AUTH_METHOD and auth_config_id and row.get("grantedScopes") == []:
+        if github_app_proven:
+            return row
         # GitHub answers this only for GitHub App user tokens; classic tokens get 403.
         status, _ = openconnector_github_proxy(
             connection_id=cid, user_id=user_id, method="GET", endpoint="/user/installations",
@@ -550,7 +577,7 @@ def _is_sensitive_env_path(path: str) -> bool:
 
 
 def _openconnector_proxy_get(
-    client: httpx.Client,
+    client: Any,
     *,
     base_url: str,
     headers: dict[str, str],
