@@ -46,7 +46,17 @@ The connection stayed `pending`.
 
 The server's `github.app` method also accepts your own App's slug, client ID and client
 secret (seen in `GET /api/v1/toolkits/github`; no private key). The docs do not describe
-this or the cloud callback URL, so it is unverified.
+this.
+
+## Own GitHub App (live, 2026-12-26, not yet connected)
+
+- Registered a private App, `mercurivops-governed-dev`, and an unmanaged `github.app` auth
+  config. It is installed on the owner's account with **All repositories**.
+- The cloud callback URL is `https://api.openconnector.dev/api/v1/connectors/github/callback`.
+  `/api/v1/oauth/callback` returns 404. Turn wildcard matching off.
+- An already installed App opens its settings page instead of returning to the callback.
+  An authorize-only attempt (no `installation_id`) ended with connection status `error`.
+  The likely route is uninstall, then install again from a new connect link. Untested.
 
 ## Two products share the name
 
