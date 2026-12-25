@@ -76,6 +76,7 @@ from foundation.persistence import (
     require_revision,
     validate_schema,
 )
+from foundation.project_repository import select_project_repository
 from foundation.routes.devices import serialize_enrolled_device
 from foundation.routes.github_verification import install_github_verification_routes
 from foundation.routes.health import install_health_routes
@@ -11328,9 +11329,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         raise HTTPException(409, "No authorized GitHub repository grant or configured provider is available.")
 
     def _resolve_project_repo(db, workspace_id: str, project_id: str) -> Repository | None:
-        return db.scalars(
-            select(Repository).where(Repository.workspace_id == workspace_id, ~Repository.revoked)
-        ).first()
+        return select_project_repository(db, workspace_id, project_id)
 
     def _verified_human_or_http(
         db,
@@ -11477,7 +11476,8 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 bundle = ArtifactBundle.model_validate_json(b_row.bundle_json)
                 files = {a.target_path: a.content for a in bundle.artifacts}
         if not files:
-            files = {".github/workflows/ci.yml": "name: CI\non: [push, pull_request]\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - run: pytest -q\n"}
+            # Never invent a change to someone's repository.
+            raise HTTPException(409, "There are no file changes to propose. Provide the files or generate a bundle first.")
         meta = eng.inspect_repo(inst_id, rid)
         try:
             prop = prepare_github_change_proposal(

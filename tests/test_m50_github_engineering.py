@@ -39,6 +39,9 @@ from foundation.v3.mcp_manifest_connector import exchange as mcp_exchange
 from tests.eval_harness import EvaluationHarness
 from tests.test_m31_deep_agents import ScriptedToolChatModel
 
+# A proposal must say what it changes; the API no longer invents a file.
+CHANGE = {".github/workflows/ci.yml": "name: CI\non: [push]\njobs: {}\n"}
+
 
 def _snap(project_id: str, files: dict[str, str], workspace_id: str = "ws_m50"):
     docs = [{"path": p, "text": t, "sha": hashlib.sha256(t.encode()).hexdigest()[:12]} for p, t in files.items()]
@@ -291,10 +294,13 @@ def test_m50_api_persistence_webhooks_agent_continuity_and_eval(tmp_path: Path, 
         p_resp = client.post(
             f"/workspaces/{ws_id}/projects/{proj_id}/github/proposals",
             headers=headers,
-            json={"target_branch": "mercurivops/ci-slice"},
+            json={"target_branch": "mercurivops/ci-slice", "proposed_files": CHANGE},
         )
         assert p_resp.status_code == 200
         prop_id = p_resp.json()["proposal_id"]
+        empty = client.post(f"/workspaces/{ws_id}/projects/{proj_id}/github/proposals",
+                            headers=headers, json={"target_branch": "mercurivops/empty"})
+        assert empty.status_code == 409, empty.text
         assert list(harness.branches) == ["main"]
 
         # Execute without approval -> 409
@@ -429,7 +435,8 @@ def test_m50_ci_verdict_is_read_back_for_the_approved_commit_only(tmp_path: Path
     with _client(tmp_path, monkeypatch, harness=harness) as client:
         ws_id, proj_id, headers = _bootstrap(client)
         base = f"/workspaces/{ws_id}/projects/{proj_id}/github/proposals"
-        prop_id = client.post(base, headers=headers, json={"target_branch": "mercurivops/verify"}).json()["proposal_id"]
+        prop_id = client.post(base, headers=headers, json={"target_branch": "mercurivops/verify", "proposed_files": CHANGE}
+                              ).json()["proposal_id"]
         assert client.get(f"{base}/{prop_id}/verification", headers=headers).status_code == 409
         operations = ["github.branch.create", "github.commit.create", "github.pull.create"]
         assert client.post(f"{base}/{prop_id}/approve", headers=headers,
