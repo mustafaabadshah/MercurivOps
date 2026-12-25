@@ -1,6 +1,8 @@
 # Governed GitHub journey through Open Connector
 
 Decision (2026-12-25): Open Connector is the only GitHub integration for this journey.
+Decision (2026-12-26): the sign-in is openconnector.dev's managed GitHub App, not a
+bring-your-own App.
 Status: implemented and checked against a fake transport only. **Nothing here has run
 against a live Open Connector or GitHub.** Architecture and security review are pending.
 
