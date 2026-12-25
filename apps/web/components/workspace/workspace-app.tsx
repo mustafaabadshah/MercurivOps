@@ -119,7 +119,7 @@ function WorkspaceExperience({ user, workspaces, workspace, choose, signOut, cre
     {view === "history" && <ConversationHistory base={base} busy={chat.busy}
       open={item => { chat.open(item); navigate("chat"); }} />}
     {view === "chat" && <ChatView key={chat.navigationVersion}
-      base={base} chat={chat} repositories={repositories} projects={projects} openModels={() => navigate("settings")}
+      base={base} chat={chat} refresh={refresh} repositories={repositories} projects={projects} openModels={() => navigate("settings")}
       openConnections={() => navigate("connectors")} owner={owner}
       operationPanel={chat.context.project_id
         ? <>

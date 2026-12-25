@@ -645,7 +645,7 @@ export function ConnectionsView({ base, repositories, projects, owner, userId, g
         </div>}
     </section>}
 
-    {owner && broker?.provider === "openconnector" && ocStatus?.github_connected &&
+    {owner && broker?.provider === "openconnector" && broker.status === "configured" &&
       <GitHubAppRepositories key={base} base={base} refresh={refresh} openChat={openChat} />}
     {broker && <section className="card stack" aria-label="Active integration broker" data-testid="active-integration-broker">
       <div className="row" style={{ justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.5rem" }}>

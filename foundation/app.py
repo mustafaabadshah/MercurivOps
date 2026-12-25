@@ -9230,17 +9230,17 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         db.rollback()
         try:
             found = broker.list_app_repositories(user_id=f"{workspace_id}:{user_id}")
-        except PermissionError:
-            raise HTTPException(403, "Connect GitHub first: there is no active GitHub App sign-in for you here.") from None
+        except PermissionError as exc:
+            return {"signed_in": False, "reason": str(exc), "access_url": None, "repositories": []}
         except (RuntimeError, KeyError, TypeError, ValueError):
             raise HTTPException(502, "Could not read your repositories from GitHub. Try again.") from None
         projects_by_name = {project.name.casefold(): project.id for project in db.scalars(
             select(Project).where(Project.workspace_id == workspace_id))}
         connected = {row.github_id for row in db.scalars(select(Repository).where(
             Repository.workspace_id == workspace_id, Repository.connected_by == user_id, ~Repository.revoked))}
-        return {"repositories": [
+        return {"signed_in": True, "reason": "", "access_url": found["access_url"], "repositories": [
             {**item, "project_id": projects_by_name.get(item["name"].casefold()) if item["github_id"] in connected else None}
-            for item in found]}
+            for item in found["repositories"]]}
 
     @router.post("/workspaces/{workspace_id}/integrations/openconnector/github/projects", status_code=201)
     def connect_openconnector_project(

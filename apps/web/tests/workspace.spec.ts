@@ -749,33 +749,83 @@ test("opens a pull request only after the exact file changes are approved", asyn
   await expect(card).toContainText("Checks failed. 1 workflow run(s) did not succeed.");
 });
 
-test("an owner connects a GitHub App repository and opens its chat", async ({ page }) => {
+test("an owner signs in, allows a repository on GitHub, and it connects on return", async ({ page, context }) => {
   const headers = { "access-control-allow-origin": "http://127.0.0.1:3100", "access-control-allow-credentials": "true",
     "access-control-allow-headers": "content-type,x-csrf-token", "access-control-allow-methods": "GET,POST" };
   const connected: unknown[] = [];
+  let signedIn = false;
+  let repositories: { github_id: number; name: string; private: boolean; project_id: string | null }[] = [];
+  await context.route("https://github.com/**", route => route.fulfill({ status: 200, contentType: "text/html", body: "GitHub" }));
   await page.route("**/api/v1/workspaces/work/integrations/broker", route => route.fulfill({ status: 200, headers,
     json: { provider: "openconnector", status: "configured", credential_configured: true, self_hosted: false, reason: "" } }));
   await page.route("**/api/v1/workspaces/work/integrations/openconnector/**", route => {
     if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers });
     const path = new URL(route.request().url()).pathname;
-    if (path.endsWith("/app-repositories")) return route.fulfill({ status: 200, headers,
-      json: { repositories: [{ github_id: 5, name: "team/app", private: true, project_id: null }] } });
+    if (path.endsWith("/app-repositories")) return route.fulfill({ status: 200, headers, json: { signed_in: signedIn, reason: "",
+      access_url: signedIn ? "https://github.com/apps/example-app/installations/new" : null, repositories } });
+    if (path.endsWith("/connect-link")) return route.fulfill({ status: 200, headers, json: { ok: true, url: "https://github.com/login" } });
     if (path.endsWith("/github/projects")) {
       connected.push(route.request().postDataJSON());
+      repositories = repositories.map(item => ({ ...item, project_id: "proj-tools" }));
       return route.fulfill({ status: 201, headers, json: { project_id: "proj-tools", name: "team/app", commit: "a".repeat(40), files: 2 } });
     }
-    return route.fulfill({ status: 200, headers, json: { reachable: true, github_ready: true, github_connected: true,
-      github_auth_configs: [], github_connections: [], reason: "GitHub is connected." } });
+    return route.fulfill({ status: 200, headers, json: { reachable: true, github_ready: true, github_connected: signedIn,
+      github_auth_configs: [], github_connections: [], reason: "" } });
   });
+  const comeBack = () => page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await page.goto("/?view=repositories");
   const card = page.getByTestId("github-app-repositories");
-  await card.getByRole("button", { name: "Connect repository" }).click();
-  await expect(card).toContainText("Private");
-  await card.getByRole("button", { name: "Connect", exact: true }).click();
+
+  const signIn = page.waitForEvent("popup");
+  await card.getByRole("button", { name: "Connect GitHub" }).click();
+  await (await signIn).close();
+  signedIn = true;
+  await comeBack();
+  await expect(card).toContainText("No repositories are allowed yet.");
+
+  const allow = page.waitForEvent("popup");
+  await card.getByRole("link", { name: "Add repositories on GitHub" }).click();
+  await (await allow).close();
+  repositories = [{ github_id: 5, name: "team/app", private: true, project_id: null }];
+  await comeBack();
+  // No reload or Connect click: the newly allowed repository connects itself.
   await expect(card.getByRole("status")).toContainText("team/app is connected at commit aaaaaaaa.");
   expect(connected).toEqual([{ full_name: "team/app" }]);
   await card.getByRole("button", { name: "Open chat" }).click();
   await expect(page.getByLabel("Chat context")).toHaveValue("project:proj-tools");
+});
+
+test("chat asks for repository access where it is needed, then continues the request", async ({ page }) => {
+  const headers = { "access-control-allow-origin": "http://127.0.0.1:3100", "access-control-allow-credentials": "true",
+    "access-control-allow-headers": "content-type,x-csrf-token", "access-control-allow-methods": "GET,POST" };
+  const connected: unknown[] = [];
+  await page.route("**/api/v1/workspaces/work/integrations/broker", route => route.fulfill({ status: 200, headers,
+    json: { provider: "openconnector", status: "configured", credential_configured: true, self_hosted: false, reason: "" } }));
+  await page.route("**/api/v1/workspaces/work/projects", route => route.fulfill({ status: 200, headers,
+    json: [{ id: "proj-tools", name: "team/tools" }] }));
+  await page.route("**/api/v1/workspaces/work/integrations/openconnector/**", route => {
+    if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/github/projects")) {
+      connected.push(route.request().postDataJSON());
+      return route.fulfill({ status: 201, headers, json: { project_id: "proj-tools", name: "team/tools", commit: "a".repeat(40), files: 2 } });
+    }
+    return route.fulfill({ status: 200, headers, json: { signed_in: true, reason: "",
+      access_url: "https://github.com/apps/example-app/installations/new",
+      repositories: [{ github_id: 5, name: "team/tools", private: false, project_id: null }] } });
+  });
+  await page.goto("/");
+  await selectChatContext(page, "project:proj-tools");
+  await expect(page.getByTestId("chat-repository-access")).toHaveCount(0);
+  await page.locator("textarea").fill("Turn off debug mode and open a pull request");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  const card = page.getByTestId("chat-repository-access");
+  await expect(card).toContainText("Pull requests need access to team/tools");
+  const next = page.waitForRequest(request => request.method() === "POST" &&
+    (request.postData() ?? "").includes("team/tools is now connected"));
+  await card.getByRole("button", { name: "Allow access" }).click();
+  await next;
+  expect(connected).toEqual([{ full_name: "team/tools" }]);
 });
 
 test("shows recorded specialist handoffs and stage updates", async ({ page }) => {

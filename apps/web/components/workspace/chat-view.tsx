@@ -15,6 +15,7 @@ import { UnifiedApprovalCard } from "./unified-approval-card";
 import { PlanningProgress } from "./planning-progress";
 import { DocumentReview } from "./document-review";
 import { InlineGitHubConnectCard } from "./inline-github-connect";
+import { GitHubAppRepositories, useOpenConnector } from "./github-app-repositories";
 import { ModelReadiness, ModelSetup } from "./model-setup";
 import { approveProjectWorkflow, getProjectWorkflow, rejectProjectWorkflow, WorkflowDecisionPayload } from "../../lib/workflow-api";
 
@@ -308,11 +309,11 @@ export function ContextPicker({ value, choose, repositories, projects, accountRe
   </label>;
 }
 
-export function ChatView({ base, chat, repositories, projects, openExecutions, openModels, openConnections, operationPanel, owner = false }: {
+export function ChatView({ base, chat, repositories, projects, openExecutions, openModels, openConnections, operationPanel, refresh, owner = false }: {
   base: string;
   chat: ReturnType<typeof useConversation>; repositories: Repository[]; projects: Project[];
   openExecutions: () => void; openModels: () => void; openConnections: () => void;
-  operationPanel?: ReactNode; owner?: boolean;
+  operationPanel?: ReactNode; owner?: boolean; refresh: () => Promise<void>;
 }) {
   const question = chat.draft;
   const setQuestion = chat.setDraft;
@@ -388,6 +389,11 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
     if (suggested) setGrantRepoInput(current => current || suggested);
   }, [chat.managedInterrupt?.payload.repository_name]);
   const projectId = chat.context.project_id;
+  const viaOpenConnector = useOpenConnector(base);
+  // A project named like owner/repository that is not yet among the connected repositories.
+  const projectName = projects.find(item => item.id === projectId)?.name ?? "";
+  const unconnected = owner && viaOpenConnector && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(projectName) &&
+    !repositories.some(item => item.name.toLowerCase() === projectName.toLowerCase()) ? projectName : "";
   const repositoryId = chat.context.repository_id;
   const accountResourceId = chat.context.account_resource_id ?? null;
 
@@ -614,6 +620,10 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
     </section>}
     {chat.active && chat.context.project_id && <PlanChanges key={chat.active} base={base} conversation={chat.active}
       owner={owner} busy={chat.busy || Boolean(chat.activeRun)} />}
+    {/* Asked for where it is needed: this project is a GitHub repository MercurivOps cannot yet write to. */}
+    {unconnected && chat.messages.some(item => item.role === "user") && <GitHubAppRepositories key={unconnected}
+      base={base} only={unconnected} refresh={refresh}
+      connected={name => void chat.send(`${name} is now connected. Continue with my last request.`, mode, task)} />}
     {(() => {
       const renderedIds = new Set<string>();
       for (const msg of chat.messages) {
@@ -770,6 +780,9 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
       const latestAssistant = chat.answer || [...chat.messages].reverse().find(m => m.role === "assistant")?.content || "";
       const showsConnect = /\/managed-integrations\/|connect-link|["'*`]*connect github["'*`]*/i.test(latestAssistant);
       if (chat.managedInterrupt || !showsConnect) return null;
+      if (unconnected) return null;
+      if (owner && viaOpenConnector) return <GitHubAppRepositories base={base} refresh={refresh}
+        plan={name => suggest(`Inspect https://github.com/${name}, analyze its architecture, CI/CD, Docker, and Kubernetes setup, and draft a full governed deployment plan for my approval.`)} />;
       return (
         <InlineGitHubConnectCard
           base={base}

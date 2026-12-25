@@ -62,6 +62,8 @@ textarea { resize: vertical; }
 button { padding: .42rem .7rem; font-weight: 550; cursor: pointer; }
 button:hover:not(:disabled) { background: var(--surface-hover); }
 button:disabled { opacity: .6; cursor: not-allowed; }
+a.button { display: inline-block; padding: .42rem .7rem; font-weight: 550; border: 1px solid var(--border-strong); border-radius: 7px; text-decoration: none; }
+a.button.primary { color: white; background: var(--control-fill); border-color: var(--control-fill); }
 button.primary, .mv-btn-primary { color: white; background: var(--control-fill); border-color: var(--control-fill); }
 button.primary:hover:not(:disabled), .mv-btn-primary:hover:not(:disabled) { background: var(--control-hover); }
 button.ghost, .mv-btn-ghost { background: transparent; border-color: transparent; color: var(--text-secondary); }

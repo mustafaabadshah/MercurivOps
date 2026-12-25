@@ -298,6 +298,7 @@ def list_openconnector_connections(
                 "status": str(row.get("status") or "unknown").lower(),
                 "label": str(row.get("label") or row.get("displayName") or ""),
                 "auth_config_id": str(row.get("authConfigId") or ""),
+                "created_at": str(row.get("createdAt") or row.get("created_at") or ""),
             })
         return {"ok": True, "status": "ok", "http_status": 200, "items": items, "reason": f"Found {len(items)} connection(s)."}
     except httpx.HTTPError as exc:

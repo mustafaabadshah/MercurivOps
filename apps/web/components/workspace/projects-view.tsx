@@ -2,7 +2,7 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import ProjectContext from "../../app/project-context";
-import { GitHubAppRepositories } from "./github-app-repositories";
+import { GitHubAppRepositories, useOpenConnector } from "./github-app-repositories";
 import { ProjectLocalWorkspace } from "./project-local-workspace";
 import { failureMessage, load, post, Project, Repository, User } from "../../lib/workspace-api";
 
@@ -24,15 +24,7 @@ export function ProjectsView({ base, user, owner, repositories, projects, active
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [githubAccount, setGithubAccount] = useState<boolean>();
-  const [viaOpenConnector, setViaOpenConnector] = useState(false);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    load<{ provider: string; status: string }>(base + "/integrations/broker", controller.signal)
-      .then(broker => setViaOpenConnector(broker.provider === "openconnector" && broker.status === "configured"))
-      .catch(() => undefined);
-    return () => controller.abort();
-  }, [base]);
+  const viaOpenConnector = useOpenConnector(base);
 
   useEffect(() => {
     const controller = new AbortController();

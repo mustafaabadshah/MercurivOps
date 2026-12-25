@@ -88,7 +88,10 @@ class OpenConnectorBroker:
         return str(env.get("OPEN_CONNECTOR_GITHUB_AUTH_CONFIG_ID", "") or "").strip()
 
     def _github_app_connection_id(self, user_id: str) -> str:
-        """The user's one active connection made with the configured GitHub App auth config."""
+        """The user's newest active connection made with the configured GitHub App auth config.
+
+        Signing in again adds a connection rather than replacing one, so the latest sign-in wins.
+        """
         auth_config_id = self._github_auth_config_id()
         if not auth_config_id:
             raise PermissionError("OPEN_CONNECTOR_GITHUB_AUTH_CONFIG_ID is not configured.")
@@ -100,10 +103,11 @@ class OpenConnectorBroker:
         matches = [
             c for c in listed["items"] if c["status"] == "active" and c["auth_config_id"] == auth_config_id
         ]
-        if len(matches) != 1:
-            raise PermissionError(
-                f"Expected exactly one active GitHub App connection for this user, found {len(matches)}."
-            )
+        if not matches:
+            raise PermissionError("There is no active GitHub App sign-in for this user.")
+        matches.sort(key=lambda c: c["created_at"], reverse=True)
+        if len(matches) > 1 and matches[0]["created_at"] == matches[1]["created_at"]:
+            raise PermissionError("Several GitHub App sign-ins are active and the newest cannot be told apart.")
         require_active_openconnector_github_connection(
             connection_id=matches[0]["id"], user_id=user_id, auth_config_id=auth_config_id,
             environ=self._environ, transport=self._transport,
@@ -153,12 +157,23 @@ class OpenConnectorBroker:
             for repo in self._github_pages(connection_id, user_id, path, "repositories"):
                 yield installation, repo
 
-    def list_app_repositories(self, *, user_id: str) -> list[dict[str, Any]]:
-        """Every repository this user has let the GitHub App reach."""
-        return [
-            {"github_id": int(repo["id"]), "name": str(repo["full_name"]), "private": bool(repo.get("private"))}
-            for _, repo in self._app_repositories(self._github_app_connection_id(user_id), user_id)
-        ]
+    def list_app_repositories(self, *, user_id: str) -> dict[str, Any]:
+        """Every repository this user has let the GitHub App reach, and where to allow more."""
+        connection_id = self._github_app_connection_id(user_id)
+        slug = str((self._environ if self._environ is not None else os.environ)
+                   .get("OPEN_CONNECTOR_GITHUB_APP_SLUG", "")).strip()
+        repositories = []
+        for installation, repo in self._app_repositories(connection_id, user_id):
+            slug = slug or str(installation.get("app_slug") or "")
+            repositories.append({"github_id": int(repo["id"]), "name": str(repo["full_name"]),
+                                 "private": bool(repo.get("private"))})
+        if not slug:  # an installation with no repositories left still names the app
+            for installation in self._github_pages(connection_id, user_id, "/user/installations", "installations"):
+                slug = str(installation.get("app_slug") or "")
+                break
+        access_url = (f"https://github.com/apps/{slug}/installations/new" if re.fullmatch(r"[A-Za-z0-9-]{1,100}", slug)
+                      else "https://github.com/settings/installations")
+        return {"repositories": repositories, "access_url": access_url}
 
     def read_repository_documents(self, *, user_id: str, full_name: str, commit: str) -> list[dict[str, str]]:
         """A bounded text snapshot at one exact commit, with the same file selection as a public import."""

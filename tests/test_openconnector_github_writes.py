@@ -89,7 +89,7 @@ class FakeOpenConnector:
             if self.installations_status != 200:
                 return self.installations_status, {}
             if endpoint == "/user/installations":
-                return 200, {"installations": [{"id": INSTALL_ID}]}
+                return 200, {"installations": [{"id": INSTALL_ID, "app_slug": "example-app"}]}
             assert endpoint == f"/user/installations/{INSTALL_ID}/repositories"
             return 200, {"repositories": [{"id": REPO_ID, "full_name": self.repo_name, "default_branch": "main"}]}
         repo = f"/repos/{self.repo_name}"
@@ -594,7 +594,8 @@ def test_owner_connects_and_refreshes_a_repository_as_a_project(tmp_path: Path, 
     base = f"/workspaces/{ws_id}/integrations/openconnector/github"
     with app.state.database() as db:
         user_id = f"{ws_id}:{db.scalar(select(Member).where(Member.workspace_id == ws_id)).user_id}"
-    assert client.get(f"{base}/app-repositories").status_code == 403  # no sign-in for this user yet
+    signed_out = client.get(f"{base}/app-repositories").json()  # no sign-in for this user yet
+    assert signed_out["signed_in"] is False and signed_out["repositories"] == []
     fake.connection["userId"] = user_id
     monkeypatch.setitem(globals(), "USER", user_id)
 
@@ -604,6 +605,8 @@ def test_owner_connects_and_refreshes_a_repository_as_a_project(tmp_path: Path, 
     def connect(name: str = REPO):
         return client.post(f"{base}/projects", headers=headers, json={"full_name": name})
 
+    assert client.get(f"{base}/app-repositories").json()["access_url"] == (
+        "https://github.com/apps/example-app/installations/new")
     assert listed() == [{"github_id": REPO_ID, "name": REPO, "private": False, "project_id": None}]
     assert connect("sandbox/not-installed").status_code == 404
     first = connect()
@@ -627,3 +630,21 @@ def test_owner_connects_and_refreshes_a_repository_as_a_project(tmp_path: Path, 
     assert client.get(f"{base}/app-repositories").status_code in {403, 404}
     assert connect().status_code in {403, 404}
     assert fake.writes == []
+
+
+@pytest.mark.parametrize("stamps, chosen", [(("2026-01-02", "2026-01-01"), "conn_1"), (("2026-01-01", "2026-01-02"), "conn_2")])
+def test_signing_in_again_uses_the_newest_sign_in(stamps: tuple[str, str], chosen: str) -> None:
+    fake = FakeOpenConnector()
+    rows = [{**fake.connection, "id": f"conn_{index + 1}", "createdAt": stamp} for index, stamp in enumerate(stamps)]
+    original = fake.handle
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/v1/connections":
+            return httpx.Response(200, json={"items": rows, "total": 2})
+        for row in rows:
+            if request.url.path == f"/api/v1/connections/{row['id']}":
+                return httpx.Response(200, json=row)
+        return original(request)
+
+    broker = OpenConnectorBroker(environ=ENV, transport=httpx.MockTransport(handle))
+    assert broker._github_app_connection_id(USER) == chosen
