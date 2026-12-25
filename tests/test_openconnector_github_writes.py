@@ -312,6 +312,31 @@ def test_unusable_connection_is_denied_before_and_after_resolution(change: dict)
     assert fake.writes == []
 
 
+def test_oauth_sign_in_with_a_github_app_client_is_accepted() -> None:
+    fake = FakeOpenConnector()
+    fake.connection.update({"authMethodId": "github.oauth2", "grantedScopes": []})
+    engine = _engine(fake)
+    proposal, approval = _approved(engine)
+
+    _branch(engine, proposal, approval)
+
+    assert fake.writes == ["POST /repos/" + REPO + "/git/refs"]
+
+
+@pytest.mark.parametrize(
+    "scopes, installations_status",
+    [(["read:user", "repo"], 200), (None, 200), ([], 403)],
+)
+def test_oauth_sign_in_without_github_app_proof_is_denied(scopes, installations_status: int) -> None:
+    fake = FakeOpenConnector()
+    fake.connection.update({"authMethodId": "github.oauth2", "grantedScopes": scopes})
+    fake.installations_status = installations_status
+
+    with pytest.raises(PermissionError):
+        _engine(fake)
+    assert fake.writes == []
+
+
 def test_missing_auth_config_setting_fails_closed() -> None:
     env = {k: v for k, v in ENV.items() if k != "OPEN_CONNECTOR_GITHUB_AUTH_CONFIG_ID"}
     with pytest.raises(PermissionError, match="AUTH_CONFIG_ID"):

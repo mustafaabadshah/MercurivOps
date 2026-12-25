@@ -284,9 +284,11 @@ def list_openconnector_connections(
         return {"ok": False, "status": "unreachable", "items": [], "reason": f"Open Connector unreachable ({type(exc).__name__})."}
 
 
-# openconnector.dev's managed GitHub App. ``github.oauth2`` is a classic OAuth App with
-# account-wide ``repo`` scope and must not be used for governed access.
+# Governed access needs a GitHub App sign-in. ``github.app`` is that by definition.
+# ``github.oauth2`` also works with a GitHub App's client ID, but the same method signs in
+# classic OAuth Apps with account-wide ``repo`` scope, so it needs proof from GitHub.
 GITHUB_APP_AUTH_METHOD = "github.app"
+GITHUB_OAUTH_AUTH_METHOD = "github.oauth2"
 
 
 class UnsupportedBrokerCapabilityError(RuntimeError):
@@ -335,9 +337,18 @@ def require_active_openconnector_github_connection(
         raise PermissionError("Open Connector GitHub connection is revoked, disabled or inactive.")
     if auth_config_id and str(row.get("authConfigId") or "") != auth_config_id:
         raise PermissionError("Open Connector connection was not created with the configured GitHub App auth config.")
-    if str(row.get("authMethodId") or "") != GITHUB_APP_AUTH_METHOD:
-        raise PermissionError("Open Connector connection is not a GitHub App sign-in (auth method github.app).")
-    return row
+    method = str(row.get("authMethodId") or "")
+    if method == GITHUB_APP_AUTH_METHOD:
+        return row
+    if method == GITHUB_OAUTH_AUTH_METHOD and auth_config_id and row.get("grantedScopes") == []:
+        # GitHub answers this only for GitHub App user tokens; classic tokens get 403.
+        status, _ = openconnector_github_proxy(
+            connection_id=cid, user_id=user_id, method="GET", endpoint="/user/installations",
+            environ=environ, transport=transport, timeout_sec=timeout_sec,
+        )
+        if status == 200:
+            return row
+    raise PermissionError("Open Connector connection is not a GitHub App sign-in.")
 
 
 def openconnector_github_proxy(
