@@ -57,7 +57,13 @@ this.
   `/api/v1/oauth/callback` returns 404. Turn wildcard matching off.
 - An already installed App opens its settings page instead of returning to the callback.
   Authorize-only sign-ins (no `installation_id`) end with connection status `error`.
-- A fresh install has not yet been tried with the verified secret. That is the next test.
+- A fresh install with the verified secret also failed (2026-12-26,
+  `conn_tjbUw-WfN2beCQa2Rran0`, status `error`). Retrying is unlikely to help. GitHub
+  shows that secret as used, but the pre-store check also presents it, so it is unknown
+  whether Open Connector reached the token exchange.
+- Not tested: an unmanaged `github.oauth2` config using this App's client ID. The code
+  requires `github.app`, so it would need a reviewed change. Otherwise report the failure
+  to Open Connector.
 - Open Connector gives no reason for the failure, and its audit log records only
   `connect_link.created` and `connector.initiate`. The console's project for this key is
   "Production", not "Personal".
