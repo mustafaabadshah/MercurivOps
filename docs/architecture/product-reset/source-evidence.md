@@ -22,6 +22,6 @@ Paths and line anchors refer to baseline 2c5f07f. P0 preserved their bytes; see 
 | Connection UX | [workspace-views.tsx](../../../apps/web/components/workspace/workspace-views.tsx#L96), [account-authorization.tsx](../../../apps/web/components/workspace/account-authorization.tsx#L89) |
 | Composer/reviews | [chat-view.tsx](../../../apps/web/components/workspace/chat-view.tsx#L185), [approval-review.tsx](../../../apps/web/components/workspace/approval-review.tsx#L13), [use-conversation.ts](../../../apps/web/components/workspace/use-conversation.ts#L241) |
 | Shared native entry | [main.tsx](../../../apps/desktop/src/main.tsx), [native-auth.ts](../../../apps/desktop/src/native-auth.ts), [tauri.conf.json](../../../apps/desktop/src-tauri/tauri.conf.json) |
-| Evaluation/build | [evals.py](../../../foundation/evals.py#L17), [Dockerfile.api](../../../Dockerfile.api), [CI](../../../.github/workflows/m32-integration.yml), [phase1 CI](../../../.github/workflows/phase1.yml) |
+| Evaluation/build | [evals.py](../../../foundation/evals.py#L17), [Dockerfile.api](../../../Dockerfile.api), [CI](../../../.github/workflows/phase1.yml) |
 
 Existing framework installed source was also inspected: `deepagents/graph.py` supports skills/backends and automatically assembles filesystem, subagent and other middleware. General-purpose subagent defaults are distinct from MercurivOps' five specialist definitions. Supplying an empty specialist list alone must not be interpreted as disabling framework delegation.

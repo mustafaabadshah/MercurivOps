@@ -19,6 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from foundation import intelligence, models, plans, security_scan, tools
 from foundation.agent_runtime.capability_catalog import build_runtime_catalog
 from foundation.agent_runtime.chat_contract import safe_text, sanitize_payload
+from foundation.agent_runtime.turn_budget import current_stage_report
 from foundation.agent_runtime.verification import verify_orchestrator_results_detailed
 from foundation.v3 import (
     IncrementalProjectIndexer,
@@ -228,6 +229,9 @@ class ToolRuntimeContext:
     working_memory_thread_id: str = "active"
     workflow_results: list[dict[str, Any]] = field(default_factory=list)
     evidence_receipts: list[dict[str, Any]] = field(default_factory=list)
+    # The user's message for this turn; scopes reuse of checkpointed specialist answers.
+    turn_question: str | None = None
+    partial_index: bool = False
     delegation_records: list[dict[str, Any]] = field(default_factory=list)
     model_mode: str = "unknown"
     catalog_extra: list[dict[str, Any]] = field(default_factory=list)
@@ -238,9 +242,16 @@ class ToolRuntimeContext:
     fallback_resolution: dict[str, Any] | None = None
     managed_resume_value: dict[str, Any] | None = None
     managed_prior_requirement: str | None = None
+    prior_stage_state: dict[str, Any] | None = None
+    evidence_query_cache: dict[str, Any] = field(default_factory=dict)
+    repository_stack_snapshot: dict[str, Any] | None = None
 
     def add_receipt(self, receipt: dict[str, Any]) -> None:
-        self.evidence_receipts.append(sanitize_payload(receipt))
+        cleaned = sanitize_payload(receipt)
+        self.evidence_receipts.append(cleaned)
+        stage = current_stage_report()
+        if stage is not None and stage.receipts is not None:
+            stage.receipts.append(cleaned)
         if len(self.evidence_receipts) > 64:
             del self.evidence_receipts[:-64]
 
@@ -338,6 +349,95 @@ def _is_managed_read_only_context(ctx: ToolRuntimeContext) -> bool:
         and getattr(engine, "provider", None) == "composio_managed"
         and getattr(engine, "managed_read_only", False)
     )
+
+
+MANIFEST_FILENAMES = frozenset({
+    "package.json", "pyproject.toml", "requirements.txt", "requirements-dev.txt",
+    "go.mod", "cargo.toml", "pom.xml", "build.gradle", "pipfile", "environment.yml",
+    "conda.yaml", "conda.yml", "poetry.lock", "pnpm-lock.yaml", "package-lock.json",
+})
+CODE_SUFFIXES = (
+    ".py", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".go", ".rs", ".java",
+    ".kt", ".rb", ".php", ".cs", ".c", ".cpp", ".h", ".ipynb", ".r", ".jl", ".sql",
+)
+ENTRYPOINT_NAMES = frozenset({
+    "main.py", "app.py", "server.py", "manage.py", "streamlit_app.py", "wsgi.py",
+    "asgi.py", "index.js", "index.ts", "main.ts", "main.js", "main.go", "main.rs",
+    "app.ipynb", "notebook.ipynb", "train.py", "inference.py", "predict.py",
+})
+MODEL_ARTIFACT_SUFFIXES = (".pt", ".pth", ".h5", ".keras", ".onnx", ".pkl", ".joblib", ".tflite", ".bin", ".safetensors", ".ckpt", ".pb")
+DATA_ARTIFACT_SUFFIXES = (".csv", ".parquet", ".jsonl", ".npy", ".npz", ".tfrecord")
+
+
+def repository_inventory(documents: Any, *, max_files: int = 200, partial_index: bool = False) -> dict[str, Any]:
+    """Return a bounded, honest inventory of the indexed repository documents.
+
+    Distinguishes complete vs partial coverage so callers never claim a full
+    repository analysis when only a tiny subset (e.g. README + LICENSE) is indexed.
+    """
+    docs = list(documents or [])
+    paths = [str(getattr(doc, "path", "") or "").replace("\\", "/") for doc in docs]
+    paths = [path for path in paths if path]
+    lower = [path.lower() for path in paths]
+    names = [lp.rsplit("/", 1)[-1] for lp in lower]
+    manifests = [p for p, n in zip(paths, names, strict=False) if n in MANIFEST_FILENAMES]
+    dockerfiles = [p for p, n in zip(paths, names, strict=False) if n == "dockerfile" or n.startswith("dockerfile.")]
+    compose = [p for p, n in zip(paths, names, strict=False) if n in {"compose.yaml", "compose.yml", "docker-compose.yml", "docker-compose.yaml"}]
+    workflows = [p for p, lp in zip(paths, lower, strict=False) if lp.startswith(".github/workflows/") and lp.endswith((".yml", ".yaml"))]
+    code_files = [p for p, lp in zip(paths, lower, strict=False) if lp.endswith(CODE_SUFFIXES)]
+    entrypoints = [
+        p for p, n in zip(paths, names, strict=False)
+        if n in ENTRYPOINT_NAMES or (n.startswith(("app.", "main.", "server.", "streamlit_app.")) and n.endswith(CODE_SUFFIXES))
+    ]
+    model_artifacts = [p for p, lp in zip(paths, lower, strict=False) if lp.endswith(MODEL_ARTIFACT_SUFFIXES)]
+    data_artifacts = [p for p, lp in zip(paths, lower, strict=False) if lp.endswith(DATA_ARTIFACT_SUFFIXES)]
+    if not paths:
+        status = "empty"
+        warning = "No repository files are indexed; repository discovery has not produced evidence."
+    elif not manifests and not code_files:
+        status = "partial"
+        warning = (
+            f"Partial repository inventory: only {len(paths)} indexed file(s) are available and none are "
+            "dependency manifests or source files. Do not claim a complete repository analysis."
+        )
+    elif len(paths) < 3 and not manifests:
+        status = "partial"
+        warning = (
+            f"Partial repository inventory: only {len(paths)} indexed file(s) and no dependency manifest. "
+            "Do not claim a complete repository analysis."
+        )
+    else:
+        status = "complete"
+        warning = None
+    if partial_index and paths:
+        status = "partial"
+        warning = " ".join(filter(None, [warning, (
+            f"The index holds only a bounded subset ({len(paths)} file(s)) of this repository. "
+            "Do not claim a complete repository analysis."
+        )]))
+    truncated = len(paths) > max_files
+    if truncated:
+        truncation_warning = (
+            f"Repository inventory truncated: showing {max_files} of {len(paths)} indexed file(s). "
+            "Coverage beyond the listed files is not reported and must not be assumed complete."
+        )
+        warning = f"{warning} {truncation_warning}".strip() if warning else truncation_warning
+    return {
+        "indexed_files": len(paths),
+        "coverage_status": status,
+        "coverage_warning": warning,
+        "truncated": truncated,
+        "files": paths[:max_files],
+        "manifests": sorted(set(manifests)),
+        "dockerfiles": sorted(set(dockerfiles)),
+        "compose_files": sorted(set(compose)),
+        "workflows": sorted(set(workflows)),
+        "entrypoints": sorted(set(entrypoints))[:50],
+        "model_artifacts": sorted(set(model_artifacts))[:50],
+        "data_artifacts": sorted(set(data_artifacts))[:50],
+        "has_dependency_manifests": bool(manifests),
+        "has_source_code": bool(code_files),
+    }
 
 
 def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
@@ -478,6 +578,13 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
 
         stage_key, retrieval_state, max_retrieval_calls = _stage_state(stage)
         norm_q = re.sub(r"\s+", " ", (query or "").strip().lower())
+        inventory = repository_inventory(ctx.documents, partial_index=ctx.partial_index)
+        coverage = {
+            "indexed_files": inventory["indexed_files"],
+            "coverage_status": inventory["coverage_status"],
+            "coverage_warning": inventory["coverage_warning"],
+            "truncated": inventory["truncated"],
+        }
         if norm_q and norm_q in retrieval_state["seen"]:
             handoff = build_repo_evidence_handoff(
                 repository=ctx.repository_name,
@@ -494,6 +601,7 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
                 "repository": ctx.repository_name,
                 "commit_sha": ctx.commit_sha,
                 "matches": [],
+                "coverage": coverage,
                 "handoff": handoff.as_dict(),
                 "reason": "This query was already executed in this stage. Stop searching and synthesize findings or report remaining uncertainty.",
             })
@@ -514,6 +622,7 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
                 "repository": ctx.repository_name,
                 "commit_sha": ctx.commit_sha,
                 "matches": [],
+                "coverage": coverage,
                 "handoff": handoff.as_dict(),
                 "reason": (
                     f"Retrieval limit reached for stage '{stage_key}' ({max_retrieval_calls} attempts, "
@@ -544,10 +653,34 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
                 "outcome": outcome,
                 "repository": ctx.repository_name,
                 "commit_sha": ctx.commit_sha,
+                "coverage": coverage,
                 "reason": verdict["reason"],
             })
 
         bounded_limit = max(1, min(int(limit), 6))
+        cached = ctx.evidence_query_cache.get(norm_q) if norm_q else None
+        if (
+            isinstance(cached, dict)
+            and cached.get("repository") == ctx.repository_name
+            and cached.get("commit_sha") == ctx.commit_sha
+            and isinstance(cached.get("matches"), list)
+        ):
+            cached_matches = cached["matches"][:bounded_limit]
+            payload = {
+                "status": "ok",
+                "outcome": "ok",
+                "from_cache": True,
+                "reason": "Reusing previously retrieved evidence from checkpointed stage state.",
+                "repository": ctx.repository_name,
+                "commit_sha": ctx.commit_sha,
+                "retrieval_source": "checkpointed_evidence_cache",
+                "search_scope": f"indexed_documents({len(ctx.documents)})" if ctx.documents else "none",
+                "match_count": len(cached_matches),
+                "matches": cached_matches,
+                "coverage": coverage,
+            }
+            ctx.record("mercurivops.repository.read", verdict, {"query": query[:120], "hits": len(cached_matches), "outcome": "ok", "from_cache": True})
+            return json.dumps(payload)
         has_documents = bool(ctx.documents)
         raw_hits = models.retrieve(query, ctx.documents, limit=bounded_limit) if has_documents else []
         query_terms = {
@@ -582,12 +715,14 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
         payload = {
             "status": "ok" if outcome in {"ok", "empty_matches"} else outcome,
             "outcome": outcome,
+            "from_cache": False,
             "reason": outcome_reason,
             "repository": ctx.repository_name,
             "commit_sha": ctx.commit_sha,
             "retrieval_source": "scoped_repository_index" if has_documents else None,
             "search_scope": f"indexed_documents({len(ctx.documents)})" if has_documents else "none",
             "match_count": len(hits),
+            "coverage": coverage,
             "matches": [
                 {
                     "path": item.get("path"),
@@ -597,6 +732,12 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
                 for item in hits
             ],
         }
+        if outcome == "ok" and norm_q:
+            ctx.evidence_query_cache[norm_q] = {
+                "repository": ctx.repository_name,
+                "commit_sha": ctx.commit_sha,
+                "matches": payload["matches"],
+            }
         if outcome == "disconnected":
             payload["next_action"] = "discover_capabilities"
         ctx.record("mercurivops.repository.read", verdict, {"query": query[:120], "hits": len(hits), "outcome": outcome})
@@ -613,7 +754,7 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
 
     @tool
     def inspect_repository_stack() -> str:
-        """Detect language, framework, CI workflows, IaC, and Kubernetes presence in the indexed repository."""
+        """Return a single bounded repository inventory: stack, indexed files, manifests, Docker/Compose/CI files, entrypoints, model/data artifacts, and coverage status."""
         ks = ctx.current_kill_switch()
         verdict = tools.invoke_tool(
             "mercurivops.repository.read",
@@ -628,9 +769,66 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
             ctx.record("mercurivops.repository.read", verdict, {"op": "stack"})
             return json.dumps({"status": "blocked", "reason": verdict["reason"]})
 
+        prior = getattr(ctx, "prior_stage_state", None)
+        if isinstance(prior, dict):
+            cached_inventory = prior.get("repository_inventory")
+            cached_stack = prior.get("repository_stack")
+            same_source = (
+                prior.get("repository") == ctx.repository_name
+                and prior.get("commit_sha") == ctx.commit_sha
+                and isinstance(cached_inventory, dict)
+                and isinstance(cached_stack, dict)
+            )
+            if same_source:
+                ctx.record("mercurivops.repository.read", verdict, {"op": "stack", "from_cache": True})
+                return json.dumps({
+                    "status": "ok",
+                    "from_cache": True,
+                    "repository": ctx.repository_name,
+                    "commit_sha": ctx.commit_sha,
+                    "stack": cached_stack,
+                    "inventory": cached_inventory,
+                    "coverage_status": cached_inventory.get("coverage_status"),
+                    "coverage_warning": cached_inventory.get("coverage_warning"),
+                    "truncated": bool(cached_inventory.get("truncated")),
+                    "note": "Reused checkpointed repository inventory; do not repeat discovery.",
+                })
+
         stack = intelligence.detect_stack(ctx.documents)
-        ctx.record("mercurivops.repository.read", verdict, {"op": "stack", "languages": stack.get("languages", [])})
-        return json.dumps({"status": "ok", "repository": ctx.repository_name, "commit_sha": ctx.commit_sha, "stack": stack})
+        inventory = repository_inventory(ctx.documents, partial_index=ctx.partial_index)
+        ctx.repository_stack_snapshot = stack
+        ctx.record(
+            "mercurivops.repository.read",
+            verdict,
+            {"op": "stack", "languages": stack.get("languages", []), "coverage_status": inventory["coverage_status"]},
+        )
+        ctx.add_receipt({
+            "type": "repository_inventory",
+            "tool": "inspect_repository_stack",
+            "repository": ctx.repository_name,
+            "commit_sha": ctx.commit_sha,
+            "indexed_files": inventory["indexed_files"],
+            "coverage_status": inventory["coverage_status"],
+            "coverage_warning": inventory["coverage_warning"],
+            "manifests": inventory["manifests"][:20],
+            "dockerfiles": inventory["dockerfiles"][:20],
+            "compose_files": inventory["compose_files"][:20],
+            "workflows": inventory["workflows"][:20],
+            "entrypoints": inventory["entrypoints"][:20],
+            "model_artifacts": inventory["model_artifacts"][:20],
+            "data_artifacts": inventory["data_artifacts"][:20],
+        })
+        return json.dumps({
+            "status": "ok",
+            "repository": ctx.repository_name,
+            "commit_sha": ctx.commit_sha,
+            "stack": stack,
+            "inventory": inventory,
+            "coverage_status": inventory["coverage_status"],
+            "coverage_warning": inventory["coverage_warning"],
+            "truncated": inventory["truncated"],
+            "note": "Use this single inventory result; do not repeat per-filename searches.",
+        })
 
     @tool
     def diagnose_ci_iac_k8s(focus: str = "all") -> str:
@@ -2762,6 +2960,45 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
     def verify_task_evidence(claimed_summary: str = "") -> str:
         """Independently verify claims against persisted tool/workflow receipts and return verified, partial, failed or insufficient_evidence with checks and unverified claims."""
         claimed = safe_text(claimed_summary.strip(), limit=8000) if claimed_summary else ""
+        budget = getattr(ctx, "turn_budget", None)
+        if budget is not None and hasattr(budget, "verification_budget_available"):
+            available, budget_reason = budget.verification_budget_available()
+            if not available:
+                skipped = {
+                    "status": "verification_skipped_insufficient_budget",
+                    "legacy_status": "PARTIAL_COMPLETION",
+                    "verified": False,
+                    "checks": [
+                        {
+                            "name": "verification_budget",
+                            "status": "gap",
+                            "detail": budget_reason,
+                            "evidence_ref": None,
+                        },
+                        {
+                            "name": "independent_verification",
+                            "status": "gap",
+                            "detail": "Independent verification did not run because remaining budget is insufficient.",
+                            "evidence_ref": None,
+                        },
+                    ],
+                    "reasons": [budget_reason],
+                    "unverified_claims": ["Independent verification did not complete; claims remain unverified."],
+                    "evidence_count": len(ctx.evidence_receipts),
+                    "workflow_results_count": len(ctx.workflow_results),
+                    "task_contract": sanitize_payload(ctx.task_contract),
+                }
+                ctx.record(
+                    "verify_task_evidence",
+                    {"allowed": True, "reason": f"Verification skipped: {budget_reason}"},
+                    {"status": "skipped_insufficient_budget"},
+                )
+                ctx.add_receipt({
+                    "type": "verification",
+                    "status": "skipped_insufficient_budget",
+                    "reasons": [budget_reason],
+                })
+                return json.dumps(sanitize_payload(skipped))
         delegations = (
             sorted({
                 str(record.get("specialist"))

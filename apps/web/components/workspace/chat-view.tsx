@@ -7,8 +7,9 @@ import { AccountChoice, buildChatToolGroups, ChatTools, ConnectorInstanceChoice 
 import { useConversation } from "./use-conversation";
 import { WorkspaceIcon } from "./workspace-icon";
 import { ApprovalReview } from "./approval-review";
-import { ActivitySummary } from "./activity-summary";
 import { PlanContent } from "./plan-content";
+import { ActivitySummary } from "./activity-summary";
+import { UnifiedApprovalCard } from "./unified-approval-card";
 import { PlanningProgress } from "./planning-progress";
 import { DocumentReview } from "./document-review";
 import { InlineGitHubConnectCard } from "./inline-github-connect";
@@ -218,21 +219,36 @@ function WorkflowResultCard({ base, projectId, owner, initial, openExecutions, o
       <strong>Immutable plan · decision only</strong>
       <small className="muted">Plan {planId || "—"} · revision {String(planRevision ?? "—")} · digest {planDigest ? planDigest.slice(0, 16) : "—"} · approval {approvalState}</small>
       <small className="muted">decision_only=true · execution_permitted=false · write_execution_enabled=false · {writeReason}</small>
-      {awaitingDecision && owner && <div className="row">
-        <button type="button" className="primary" disabled={busy} onClick={() => void decide("approve")}>Approve decision (no execution)</button>
-        <button type="button" className="ghost" disabled={busy} onClick={() => void decide("reject")}>Reject proposal</button>
-      </div>}
-      {awaitingDecision && !owner && <small className="muted">Owner decision required for the decision-only plan review.</small>}
       {Object.keys(approval).length > 0 && <small className="muted" data-testid="chat-workflow-approval">
-        Approval state: {textOf(approval.status) || textOf(approval.decision) || "recorded"}{textOf(approval.reason) ? ` · ${textOf(approval.reason)}` : ""}
+        Approval state: {approvalState}{textOf(approval.reason) ? ` · ${textOf(approval.reason)}` : ""}
       </small>}
     </div>}
+    <UnifiedApprovalCard
+      base={base}
+      projectId={effectiveProject}
+      workflowId={workflowId}
+      status={status}
+      plan={Object.keys(plan).length > 0 ? (plan as any) : null}
+      approval={approval}
+      repository={repository}
+      busy={busy}
+      error={error}
+      notice={notice}
+      onDecide={decide}
+      approveLabel="Approve decision (no execution)"
+      rejectLabel="Reject proposal"
+      canDecide={owner}
+      ownerRequiredNotice="Owner decision required for the decision-only plan review."
+      disabledReason={
+        awaitingDecision
+          ? "GitHub write execution is disabled in P7.1 - approval records the human decision only; no branch, commit, or pull request is created."
+          : undefined
+      }
+    />
     {uncertainties.length > 0 && <details><summary>Uncertainties · {uncertainties.length}</summary>
       <ul>{uncertainties.map((item, index) => <li key={index}>{item}</li>)}</ul>
     </details>}
     {(textOf(asRecord(view.failure).reason) || textOf(view.failure)) && <p className="banner error">{textOf(asRecord(view.failure).reason) || textOf(view.failure)}</p>}
-    {error && <p className="banner error" role="alert">{error}</p>}
-    {notice && <p role="status">{notice}</p>}
     <div className="row">
       <button type="button" className="ghost" onClick={openExecutions}>Open Workflow panel</button>
     </div>
@@ -476,6 +492,8 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
             ? "cancelled"
             : chat.error
               ? "failed"
+              : chat.budgetInterrupt
+                ? "interrupted (resource limit)"
               : chat.managedInterrupt
                 ? "interrupted"
                 : chat.verification?.status === "PARTIAL_COMPLETION"
@@ -513,6 +531,63 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
       status={chat.savedRunStatus} verificationStatus={chat.verification?.status}
       canRefresh={Boolean(chat.active && chat.recoveredRunId && !chat.busy && !chat.activeRun)}
       refresh={chat.progressRefresh} onRefresh={() => void chat.refreshSavedProgress()} />
+    {chat.budgetInterrupt && <section className="card stack" role="region" aria-label="Run interrupted by resource limit"
+      data-testid="chat-budget-interrupt" data-resume-from={chat.budgetInterrupt.resume_from || ""}>
+      <div className="row"><strong>Run paused — resource limit reached</strong><code>{chat.budgetInterrupt.reason}</code></div>
+      {chat.budgetInterrupt.detail && <p className="muted">{chat.budgetInterrupt.detail}</p>}
+      <div className="muted" style={{ whiteSpace: "pre-line" }}>{chat.budgetInterrupt.message}</div>
+      <div className="stack" data-testid="chat-budget-stages">
+        <div>
+          <strong>Completed stages</strong>
+          {chat.budgetInterrupt.completed_stages.length > 0
+            ? <ul>{chat.budgetInterrupt.completed_stages.map(stage => <li key={stage} data-stage-status="completed">{stage}</li>)}</ul>
+            : <p className="muted">None completed before the limit was reached.</p>}
+        </div>
+        <div>
+          <strong>Incomplete stages</strong>
+          {chat.budgetInterrupt.incomplete_stages.length > 0
+            ? <ul>{chat.budgetInterrupt.incomplete_stages.map(stage => <li key={stage} data-stage-status="incomplete">
+              {stage}{chat.budgetInterrupt?.resume_from === stage ? " · resume from here" : ""}
+            </li>)}</ul>
+            : <p className="muted">None.</p>}
+        </div>
+      </div>
+      {chat.budgetInterrupt.evidence_available && <p className="muted" data-testid="chat-budget-evidence">
+        Evidence available: {String(chat.budgetInterrupt.evidence_available.receipt_count ?? 0)} receipt(s)
+        {typeof chat.budgetInterrupt.evidence_available.repository_coverage === "string"
+          && ` · repository coverage ${chat.budgetInterrupt.evidence_available.repository_coverage}`}
+        {Array.isArray(chat.budgetInterrupt.evidence_available.paths) && chat.budgetInterrupt.evidence_available.paths.length > 0
+          && ` · ${chat.budgetInterrupt.evidence_available.paths.slice(0, 6).join(", ")}`}
+      </p>}
+      {chat.budgetInterrupt.stages.length > 0 && <details>
+        <summary>Stage resource usage · {chat.budgetInterrupt.stages.length}</summary>
+        <ul>{chat.budgetInterrupt.stages.map((stage, index) => {
+          const modelUsed = typeof stage.model_calls_used === "number" ? stage.model_calls_used : 0;
+          const modelLimit = typeof stage.model_calls_limit === "number" ? stage.model_calls_limit : 0;
+          const toolUsed = typeof stage.tool_calls_used === "number" ? stage.tool_calls_used : 0;
+          const toolLimit = typeof stage.tool_calls_limit === "number" ? stage.tool_calls_limit : 0;
+          return <li key={`${stage.name || "stage"}-${index}`} data-stage-status={stage.status || "unknown"}>
+            <code>{stage.name || "stage"}</code> · {stage.status || "unknown"} · model calls {modelUsed}/{modelLimit} · tool calls {toolUsed}/{toolLimit}
+            {typeof stage.duration_seconds === "number" && <span className="muted"> · {stage.duration_seconds.toFixed(1)}s</span>}
+            {stage.failure_reason && <small className="muted"> · {stage.failure_reason}</small>}
+          </li>;
+        })}</ul>
+      </details>}
+      <p className="muted">Refresh loads saved progress only and never reruns stages. Resume continues from the checkpointed stage using saved evidence.</p>
+      <div className="row">
+        <button type="button" className="primary" data-testid="chat-budget-resume"
+          disabled={chat.busy || !chat.budgetInterrupt.resumable}
+          onClick={() => void chat.resumeInterrupted(mode, task)}>
+          {chat.busy ? "Working…" : "Resume from saved progress"}
+        </button>
+        <button type="button" className="ghost" data-testid="chat-budget-refresh"
+          disabled={chat.busy || !chat.active || !chat.recoveredRunId || Boolean(chat.activeRun) || chat.progressRefresh === "loading"}
+          onClick={() => void chat.refreshSavedProgress()}>
+          {chat.progressRefresh === "loading" ? "Refreshing…" : "Refresh saved progress"}
+        </button>
+        <button type="button" className="ghost" onClick={openExecutions}>Open executions</button>
+      </div>
+    </section>}
     {chat.plans.length > 0 && <section className="card stack" role="region" aria-label="Execution plan" data-testid="chat-plan-card">
       <strong>Execution plan</strong>
       {chat.plans.map((plan, planIndex) => <div key={plan.plan_id || plan.workflow_id || plan.digest || planIndex} className="stack" data-plan-digest={plan.digest || ""}>

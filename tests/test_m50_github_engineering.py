@@ -422,3 +422,35 @@ def test_m50_api_persistence_webhooks_agent_continuity_and_eval(tmp_path: Path, 
     summary = eh.run()
     assert summary["passed"] == 3 and summary["failed"] == 0 and summary["not_run"] == 0
     (tmp_path / "github_evaluation.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+
+
+def test_m50_ci_verdict_is_read_back_for_the_approved_commit_only(tmp_path: Path, monkeypatch):
+    harness = StatefulGitHubHarness()
+    with _client(tmp_path, monkeypatch, harness=harness) as client:
+        ws_id, proj_id, headers = _bootstrap(client)
+        base = f"/workspaces/{ws_id}/projects/{proj_id}/github/proposals"
+        prop_id = client.post(base, headers=headers, json={"target_branch": "mercurivops/verify"}).json()["proposal_id"]
+        assert client.get(f"{base}/{prop_id}/verification", headers=headers).status_code == 409
+        operations = ["github.branch.create", "github.commit.create", "github.pull.create"]
+        assert client.post(f"{base}/{prop_id}/approve", headers=headers,
+                           json={"approved_operations": operations}).status_code == 200
+        executed = client.post(f"{base}/{prop_id}/execute", headers=headers, json={"operation_id": "op_verify"})
+        commit = executed.json()["commit"]["commit_sha"]
+
+        def verdict():
+            response = client.get(f"{base}/{prop_id}/verification", headers=headers)
+            assert response.status_code == 200, response.text
+            return response.json()["verdict"]
+
+        harness.runs.clear()
+        assert verdict() == "NOT_RUN"
+        run = {"id": 9001, "name": "CI", "status": "in_progress", "conclusion": None,
+               "head_branch": "mercurivops/verify", "head_sha": commit, "html_url": "https://github.com/x"}
+        harness.runs[9001] = run
+        assert verdict() == "PENDING"
+        run.update(status="completed", conclusion="failure")
+        assert verdict() == "FAILED"
+        run.update(conclusion="success")
+        assert verdict() == "VERIFIED"
+        next(iter(harness.pulls.values()))["head_sha"] = "f" * 40
+        assert verdict() == "DRIFTED"

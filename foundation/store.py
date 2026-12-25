@@ -441,6 +441,13 @@ class GraphPlanConsumption(Base):
     thread_id: Mapped[str] = mapped_column(ForeignKey("graph_threads.id"))
 
 
+class AgentStageState(Base):
+    __tablename__ = "agent_stage_state"
+    thread_id: Mapped[str] = mapped_column(ForeignKey("graph_threads.id"), primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"))
+    payload_json: Mapped[str]
+
+
 class ApiToken(Base):
     __tablename__ = "api_tokens"
     id: Mapped[str] = mapped_column(primary_key=True)

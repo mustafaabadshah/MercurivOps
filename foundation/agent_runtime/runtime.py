@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -42,6 +43,7 @@ from foundation.agent_runtime.specialists import (
 from foundation.agent_runtime.tool_adapter import (
     ToolRuntimeContext,
     build_governed_tools,
+    repository_inventory,
 )
 from foundation.agent_runtime.turn_budget import TurnBudget, TurnBudgetExceeded
 from foundation.agent_runtime.verification import verify_orchestrator_results_detailed
@@ -69,7 +71,7 @@ SUPERVISOR_CORE_RULES = (
     "Operating rules:\n"
     "1. Educational Q&A: answer directly using ONLY bracketed placeholders like [EXAMPLE_ACCESS_TOKEN], [EXAMPLE_CLIENT_SECRET], [EXAMPLE_AUTH_CODE]. Never answer MercurivOps platform/Composio/GitHub connection or capability questions from pretraining—use the [Runtime capability & integration preflight] context and/or discover_capabilities.\n"
     "2. Never suggest manual GitHub.com login, PAT (Personal Access Token), GITHUB_TOKEN, SSH, or `gh` CLI for MercurivOps' managed integration flow. On integration_connection, integration_status, or platform_status turns, do NOT delegate to repository_intelligence. Report the active broker from `active_broker` (Open Connector Cloud or self-hosted per `self_hosted`, or Composio). Distinguish provider configuration (backend process vs .env-only key) from active user account connection. If `opt_in_requires_managed_mode` is true, state that `COMPOSIO_API_KEY` stays opt-in until `COMPOSIO_EXECUTION_MODE=session` is set—do NOT say a restart alone will load it.\n"
-    "3. Repo/codebase/deployment tasks: run discover_capabilities if unknown, delegate evidence gathering to repository_intelligence AT MOST ONCE per turn (do NOT re-delegate to it after it returns—use its result and call draft_governed_plan directly), verify real files/commit SHA BEFORE stating stack or workflow facts, then register plans via draft_governed_plan (never prose-only when execution is requested). Label outcome honestly: PLAN_CREATED | PLAN_VERIFIED | IMPLEMENTATION_COMPLETED | DEPLOYMENT_VERIFIED. Prefer simplest viable topology (managed container or single-host Docker Compose before K8s/Argo/Terraform unless justified), GITHUB_TOKEN + OIDC (no long-lived KUBECONFIG secrets), and Prometheus ratio `sum(rate(5xx))/clamp_min(sum(rate(all)),1e-9)`. Never output ASCII/Unicode progress bars.\n"
+    "3. Repo/codebase/deployment tasks: run discover_capabilities if unknown, delegate evidence gathering to repository_intelligence AT MOST ONCE per turn (do NOT re-delegate to it after it returns—use its result and call draft_governed_plan directly), verify real files/commit SHA BEFORE stating stack or workflow facts, then register plans via draft_governed_plan (never prose-only when execution is requested). Label outcome honestly: PLAN_CREATED | PLAN_VERIFIED | IMPLEMENTATION_COMPLETED | DEPLOYMENT_VERIFIED. Prefer simplest viable topology (managed container or single-host Docker Compose before K8s/Argo/Terraform unless justified), GITHUB_TOKEN + OIDC (no long-lived KUBECONFIG secrets), and Prometheus ratio `sum(rate(5xx))/clamp_min(sum(rate(all)),1e-9)`. For deployment requests separate Stage A - repository assessment, Stage B - deployment options comparison, Stage C - deployment design (including rollback), Stage D - cost estimation (state assumptions and uncertainty; never invent provider prices or claim live quotes), Stage E - dependency-ordered execution plan with verification and approval requirements. Planning is approval-gated only: never execute deployment, cloud apply, branch/commit/PR or production mutation. Never output ASCII/Unicode progress bars.\n"
     "4. Distinguish retrieve_repository_evidence states: disconnected (guide to connect), inaccessible (denied/revoked), missing_index, empty_matches. Never default to ZIP/clone.\n"
     "5. Failing GitHub Actions CI: delegate to cicd_engineer or run_ci_investigation_workflow; verify with verify_task_evidence.\n"
     "6. Never fabricate paths, SHAs, run IDs, test outputs, or cluster/connection states.\n"
@@ -164,6 +166,289 @@ def _persist_working_memory(ctx: ToolRuntimeContext) -> None:
             pass
 
 
+def _stage_source_matches(ctx: ToolRuntimeContext, prior: Any) -> bool:
+    """Saved evidence applies only to the exact same pinned source."""
+    if not isinstance(prior, dict):
+        return False
+    return (
+        prior.get("repository") == ctx.repository_name
+        and prior.get("commit_sha") == ctx.commit_sha
+        and prior.get("evidence_revision", ctx.evidence_revision) == ctx.evidence_revision
+    )
+
+
+_RESUME_REQUEST = re.compile(r"^\s*(?:please\s+)?(?:resume|continue)\b", re.IGNORECASE)
+
+
+def _stage_task_matches(ctx: ToolRuntimeContext, prior: Any) -> bool:
+    """Saved specialist answers apply only to a resume or repeat of the same objective."""
+    if not _stage_source_matches(ctx, prior):
+        return False
+    question = " ".join(str(ctx.turn_question or "").split())
+    if not question or _RESUME_REQUEST.match(question):
+        return True
+    return question.casefold() == str(prior.get("objective") or "").casefold()
+
+
+def _prior_stage_handoffs(ctx: ToolRuntimeContext) -> dict[str, Any]:
+    prior = getattr(ctx, "prior_stage_state", None)
+    if not _stage_task_matches(ctx, prior):
+        return {}
+    handoffs = prior.get("completed_handoffs")
+    return dict(handoffs) if isinstance(handoffs, dict) else {}
+
+
+def _prior_stage_note(ctx: ToolRuntimeContext) -> str:
+    prior = getattr(ctx, "prior_stage_state", None)
+    if not _stage_task_matches(ctx, prior):
+        return ""
+    completed = [str(name) for name in (prior.get("completed_stages") or []) if name]
+    incomplete = [str(name) for name in (prior.get("incomplete_stages") or []) if name]
+    interrupted = prior.get("interrupted_stage")
+    reason = prior.get("interrupted_reason")
+    if not (completed or incomplete or interrupted):
+        return ""
+    lines = [
+        "[Checkpointed stage state — resume context]",
+        f"Completed stages (reuse their saved handoffs, do NOT re-run or re-delegate): {', '.join(completed) or 'none'}",
+        f"Incomplete stages: {', '.join(incomplete) or 'none'}",
+        f"Interrupted stage: {interrupted or 'none'}",
+        f"Interrupted reason: {reason or 'none'}",
+        "Resume only the interrupted/incomplete stage using saved evidence. "
+        "Do not repeat completed specialist work or repeated evidence retrieval.",
+    ]
+    return "\n".join(lines)
+
+
+def _evidence_paths(ctx: ToolRuntimeContext, limit: int = 20) -> list[str]:
+    paths: list[str] = []
+    for receipt in ctx.evidence_receipts:
+        if not isinstance(receipt, dict):
+            continue
+        for key in ("path", "paths", "files_examined"):
+            value = receipt.get(key)
+            if isinstance(value, str) and value:
+                candidates = [value]
+            elif isinstance(value, list):
+                candidates = [str(item) for item in value if item]
+            else:
+                continue
+            for candidate in candidates:
+                if candidate not in paths:
+                    paths.append(candidate)
+                    if len(paths) >= limit:
+                        return paths
+    return paths
+
+
+def _build_stage_state(
+    ctx: ToolRuntimeContext,
+    budget: TurnBudget | None,
+    *,
+    interrupted: bool,
+    reason: str | None,
+    verification_status: str,
+) -> dict[str, Any]:
+    prior = getattr(ctx, "prior_stage_state", None)
+    source_matches = _stage_task_matches(ctx, prior)
+    question = " ".join(str(ctx.turn_question or "").split())
+    continuing = source_matches and (not question or _RESUME_REQUEST.match(question))
+    objective = str(prior.get("objective") or "") if continuing else question
+    prior_handoffs = (
+        dict(prior.get("completed_handoffs") or {})
+        if source_matches and isinstance(prior.get("completed_handoffs"), dict)
+        else {}
+    )
+    current_handoffs = dict(budget.completed_stage_handoffs) if budget is not None else {}
+    completed_handoffs = {**prior_handoffs, **current_handoffs}
+    stages = budget.snapshot_stages() if budget is not None else []
+    completed_stages: list[str] = []
+    for name in [
+        *completed_handoffs.keys(),
+        *[stage.get("name") for stage in stages if stage.get("status") == "completed"],
+    ]:
+        if name and name not in completed_stages:
+            completed_stages.append(str(name))
+    completed_stages.sort()
+    prior_incomplete = (
+        list(prior.get("incomplete_stages") or [])
+        if source_matches and isinstance(prior.get("incomplete_stages"), list)
+        else []
+    )
+    incomplete_stages: list[str] = []
+    for name in [
+        *prior_incomplete,
+        *[stage.get("name") for stage in stages if stage.get("status") in {"failed", "running"}],
+    ]:
+        if name and name not in completed_stages and name not in incomplete_stages:
+            incomplete_stages.append(str(name))
+    interrupted_stage = budget.interrupted_stage_name if budget is not None else None
+    if not interrupted_stage and source_matches:
+        interrupted_stage = prior.get("interrupted_stage")
+    if not interrupted_stage and incomplete_stages:
+        interrupted_stage = incomplete_stages[0]
+    repository_stack = ctx.repository_stack_snapshot
+    if not isinstance(repository_stack, dict) and source_matches and isinstance(prior.get("repository_stack"), dict):
+        repository_stack = prior.get("repository_stack")
+    return {
+        "version": 1,
+        "repository": ctx.repository_name,
+        "commit_sha": ctx.commit_sha,
+        "evidence_revision": ctx.evidence_revision,
+        "objective": objective[:2000],
+        "interrupted": bool(interrupted),
+        "interrupted_stage": interrupted_stage,
+        "interrupted_reason": reason,
+        "verification_status": verification_status,
+        "completed_stages": completed_stages,
+        "incomplete_stages": incomplete_stages,
+        "completed_handoffs": completed_handoffs,
+        "stages": stages,
+        "repository_inventory": repository_inventory(ctx.documents, partial_index=ctx.partial_index),
+        "repository_stack": repository_stack,
+        "query_cache": dict(ctx.evidence_query_cache),
+        "evidence_receipts": list(ctx.evidence_receipts)[-64:],
+        "delegation_records": list(ctx.delegation_records)[-32:],
+    }
+
+
+def _format_resource_exhaustion_summary(
+    ctx: ToolRuntimeContext,
+    state: dict[str, Any],
+    *,
+    reason_label: str,
+    reason_detail: str,
+) -> str:
+    completed = state.get("completed_stages") or []
+    incomplete = state.get("incomplete_stages") or []
+    interrupted_stage = state.get("interrupted_stage")
+    paths = _evidence_paths(ctx)
+    inventory = state.get("repository_inventory") if isinstance(state.get("repository_inventory"), dict) else {}
+    coverage = inventory.get("coverage_status") or "unknown"
+    indexed = inventory.get("indexed_files", len(ctx.documents))
+    lines = [f"Run paused — resource limit reached ({reason_label})."]
+    if reason_detail:
+        lines.append(f"Reason: {reason_detail}")
+    lines.append(f"Completed stages: {', '.join(completed) if completed else 'none'}")
+    lines.append(f"Incomplete stages: {', '.join(incomplete) if incomplete else 'none'}")
+    if interrupted_stage:
+        lines.append(f"Interrupted stage: {interrupted_stage}")
+    lines.append(f"Repository coverage: {coverage} ({indexed} indexed file(s)).")
+    lines.append(f"Evidence collected: {len(paths)} file(s)" + (f" ({', '.join(paths[:6])})" if paths else ""))
+    if not completed:
+        lines.append("No deployment plan was produced because required repository/architecture evidence is incomplete.")
+    lines.append("Remaining work: resume from the interrupted stage using saved evidence.")
+    lines.append("Resume is safe: completed stages and retrieved evidence are checkpointed and will not be repeated.")
+    lines.append("No deployment, write, branch, commit, or pull request was executed.")
+    return "\n".join(lines)
+
+
+def _budget_interrupt_payload(
+    ctx: ToolRuntimeContext,
+    budget: TurnBudget | None,
+    *,
+    stage_state: dict[str, Any],
+    reason_key: str,
+    reason_detail: str,
+) -> tuple[dict[str, Any], str]:
+    reason_label = (
+        "whole-run allowance exhausted"
+        if reason_key == "whole_run_allowance_exhausted"
+        else "agent turn budget exhausted"
+    )
+    summary = _format_resource_exhaustion_summary(
+        ctx, stage_state, reason_label=reason_label, reason_detail=reason_detail,
+    )
+    incomplete = list(stage_state.get("incomplete_stages") or [])
+    inventory = stage_state.get("repository_inventory")
+    payload = {
+        "reason": reason_key,
+        "kind": "budget_exhausted",
+        "message": summary,
+        "detail": reason_detail,
+        "resumable": True,
+        "resume_from": stage_state.get("interrupted_stage") or (incomplete[0] if incomplete else None),
+        "completed_stages": list(stage_state.get("completed_stages") or []),
+        "incomplete_stages": incomplete,
+        "stages": list(stage_state.get("stages") or []),
+        "remaining": budget.remaining_summary() if budget is not None else None,
+        "evidence_available": {
+            "receipt_count": len(stage_state.get("evidence_receipts") or []),
+            "paths": _evidence_paths(ctx),
+            "delegation_records": len(stage_state.get("delegation_records") or []),
+            "repository_coverage": inventory.get("coverage_status") if isinstance(inventory, dict) else None,
+        },
+        "verification_status": "PARTIAL_COMPLETION",
+    }
+    return payload, summary
+
+
+def _stage_verification_checks(stage_state: dict[str, Any], reason_detail: str) -> list[dict[str, Any]]:
+    checks: list[dict[str, Any]] = []
+    for stage in stage_state.get("stages") or []:
+        if not isinstance(stage, dict):
+            continue
+        status = stage.get("status")
+        checks.append({
+            "name": f"stage:{stage.get('name')}",
+            "status": "pass" if status == "completed" else "gap",
+            "detail": stage.get("failure_reason") or f"status={status}",
+            "evidence_ref": None,
+        })
+    checks.append({
+        "name": "execution_state",
+        "status": "gap",
+        "detail": reason_detail or "Turn budget exhausted.",
+        "evidence_ref": None,
+    })
+    checks.append({
+        "name": "independent_verification",
+        "status": "gap",
+        "detail": "Independent verification did not complete before the resource limit was reached.",
+        "evidence_ref": None,
+    })
+    return checks
+
+
+_STAGE_STATE_TERMINAL_VERIFICATION = {
+    "PARTIAL_COMPLETION",
+    "INSUFFICIENT_EVIDENCE",
+    "VERIFIED_FAILURE",
+    "REJECTED_INVALID",
+}
+
+
+def _should_retain_stage_state(result: AgentTurnResult, budget: TurnBudget | None) -> bool:
+    if result.interrupted:
+        return True
+    if result.verification_status in _STAGE_STATE_TERMINAL_VERIFICATION:
+        return True
+    if budget is None:
+        return False
+    return any(stage.status != "completed" for stage in budget.stages)
+
+
+def _empty_stage_state(ctx: ToolRuntimeContext) -> dict[str, Any]:
+    return {
+        "version": 1,
+        "repository": ctx.repository_name,
+        "commit_sha": ctx.commit_sha,
+        "interrupted": False,
+        "interrupted_stage": None,
+        "interrupted_reason": None,
+        "verification_status": "VERIFIED_SUCCESS",
+        "completed_stages": [],
+        "incomplete_stages": [],
+        "completed_handoffs": {},
+        "stages": [],
+        "repository_inventory": repository_inventory(ctx.documents, partial_index=ctx.partial_index),
+        "repository_stack": ctx.repository_stack_snapshot,
+        "query_cache": {},
+        "evidence_receipts": [],
+        "delegation_records": [],
+    }
+
+
 class MercurivOpsAgentRuntime:
     """Cognitive orchestration runtime powered by Deep Agents + LangGraph checkpointing."""
 
@@ -184,6 +469,121 @@ class MercurivOpsAgentRuntime:
     @property
     def checkpointer(self):
         return self.execution_store.checkpointer if self.execution_store else self._checkpointer
+
+    def _safe_load_stage_state(self, thread_id: str, workspace_id: str) -> dict[str, Any] | None:
+        loader = getattr(self.checkpointer, "load_stage_state", None)
+        if loader is None:
+            return None
+        try:
+            return loader(thread_id, workspace_id)
+        except TenantCheckpointError:
+            raise
+        except Exception:
+            return None
+
+    def _safe_save_stage_state(self, thread_id: str, workspace_id: str, payload: dict[str, Any]) -> None:
+        saver = getattr(self.checkpointer, "save_stage_state", None)
+        if saver is None:
+            return
+        try:
+            saver(thread_id, workspace_id, payload)
+        except TenantCheckpointError:
+            raise
+        except Exception:
+            pass
+
+    def _hydrate_prior_stage_state(self, thread_id: str, ctx: ToolRuntimeContext) -> None:
+        prior = self._safe_load_stage_state(thread_id, ctx.workspace_id)
+        if not prior:
+            return
+        ctx.prior_stage_state = prior
+        if not _stage_source_matches(ctx, prior):
+            return
+        if not ctx.evidence_query_cache and isinstance(prior.get("query_cache"), dict):
+            ctx.evidence_query_cache.update(prior["query_cache"])
+        if ctx.repository_stack_snapshot is None and isinstance(prior.get("repository_stack"), dict):
+            ctx.repository_stack_snapshot = prior["repository_stack"]
+
+    def _record_stage_state_after_result(
+        self,
+        *,
+        thread_id: str,
+        ctx: ToolRuntimeContext,
+        budget: TurnBudget | None,
+        result: AgentTurnResult,
+    ) -> dict[str, Any]:
+        reason = result.verification_reasons[0] if result.verification_reasons else None
+        summary_state = _build_stage_state(
+            ctx, budget, interrupted=result.interrupted, reason=reason,
+            verification_status=result.verification_status,
+        )
+        stage_state = (
+            summary_state
+            if _should_retain_stage_state(result, budget)
+            else _empty_stage_state(ctx)
+        )
+        self._safe_save_stage_state(thread_id, ctx.workspace_id, stage_state)
+        usage = {
+            **dict((ctx.turn_budget.reported_usage if ctx.turn_budget is not None else {}) or {}),
+            "stages": list(summary_state.get("stages") or []),
+            "completed_stages": list(summary_state.get("completed_stages") or []),
+            "incomplete_stages": list(summary_state.get("incomplete_stages") or []),
+        }
+        result.usage_summary = {**(result.usage_summary or {}), **usage}
+        return stage_state
+
+    def _budget_exhausted_result(
+        self,
+        *,
+        thread_id: str,
+        ctx: ToolRuntimeContext,
+        budget: TurnBudget | None,
+        exc: BaseException,
+        status_events: list[str],
+    ) -> AgentTurnResult:
+        reason_key = (
+            "whole_run_allowance_exhausted" if isinstance(exc, AllowanceExceeded) else "turn_budget_exhausted"
+        )
+        reason_detail = str(exc)
+        stage_state = _build_stage_state(
+            ctx, budget, interrupted=True, reason=reason_detail, verification_status="PARTIAL_COMPLETION",
+        )
+        self._safe_save_stage_state(thread_id, ctx.workspace_id, stage_state)
+        interrupt_payload, summary = _budget_interrupt_payload(
+            ctx, budget, stage_state=stage_state, reason_key=reason_key, reason_detail=reason_detail,
+        )
+        usage = {
+            **dict((budget.reported_usage if budget is not None else {}) or {}),
+            "stages": list(stage_state.get("stages") or []),
+            "completed_stages": list(stage_state.get("completed_stages") or []),
+            "incomplete_stages": list(stage_state.get("incomplete_stages") or []),
+        }
+        stage_name = stage_state.get("interrupted_stage") or "unknown"
+        completed = stage_state.get("completed_stages") or []
+        incomplete = stage_state.get("incomplete_stages") or []
+        return AgentTurnResult(
+            answer=summary,
+            thread_id=thread_id,
+            runtime_engine="deepagents",
+            run_id=ctx.run_control.run_id if ctx.run_control else None,
+            interrupted=True,
+            interrupt_payload=interrupt_payload,
+            tool_calls=list(ctx.tool_log),
+            status_events=[*status_events, "Turn budget exhausted", f"Interrupted stage: {stage_name}"],
+            usage_summary=usage,
+            verification_status="PARTIAL_COMPLETION",
+            verification_reasons=[
+                f"Turn paused before verification completed: {reason_detail or reason_key}.",
+                f"Completed stages: {', '.join(completed) or 'none'}; "
+                f"incomplete stages: {', '.join(incomplete) or 'none'}.",
+            ],
+            verification_checks=_stage_verification_checks(stage_state, reason_detail),
+            unverified_claims=[],
+            delegation_records=list(ctx.delegation_records),
+            workflow_results=list(ctx.workflow_results),
+            model_mode=ctx.model_mode,
+            task_contract=ctx.task_contract,
+        )
 
     def _compile_agent(
         self,
@@ -273,6 +673,9 @@ class MercurivOpsAgentRuntime:
             subagents = build_specialist_subagents(governed, ctx=ctx, parent_run_id=parent_run_id, thread_id=thread_id)
         from foundation.agent_runtime.document_handoff import DOCUMENT_HANDOFF_INSTRUCTION
         prompt = f"{prompt}\n\n{DOCUMENT_HANDOFF_INSTRUCTION}"
+        prior_note = _prior_stage_note(ctx)
+        if prior_note:
+            prompt = f"{prompt}\n\n{prior_note}"
         from deepagents.backends import StateBackend
         backend = StateBackend()
         summary = native_summarization(llm, backend, budget, disclosure) if budget else None
@@ -376,6 +779,10 @@ class MercurivOpsAgentRuntime:
             usage_summary.update(ctx.turn_budget.reported_usage)
             if ctx.turn_budget.reported_usage.get("uncertain_calls", 0) > 0:
                 usage_summary["usage_known"] = False
+            try:
+                usage_summary["stages"] = ctx.turn_budget.snapshot_stages()
+            except Exception:
+                pass
         if ctx.schema_measurements is not None:
             usage_summary["schema_measurements"] = list(ctx.schema_measurements)
 
@@ -541,8 +948,17 @@ class MercurivOpsAgentRuntime:
             # history messages would duplicate them in the messages reducer.
             history = None
 
-        budget = TurnBudget(provider, self.reliability, durable=ctx.allowance, identity=ctx.model_identity,
-                            control=ctx.run_control, authority_fn=ctx.authority_fn)
+        ctx.turn_question = question
+        self._hydrate_prior_stage_state(thread_id, ctx)
+        budget = TurnBudget(
+            provider,
+            self.reliability,
+            durable=ctx.allowance,
+            identity=ctx.model_identity,
+            control=ctx.run_control,
+            authority_fn=ctx.authority_fn,
+            completed_stage_handoffs=_prior_stage_handoffs(ctx),
+        )
         graph = self._compile_agent(
             ctx,
             chat_model=chat_model,
@@ -589,16 +1005,8 @@ class MercurivOpsAgentRuntime:
                 )
             if isinstance(exc, (TurnBudgetExceeded, AllowanceExceeded)):
                 _persist_working_memory(ctx)
-                return AgentTurnResult(
-                    answer=str(exc), thread_id=thread_id, runtime_engine="deepagents",
-                    run_id=ctx.run_control.run_id if ctx.run_control else None,
-                    interrupted=True, interrupt_payload={"reason": "whole_run_allowance_exhausted" if isinstance(exc, AllowanceExceeded) else "turn_budget_exhausted"},
-                    tool_calls=list(ctx.tool_log), status_events=[*status_events, "Turn budget exhausted"],
-                    usage_summary=dict(budget.reported_usage),
-                    verification_status="PARTIAL_COMPLETION",
-                    verification_reasons=["Turn paused before verification completed."],
-                    verification_checks=[{"name": "execution_state", "status": "gap", "detail": "Turn budget exhausted.", "evidence_ref": None}],
-                    model_mode=ctx.model_mode, task_contract=ctx.task_contract,
+                return self._budget_exhausted_result(
+                    thread_id=thread_id, ctx=ctx, budget=budget, exc=exc, status_events=status_events,
                 )
             if isinstance(exc, ProviderCooldownError) or self.reliability._is_rate_limit_or_transient(exc):
                 from foundation.agent_runtime.reliability import classify_provider_error
@@ -653,6 +1061,7 @@ class MercurivOpsAgentRuntime:
         result = self._extract_result(state, thread_id=thread_id, ctx=ctx, status_events=status_events)
         result.run_id = ctx.run_control.run_id if ctx.run_control else result.run_id
         _persist_working_memory(ctx)
+        self._record_stage_state_after_result(thread_id=thread_id, ctx=ctx, budget=budget, result=result)
         if ctx.run_control and not self.execution_store:
             reason = result.interrupt_payload.get("reason") if isinstance(result.interrupt_payload, dict) else None
             kind = (
@@ -664,8 +1073,15 @@ class MercurivOpsAgentRuntime:
             payload = {"verification_status": result.verification_status}
             if reason:
                 payload["reason"] = reason
+            if isinstance(result.interrupt_payload, dict):
+                if result.interrupt_payload.get("kind"):
+                    payload["kind"] = result.interrupt_payload.get("kind")
+                if result.interrupt_payload.get("resumable"):
+                    payload["resumable"] = True
+                for key in ("completed_stages", "incomplete_stages"):
+                    if isinstance(result.interrupt_payload.get(key), list):
+                        payload[key] = result.interrupt_payload[key]
             ctx.run_control.emit(kind, payload)
-        result.usage_summary = dict(ctx.turn_budget.reported_usage)
         return result
 
     @coordinated_turn
@@ -706,14 +1122,23 @@ class MercurivOpsAgentRuntime:
         if ctx.consume_plan_fn is None:
             ctx.consume_plan_fn = lambda d: self.checkpointer.try_consume_plan_digest(ctx.workspace_id, d, thread_id)
 
+        self._hydrate_prior_stage_state(thread_id, ctx)
+        budget = TurnBudget(
+            provider,
+            self.reliability,
+            durable=ctx.allowance,
+            identity=ctx.model_identity,
+            control=ctx.run_control,
+            authority_fn=ctx.authority_fn,
+            completed_stage_handoffs=_prior_stage_handoffs(ctx),
+        )
         graph = self._compile_agent(
             ctx,
             chat_model=chat_model,
             provider=provider,
             model=model,
             api_key=api_key,
-            budget=TurnBudget(provider, self.reliability, durable=ctx.allowance, identity=ctx.model_identity,
-                              control=ctx.run_control, authority_fn=ctx.authority_fn),
+            budget=budget,
             harness_profile=harness_profile,
             thread_id=thread_id,
             fallback_provider=fallback_provider,
@@ -740,14 +1165,8 @@ class MercurivOpsAgentRuntime:
             )
         except (AllowanceExceeded, TurnBudgetExceeded) as exc:
             _persist_working_memory(ctx)
-            return AgentTurnResult(
-                answer=str(exc), thread_id=thread_id, runtime_engine="deepagents",
-                run_id=ctx.run_control.run_id if ctx.run_control else None, interrupted=True,
-                interrupt_payload={"reason": "whole_run_allowance_exhausted"}, tool_calls=list(ctx.tool_log),
-                verification_status="PARTIAL_COMPLETION",
-                verification_reasons=["Turn paused before verification completed."],
-                verification_checks=[{"name": "execution_state", "status": "gap", "detail": "Turn budget exhausted.", "evidence_ref": None}],
-                model_mode=ctx.model_mode, task_contract=ctx.task_contract,
+            return self._budget_exhausted_result(
+                thread_id=thread_id, ctx=ctx, budget=budget, exc=exc, status_events=status_events,
             )
         except Exception as exc:
             if ctx.run_control:
@@ -758,7 +1177,7 @@ class MercurivOpsAgentRuntime:
         result = self._extract_result(state, thread_id=thread_id, ctx=ctx, status_events=status_events)
         result.run_id = ctx.run_control.run_id if ctx.run_control else result.run_id
         _persist_working_memory(ctx)
-        result.usage_summary = dict(ctx.turn_budget.reported_usage)
+        self._record_stage_state_after_result(thread_id=thread_id, ctx=ctx, budget=budget, result=result)
         if ctx.run_control and not self.execution_store:
             reason = result.interrupt_payload.get("reason") if isinstance(result.interrupt_payload, dict) else None
             kind = (
@@ -770,5 +1189,13 @@ class MercurivOpsAgentRuntime:
             payload = {"verification_status": result.verification_status}
             if reason:
                 payload["reason"] = reason
+            if isinstance(result.interrupt_payload, dict):
+                if result.interrupt_payload.get("kind"):
+                    payload["kind"] = result.interrupt_payload.get("kind")
+                if result.interrupt_payload.get("resumable"):
+                    payload["resumable"] = True
+                for key in ("completed_stages", "incomplete_stages"):
+                    if isinstance(result.interrupt_payload.get(key), list):
+                        payload[key] = result.interrupt_payload[key]
             ctx.run_control.emit(kind, payload)
         return result

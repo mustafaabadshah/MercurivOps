@@ -21,7 +21,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse, StreamingResponse
 from pydantic import BaseModel, Field, SecretStr, ValidationError, model_validator
-from sqlalchemy import and_, delete, func, or_, select, text, update
+from sqlalchemy import and_, delete, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from starlette.concurrency import run_in_threadpool
 
@@ -65,7 +65,9 @@ from foundation.github_account_routes import install_github_account_routes
 from foundation.identity import active_user, allowed_methods, credential_current, resolve_authentication
 from foundation.identity_routes import install_identity_routes
 from foundation.local_vault import windows_local_key
+from foundation.login_throttle import LoginThrottle
 from foundation.model_gateway import ModelConfigurationError, resolve_model
+from foundation.observability.metrics import record_http_request
 from foundation.path_safety import repository_relative_path
 from foundation.persistence import (
     PersistenceUnavailable,
@@ -75,6 +77,8 @@ from foundation.persistence import (
     validate_schema,
 )
 from foundation.routes.devices import serialize_enrolled_device
+from foundation.routes.github_verification import install_github_verification_routes
+from foundation.routes.health import install_health_routes
 from foundation.routes.local_grants import (
     build_local_dir_preflight_payload,
     filter_grant_capabilities,
@@ -376,16 +380,12 @@ from foundation.v3.cloud_governance import (
     require_native_ownership,
 )
 from foundation.v3.composio_adapter import (
-    ALLOWED_GITHUB_READ_TOOLS,
     EXECUTION_MODE_DIRECT,
     ComposioDenied,
-    ManagedExecutionStartupState,
-    composio_policy_fingerprint,
     create_composio_adapter_for_app,
     effective_execution_mode_label,
     get_app_composio_session_manager,
     managed_provider_available,
-    resolve_app_managed_provider_config,
     resolve_managed_provider_config,
     validate_managed_execution_startup,
 )
@@ -1191,7 +1191,15 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             if origin != ORIGIN:
                 return Response("Invalid origin", status_code=403)
         req_id = request.headers.get("x-request-id") or secrets.token_hex(8)
-        response = await call_next(request)
+        status_code = 500
+        try:
+            response = await call_next(request)
+            status_code = response.status_code
+        finally:
+            # Label by the matched route's first segment, never the raw path (bounded cardinality).
+            template = getattr(request.scope.get("route"), "path", "").removeprefix("/api/v1")
+            record_http_request(method=request.method, status_code=status_code,
+                                route_group=template.strip("/").split("/")[0] or "unmatched")
         response.headers["Cache-Control"] = "no-store"
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
@@ -1266,94 +1274,10 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         if not allowed:
             raise HTTPException(404, "Repository access is unavailable.")
 
-    @router.get("/health")
-    def health():
-        return {"status": "ok"}
-
-    @router.get("/ready")
-    def ready(db=Depends(get_db)):
-        try:
-            db.execute(text("SELECT 1"))
-            if production_persistence:
-                require_revision(db.connection())
-                require_checkpoint_schema(db.connection())
-            vault()
-        except Exception:
-            raise HTTPException(503, "Control plane dependencies are not ready.") from None
-        return {"status": "ready"}
-
-    @router.get("/metrics")
-    def prometheus_metrics():
-        from fastapi.responses import PlainTextResponse
-
-        from foundation.observability.metrics import render_prometheus_metrics
-
-        return PlainTextResponse(
-            content=render_prometheus_metrics(),
-            media_type="text/plain; version=0.0.4; charset=utf-8",
-        )
-
-    def _refresh_managed_gauges():
-        metrics = get_app_managed_metrics(app.state)
-        state = getattr(app.state, "managed_execution_startup", None)
-        resolution = resolve_app_managed_provider_config(app.state)
-        if isinstance(state, ManagedExecutionStartupState):
-            mode = state.execution_mode
-            configured = state.composio_configured
-            production_guard_active = state.production_guard_active
-            break_glass = bool(state.break_glass_ack)
-            invalid_mode = state.invalid_mode
-            explicitly_configured = state.explicitly_configured
-        else:
-            mode = resolution.execution_mode
-            configured = resolution.credential_configured
-            explicitly_configured = resolution.execution_mode_explicit
-            production_guard_active = resolution.production
-            break_glass = False
-            invalid_mode = mode == "invalid"
-        configured = bool(configured or managed_provider_available(app.state))
-        cache_entries = len(get_app_composio_session_manager(app.state)._cache)
-        metrics.set_gauge("mercurivops_managed_execution_mode", 1, mode=mode)
-        metrics.set_gauge("mercurivops_managed_execution_configured", 1 if configured else 0)
-        metrics.set_gauge("mercurivops_managed_session_cache_entries", cache_entries)
-        info = {
-            "mode": mode,
-            "configured": configured,
-            "explicitly_configured": explicitly_configured,
-            "production_guarded": production_guard_active,
-            "break_glass_direct": break_glass,
-            "invalid_mode": invalid_mode,
-            "session_cache_entries": cache_entries,
-            "policy_fingerprint": composio_policy_fingerprint({"github": ALLOWED_GITHUB_READ_TOOLS}),
-        }
-        return metrics, info
-
-    @router.get("/metrics", include_in_schema=False)
-    def managed_execution_metrics():
-        metrics, _info = _refresh_managed_gauges()
-        return Response(
-            metrics.render_prometheus(),
-            media_type="text/plain; version=0.0.4; charset=utf-8",
-        )
-
-    @router.get("/health/runtime")
-    def runtime_health(db=Depends(get_db)):
-        import sys
-        try:
-            db.execute(text("SELECT 1"))
-        except Exception:
-            raise HTTPException(503, "Database is not ready.") from None
-        metrics, managed_info = _refresh_managed_gauges()
-        managed_info["metrics"] = metrics.snapshot()
-        return {
-            "status": "ready",
-            "deepagents_available": DEEPAGENTS_AVAILABLE,
-            "runtime_engine": "deepagents" if DEEPAGENTS_AVAILABLE else "unavailable",
-            "database_dialect": engine.dialect.name,
-            "python_version": sys.version.split()[0],
-            "python_prefix": None if production_persistence else sys.prefix,
-            "managed_execution": managed_info,
-        }
+    install_health_routes(
+        router, app=app, get_db=get_db, engine=engine, vault=vault,
+        production_persistence=production_persistence,
+    )
 
     def new_email_user(body, db):
         if "local" not in authentication_methods:
@@ -1373,19 +1297,26 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             raise HTTPException(409, "Account could not be created.") from None
         return {"name": user.label}
 
-    def verify_email_user(body, db):
+    login_throttle = LoginThrottle()
+
+    def verify_email_user(body, db, request):
         if "local" not in authentication_methods:
             raise HTTPException(403, "Password sign-in is unavailable.")
+        identity = body.email.lower()
+        client = request.client.host if request.client else "unknown"
+        login_throttle.check(identity, client)
         user = db.scalar(select(User).where(User.identity == "email:" + body.email.lower()))
         salt, expected = user.password.split(":") if user and user.password else ("00" * 16, "0" * 128)
         if not hmac.compare_digest(password_digest(body.password.get_secret_value(), salt), expected) or not user or not user.password:
+            login_throttle.failed(identity, client)
             raise HTTPException(401, "Invalid email or password.")
         active_user(db, user.id)
+        login_throttle.succeeded(identity, client)
         return user
 
     @router.post("/auth/login")
-    def login(body: EmailAuth, response: Response, db=Depends(get_db)):
-        user = verify_email_user(body, db)
+    def login(body: EmailAuth, request: Request, response: Response, db=Depends(get_db)):
+        user = verify_email_user(body, db, request)
         sign_in(db, response, user)
         return {"name": user.label}
 
@@ -1403,8 +1334,8 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         return {"token": raw, "expires": expires, "name": user.label}
 
     @router.post("/auth/native-session")
-    def create_native_session(body: EmailAuth, db=Depends(get_db)):
-        return issue_native_session(verify_email_user(body, db), db)
+    def create_native_session(body: EmailAuth, request: Request, db=Depends(get_db)):
+        return issue_native_session(verify_email_user(body, db, request), db)
 
     @router.post("/auth/native-session/register", status_code=201)
     def register_native_session(body: EmailAuth, db=Depends(get_db)):
@@ -3303,7 +3234,15 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                         "code": "WORKFLOW_ERROR",
                     }}
 
+        # Repository rows record truncation; project-source snapshots are bounded samples.
+        partial_index = bool(documents) and bool(project_id) and not context_repo_id
+        if context_repo_id:
+            with factory() as current:
+                coverage_row = current.get(Repository, context_repo_id)
+                partial_index = bool(coverage_row and coverage_row.partial_index)
+
         ctx = ToolRuntimeContext(
+            partial_index=partial_index,
             workspace_id=workspace_id,
             actor_id=actor_id,
             actor_role=actor_role,
@@ -4182,15 +4121,15 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                     if res is not None:
                         if getattr(res, "cancelled", False):
                             terminal_outcome = "cancelled"
-                        elif getattr(res, "interrupted", False):
-                            terminal_outcome = "interrupted"
                         elif getattr(res, "rate_limited", False):
                             terminal_outcome = "rate_limited"
+                        elif getattr(res, "interrupted", False):
+                            terminal_outcome = "interrupted"
                         else:
                             vs = str(getattr(res, "verification_status", "") or "").lower()
                             terminal_outcome = vs if vs in {
                                 "partial_completion", "insufficient_evidence", "failed", "verified_success",
-                            } else "completed"
+                            } else "failed" if vs in {"verified_failure", "rejected_invalid"} else "completed"
                             if terminal_outcome == "verified_success":
                                 terminal_outcome = "completed"
                         raw_calls = getattr(res, "tool_calls", None) or ()
@@ -11425,6 +11364,27 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 existing_op.state = rec.state
                 existing_op.receipt_json = rec.model_dump_json()
                 existing_op.updated_at = now()
+
+    def _authorize_project_read(db, session, workspace_id, project_id):
+        membership(db, session, workspace_id)
+        project_in_workspace(db, workspace_id, project_id)
+
+    def _github_read_engine(db, session, workspace_id, project_id):
+        principal = getattr(session, "principal", None)
+        member = current_membership(db, session.user_id, workspace_id)
+        if getattr(app.state, "github_harness", None) is not None and app.state.github_harness.revoked:
+            raise HTTPException(403, "Repository grant is revoked.")
+        engine, installation_id, repository_id, _name, _head = _github_engine_for(
+            _resolve_project_repo(db, workspace_id, project_id), db=db, workspace_id=workspace_id,
+            project_id=project_id, actor_id=getattr(principal, "user_id", session.user_id),
+            actor_role=member.role, operation_id="github.pull.inspect",
+        )
+        return engine, installation_id, repository_id
+
+    install_github_verification_routes(
+        router, auth=auth, get_db=get_db,
+        authorize_read=_authorize_project_read, engine_for=_github_read_engine,
+    )
 
     install_engineering_workflow_routes(
         router,

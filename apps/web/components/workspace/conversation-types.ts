@@ -23,6 +23,34 @@ export type PlanSummary = {
   unknowns?: unknown[];
 };
 
+export type BudgetStageSummary = {
+  name?: string;
+  status?: string;
+  model_calls_limit?: number;
+  model_calls_used?: number;
+  tool_calls_limit?: number;
+  tool_calls_used?: number;
+  wall_seconds_limit?: number;
+  duration_seconds?: number;
+  failure_reason?: string | null;
+  has_handoff?: boolean;
+  evidence_ref_count?: number;
+};
+
+export type BudgetInterrupt = {
+  reason: string;
+  message: string;
+  detail?: string;
+  resumable: boolean;
+  resume_from?: string | null;
+  completed_stages: string[];
+  incomplete_stages: string[];
+  stages: BudgetStageSummary[];
+  remaining?: Record<string, unknown> | null;
+  verification_status?: string;
+  evidence_available?: Record<string, unknown> | null;
+};
+
 export type MessagePage = { items: Message[]; next_cursor: number | null };
 
 export type RunEvent = {

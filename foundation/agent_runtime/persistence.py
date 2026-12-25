@@ -40,11 +40,31 @@ def coordinated_turn(method):
             result = method(self, **kwargs)
             execution.finish(result)
             if kwargs["ctx"].run_control:
-                reason = result.interrupt_payload.get("reason") if isinstance(result.interrupt_payload, dict) else None
+                payload = result.interrupt_payload if isinstance(result.interrupt_payload, dict) else {}
+                reason = payload.get("reason")
                 kind = "run_cancelled" if result.cancelled else "run_interrupted" if result.interrupted and reason else "approval_required" if result.interrupted else "run_completed"
-                kwargs["ctx"].run_control.emit(kind, {"reason": reason} if reason else {})
+                event_payload = {"reason": reason} if reason else {}
+                for key in ("kind", "resumable", "completed_stages", "incomplete_stages"):
+                    if key in payload:
+                        event_payload[key] = payload[key]
+                kwargs["ctx"].run_control.emit(kind, event_payload)
             return result
     return execute
+
+
+def _can_start_new_turn(thread, saver):
+    """A new message may follow a cancelled run, or a pause that awaits no decision.
+
+    Budget, deadline and provider pauses leave no ``__interrupt__`` write, so there
+    is nothing to resume in the graph; the saved stage state carries the progress.
+    A pending approval or an UNKNOWN outcome still has to be resolved first.
+    """
+    if thread.status == "CANCELLED":
+        return True
+    if thread.status != "INTERRUPTED":
+        return False
+    checkpoint = saver.get_tuple({"configurable": {"thread_id": thread.id}})
+    return not (checkpoint and any(write[1] == "__interrupt__" for write in (checkpoint.pending_writes or [])))
 
 
 class ScopedPostgresSaver(PostgresSaver):
@@ -116,6 +136,60 @@ class ScopedPostgresSaver(PostgresSaver):
                 "VALUES (%s,%s,%s) ON CONFLICT DO NOTHING",
                 (workspace_id, plan_digest, thread_id),
             ).rowcount == 1
+
+    def _assert_stage_thread_owner(self, thread_id, workspace_id):
+        self.bind_thread_owner(thread_id, workspace_id)
+        row = self.conn.execute(
+            "SELECT workspace_id FROM graph_threads WHERE id=%s FOR SHARE",
+            (thread_id,),
+        ).fetchone()
+        owner = row["workspace_id"] if isinstance(row, dict) else row[0] if row else None
+        if not owner:
+            raise TenantCheckpointError("Thread has no established workspace owner.")
+        if owner != workspace_id:
+            raise TenantCheckpointError("Thread belongs to another workspace.")
+
+    def save_stage_state(self, thread_id, workspace_id, payload):
+        """Atomically persist tenant-owned stage/evidence state for restart recovery."""
+        self.bind_thread_owner(thread_id, workspace_id)
+        serialized = json.dumps(payload, default=str)
+        with self.lock:
+            with self.conn.transaction():
+                self._assert_stage_thread_owner(thread_id, workspace_id)
+                changed = self.conn.execute(
+                    "INSERT INTO agent_stage_state(thread_id,workspace_id,payload_json) "
+                    "VALUES (%s,%s,%s) "
+                    "ON CONFLICT (thread_id) DO UPDATE SET "
+                    "workspace_id=EXCLUDED.workspace_id, payload_json=EXCLUDED.payload_json "
+                    "WHERE agent_stage_state.workspace_id=EXCLUDED.workspace_id",
+                    (thread_id, workspace_id, serialized),
+                ).rowcount
+                if changed != 1:
+                    raise TenantCheckpointError("Stage state is owned by another workspace.")
+
+    def load_stage_state(self, thread_id, workspace_id):
+        """Load tenant-owned stage/evidence state; empty or absent state returns None."""
+        self.bind_thread_owner(thread_id, workspace_id)
+        with self.lock:
+            with self.conn.transaction():
+                self._assert_stage_thread_owner(thread_id, workspace_id)
+                row = self.conn.execute(
+                    "SELECT workspace_id, payload_json FROM agent_stage_state WHERE thread_id=%s",
+                    (thread_id,),
+                ).fetchone()
+                if row is None:
+                    return None
+                row_workspace = row["workspace_id"] if isinstance(row, dict) else row[0]
+                payload_json = row["payload_json"] if isinstance(row, dict) else row[1]
+                if row_workspace != workspace_id:
+                    raise TenantCheckpointError("Stage state belongs to another workspace.")
+                try:
+                    data = json.loads(payload_json or "{}")
+                except (TypeError, ValueError):
+                    data = {}
+                if isinstance(data, dict) and data:
+                    return dict(data)
+                return None
 
 
 class PostgresExecutionStore:
@@ -224,7 +298,7 @@ class PostgresExecutionStore:
                         raise RecoveryRequired("Recovery needs review before another attempt.")
                     db.execute(update(ModelReservation).where(ModelReservation.root_run_id == thread.allowance_run_id,
                         ModelReservation.state == "RESERVED").values(state="UNCERTAIN"))
-                elif thread.status not in {"CREATED", "COMPLETED"}:
+                elif thread.status not in {"CREATED", "COMPLETED"} and not _can_start_new_turn(thread, saver):
                     raise RecoveryRequired("Resume or review the unfinished run first.")
                 run_id = ctx.run_control.run_id if ctx.run_control else secrets.token_hex(16)
                 generation = thread.generation + 1

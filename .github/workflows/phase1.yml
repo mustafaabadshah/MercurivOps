@@ -27,12 +27,14 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - run: python -m pip install -r requirements-api.txt pytest ruff
-      - run: ruff check foundation tests services migrations
+      - run: python -m pip install -r requirements-api.txt pytest==9.2.0 ruff==0.17.6
+      - run: pip check
+      - run: ruff check foundation tests sdk cli lab services migrations
       - run: python -m pytest -q
         env:
           MERCURIVOPS_TEST_POSTGRES: postgresql+psycopg://phase1:phase1-ci@localhost:5432/phase1
           MERCURIVOPS_PERSISTENCE_MODE: test
+          MERCURIVOPS_ENCRYPTION_KEY: ${{ secrets.CI_FERNET_KEY || 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=' }}
           MERCURIVOPS_TEST_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
       - uses: actions/setup-node@v6
         with:

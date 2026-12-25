@@ -15,3 +15,10 @@
 
 5. **Revoke Grant or Device Anytime:**
    `POST /api/v1/workspaces/{workspace_id}/devices/{device_id}/grants/{grant_id}/revoke` or `.../devices/{device_id}/revoke`.
+
+## Running approved commands
+
+An approved command runs arbitrary code, whatever the allowlist says. The agent refuses `run_command` until you choose one:
+
+- **Sandboxed (recommended):** `--sandbox-image python:3.12-slim` (or `MERCURIVOPS_SANDBOX_IMAGE`). The command runs in Docker with no network, no capabilities and only the execution workspace mounted. The image must already be present and must contain the tools you need.
+- **Unsandboxed:** `--unsandboxed-commands` runs it on your machine with your own rights. Use it only on a disposable machine.

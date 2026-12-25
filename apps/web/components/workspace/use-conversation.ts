@@ -5,8 +5,8 @@ import { ApiError, ChatMeta, ChatVerification, LocalDirectoryGrantRequired } fro
 import { Conversation, Context, Evidence, failureMessage, generalContext, load, Message, post, Project, put } from "../../lib/workspace-api";
 import { webClient } from "../../lib/web-client";
 import { ConversationWorkflowItem, listConversationWorkflows } from "../../lib/workflow-api";
-import type { Activity, MessagePage, PlanSummary, ResumeResult, RunEvent, RunSnapshot } from "./conversation-types";
-import { activityFromEvent, buildManagedInterrupt, mergePlanSummary, planFromPayload } from "./conversation-helpers";
+import type { Activity, BudgetInterrupt, MessagePage, PlanSummary, ResumeResult, RunEvent, RunSnapshot } from "./conversation-types";
+import { activityFromEvent, budgetInterruptFromPayload, buildManagedInterrupt, mergePlanSummary, planFromPayload } from "./conversation-helpers";
 
 export function useConversation(base: string, onProject: (project: Project) => void, userId?: string) {
   const scope = userId || "anonymous";
@@ -59,6 +59,7 @@ export function useConversation(base: string, onProject: (project: Project) => v
     grant_ready: boolean;
     can_auto_resume: boolean;
   } | null>(null);
+  const [budgetInterrupt, setBudgetInterrupt] = useState<BudgetInterrupt | null>(null);
   const [resumePhase, setResumePhase] = useState("");
   const [verification, setVerification] = useState<ChatVerification | null>(null);
   const [workflowResults, setWorkflowResults] = useState<Record<string, unknown>[]>([]);
@@ -220,6 +221,9 @@ export function useConversation(base: string, onProject: (project: Project) => v
         built.push({ kind: "re-grounding", text: "Repository evidence changed — prior claims marked stale and re-grounded." });
       }
       setActivity(built.slice(-100));
+      const snapshotBudget = budgetInterruptFromPayload(result.interrupt_payload);
+      if (snapshotBudget) setBudgetInterrupt(snapshotBudget);
+      else if (["COMPLETED", "FAILED", "CANCELLED"].includes(snapshot.status)) setBudgetInterrupt(null);
     } else if (built.length) {
       setActivity(items => {
         const next = [...items];
@@ -249,6 +253,8 @@ export function useConversation(base: string, onProject: (project: Project) => v
     if (snapshot.status === "INTERRUPTED" && snapshot.thread_id) {
       const payload = result.interrupt_payload && typeof result.interrupt_payload === "object"
         ? result.interrupt_payload as Record<string, unknown> : undefined;
+      const budget = budgetInterruptFromPayload(payload);
+      if (budget) setBudgetInterrupt(budget);
       const builtInterrupt = buildManagedInterrupt(snapshot.thread_id, payload);
       if (builtInterrupt) {
         setManagedInterrupt(builtInterrupt);
@@ -497,6 +503,7 @@ export function useConversation(base: string, onProject: (project: Project) => v
     setEvidence([]);
     setError("");
     setManagedInterrupt(null);
+    setBudgetInterrupt(null);
     setManagedAuthStatus(null);
     setResumePhase("");
     setVerification(null);
@@ -560,6 +567,7 @@ export function useConversation(base: string, onProject: (project: Project) => v
     setVerification(null);
     setAnswer("");
     setManagedInterrupt(null);
+    setBudgetInterrupt(null);
     setManagedAuthStatus(null);
     setDelegations([]);
     setProvenance(null);
@@ -693,6 +701,7 @@ export function useConversation(base: string, onProject: (project: Project) => v
     setReGroundingApplied(false);
     setLocalDirectoryGrantRequired(null);
     setManagedInterrupt(null);
+    setBudgetInterrupt(null);
     setManagedAuthStatus(null);
     setResumePhase("");
     setRecoveredRunId("");
@@ -841,14 +850,27 @@ export function useConversation(base: string, onProject: (project: Project) => v
           case "interrupt": {
             setActiveRun("");
             setCancelRequested(false);
-            const payload = event.payload as { requirement?: string; provider_id?: string; toolkit?: string; authorize_url?: string; attempt_id?: string; message?: string; repository_name?: string; resource_id?: string; connection_id?: string } | undefined;
+            const payload = event.payload as {
+              requirement?: string; provider_id?: string; toolkit?: string; authorize_url?: string; attempt_id?: string;
+              message?: string; repository_name?: string; resource_id?: string; connection_id?: string;
+              reason?: string; kind?: string; resumable?: boolean; resume_from?: string | null;
+              completed_stages?: string[]; incomplete_stages?: string[]; stages?: unknown[];
+            } | undefined;
             const threadId = event.thread_id;
-            const built = payload && threadId ? buildManagedInterrupt(threadId, payload as Record<string, unknown>) : null;
+            const budget = budgetInterruptFromPayload(payload);
+            if (budget) {
+              setBudgetInterrupt(budget);
+              setManagedInterrupt(null);
+              setManagedAuthStatus(null);
+              setResumePhase("");
+            }
+            const built = payload && threadId && !budget ? buildManagedInterrupt(threadId, payload as Record<string, unknown>) : null;
             if (built) {
               setManagedInterrupt(built);
               setResumePhase("waiting_for_authorization");
             }
-            const text = payload?.message ? payload.message
+            const text = budget ? "Run paused — resource limit reached"
+              : typeof payload?.message === "string" && payload.message ? payload.message
               : event.reason === "provider_rate_limit" ? "Model provider paused this run."
               : ["turn_budget_exhausted", "whole_run_allowance_exhausted"].includes(event.reason || "") ? "The run reached its resource limit."
                 : "The run paused for review.";
@@ -923,6 +945,10 @@ export function useConversation(base: string, onProject: (project: Project) => v
         verification_checks: snapshot.verification_checks,
         unverified_claims: snapshot.unverified_claims,
       });
+      const result = snapshot.result && typeof snapshot.result === "object" ? snapshot.result : {};
+      const budget = budgetInterruptFromPayload(result.interrupt_payload);
+      if (budget) setBudgetInterrupt(budget);
+      else if (["COMPLETED", "FAILED", "CANCELLED"].includes(snapshot.status)) setBudgetInterrupt(null);
       setSavedRunStatus(snapshot.status);
       setProgressRefresh("loaded");
     } catch {
@@ -1053,6 +1079,17 @@ export function useConversation(base: string, onProject: (project: Project) => v
     }
   }
 
+  async function resumeInterrupted(mode = "plan", taskType = "planning") {
+    if (busy) return false;
+    const effectiveMode = ["plan", "execute", "autopilot"].includes(mode) ? mode : "plan";
+    const effectiveTask = ["chat", "planning", "coding", "review"].includes(taskType) ? taskType : "planning";
+    return send(
+      "Resume from the interrupted stage using the saved checkpointed evidence. Do not repeat completed stages.",
+      effectiveMode,
+      effectiveTask,
+    );
+  }
+
   return {
     recent, active, navigationVersion, title: activeTitle.current, context, messages, pendingQuestion, answer, evidence, activity, model, error, ready, busy, open, send, draft, setDraft,
     activeRun, cancelRequested, stop, verification, workflowResults, provenance, modelResolution, modelMode,
@@ -1063,6 +1100,7 @@ export function useConversation(base: string, onProject: (project: Project) => v
     excluded, setConnectionEnabled, reconcileInventory,
     loadEarlier, loadingEarlier, hasEarlier: messageCursor !== null,
     updateContext, workflowHistory, recordWorkflowUpdate, managedInterrupt, managedAuthStatus, grantManagedRepo, resumeManaged,
+    budgetInterrupt, resumeInterrupted,
     reset: (next = generalContext) => clear(next, null, false),
     showEarlier: () => clear(context, null, true),
   };

@@ -364,9 +364,12 @@ def build_specialist_subagents(
             description="Inspects indexed repository files, symbols, and tech stack with read-only evidence tools.",
             system_prompt=(
                 "You are the MercurivOps Repository Intelligence specialist. "
-                "Call inspect_repository_stack ONCE and retrieve_repository_evidence (stage='investigation') at most 3 targeted queries "
-                "(e.g., Docker/CI, dependencies/config, entrypoints/tests). Do NOT loop or repeat similar searches. "
-                "Return a compact structured handoff: repository, commit_sha, files_examined, confirmed_facts, and unknowns. "
+                "Call inspect_repository_stack ONCE: it returns the bounded repository inventory "
+                "(indexed files, manifests, Docker/Compose/CI files, entrypoints, model/data artifacts, coverage status). "
+                "Use retrieve_repository_evidence (stage='investigation') for at most 3 targeted queries "
+                "(e.g., dependencies/config, entrypoints/tests, model/data artifacts). Do NOT loop or repeat similar searches. "
+                "If coverage_status is 'partial' or 'empty', report the missing coverage explicitly and never claim a complete repository analysis. "
+                "Return a compact structured handoff: repository, commit_sha, coverage_status, files_examined, confirmed_facts, and unknowns. "
                 + UNTRUSTED_DATA_RULE
             ),
             tools=repo_tools,
@@ -383,6 +386,12 @@ def build_specialist_subagents(
                 "Prefer simplest viable topology (managed container or single-host Docker Compose before K8s/Argo/Terraform "
                 "unless justified), GITHUB_TOKEN + OIDC (no long-lived KUBECONFIG secrets), and Prometheus error-rate ratio "
                 "`sum(rate(5xx))/clamp_min(sum(rate(all)),1e-9)`. Label status honestly (PLAN_CREATED or PLAN_VERIFIED). "
+                "For deployment requests separate Stage A — repository assessment (from repository_intelligence inventory and coverage_status), "
+                "Stage B — deployment options comparison (local, Docker/Compose, managed hosting, cloud VM, GPU only when needed), "
+                "Stage C — deployment design (architecture, env config, secrets requirements, storage, networking, build/release, security, rollback), "
+                "Stage D — cost estimation (separate one-time setup, monthly infrastructure, storage/bandwidth, compute/GPU, managed services, domain/TLS, monitoring/backups, optional operations; state currency, assumptions and uncertainty; never invent provider prices or claim live quotes), "
+                "Stage E — dependency-ordered execution plan (tasks, preconditions, credentials, duration, costs, verification criteria, rollback, approval requirements). "
+                "Planning is approval-gated only: never execute deployment, cloud apply, branch/commit/PR or production mutation. "
                 "Never emit ASCII/Unicode progress bars. "
                 + UNTRUSTED_DATA_RULE
             ),
@@ -429,6 +438,7 @@ def build_specialist_subagents(
             tools=verifier_tools,
         ))
     if ctx is not None:
+        budget = getattr(ctx, "turn_budget", None)
         for spec in specs:
             permitted = frozenset(t.name for t in spec["tools"])
             scope = "approved_plan_digest" if "execute_governed_plan_step" in permitted else "read_only"
@@ -442,4 +452,8 @@ def build_specialist_subagents(
                     thread_id=thread_id,
                 )
             ]
+            if budget is not None:
+                from foundation.agent_runtime.turn_budget import StageBudgetMiddleware
+
+                spec["middleware"].append(StageBudgetMiddleware(spec["name"], budget, ctx))
     return specs

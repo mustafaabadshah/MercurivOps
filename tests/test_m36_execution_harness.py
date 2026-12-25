@@ -222,7 +222,7 @@ def test_multiprocess_corrective_engineering_e2e(tmp_path):
             ).json()["operation_id"]
 
             worker = LocalAgentClient(
-                api_url=base_url, state_file=state_file, allowed_roots=(src,), allow_execution=True,
+                api_url=base_url, state_file=state_file, allowed_roots=(src,), allow_execution=True, allow_unsandboxed_commands=True,
             )
             worker.poll_once(include_env=False)
             ew_res = client.get(f"/api/v1/workspaces/{ws_id}/devices/{dev_id}/operations/{op_ew}").json()
@@ -265,7 +265,7 @@ def test_multiprocess_corrective_engineering_e2e(tmp_path):
             assert client.post(f"{operations}/{op_patch}/approve", json=approval).json() == approved.json()
             agent_proc = subprocess.run(
                 [sys.executable, "-m", "services.local_agent.agent", "--api-url", base_url,
-                 "--state-file", str(state_file), "--allow-root", str(src), "--allow-execution", "--max-polls", "1"],
+                 "--state-file", str(state_file), "--allow-root", str(src), "--allow-execution", "--unsandboxed-commands", "--max-polls", "1"],
                 capture_output=True, text=True, timeout=45, env=env,
             )
             assert agent_proc.returncode == 0, agent_proc.stderr

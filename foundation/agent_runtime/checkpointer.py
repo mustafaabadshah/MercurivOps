@@ -21,6 +21,7 @@ class SqliteCheckpointSaver(InMemorySaver):
         self.db_path = str(db_path) if db_path else None
         self._lock = threading.RLock()
         self._thread_owners: dict[str, str] = {}
+        self._stage_states: dict[str, dict[str, Any]] = {}
         if self.db_path and self.db_path != ":memory:":
             self._init_db()
             self._load_all()
@@ -51,6 +52,15 @@ class SqliteCheckpointSaver(InMemorySaver):
                     plan_digest TEXT NOT NULL,
                     thread_id TEXT NOT NULL,
                     PRIMARY KEY (workspace_id, plan_digest)
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS agent_stage_state (
+                    thread_id TEXT PRIMARY KEY,
+                    workspace_id TEXT NOT NULL DEFAULT '',
+                    payload_json TEXT NOT NULL
                 )
                 """
             )
@@ -126,6 +136,51 @@ class SqliteCheckpointSaver(InMemorySaver):
                 conn.commit()
                 return cur.rowcount == 1
 
+    def save_stage_state(self, thread_id: str, workspace_id: str, payload: dict[str, Any]) -> None:
+        """Persist bounded stage/evidence state so interrupted work can resume safely."""
+        self.assert_thread_owner(thread_id, workspace_id)
+        serialized = json.dumps(payload, default=str)
+        with self._lock:
+            self._stage_states[thread_id] = dict(payload)
+            if not self.db_path or self.db_path == ":memory:":
+                return
+            with self._connect() as conn:
+                conn.execute("BEGIN IMMEDIATE")
+                conn.execute(
+                    """
+                    INSERT INTO agent_stage_state(thread_id, workspace_id, payload_json)
+                    VALUES (?, ?, ?)
+                    ON CONFLICT(thread_id) DO UPDATE SET
+                        workspace_id = excluded.workspace_id,
+                        payload_json = excluded.payload_json
+                    """,
+                    (thread_id, workspace_id, serialized),
+                )
+                conn.commit()
+
+    def load_stage_state(self, thread_id: str, workspace_id: str) -> dict[str, Any] | None:
+        """Load persisted stage/evidence state for a thread, enforcing workspace ownership."""
+        self.assert_thread_owner(thread_id, workspace_id)
+        with self._lock:
+            if not self.db_path or self.db_path == ":memory:":
+                state = self._stage_states.get(thread_id)
+                return dict(state) if isinstance(state, dict) else None
+            with self._connect() as conn:
+                row = conn.execute(
+                    "SELECT workspace_id, payload_json FROM agent_stage_state WHERE thread_id = ?",
+                    (thread_id,),
+                ).fetchone()
+            if not row or (row[0] and row[0] != workspace_id):
+                return None
+            try:
+                data = json.loads(row[1] or "{}")
+            except ValueError:
+                data = {}
+            if isinstance(data, dict) and data:
+                self._stage_states[thread_id] = data
+                return dict(data)
+            return None
+
     def _encode_typed(self, value: tuple[str, bytes]) -> list[str]:
         kind, raw = value
         return [kind, base64.b64encode(raw).decode("ascii")]
@@ -184,6 +239,14 @@ class SqliteCheckpointSaver(InMemorySaver):
     def _load_all(self) -> None:
         with self._lock, self._connect() as conn:
             rows = conn.execute("SELECT thread_id, workspace_id, payload_json FROM agent_checkpoints").fetchall()
+            stage_rows = conn.execute("SELECT thread_id, workspace_id, payload_json FROM agent_stage_state").fetchall()
+        for thread_id, workspace_id, payload_json in stage_rows:
+            if workspace_id:
+                self._thread_owners.setdefault(thread_id, workspace_id)
+            try:
+                self._stage_states[thread_id] = json.loads(payload_json or "{}")
+            except ValueError:
+                self._stage_states[thread_id] = {}
         for thread_id, workspace_id, payload_json in rows:
             if workspace_id:
                 self._thread_owners[thread_id] = workspace_id

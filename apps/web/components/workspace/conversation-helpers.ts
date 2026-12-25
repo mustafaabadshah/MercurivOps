@@ -1,4 +1,4 @@
-import type { Activity, PlanSummary } from "./conversation-types";
+import type { Activity, BudgetInterrupt, BudgetStageSummary, PlanSummary } from "./conversation-types";
 
 export function buildManagedInterrupt(threadId: string, rawPayload: Record<string, unknown> | undefined) {
   if (!threadId || !rawPayload || typeof rawPayload.requirement !== "string") return null;
@@ -15,6 +15,38 @@ export function buildManagedInterrupt(threadId: string, rawPayload: Record<strin
       resource_id: typeof rawPayload.resource_id === "string" ? rawPayload.resource_id : undefined,
       connection_id: typeof rawPayload.connection_id === "string" ? rawPayload.connection_id : undefined,
     },
+  };
+}
+
+export function budgetInterruptFromPayload(raw: unknown): BudgetInterrupt | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const payload = raw as Record<string, unknown>;
+  const reason = typeof payload.reason === "string" ? payload.reason : "";
+  const kind = typeof payload.kind === "string" ? payload.kind : "";
+  const isBudget = kind === "budget_exhausted"
+    || ["turn_budget_exhausted", "whole_run_allowance_exhausted"].includes(reason);
+  if (!isBudget) return null;
+  const stringList = (value: unknown) =>
+    Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
+  const stages = Array.isArray(payload.stages)
+    ? payload.stages.filter((item): item is BudgetStageSummary => Boolean(item) && typeof item === "object")
+    : [];
+  return {
+    reason: reason || "turn_budget_exhausted",
+    message: typeof payload.message === "string" && payload.message.trim()
+      ? payload.message : "Run paused — resource limit reached.",
+    detail: typeof payload.detail === "string" && payload.detail.trim() ? payload.detail : undefined,
+    resumable: payload.resumable !== false,
+    resume_from: typeof payload.resume_from === "string" ? payload.resume_from : null,
+    completed_stages: stringList(payload.completed_stages),
+    incomplete_stages: stringList(payload.incomplete_stages),
+    stages,
+    remaining: payload.remaining && typeof payload.remaining === "object" && !Array.isArray(payload.remaining)
+      ? payload.remaining as Record<string, unknown> : null,
+    verification_status: typeof payload.verification_status === "string" ? payload.verification_status : undefined,
+    evidence_available: payload.evidence_available && typeof payload.evidence_available === "object"
+      && !Array.isArray(payload.evidence_available)
+      ? payload.evidence_available as Record<string, unknown> : null,
   };
 }
 
@@ -112,6 +144,24 @@ export function activityFromEvent(type: string, payload: Record<string, unknown>
         text: `CI investigation ${label}${wfId ? " · " + wfId.slice(0, 12) : ""}${status ? " · " + status : ""}${reason ? " · " + reason.slice(0, 120) : ""}`,
       };
     }
+    case "interrupt":
+    case "run_interrupted": {
+      const budget = budgetInterruptFromPayload(payload);
+      if (budget) {
+        const detail = [
+          budget.completed_stages.length ? `Completed: ${budget.completed_stages.join(", ")}` : "",
+          budget.incomplete_stages.length ? `Incomplete: ${budget.incomplete_stages.join(", ")}` : "",
+          budget.resume_from ? `Resume from: ${budget.resume_from}` : "",
+        ].filter(Boolean).join(" · ");
+        return {
+          kind: "interrupt",
+          text: "Run paused — resource limit reached",
+          detail: detail || budget.detail,
+        };
+      }
+      const reason = textOf(payload.reason);
+      return { kind: "interrupt", text: `Run paused${reason ? ": " + reason : " for review"}` };
+    }
     case "auth_required":
     case "auth_pending":
     case "account_selection_required":
@@ -123,7 +173,6 @@ export function activityFromEvent(type: string, payload: Record<string, unknown>
     case "cancelled":
     case "failed":
     case "approval_required":
-    case "interrupt":
     case "managed_phase": {
       const phase = textOf(payload.phase) || type;
       const toolkit = textOf(payload.toolkit);

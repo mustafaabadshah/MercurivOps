@@ -12,7 +12,7 @@
 
 ---
 
-## 2. Profile K1 — Ephemeral Integration CI (`.github/workflows/m32-integration.yml`)
+## 2. Profile K1 — Ephemeral Integration CI (`.github/workflows/phase1.yml`)
 
 - **Trigger & Permissions:** `push` / `pull_request` on `master`/`main` with `permissions: contents: read` (never `pull_request_target`).
 - **Services:** `postgres:16-alpine` service container (`MERCURIVOPS_DATABASE_URL`).

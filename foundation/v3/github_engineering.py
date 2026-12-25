@@ -546,7 +546,8 @@ class StatefulGitHubHarness:
         self._log("inspect_pull", pr_number=pr_number)
         if pr_number not in self.pulls:
             raise KeyError(f"Pull request #{pr_number} not found.")
-        return dict(self.pulls[pr_number])
+        # Same fields as the live client, which does not return the body.
+        return {key: value for key, value in self.pulls[pr_number].items() if key != "body"}
 
     def list_workflows(self, installation_id: int, repo_id: int) -> list[dict[str, Any]]:
         self._check_access(installation_id, repo_id, ("actions", "read"))

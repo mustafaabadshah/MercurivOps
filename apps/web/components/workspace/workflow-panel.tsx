@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { UnifiedApprovalCard } from "./unified-approval-card";
 import { failureMessage } from "../../lib/workspace-api";
 import {
   WorkflowApiError,
@@ -497,6 +498,22 @@ export function WorkflowPanel({
               </div>
             )}
           </section>
+
+          {/* The decision itself is recorded in the owner-gated "Human approval decision" section below. */}
+          <UnifiedApprovalCard
+            base={base}
+            projectId={projectId}
+            workflowId={detail.workflow_id}
+            status={detail.status}
+            plan={detail.execution_plan || null}
+            approval={detail.approval || undefined}
+            repository={detail.repository}
+            busy={busy}
+            error=""
+            notice=""
+            onDecide={decide}
+            showDecision={false}
+          />
 
           <section aria-label="Immutable execution plans" style={{ fontSize: 12 }}>
             <strong>Execution plans (immutable, revisioned)</strong>

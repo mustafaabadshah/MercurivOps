@@ -3,6 +3,9 @@
 ## 1. Local Startup & Readiness
 - **Backend**: `python -m uvicorn foundation.app:app --host 127.0.0.1 --port 8100 --no-access-log`
 - **Frontend**: `Set-Location apps/web; npm run dev` (serves `http://127.0.0.1:3000`)
+- **Metrics**: `GET http://127.0.0.1:8100/api/v1/metrics` serves HTTP, agent-run, broker and managed-execution series.
+- **Sign-in limit**: 5 failed passwords per account and client in 15 minutes returns `429`; restarting the API clears it.
+- **CI verdict**: `GET /api/v1/workspaces/{id}/projects/{project}/github/proposals/{proposal}/verification` reads CI for the approved commit (`VERIFIED`, `FAILED`, `PENDING`, `NOT_RUN`, `INCOMPLETE`, `DRIFTED`).
 - **Readiness Probe**: `GET http://127.0.0.1:8100/api/v1/ready` verifies database connectivity and encryption vault access.
 
 ## 2. Emergency Kill Switch & Safe Mode (`AGT-06`)

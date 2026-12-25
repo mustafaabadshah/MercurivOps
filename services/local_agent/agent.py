@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import logging
 import os
 import platform
 import socket
@@ -34,6 +35,7 @@ from services.local_agent.terminal_exec import (
 
 AGENT_VERSION = "0.35.0"
 DEFAULT_STATE_FILE = Path.home() / ".mercurivops" / "local-agent.json"
+logger = logging.getLogger(__name__)
 
 
 class LocalAgentClient:
@@ -47,12 +49,16 @@ class LocalAgentClient:
         http_client: httpx.Client | None = None,
         allowed_roots: tuple[str | Path, ...] = (),
         allow_execution: bool = False,
+        sandbox_image: str | None = None,
+        allow_unsandboxed_commands: bool = False,
     ) -> None:
         self.api_url = api_url.rstrip("/")
         self.state_file = Path(state_file) if state_file else DEFAULT_STATE_FILE
         self._client = http_client or httpx.Client(timeout=10.0)
         self.allowed_roots = frozenset(Path(root).resolve(strict=True) for root in allowed_roots)
         self.allow_execution = allow_execution
+        self.sandbox_image = sandbox_image
+        self.allow_unsandboxed_commands = allow_unsandboxed_commands
         self.sandbox = LocalDirectorySandbox()
         self.exec_manager = ExecutionWorkspaceManager(base_dir=self.state_file.parent / "exec_workspaces")
         self._ops_db_path = self.state_file.with_suffix(".ops.sqlite3")
@@ -392,6 +398,8 @@ class LocalAgentClient:
                     raise LocalGrantError("Grant lacks EXECUTE_APPROVED_COMMANDS capability.")
                 self.sandbox._validate_grant(grant_id, workspace_id, kill_switch_state)
                 ew = self._execution_workspace(payload, grant_id)
+                if not self.sandbox_image and not self.allow_unsandboxed_commands:
+                    raise LocalGrantError("No command sandbox is configured on this device.")
                 cmd_res = execute_governed_command(
                     CommandRequest(
                         executable=str(payload.get("executable", "")),
@@ -401,6 +409,7 @@ class LocalAgentClient:
                         max_output_bytes=int(payload.get("max_output_bytes", 32768)),
                     ),
                     allowed_root=ew.workspace_root,
+                    sandbox_image=self.sandbox_image,
                 )
                 cmd_res["execution_workspace_id"] = ew.exec_workspace_id
                 res = {"status": "SUCCEEDED" if cmd_res["exit_code"] == 0 else "FAILED", "result": cmd_res}
@@ -475,8 +484,10 @@ class LocalAgentClient:
                 res = {"status": "SUCCEEDED" if out.get("exit_code", 1) == 0 else "FAILED", "result": {**out, "executed_on_device": self.state.get("device_id")}}
             else:
                 res = {"status": "BLOCKED", "reason": f"Unsupported operation: {op_type}"}
-        except (LocalGrantError, ExecutionWorkspaceError, TerminalExecutionError, OSError, sqlite3.Error, ValidationError, ValueError, RuntimeError) as exc:
-            reason = "Command rejected by the Local Agent." if op_type == "run_command" else str(exc)
+        except (LocalGrantError, ExecutionWorkspaceError, TerminalExecutionError, OSError, sqlite3.Error, ValidationError, ValueError, RuntimeError, KeyError, TypeError) as exc:
+            reason = ("Command rejected by the Local Agent." if op_type == "run_command"
+                      else f"Malformed operation payload ({type(exc).__name__})." if isinstance(exc, (KeyError, TypeError))
+                      else str(exc))
             res = {"status": "BLOCKED", "reason": reason}
 
         self._save_completed_op(op_id, res)
@@ -523,12 +534,22 @@ class LocalAgentClient:
         return {"device_id": device_id, "kill_switch_state": ks, "processed": processed}
 
     def run_loop(self, *, max_polls: int = 0, interval_s: float = 1.0) -> None:
-        polls = 0
+        polls = failures = 0
+        reported_env = False
         while max_polls <= 0 or polls < max_polls:
-            self.poll_once(include_env=(polls == 0))
+            try:
+                self.poll_once(include_env=not reported_env)
+                reported_env, failures = True, 0
+            except httpx.HTTPError as exc:
+                # A rejected credential will not fix itself; outages and 5xx will.
+                if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code < 500 \
+                        and exc.response.status_code != 429:
+                    raise
+                failures += 1
+                logger.warning("Control plane unreachable (%s); retrying.", type(exc).__name__)
             polls += 1
             if max_polls <= 0 or polls < max_polls:
-                time.sleep(interval_s)
+                time.sleep(min(interval_s * 2 ** min(failures, 6), 60.0))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -539,10 +560,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--interval", type=float, default=1.0)
     parser.add_argument("--allow-root", action="append", default=[], help="Locally approved directory (repeatable).")
     parser.add_argument("--allow-execution", action="store_true", help="Permit execution capabilities on approved roots.")
+    parser.add_argument("--sandbox-image", default=os.getenv("MERCURIVOPS_SANDBOX_IMAGE"),
+                        help="Local Docker image that approved commands run in, without network access.")
+    parser.add_argument("--unsandboxed-commands", action="store_true",
+                        help="Run approved commands directly on this machine with your own rights.")
     args = parser.parse_args(argv)
     client = LocalAgentClient(
         api_url=args.api_url, state_file=args.state_file,
         allowed_roots=tuple(args.allow_root), allow_execution=args.allow_execution,
+        sandbox_image=args.sandbox_image, allow_unsandboxed_commands=args.unsandboxed_commands,
     )
     client.run_loop(max_polls=args.max_polls, interval_s=args.interval)
     return 0

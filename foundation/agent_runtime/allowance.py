@@ -18,7 +18,8 @@ from foundation.github import safe_text
 from foundation.store import AgentRun, GraphRunEvent, GraphThread, ModelReservation, RunAllowance, UsageEvent
 
 OUTPUT_LIMIT = 4096
-DEFAULT_LIMITS = {"version": "p2-1", "model_calls": 12, "tool_calls": 24, "delegations": 4,
+# The single source of per-run operation limits: TurnBudget reads these too.
+DEFAULT_LIMITS = {"version": "p2-2", "model_calls": 24, "tool_calls": 36, "delegations": 4,
                   "capacity_units": 512000, "wall_seconds": 900, "money_limit_micros": None,
                   "pricing": None, "managed_paid_access": False}
 

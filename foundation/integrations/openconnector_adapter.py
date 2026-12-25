@@ -11,11 +11,14 @@ from __future__ import annotations
 
 import os
 from collections.abc import Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlsplit
 
 import httpx
+
+from foundation.observability.metrics import record_broker_call
 
 SUPPORTED_INTEGRATION_PROVIDERS = frozenset({"composio", "openconnector"})
 
@@ -120,6 +123,23 @@ def resolve_integration_broker_config(
     )
 
 
+@contextmanager
+def _broker_client(operation: str, transport: Any, timeout: float):
+    """An HTTP client whose every broker call is counted by operation and outcome."""
+    def count(outcome: str) -> None:
+        record_broker_call(provider="openconnector", operation=operation, outcome=outcome)
+
+    def on_response(response: httpx.Response) -> None:
+        count("success" if response.status_code < 400 else "error")
+
+    try:
+        with httpx.Client(transport=transport, timeout=timeout, event_hooks={"response": [on_response]}) as client:
+            yield client
+    except httpx.TransportError:
+        count("unreachable")
+        raise
+
+
 def build_openconnector_headers(
     *,
     environ: Mapping[str, str] | None = None,
@@ -144,7 +164,7 @@ def probe_openconnector_health(
         return {"reachable": False, "status": cfg.status, "reason": cfg.reason, "http_status": None}
     url = f"{cfg.base_url}/api/v1/connections"
     try:
-        with httpx.Client(transport=transport, timeout=timeout_sec) as client:
+        with _broker_client("health", transport, timeout_sec) as client:
             resp = client.get(url, headers=build_openconnector_headers(environ=environ))
         ok = resp.status_code == 200
         connections_total: int | None = None
@@ -188,7 +208,7 @@ def list_openconnector_auth_configs(
     if cfg.provider != "openconnector" or cfg.status != "configured":
         return {"ok": False, "status": cfg.status, "items": [], "reason": cfg.reason}
     try:
-        with httpx.Client(transport=transport, timeout=timeout_sec) as client:
+        with _broker_client("list_auth_configs", transport, timeout_sec) as client:
             resp = client.get(f"{cfg.base_url}/api/v1/auth-configs", headers=build_openconnector_headers(environ=environ))
         if resp.status_code != 200:
             return {
@@ -230,7 +250,7 @@ def list_openconnector_connections(
     if cfg.provider != "openconnector" or cfg.status != "configured":
         return {"ok": False, "status": cfg.status, "items": [], "reason": cfg.reason}
     try:
-        with httpx.Client(transport=transport, timeout=timeout_sec) as client:
+        with _broker_client("list_connections", transport, timeout_sec) as client:
             resp = client.get(f"{cfg.base_url}/api/v1/connections", headers=build_openconnector_headers(environ=environ))
         if resp.status_code != 200:
             return {
@@ -287,7 +307,7 @@ def create_openconnector_connect_link(
     if scopes:
         body["scopes"] = list(scopes)
     try:
-        with httpx.Client(transport=transport, timeout=timeout_sec) as client:
+        with _broker_client("create_connect_link", transport, timeout_sec) as client:
             resp = client.post(
                 f"{cfg.base_url}/api/v1/toolkits/{slug}/connect-links",
                 headers={**build_openconnector_headers(environ=environ), "Content-Type": "application/json"},
@@ -343,7 +363,7 @@ def list_github_repos_via_openconnector(
     if not cid or "/" in cid or ".." in cid:
         return {"ok": False, "status": "invalid_request", "repos": [], "reason": "Invalid connection ID."}
     try:
-        with httpx.Client(transport=transport, timeout=timeout_sec) as client:
+        with _broker_client("list_repositories", transport, timeout_sec) as client:
             resp = client.post(
                 f"{cfg.base_url}/api/v1/connections/{cid}/proxy",
                 headers={**build_openconnector_headers(environ=environ), "Content-Type": "application/json"},
@@ -455,7 +475,7 @@ def fetch_github_repo_snapshot_via_openconnector(
         return {"ok": False, "status": "invalid_request", "reason": "Invalid connection_id or owner/repo."}
     headers = build_openconnector_headers(environ=environ)
     try:
-        with httpx.Client(transport=transport, timeout=timeout_sec) as client:
+        with _broker_client("repository_snapshot", transport, timeout_sec) as client:
             st, repo_meta = _openconnector_proxy_get(
                 client, base_url=cfg.base_url, headers=headers, connection_id=cid, endpoint=f"/repos/{slug}"
             )
