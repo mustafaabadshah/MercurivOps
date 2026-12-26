@@ -49,7 +49,7 @@ export function GitHubAppRepositories({ base, only, refresh, openChat, plan, con
     const done = await post<Connected>(base + "/integrations/openconnector/github/projects", { full_name: item.name });
     setAccess(current => current && { ...current, repositories: current.repositories.map(row =>
       row.github_id === item.github_id ? { ...row, project_id: done.project_id } : row) });
-    setNotice(`${item.name} is ${item.project_id ? "up to date" : "connected"} at commit ${done.commit.slice(0, 8)}.`);
+    setNotice(item.project_id ? `${item.name} is up to date.` : `${item.name} is ready. You can now ask for a change.`);
     const { refresh: refreshLists, connected: after } = callbacks.current;
     await refreshLists();
     after?.(item.name);
@@ -114,36 +114,75 @@ export function GitHubAppRepositories({ base, only, refresh, openChat, plan, con
   }
 
   const wanted = only ? access?.repositories.find(item => item.name.toLowerCase() === only.toLowerCase()) : undefined;
-  const allow = (label: string) => access?.access_url
-    ? <a className="button primary" href={access.access_url} target="_blank" rel="noreferrer" onClick={leave}>{label}</a> : null;
+  const allow = (label: string, look = "button primary") => access?.access_url
+    ? <a className={look} href={access.access_url} target="_blank" rel="noreferrer" onClick={leave}>{label}</a> : null;
   const signedOut = access && !access.signed_in;
   if (only && wanted?.project_id && !notice) return null;
 
-  return <section className="card stack" aria-label={only ? "Repository access" : "Repositories for pull requests"}
-    data-testid={only ? "chat-repository-access" : "github-app-repositories"}>
-    <div className="section-row">
-      {only ? <strong>Pull requests need access to {only}</strong> : <h2>Repositories for pull requests</h2>}
-      {signedOut && <button type="button" className="primary" disabled={Boolean(busy)} onClick={signIn}>
-        {only ? "Allow access" : "Connect GitHub"}</button>}
-      {only && wanted && !wanted.project_id && <button type="button" className="primary" disabled={Boolean(busy)}
-        onClick={() => void run("Connecting…", () => connect(wanted))}>Allow access</button>}
-      {only && access?.signed_in && !wanted && allow("Allow access")}
-      {!only && access?.signed_in && allow("Add repositories on GitHub")}
-    </div>
-    <p className="muted">Connecting only reads the repository. Every pull request still needs your approval.</p>
-    {busy && <p role="status">{busy}</p>}
-    {!busy && notice && <p role="status">{notice}</p>}
+  const messages = <>
+    {busy && <p role="status" className="repo-status"><span className="spinner" aria-hidden="true" />{busy}</p>}
+    {!busy && notice && <p role="status" className="repo-status done"><span aria-hidden="true">✓</span>{notice}</p>}
     {error && <p role="alert" className="banner error">{error} <button type="button" className="ghost" onClick={() => void reload()}>Try again</button></p>}
     {signInUrl && <p><a href={signInUrl} target="_blank" rel="noreferrer">Continue to GitHub sign-in</a></p>}
-    {!only && access?.repositories.map(item => <div className="data-row" key={item.github_id}>
-      <span><strong>{item.name}</strong>{item.private && <span className="pill">Private</span>}</span>
-      <span className="row">
-        <button type="button" className={item.project_id ? "ghost" : "primary"} disabled={Boolean(busy)}
-          onClick={() => void run("Connecting…", () => connect(item))}>{item.project_id ? "Get latest commit" : "Connect"}</button>
-        {item.project_id && plan && <button type="button" disabled={Boolean(busy)} onClick={() => plan(item.name)}>Plan deployment</button>}
-        {item.project_id && openChat && <button type="button" disabled={Boolean(busy)} onClick={() => openChat(item.project_id!)}>Open chat</button>}
-      </span>
-    </div>)}
-    {!only && !busy && access?.signed_in && !access.repositories.length && <p role="status">No repositories are allowed yet. Add them on GitHub and they appear here.</p>}
+  </>;
+
+  // Inside a conversation this is one short question with one button.
+  if (only) return <section className="card repo-ask" aria-label="Repository access" data-testid="chat-repository-access">
+    <div className="section-row">
+      <div>
+        <strong>Allow changes to {only}?</strong>
+        <p className="muted">Needed to open a pull request. Nothing changes without your approval.</p>
+      </div>
+      {signedOut && <button type="button" className="primary" disabled={Boolean(busy)} onClick={signIn}>Allow access</button>}
+      {wanted && !wanted.project_id && <button type="button" className="primary" disabled={Boolean(busy)}
+        onClick={() => void run("Connecting…", () => connect(wanted))}>Allow access</button>}
+      {access?.signed_in && !wanted && allow("Allow access")}
+    </div>
+    {messages}
+  </section>;
+
+  const empty = access?.signed_in && !access.repositories.length;
+  return <section className="card repo-panel" aria-label="Your repositories" data-testid="github-app-repositories">
+    <div className="section-row">
+      <div>
+        <h2>Your repositories</h2>
+        <p className="muted">Pick one and describe the change. You review it before a pull request opens.</p>
+      </div>
+      {access?.signed_in && !empty && allow("Add repository", "button")}
+    </div>
+    {messages}
+    {(signedOut || empty) && <div className="repo-empty">
+      <ol>
+        <li className={empty ? "done" : ""}>Connect your GitHub account</li>
+        <li>Choose which repositories to allow</li>
+        <li>Ask for a change in chat</li>
+      </ol>
+      {signedOut ? <button type="button" className="primary" disabled={Boolean(busy)} onClick={signIn}>Connect GitHub</button>
+        : allow("Choose repositories")}
+      {empty && <p className="muted" role="note">No repositories are allowed yet. They appear here when you come back.</p>}
+    </div>}
+    {Boolean(access?.repositories.length) && <ul className="repo-list">{access!.repositories.map(item => {
+      const [ownerName, shortName] = item.name.split("/");
+      return <li key={item.github_id}>
+        <span className="repo-avatar" aria-hidden="true">{(shortName || ownerName).charAt(0).toUpperCase()}</span>
+        <span className="repo-title">
+          <strong>{shortName || ownerName}</strong>
+          <small>{ownerName} · {item.private ? "Private" : "Public"}</small>
+        </span>
+        <span className={`pill ${item.project_id ? "success" : "warn"}`}>{item.project_id ? "Ready" : "Not connected"}</span>
+        <span className="repo-actions">
+          {item.project_id
+            ? <>
+              <button type="button" className="ghost" disabled={Boolean(busy)} title="Read the newest commit from GitHub"
+                onClick={() => void run("Reading the latest changes…", () => connect(item))}>Sync</button>
+              {plan && <button type="button" disabled={Boolean(busy)} onClick={() => plan(item.name)}>Plan deployment</button>}
+              {openChat && <button type="button" className="primary" disabled={Boolean(busy)}
+                onClick={() => openChat(item.project_id!)}>Ask for a change</button>}
+            </>
+            : <button type="button" className="primary" disabled={Boolean(busy)}
+              onClick={() => void run("Connecting…", () => connect(item))}>Connect</button>}
+        </span>
+      </li>;
+    })}</ul>}
   </section>;
 }

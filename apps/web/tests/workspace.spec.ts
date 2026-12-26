@@ -784,15 +784,16 @@ test("an owner signs in, allows a repository on GitHub, and it connects on retur
   await expect(card).toContainText("No repositories are allowed yet.");
 
   const allow = page.waitForEvent("popup");
-  await card.getByRole("link", { name: "Add repositories on GitHub" }).click();
+  await card.getByRole("link", { name: "Choose repositories" }).click();
   await (await allow).close();
   repositories = [{ github_id: 5, name: "team/app", private: true, project_id: null }];
   await comeBack();
   // No reload or Connect click: the newly allowed repository connects itself.
-  await expect(card.getByRole("status")).toContainText("team/app is connected at commit aaaaaaaa.");
+  await expect(card.getByRole("status")).toContainText("team/app is ready. You can now ask for a change.");
   expect(connected).toEqual([{ full_name: "team/app" }]);
-  await card.getByRole("button", { name: "Open chat" }).click();
+  await card.getByRole("button", { name: "Ask for a change" }).click();
   await expect(page.getByLabel("Chat context")).toHaveValue("project:proj-tools");
+  await expect(page.getByRole("heading", { name: "What should we do in Tools project?" })).toBeVisible();
 });
 
 test("chat asks for repository access where it is needed, then continues the request", async ({ page }) => {
@@ -820,7 +821,7 @@ test("chat asks for repository access where it is needed, then continues the req
   await page.locator("textarea").fill("Turn off debug mode and open a pull request");
   await page.getByRole("button", { name: "Send", exact: true }).click();
   const card = page.getByTestId("chat-repository-access");
-  await expect(card).toContainText("Pull requests need access to team/tools");
+  await expect(card).toContainText("Allow changes to team/tools?");
   const next = page.waitForRequest(request => request.method() === "POST" &&
     (request.postData() ?? "").includes("team/tools is now connected"));
   await card.getByRole("button", { name: "Allow access" }).click();

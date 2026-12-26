@@ -15,7 +15,7 @@ export const views = [
 export type View = typeof views[number]["id"];
 
 const viewDescriptions: Partial<Record<View, string>> = {
-  repositories: "Organize projects and their repository sources.",
+  repositories: "Choose a repository to work on, or add another one.",
   integrations: "Discover integrations and manage connected accounts.",
   connectors: "Discover integrations and manage connected accounts.",
   history: "Find and reopen your saved conversations.",

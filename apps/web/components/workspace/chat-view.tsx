@@ -392,6 +392,7 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
   const viaOpenConnector = useOpenConnector(base);
   // A project named like owner/repository that is not yet among the connected repositories.
   const projectName = projects.find(item => item.id === projectId)?.name ?? "";
+  const shortProject = projectName.split("/").pop() || projectName;
   const unconnected = owner && viaOpenConnector && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(projectName) &&
     !repositories.some(item => item.name.toLowerCase() === projectName.toLowerCase()) ? projectName : "";
   const repositoryId = chat.context.repository_id;
@@ -503,8 +504,13 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
         <svg viewBox="0 0 32 32" fill="none"><path d="M5 24V10l11 10 11-13v17" stroke="currentColor" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
       </span>
       <p className="chat-welcome-eyebrow">MercurivOps workspace</p>
-      <h2>What are we working on?</h2>
-      <p>Explore a project, develop an idea, or pick up where you left off.</p>
+      {projectName ? <>
+        <h2>What should we do in {shortProject}?</h2>
+        <p>Describe it in your own words. You review the plan and the exact edits before anything is changed.</p>
+      </> : <>
+        <h2>What are we working on?</h2>
+        <p>Explore a project, develop an idea, or pick up where you left off.</p>
+      </>}
     </div>}
     <div className="messages" role="log" aria-live="polite">
       {chat.hasEarlier && <button type="button" className="ghost" onClick={() => void chat.loadEarlier()}
@@ -810,7 +816,8 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
     {stale && <p role="status">Refresh this repository’s index in Projects before sending.</p>}
     <form className="conversation-composer" onSubmit={submit}>
       <label className="sr-only" htmlFor="workspace-question">Message</label>
-      <textarea ref={composer} id="workspace-question" rows={1} maxLength={3000} required placeholder="Ask anything"
+      <textarea ref={composer} id="workspace-question" rows={1} maxLength={3000} required
+        placeholder={projectName ? "For example: turn off debug mode and open a pull request" : "Ask anything"}
         value={question} onChange={event => setQuestion(event.target.value)}
         onKeyDown={event => {
           if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
@@ -819,6 +826,8 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
           }
         }} />
       <div className="composer-actions">
+        {projectName && <span className="composer-project" title={projectName}>
+          <WorkspaceIcon name="projects" /><span className="sr-only">Working in </span><span>{shortProject}</span></span>}
         <details className="conversation-options context-menu" ref={contextMenu}>
           <summary title="Project context" aria-label="Project context"><WorkspaceIcon name="plus" /></summary>
           <div className="conversation-options-panel stack">
@@ -917,7 +926,11 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
     {readiness && !readiness.ready_to_attempt && <p className="chat-hint" role="status">{readiness.reason} Your question will be preserved.</p>}
     {readinessError && <p role="alert">{readinessError}</p>}
     {empty && <div className="chat-starters" aria-label="Conversation starters">
-      {([
+      {(projectName ? [
+        { icon: "activity", title: "Fix a problem", description: "Describe a bug and get a fix to review.", prompt: "Fix this problem and prepare a pull request: " },
+        { icon: "knowledge", title: "Find risks", description: "Check for unsafe settings and bugs.", prompt: "Review this project for unsafe settings and bugs. List the most important ones first, with the file for each." },
+        { icon: "projects", title: "Explain this project", description: "Understand its structure and purpose.", prompt: "Help me understand this project’s structure and purpose." },
+      ] as const : [
         { icon: "projects", title: "Explore a project", description: "Understand its structure and purpose.", prompt: "Help me understand this project’s structure and purpose." },
         { icon: "activity", title: "Draft a work plan", description: "Break a goal into practical steps.", prompt: "Help me draft a step-by-step work plan for " },
         { icon: "knowledge", title: "Compare approaches", description: "Weigh options and trade-offs.", prompt: "Help me compare approaches for " },

@@ -1675,7 +1675,7 @@ test("M57 verifies AWS scope and approves a graceful stop from chat", async ({ p
   await page.reload();
   await selectWorkspace(page, id);
   await selectChatContext(page, "project:" + (await project.json()).project_id);
-  await expect(page.getByRole("heading", { name: "What are we working on?" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "What should we do in runtime-manifest?" })).toBeVisible();
   await expect(page.getByLabel("Message")).toBeInViewport();
   await expect(page.getByText("AWS role and resource inspection", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("region", { name: "Comparative architecture explorer" })).toHaveCount(0);
