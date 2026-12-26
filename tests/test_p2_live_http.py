@@ -81,6 +81,7 @@ def test_sse_tool_start_reaches_real_client_before_handler_finishes(app, monkeyp
             assert evidence[-1] == ("run_cancelled" if cancel else "run_completed")
             assert len(model.observations) == (1 if cancel else 2)
         path = Path("artifacts/p2") / ("b-http-cancel.json" if cancel else "b-http-stream.json")
+        path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps({"transport": "ACTUAL_LOOPBACK_HTTP_SSE", "events": evidence,
                                    "tool_start_observed_before_completion": True, "cancel": cancel}) + "\n")
     finally:

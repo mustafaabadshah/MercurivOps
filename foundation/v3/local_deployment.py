@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import json
+import os
+import signal
 import subprocess
+import time
 from hashlib import sha256
 from pathlib import Path
 from typing import Literal
@@ -68,6 +71,14 @@ class LocalDeploymentAdapter:
         self.python_executable = python_executable
 
     def _process_creation(self, pid: int) -> str | None:
+        """The process's start time, which tells it apart from a later process with the same number."""
+        if os.name != "nt":
+            try:
+                # Fields after the command name: state first, start time twentieth.
+                fields = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8").rsplit(")", 1)[1].split()
+                return None if fields[0] in {"Z", "X"} else fields[19]
+            except (OSError, IndexError):
+                return None
         try:
             result = subprocess.run(
                 ["powershell", "-NoProfile", "-Command",
@@ -89,6 +100,7 @@ class LocalDeploymentAdapter:
         proc = subprocess.Popen(
             [exe, *identity.command], cwd=str(identity.working_dir),
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env,
+            start_new_session=os.name != "nt",  # its own process group, so stopping it also stops its children
         )
         creation = None
         for _ in range(5):
@@ -117,12 +129,35 @@ class LocalDeploymentAdapter:
             if current is None or current != expected_creation:
                 return {"terminated": False, "reason": "process identity mismatch",
                         "expected": expected_creation, "current": current}
+        if os.name != "nt":
+            return {"terminated": self._stop_posix(pid)}
         try:
             proc = subprocess.Popen(["taskkill", "/PID", str(pid), "/T", "/F"], stdout=subprocess.DEVNULL,
                                     stderr=subprocess.DEVNULL)
             return {"terminated": proc.wait(timeout=10) == 0}
         except Exception:
             return {"terminated": False}
+
+    def _stop_posix(self, pid: int) -> bool:
+        if pid <= 1 or self._process_creation(pid) is None:
+            return False
+        try:
+            if os.getpgid(pid) == pid:
+                os.killpg(pid, signal.SIGKILL)
+            else:
+                os.kill(pid, signal.SIGKILL)
+        except OSError:
+            return False
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            try:
+                os.waitpid(pid, os.WNOHANG)  # collect it if this process started it
+            except ChildProcessError:
+                pass
+            if self._process_creation(pid) is None:
+                return True
+            time.sleep(0.05)
+        return False
 
 
 class LocalDeploymentMutations:

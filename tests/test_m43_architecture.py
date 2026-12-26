@@ -283,6 +283,7 @@ def test_m43_25_case_evaluation_dataset():
             "passed": ok,
         })
 
+    Path("artifacts/m43").mkdir(parents=True, exist_ok=True)  # not in a fresh checkout
     Path("artifacts/m43/architecture_evaluation.json").write_text(
         json.dumps({"total_cases": len(eval_rows), "passed": sum(1 for r in eval_rows if r["passed"]), "results": eval_rows}, indent=2),
         encoding="utf-8",

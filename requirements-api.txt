@@ -2,3 +2,4 @@
 -r requirements-persistence.txt
 deepagents==0.7.44
 langchain-openai==1.8.6
+mcp==1.30.0
