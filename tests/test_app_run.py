@@ -6,6 +6,7 @@ skipped unless MERCURIVOPS_LIVE_DOCKER=1.
 import json
 import os
 import subprocess
+import sys
 import time
 
 import httpx
@@ -15,6 +16,7 @@ from test_chat_plan_approval import world  # noqa: F401 - pytest fixture
 from foundation.execution.local_app import AppRunError, LocalApp, write_source
 from foundation.routes import app_runs
 from foundation.store import AuditEvent
+from foundation.v3 import validation_contract
 
 SERVER = """import http.server, os
 
@@ -172,3 +174,14 @@ def test_real_docker_runs_rolls_back_and_goes_back(world, monkeypatch):  # noqa:
     finally:
         stopped = world.client.post(_url(world, "/stop"), json={})
         assert stopped.status_code == 200, stopped.text
+
+
+def test_scrubbed_validation_still_finds_its_own_python_library(tmp_path, monkeypatch):
+    """A shared Python build (as on GitHub's runners) keeps its library path, taken from itself, not the host."""
+    (tmp_path / "lib").mkdir()
+    (tmp_path / "lib" / "libpython3.12.so.1.0").write_bytes(b"")
+    monkeypatch.setattr(sys, "base_prefix", str(tmp_path))
+    monkeypatch.setenv("LD_LIBRARY_PATH", "/somewhere/untrusted")
+    assert validation_contract.interpreter_library_path(sys.executable) == {
+        "LD_LIBRARY_PATH": str(tmp_path / "lib")}
+    assert validation_contract.interpreter_library_path(str(tmp_path / "other-python")) == {}

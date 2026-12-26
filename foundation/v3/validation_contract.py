@@ -343,6 +343,18 @@ def sanitize_environment(workspace_root: str | Path, *, host_env: dict[str, str]
     return env
 
 
+def interpreter_library_path(executable: str) -> dict[str, str]:
+    """Where a shared-library build of this server's own Python finds ``libpython``; empty on Windows.
+
+    Taken from the installation itself, never from the host environment. Without it such a build fails,
+    or silently loads another installation's library, once the environment is scrubbed.
+    """
+    if os.path.realpath(executable) != os.path.realpath(sys.executable):
+        return {}
+    library = Path(sys.base_prefix) / "lib"
+    return {"LD_LIBRARY_PATH": str(library)} if any(library.glob("libpython*.so*")) else {}
+
+
 def _redact_output(value: str) -> str:
     if "PRIVATE KEY-----" in value:
         return "[redacted]"
@@ -535,7 +547,7 @@ class ValidationRunner:
                 raise ValidationIsolationUnavailable(
                     str(isolation_probe.get("reason") or "Isolation backend does not enforce required controls.")
                 )
-            env = sanitize_environment(root)
+            env = {**sanitize_environment(root), **interpreter_library_path(str(exe_path))}
             try:
                 raw_result = self.isolation_backend.run(
                     executable=str(Path(os.path.realpath(exe_path))),
