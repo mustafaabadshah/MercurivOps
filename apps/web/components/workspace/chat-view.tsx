@@ -615,7 +615,7 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
           {!plan.workflow_id && <PlanApproval base={base} conversation={chat.active} run={chat.recoveredRunId}
             plan={plan} owner={owner} busy={chat.busy || Boolean(chat.activeRun)}
             onApproved={digest => void chat.send(
-              `Approved plan ${plan.plan_id} (digest ${digest}). Read the files the plan changes, then save the exact edits with propose_plan_changes so I can review them before a pull request is opened. If that tool is not available, show the complete file changes here in chat. Do not write to GitHub or apply anything to a live system.`,
+              `Approved plan ${plan.plan_id} (digest ${digest}). Call retrieve_repository_evidence with each file's path to get its full text, then save the exact edits with propose_plan_changes so I can review them before a pull request is opened. If that tool is not available, show the complete file changes here in chat. Do not write to GitHub or apply anything to a live system.`,
               "execute",
               "coding",
             )} />}

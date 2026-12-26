@@ -303,6 +303,9 @@ class ProgressiveTools(AgentMiddleware):
         # Intersect with each agent's registered tools, preserving specialist
         # scope even when sharing a parent discovery/allowance context.
         offered = list(request.tools) if self.broad else [item for item in request.tools if getattr(item, "name", None) in selected]
+        if "propose_plan_changes" in available:
+            # Helpers cannot save changes, so delegating this work only loses it.
+            offered = [item for item in offered if getattr(item, "name", None) != "task"]
         offered = [item.model_copy(update={"description": _READ_FILE_SCOPE})
                    if isinstance(item, BaseTool) and item.name == "read_file" else item for item in offered]
         schemas = [convert_to_openai_tool(item) for item in offered]

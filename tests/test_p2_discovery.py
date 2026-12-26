@@ -173,3 +173,30 @@ def test_read_file_is_described_and_refused_as_skill_files_only():
 
     assert "retrieve_repository_evidence" in call("Error: permission denied for read on /README.md")
     assert call("skill text") == "skill text"
+
+
+def test_a_waiting_approved_plan_is_not_handed_to_a_helper_that_cannot_save_it():
+    from types import SimpleNamespace
+
+    from langchain_core.tools import tool
+
+    from foundation.agent_runtime.discovery import ProgressiveTools
+    from foundation.agent_runtime.tool_adapter import ToolRuntimeContext
+
+    @tool
+    def task(description: str) -> str:
+        """Delegate to a helper."""
+        return description
+
+    @tool
+    def propose_plan_changes(plan_digest: str) -> str:
+        """Save changes."""
+        return plan_digest
+
+    def offered(registered):
+        request = SimpleNamespace(tools=[task, propose_plan_changes], override=lambda **changes: SimpleNamespace(**changes))
+        middleware = ProgressiveTools(ToolRuntimeContext(workspace_id="w"), registered)
+        return [item.name for item in middleware.prepare_model_request(request).tools]
+
+    assert offered({"propose_plan_changes": propose_plan_changes}) == ["propose_plan_changes"]
+    assert offered({}) == ["task"]
