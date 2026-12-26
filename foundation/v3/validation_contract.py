@@ -368,8 +368,9 @@ def _bounded_output(stdout: str, stderr: str, limit: int) -> dict[str, Any]:
 
 
 def _resolve_trusted_executable(executable_id: str, configured_path: str | None) -> tuple[str, str]:
-    raw = configured_path or sys.executable
-    candidate = Path(raw)
+    # A configured path may not be a link. Our own interpreter is not user input, and on Linux it usually is one
+    # (python -> python3.12), so follow it to the real file that will be checked and run.
+    candidate = Path(configured_path or os.path.realpath(sys.executable))
     if not candidate.is_absolute():
         raise ValidationContractError(
             f"Trusted executable '{executable_id}' must be configured as an absolute path.",

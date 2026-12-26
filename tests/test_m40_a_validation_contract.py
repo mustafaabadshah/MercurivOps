@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
 from support_m40a_validation import TestOnlySimulatedIsolationBackend
 
+from foundation.v3 import validation_contract
 from foundation.v3.validation_contract import (
     MAX_ARGS,
     FailClosedIsolationBackend,
@@ -306,3 +308,15 @@ def test_test_only_simulated_backend_executes_real_local_pytest(workspace: Path)
     assert result.status == "failed"
     assert result.isolation["backend_id"] == backend.backend_id
     assert not (workspace / ".mercurivops-validation-tmp").exists()
+
+
+def test_default_interpreter_behind_a_link_is_accepted_but_a_configured_link_is_not(monkeypatch):
+    """Linux installs start Python through a link; the default must still work there."""
+    real = os.path.realpath(sys.executable)
+    monkeypatch.setattr(sys, "executable", "python-link")
+    monkeypatch.setattr(os.path, "realpath", lambda path: real)
+    assert build_default_validation_contract().tool("python-pytest").executable_path == real
+
+    monkeypatch.setattr(validation_contract, "_is_link_or_reparse", lambda path: True)
+    with pytest.raises(ValidationContractError):
+        build_default_validation_contract(executable_path=real)
