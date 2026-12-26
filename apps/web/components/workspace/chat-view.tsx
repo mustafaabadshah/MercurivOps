@@ -58,6 +58,12 @@ function resumeStateLabel(phase: string, status: string) {
   }
 }
 
+// The approval button sends instructions for the agent; people only need to see what they did.
+function shownText({ role, content }: { role: string; content: string }) {
+  return role === "user" && /^Approved plan \S+ \(digest [0-9a-f]+\)\./.test(content)
+    ? "I approved the plan. Prepare the exact changes for me to review." : content;
+}
+
 function stepText(step: unknown, index: number) {
   if (typeof step === "string") return step;
   const record = asRecord(step);
@@ -522,7 +528,7 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
         ));
         return <article className={`chat-message ${message.role}`} key={msgId ?? index}>
           <strong>{message.role === "user" ? "You" : "MercurivOps"}</strong>
-          <MarkdownBody content={message.content} />
+          <MarkdownBody content={shownText(message)} />
           {message.role === "assistant" && linkedWfIds.map(wfId => {
             const hist = chat.workflowHistory.find(item => item.workflow_id === wfId);
             const live = chat.workflowResults.find(item => textOf(item.workflow_id) === wfId);
@@ -534,7 +540,7 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
         </article>;
       })}
       {chat.pendingQuestion && <article className="chat-message user" aria-label="Message being sent">
-        <strong>You</strong><MarkdownBody content={chat.pendingQuestion} />
+        <strong>You</strong><MarkdownBody content={shownText({ role: "user", content: chat.pendingQuestion })} />
       </article>}
       {chat.busy && steps.length > 0 && <ul className="step-lines" aria-label="Work in progress">
         {steps.map((step, index) => <li key={index} data-failed={step.failed || undefined}>{step.label}</li>)}

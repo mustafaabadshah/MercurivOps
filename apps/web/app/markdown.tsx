@@ -37,8 +37,11 @@ function renderInline(text: string): ReactNode[] {
   return nodes;
 }
 
+// Record numbers models copy into replies. The plan card keeps them under "Plan details".
+const RECORD_LINE = /^\s*(?:[-*•]\s+)?\**(?:Plan ID|(?:Plan )?Digest)\**\s*:\**\s*`?[0-9a-f]{16,}`?\s*$/i;
+
 export default function MarkdownBody({ content }: { content: string }) {
-  const lines = content.replace(/\r\n/g, "\n").split("\n");
+  const lines = content.replace(/\r\n/g, "\n").split("\n").filter(line => !RECORD_LINE.test(line));
   const blocks: ReactNode[] = [];
   let i = 0;
   let key = 0;

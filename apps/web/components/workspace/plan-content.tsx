@@ -11,11 +11,17 @@ function stepLabel(step: unknown, index: number) {
   return `Step ${index + 1}`;
 }
 
+const STATUS_LABELS: Record<string, string> = {
+  APPROVAL_REQUIRED_AT_CREATION: "Waiting for your approval", APPROVAL_REQUESTED: "Waiting for your approval",
+  PENDING_APPROVAL: "Waiting for your approval", AWAITING_APPROVAL: "Waiting for your approval",
+  APPROVED: "Approved", APPROVAL_EXPIRED: "Approval expired", CANCELLED: "Cancelled",
+};
+
 /** Shared read-only representation of the plan fields supplied by the workspace. */
 export function PlanContent({ plan }: { plan: PlanSummary }) {
-  const status = plan.status === "APPROVAL_REQUIRED_AT_CREATION" ? "Approval required at creation"
-    : plan.status === "APPROVAL_REQUESTED" ? "Approval requested" : plan.status === "APPROVED" ? "Approved"
-    : plan.status === "APPROVAL_EXPIRED" ? "Approval expired" : plan.status || "Status unavailable";
+  const code = plan.status || "";
+  const status = STATUS_LABELS[code]
+    ?? (code ? code.charAt(0) + code.slice(1).toLowerCase().replaceAll("_", " ") : "Status unavailable");
   const missing = [
     !plan.objective && "objective", !Array.isArray(plan.dependencies) && "dependencies",
     !Array.isArray(plan.acceptance_criteria) && "acceptance criteria",
@@ -26,7 +32,6 @@ export function PlanContent({ plan }: { plan: PlanSummary }) {
       <strong>{plan.summary || "Execution plan"}</strong>
       <small className="pill">{status}</small>
     </div>
-    <small className="muted">Plan {plan.plan_id || "—"} · revision {plan.revision ?? "—"} · digest {plan.digest ? plan.digest.slice(0, 16) : "—"}</small>
     {plan.objective && plan.objective !== plan.summary && <p><strong>Objective</strong> · {plan.objective}</p>}
     {!!plan.steps?.length && <ol>{plan.steps.map((step, index) => <li key={index}>{stepLabel(step, index)}</li>)}</ol>}
     {([
@@ -35,6 +40,10 @@ export function PlanContent({ plan }: { plan: PlanSummary }) {
     ] as const).map(([label, values]) => values?.length ? <div key={label} className="stack">
       <strong>{label}</strong><ul>{values.map((value, index) => <li key={index}>{stepLabel(value, index)}</li>)}</ul>
     </div> : null)}
-    {missing.length > 0 && <small className="muted">Not recorded · {missing.join(", ")}</small>}
+    <details>
+      <summary className="muted">Plan details</summary>
+      <small className="muted">Plan {plan.plan_id || "—"} · revision {plan.revision ?? "—"} · digest {plan.digest ? plan.digest.slice(0, 16) : "—"}</small>
+      {missing.length > 0 && <small className="muted"> · Not recorded: {missing.join(", ")}</small>}
+    </details>
   </div>;
 }

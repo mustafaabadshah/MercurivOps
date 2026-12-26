@@ -626,7 +626,8 @@ test("shows the same recorded plan details in Chat and Executions", async ({ pag
   await page.getByRole("textbox", { name: "Message" }).fill("Draft a team outline");
   await page.getByRole("button", { name: "Send", exact: true }).click();
   const chatPlan = page.getByTestId("chat-plan-card");
-  await expect(chatPlan).toContainText("PENDING_APPROVAL");
+  await expect(chatPlan).toContainText("Waiting for your approval");
+  await expect(chatPlan.getByText("abc123")).toBeHidden();
   await expect(chatPlan).toContainText("Review outline");
   await expect(chatPlan).toContainText("Include a FAQ");
   await expect(chatPlan).toContainText("guide-notes.md");
@@ -634,7 +635,7 @@ test("shows the same recorded plan details in Chat and Executions", async ({ pag
   await page.getByRole("navigation", { name: "Workspace tools" }).getByRole("button", { name: "Executions", exact: true }).click();
   const executions = page.getByTestId("executions-drafted-plans");
   await expect(executions).toContainText("Team outline");
-  await expect(executions).toContainText("PENDING_APPROVAL");
+  await expect(executions).toContainText("Waiting for your approval");
   await expect(executions).toContainText("revision 2");
   await expect(executions).toContainText("Review outline");
   await expect(executions).toContainText("Include a FAQ");
@@ -751,7 +752,7 @@ test("opens a pull request only after the exact file changes are approved", asyn
 
 test("shows a reply with deep headings and hash words instead of hanging", async ({ page }) => {
   const headers = { "access-control-allow-origin": "http://127.0.0.1:3100", "access-control-allow-credentials": "true" };
-  const content = "Plan ready.\n\n#### Steps:\n1. Add a comment\n\n#hashtag\n##\nDone.";
+  const content = "Plan ready.\n- **Plan ID**: `ea80d54de7994611912d823446b55125`\n- **Digest**: `9b44c18d37215036afda6fbb5f0a5455`\n\n#### Steps:\n1. Add a comment\n\n#hashtag\n##\nDone.";
   await page.route("**/api/v1/workspaces/work/conversations/deep-chat**", route => {
     const path = new URL(route.request().url()).pathname;
     const json = path.endsWith("/events") ? { run_id: "r", status: "COMPLETED", next_sequence: 0, events: [], drafted_plans: [] }
@@ -765,6 +766,7 @@ test("shows a reply with deep headings and hash words instead of hanging", async
   await expect(page.getByRole("heading", { name: "Steps:" })).toBeVisible();
   await expect(page.getByText("#hashtag")).toBeVisible();
   await expect(page.getByText("Done.")).toBeVisible();
+  await expect(page.getByText("ea80d54de799")).toHaveCount(0);
 });
 
 test("says when a plan approval has expired and makes a new plan in one click", async ({ page }) => {
