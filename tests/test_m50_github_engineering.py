@@ -457,6 +457,17 @@ def test_m50_ci_verdict_is_read_back_for_the_approved_commit_only(tmp_path: Path
         assert verdict() == "PENDING"
         run.update(status="completed", conclusion="failure")
         assert verdict() == "FAILED"
+
+        def reason():
+            return client.get(f"{base}/{prop_id}/verification", headers=headers).json()["reason"]
+
+        assert reason() == '"CI" did not succeed.'  # nothing ran on the starting commit to compare with
+        start = harness.branches[harness.default_branch]
+        harness.runs[9000] = {**run, "id": 9000, "head_branch": "main", "head_sha": start}
+        assert reason() == '"CI" did not succeed. It was already failing before your change.'
+        harness.runs[9000]["conclusion"] = "success"
+        assert reason() == '"CI" did not succeed. It passed before your change.'
+        del harness.runs[9000]
         run.update(conclusion="success")
         assert verdict() == "VERIFIED"
         next(iter(harness.pulls.values()))["head_sha"] = "f" * 40

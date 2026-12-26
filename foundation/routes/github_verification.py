@@ -16,14 +16,37 @@ RUN_PAGE_SIZE = 20  # the provider returns at most one page of runs
 PASSING = frozenset({"success", "skipped", "neutral"})
 
 
-def ci_verdict(expected_sha: str, pull_head_sha: str, runs: list[dict[str, Any]]) -> tuple[str, str]:
+def _failed(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [run for run in runs if run.get("status") == "completed" and run.get("conclusion") not in PASSING]
+
+
+def failure_reason(failed: list[dict[str, Any]], base_runs: list[dict[str, Any]] | None) -> str:
+    """Name what failed, and say whether it was already failing before the change.
+
+    ``base_runs`` are the runs of the commit the change started from; ``None`` means they were not read.
+    """
+    names = sorted({str(run.get("name") or "unnamed workflow") for run in failed})
+    reason = ", ".join(f'"{name}"' for name in names) + " did not succeed."
+    if base_runs is None:
+        return reason
+    before = {str(run.get("name") or "unnamed workflow") for run in _failed(base_runs)}
+    ran = {str(run.get("name") or "unnamed workflow") for run in base_runs if run.get("status") == "completed"}
+    if set(names) <= before:
+        return reason + " It was already failing before your change."
+    if set(names) <= ran - before:
+        return reason + " It passed before your change."
+    return reason
+
+
+def ci_verdict(expected_sha: str, pull_head_sha: str, runs: list[dict[str, Any]],
+               base_runs: list[dict[str, Any]] | None = None) -> tuple[str, str]:
     """VERIFIED only when every run for the exact commit finished and at least one succeeded."""
     if pull_head_sha != expected_sha:
         return "DRIFTED", "The pull request head is no longer the approved commit."
     exact = [run for run in runs if run.get("head_sha") == expected_sha]
-    failed = [run for run in exact if run.get("status") == "completed" and run.get("conclusion") not in PASSING]
+    failed = _failed(exact)
     if failed:
-        return "FAILED", f"{len(failed)} workflow run(s) did not succeed."
+        return "FAILED", failure_reason(failed, base_runs)
     if any(run.get("status") != "completed" for run in exact):
         return "PENDING", "Workflow runs are still in progress."
     if not any(run.get("conclusion") == "success" for run in exact):
@@ -71,6 +94,13 @@ def install_github_verification_routes(
         except (PermissionError, KeyError, ValueError, RuntimeError):
             raise HTTPException(409, "GitHub could not be read; no verdict was recorded.") from None
         verdict, reason = ci_verdict(commit, pull.head_sha, runs)
+        if verdict == "FAILED":
+            # Only worth a second read when something failed, and the verdict stands if it cannot be made.
+            try:
+                base_runs = engine.list_runs(installation_id, repository_id, head_sha=row.base_commit).items
+            except (PermissionError, KeyError, ValueError, RuntimeError):
+                base_runs = None
+            verdict, reason = ci_verdict(commit, pull.head_sha, runs, base_runs)
         return {
             "proposal_id": proposal_id, "commit_sha": commit, "pr_number": int(number),
             "verdict": verdict, "reason": reason, "observed_at": int(time.time()),
