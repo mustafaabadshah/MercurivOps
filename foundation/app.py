@@ -3266,6 +3266,12 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                     logger.warning("chat.propose_changes_failed workspace_id=%s error=%s", workspace_id, type(exc).__name__)
                     return {"error": "GitHub could not be read, so no changes were saved. Try again."}
 
+        plan_awaiting_changes = False
+        if propose_changes_fn is not None:
+            with factory() as current:
+                approval = chat_approval(current, workspace_id, actor_id, conversation_id)
+            plan_awaiting_changes = bool(approval) and not approval["expired"]
+
         github_engine = None
         github_installation_id = None
         github_repo_numeric_id = None
@@ -3430,6 +3436,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             needs_index=bool(needs_index),
             approved_plan_digests=approved_digests,
             plan_digest_aliases=plan_digest_aliases,
+            plan_awaiting_changes=plan_awaiting_changes,
             consume_plan_fn=consume_plan_fn,
             audit_fn=audit_fn,
             local_devices=_list_local_devices(workspace_id),

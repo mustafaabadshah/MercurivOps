@@ -35,7 +35,7 @@ class _Agent(BaseChatModel):
         STATE["prompt"] = "\n".join(str(item.content) for item in messages if item.type == "system")
         if not results and STATE.get("force", True):
             message = AIMessage(content="", tool_calls=[
-                {"id": f"call-{len(messages)}", "name": "propose_plan_changes", "args": STATE["args"]}])
+                {"id": f"call-{len(messages)}", "name": STATE["tool"], "args": STATE["args"]}])
         else:
             STATE["results"] = results
             message = AIMessage(content="The changes are ready for your review.")
@@ -49,11 +49,13 @@ def chat(world, monkeypatch):  # noqa: F811
     world.harness.trees[world.head]["app.py"] = "app.run(debug=True)\n"
     world.api = f"/api/v1/workspaces/{world.wid}"
 
-    def send(changes=EDIT, *, digest=None, mode="execute", title="Turn off debug mode"):
-        STATE.update(args={"plan_digest": digest or world.digest, "title": title,
-                           "summary": "Debug mode exposes a console.", "changes": changes}, offered=set(), results=[])
+    def send(changes=EDIT, *, digest=None, mode="execute", title="Turn off debug mode",
+             question="Proceed with the approved plan.", tool="propose_plan_changes", args=None):
+        STATE.update(args=args or {"plan_digest": digest or world.digest, "title": title,
+                                   "summary": "Debug mode exposes a console.", "changes": changes},
+                     tool=tool, offered=set(), results=[])
         response = world.client.post(f"{world.api}/chat", json={
-            "question": "Proceed with the approved plan.", "conversation_id": CHAT, "mode": mode,
+            "question": question, "conversation_id": CHAT, "mode": mode,
             "task_type": "coding"})
         assert response.status_code == 200, response.text
         return json.loads(STATE["results"][0]) if STATE["results"] and STATE["results"][0].startswith("{") else STATE["results"]
@@ -281,3 +283,33 @@ def test_a_workflow_change_without_permission_saves_nothing_and_says_why(chat, m
 
     assert result["status"] == "blocked" and "No workflow access." in result["reason"]
     assert _shown(chat) == []
+
+
+def test_an_approved_plan_is_not_drafted_a_second_time(chat):
+    asks = "Proceed with the execution plan."  # names a plan without asking for a new one
+    chat.send(question=asks)
+    assert "draft_governed_plan" in STATE["offered"]
+    chat.digest = _approve(chat).json()["digest"]
+    chat.send(question=asks)
+    assert "propose_plan_changes" in STATE["offered"] and "draft_governed_plan" not in STATE["offered"]
+    # The changes are saved now, so the next request may plan again.
+    chat.send(question=asks)
+    assert "draft_governed_plan" in STATE["offered"]
+
+
+def test_asking_for_another_plan_still_works_after_approval(chat):
+    chat.digest = _approve(chat).json()["digest"]
+    chat.send(mode="auto", question="Draft a different plan instead.")
+    assert "draft_governed_plan" in STATE["offered"]
+
+
+def test_a_second_plan_the_model_drafts_anyway_is_refused(chat):
+    chat.digest = _approve(chat).json()["digest"]
+    with chat.app.state.database() as db:
+        before = db.query(Plan).count()
+
+    result = chat.send(tool="draft_governed_plan", args={"objective": "Turn off debug", "steps_summary": "Set debug=False in app.py"})
+
+    assert result.get("approved_plan_digests") == [chat.digest], result
+    with chat.app.state.database() as db:
+        assert db.query(Plan).count() == before

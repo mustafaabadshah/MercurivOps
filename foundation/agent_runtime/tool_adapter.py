@@ -171,6 +171,7 @@ class ToolRuntimeContext:
     needs_index: bool = False
     approved_plan_digests: set[str] = field(default_factory=set)
     plan_digest_aliases: dict[str, str] = field(default_factory=dict)
+    plan_awaiting_changes: bool = False  # this chat has an approved plan whose changes are not saved yet
     consumed_plan_digests: set[str] = field(default_factory=set)
     consume_plan_fn: Callable[[str], bool] | None = None
     kill_switch_fn: Callable[[], str] | None = None
@@ -469,6 +470,25 @@ def _files_named_in(query: str, documents: Any) -> dict[str, str]:
         if found:
             break
     return found
+
+
+# Words that ask for a plan again, so an approved one no longer stops a new draft.
+_NEW_PLAN = re.compile(
+    r"\b(?:new|another|different|revised|updated)\s+plan\b|\b(?:make|draft|create|write|redo)\b[^.?!]{0,40}\bplan\b",
+    re.IGNORECASE,
+)
+
+
+def drafting_blocked(ctx: ToolRuntimeContext) -> bool:
+    """After approval the next step is saving the changes; a second plan only confuses the user."""
+    return ctx.plan_awaiting_changes and not _NEW_PLAN.search(ctx.turn_question or "")
+
+
+def drafting_refusal(ctx: ToolRuntimeContext) -> dict[str, Any]:
+    return {"status": "blocked",
+            "reason": "The user already approved a plan in this chat and its changes are not saved yet. Do not draft "
+                      "another plan. Save the exact edits with propose_plan_changes, using approved_plan_digests.",
+            "approved_plan_digests": sorted(ctx.approved_plan_digests)}
 
 
 def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
@@ -926,6 +946,10 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
         writing this plan are already done, so they are not steps. acceptance_criteria: how to check the result. source_files: repository paths
         you read. open_questions: what you could not determine.
         """
+        if drafting_blocked(ctx):
+            refusal = drafting_refusal(ctx)
+            ctx.record("draft_governed_plan", {"allowed": False, "reason": refusal["reason"], "risk_level": "R1"})
+            return json.dumps(refusal)
         ks = ctx.current_kill_switch()
         verdict = tools.invoke_tool(
             "mercurivops.gitops.plan",

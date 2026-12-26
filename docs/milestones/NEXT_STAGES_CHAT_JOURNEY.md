@@ -18,4 +18,4 @@ Not in scope here and still open: production gates, M42-C/D, the earlier full-su
 
 Stages 1-4 done with local fixture tests. Stage 5 run live on the Chest CT scan repository with the configured model: plan, plan approval and saved file changes succeeded after two fixes; opening the pull request was **NOT RUN** (the owner decides it).
 
-Open: the model sometimes drafts a second plan after approval before saving the changes.
+Fixed: the model sometimes drafted a second plan after approval. While an approved plan's changes are unsaved, drafting is now withheld and refused unless the user asks for a new plan. Local fixture tests only.

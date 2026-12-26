@@ -28,6 +28,7 @@ from foundation.agent_runtime.specialists import (
     clear_invocation_delegated_identities,
     current_delegated_identity,
 )
+from foundation.agent_runtime.tool_adapter import drafting_blocked, drafting_refusal
 
 CORE = {
     "retrieve_repository_evidence",
@@ -277,6 +278,8 @@ class ProgressiveTools(AgentMiddleware):
 
     def available(self):
         result = dict(self.registered)
+        if drafting_blocked(self.ctx):
+            result.pop("draft_governed_plan", None)
         if self.ctx.repo_revoked:
             for name in CORE:
                 result.pop(name, None)
@@ -380,6 +383,8 @@ class ProgressiveTools(AgentMiddleware):
                           else "connector.invoke_read") if name == "invoke_connector_read" else name
             self.ctx.record(audit_name, {"allowed": False, "reason": "Current capability unavailable."})
             denial = {"status": "blocked", "reason": "Current capability unavailable"}
+            if name == "draft_governed_plan" and drafting_blocked(self.ctx):
+                denial = drafting_refusal(self.ctx)  # says what to do instead
             if name == "discover_connector_reads":
                 denial["capabilities"] = []
             emit_event("tool_failed", {
