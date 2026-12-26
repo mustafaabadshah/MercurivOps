@@ -156,7 +156,8 @@ def test_the_code_shown_in_chat_names_the_same_approved_plan(chat):
 
 def test_another_digest_and_newer_commits_save_nothing(chat):
     chat.digest = _approve(chat).json()["digest"]
-    assert chat.send(digest="f" * 64)["status"] == "blocked"
+    refused = chat.send(digest="f" * 64)
+    assert refused["status"] == "blocked" and refused["approved_plan_digests"] == [chat.digest]
     chat.harness.branches[chat.harness.default_branch] = "f" * 40
     assert "newer commits" in chat.send()["reason"]
     assert _shown(chat) == []

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import re
 import threading
 import time
@@ -2356,7 +2357,11 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
                 return blocked("Repository access was revoked.")
             plan_digest = ctx.plan_digest_aliases.get(plan_digest, plan_digest)
             if plan_digest not in ctx.approved_plan_digests:
-                return blocked("This plan is not approved, or its approval expired.")
+                logging.getLogger(__name__).warning("chat.propose_changes_unknown_plan sent=%.64r", plan_digest)
+                # Say which codes are approved, so the model retries instead of drafting another plan.
+                return blocked("That is not the code of an approved plan. Call this again with one of "
+                               "approved_plan_digests. Do not draft a new plan.",
+                               approved_plan_digests=sorted(ctx.approved_plan_digests))
             if not title.strip() or len(title) > 120 or len(summary) > 2000:
                 return blocked("Give a title of at most 120 characters and a summary of at most 2000.")
             if not (github.safe_text(title) and github.safe_text(summary)):
