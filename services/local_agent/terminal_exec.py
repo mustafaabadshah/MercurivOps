@@ -83,9 +83,9 @@ def _safe_path_env() -> str:
 def _scrubbed_subprocess_env() -> dict[str, str]:
     """Positive minimal environment allowlist — never inherit arbitrary secrets."""
     return {
-        k: v
-        for k, v in os.environ.items()
-        if k.upper() in APPROVED_ENV_VARS
+        **{k: v for k, v in os.environ.items() if k.upper() in APPROVED_ENV_VARS},
+        # A same-size fix made within a second of the failing run must not be judged by old bytecode.
+        "PYTHONDONTWRITEBYTECODE": "1",
     }
 
 
@@ -98,7 +98,7 @@ def _sandbox_command(req: CommandRequest, exe_name: str, root: Path, cwd: Path, 
     return [
         docker, "run", "--rm", "--name", name, "--pull", "never", "--network", "none",
         "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--read-only", "--tmpfs", "/tmp",
-        "--memory", "1g", "--cpus", "1", "--pids-limit", "256",
+        "--memory", "1g", "--cpus", "1", "--pids-limit", "256", "--env", "PYTHONDONTWRITEBYTECODE=1",
         "-v", f"{root}:/work", "-w", workdir.removesuffix("/."), image, exe_name, *req.args,
     ]
 

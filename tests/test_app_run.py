@@ -17,6 +17,7 @@ from foundation.execution.local_app import AppRunError, LocalApp, write_source
 from foundation.routes import app_runs
 from foundation.store import AuditEvent
 from foundation.v3 import validation_contract
+from services.local_agent import terminal_exec
 
 SERVER = """import http.server, os
 
@@ -203,3 +204,7 @@ def test_validation_sees_a_same_size_fix_made_within_the_same_second(tmp_path):
     source.write_bytes(b"def multiply(a, b):\n    return a * b\n")
     os.utime(source, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
     assert multiply() == "12"
+
+
+def test_the_older_command_runner_also_writes_no_bytecode():
+    assert terminal_exec._scrubbed_subprocess_env()["PYTHONDONTWRITEBYTECODE"] == "1"
