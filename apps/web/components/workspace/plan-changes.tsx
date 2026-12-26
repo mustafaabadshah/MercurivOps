@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { failureMessage, load, post } from "../../lib/workspace-api";
 
 type ChangeProposal = {
@@ -49,6 +49,7 @@ export function PlanChanges({ base, conversation, owner, busy, onRenew }: {
   const [opening, setOpening] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [loadError, setLoadError] = useState("");
+  const [notes, setNotes] = useState<Record<string, string>>({});
   const [checks, setChecks] = useState<Record<string, Check>>({});
   const read = useCallback(async () => {
     const found = await load<{ proposals: ChangeProposal[]; approval?: Approval | null }>(
@@ -71,6 +72,23 @@ export function PlanChanges({ base, conversation, owner, busy, onRenew }: {
       .catch(failure => { if (current) setLoadError(failureMessage(failure)); });
     return () => { current = false; };
   }, [busy, read]);
+
+  // A restart or crash can cut the opening off before the result is saved, so ask the server to look on GitHub.
+  const reconcile = useCallback(async (item: ChangeProposal) => {
+    const url = `${base}/projects/${encodeURIComponent(item.project_id)}/github/proposals/${encodeURIComponent(item.id)}`;
+    const found = await post<{ status: string; reason: string }>(`${url}/reconcile`, {});
+    setNotes(all => ({ ...all, [item.id]: found.reason }));
+  }, [base]);
+  // Once per stuck item: each look reads GitHub. The button repeats it.
+  const looked = useRef(new Set<string>());
+  useEffect(() => {
+    if (!owner || working) return;
+    for (const item of items) {
+      if (item.status !== "EXECUTING" || looked.current.has(item.id)) continue;
+      looked.current.add(item.id);
+      reconcile(item).then(read).then(setItems).catch(() => { /* the button reports failures */ });
+    }
+  }, [items, owner, working, reconcile, read]);
 
   // Another tab, or a reload, can find a pull request still being opened: follow it to its real outcome.
   const following = !working && items.some(item => item.status === "EXECUTING");
@@ -105,6 +123,7 @@ export function PlanChanges({ base, conversation, owner, busy, onRenew }: {
       pr_body: `${item.summary}\n\nPrepared in MercurivOps from an approved plan. The exact changes were approved by a workspace owner.`,
     });
   });
+  const lookOnGitHub = (item: ChangeProposal) => act(item, () => reconcile(item));
   const checkCi = (item: ChangeProposal) => act(item, async url => {
     const result = await load<Check>(`${url}/verification`);
     setChecks(all => ({ ...all, [item.id]: result }));
@@ -141,6 +160,10 @@ export function PlanChanges({ base, conversation, owner, busy, onRenew }: {
             : <span className="muted">A workspace owner must approve these changes.</span>)}
           {item.pull?.url.startsWith("https://") && <a href={item.pull.url} target="_blank" rel="noreferrer">
             View pull request {item.pull.number}{item.pull.verified ? "" : " (not confirmed)"}</a>}
+          {owner && (item.status === "EXECUTING" || item.status === "RECONCILIATION_REQUIRED") && opening !== item.id &&
+            <button type="button" className="ghost" disabled={Boolean(working)} onClick={() => void lookOnGitHub(item)}>
+              {working === item.id ? "Checking…" : "Check GitHub again"}</button>}
+          {notes[item.id] && item.status !== "EXECUTED" && <span role="status">{notes[item.id]}</span>}
           {item.status === "EXECUTED" && <button type="button" className="ghost" disabled={Boolean(working)}
             onClick={() => void checkCi(item)}>{working === item.id ? "Checking…" : "Check test results"}</button>}
           {checks[item.id] && <span role="status">{checkText[checks[item.id].verdict] ?? checks[item.id].verdict}. {checks[item.id].reason}</span>}

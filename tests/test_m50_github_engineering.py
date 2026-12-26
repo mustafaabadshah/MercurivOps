@@ -14,6 +14,7 @@ from langchain_core.messages import AIMessage
 import foundation.app as app_module
 from foundation.agent_runtime import MercurivOpsAgentRuntime
 from foundation.agent_runtime.tool_adapter import ToolRuntimeContext
+from foundation.store import GitHubOperationRecord, GitHubProposalRecord
 from foundation.trusted_principal import controlled_verified_human_principal
 from foundation.v3 import (
     GitHubExecutionEngine,
@@ -472,3 +473,49 @@ def test_m50_ci_verdict_is_read_back_for_the_approved_commit_only(tmp_path: Path
         assert verdict() == "VERIFIED"
         next(iter(harness.pulls.values()))["head_sha"] = "f" * 40
         assert verdict() == "DRIFTED"
+
+
+def test_m50_an_interrupted_opening_is_settled_from_what_github_shows(tmp_path: Path, monkeypatch):
+    harness = StatefulGitHubHarness()
+    with _client(tmp_path, monkeypatch, harness=harness) as client:
+        ws_id, proj_id, headers = _bootstrap(client)
+        base = f"/workspaces/{ws_id}/projects/{proj_id}/github/proposals"
+        prop_id = client.post(base, headers=headers, json={"target_branch": "mercurivops/cut", "proposed_files": CHANGE}
+                              ).json()["proposal_id"]
+        operations = ["github.branch.create", "github.commit.create", "github.pull.create"]
+        client.post(f"{base}/{prop_id}/approve", headers=headers, json={"approved_operations": operations})
+        assert client.post(f"{base}/{prop_id}/execute", headers=headers, json={"operation_id": "op_cut"}).status_code == 200
+
+        def cut_off():
+            """What a restart leaves behind: GitHub has the pull request, the database never heard."""
+            with client.app.state.database() as db:
+                db.query(GitHubOperationRecord).delete()
+                db.get(GitHubProposalRecord, prop_id).status = "EXECUTING"
+                db.commit()
+
+        def settle():
+            response = client.post(f"{base}/{prop_id}/reconcile", headers=headers, json={})
+            assert response.status_code == 200, response.text
+            return response.json()["status"]
+
+        cut_off()
+        writes = (len(harness.branches), len(harness.pulls), len(harness.commits))
+        assert settle() == "EXECUTED" and settle() == "EXECUTED"
+        assert writes == (len(harness.branches), len(harness.pulls), len(harness.commits))
+        assert client.get(f"{base}/{prop_id}/verification", headers=headers).json()["verdict"] == "VERIFIED"
+
+        # A branch holding anything but the approved bytes is never reported as opened.
+        cut_off()
+        head = harness.branches["mercurivops/cut"]
+        path = next(iter(CHANGE))
+        good = harness.trees[head][path]
+        harness.trees[head][path] = good + "# changed by someone else\n"
+        assert settle() == "EXECUTING"  # the approval is still valid, so the first request may yet finish
+        with client.app.state.database() as db:
+            row = db.get(GitHubProposalRecord, prop_id)
+            approval = json.loads(row.approval_json)
+            row.approval_json = json.dumps({**approval, "expires_at": 1})
+            db.commit()
+        assert settle() == "RECONCILIATION_REQUIRED"
+        harness.trees[head][path] = good
+        assert settle() == "EXECUTED"

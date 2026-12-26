@@ -11802,9 +11802,17 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         )
         return engine, installation_id, repository_id
 
+    def _authorize_project_owner(db, session, workspace_id, project_id):
+        _authorize_project_read(db, session, workspace_id, project_id)
+        return _verified_human_or_http(
+            db, session, workspace_id, project_id=project_id,
+            allowed_roles=("owner", "admin"), action="github.proposal.reconcile",
+        ).user_id
+
     install_github_verification_routes(
         router, auth=auth, get_db=get_db,
         authorize_read=_authorize_project_read, engine_for=_github_read_engine,
+        authorize_owner=_authorize_project_owner, record_audit=record_audit,
     )
 
     install_engineering_workflow_routes(

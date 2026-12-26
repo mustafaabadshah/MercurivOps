@@ -693,6 +693,7 @@ test("opens a pull request only after the exact file changes are approved", asyn
   const calls: { step: string; body: unknown }[] = [];
   let status = "PROPOSED";
   let refuse = true;
+  let looks = 0;
   let release = () => {};
   const held = new Promise<void>(resolve => { release = resolve; });
   const proposal = () => ({ id: "ghp_0123456789ab", project_id: "proj-tools", status, title: "Turn off debug mode",
@@ -717,6 +718,7 @@ test("opens a pull request only after the exact file changes are approved", asyn
     if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers });
     const step = new URL(route.request().url()).pathname.split("/").pop()!;
     if (step === "verification") return route.fulfill({ status: 200, headers, json: { verdict: "FAILED", reason: "1 workflow run(s) did not succeed." } });
+    if (step === "reconcile") { looks += 1; return route.fulfill({ status: 200, headers, json: { status, reason: "No finished pull request is on GitHub yet." } }); }
     calls.push({ step, body: route.request().postDataJSON() });
     if (step === "approve") status = "APPROVED";
     if (step === "execute" && refuse) return route.fulfill({ status: 409, headers, json: { detail: "GitHub is unavailable." } });
@@ -741,6 +743,11 @@ test("opens a pull request only after the exact file changes are approved", asyn
   await page.reload();
   await expect(card.getByRole("status").first()).toContainText("Opening the pull request on GitHub.");
   await expect(card.getByRole("button", { name: /open pull request/i })).toHaveCount(0);
+  // Its opening may have been cut off, so the server is asked to look on GitHub once, and again on request.
+  await expect(card).toContainText("No finished pull request is on GitHub yet.");
+  expect(looks).toBe(1);
+  await card.getByRole("button", { name: "Check GitHub again" }).click();
+  await expect.poll(() => looks).toBe(2);
   status = "EXECUTED";
   release();
   await expect(card.getByRole("link", { name: "View pull request 7" })).toHaveAttribute("href", "https://github.com/team/app/pull/7", { timeout: 9000 });
