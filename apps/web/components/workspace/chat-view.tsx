@@ -625,7 +625,8 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
       </div>)}
     </section>}
     {chat.active && chat.context.project_id && <PlanChanges key={chat.active} base={base} conversation={chat.active}
-      owner={owner} busy={chat.busy || Boolean(chat.activeRun)} />}
+      owner={owner} busy={chat.busy || Boolean(chat.activeRun)}
+      onRenew={request => void chat.send(request, "plan", "coding")} />}
     {/* Asked for where it is needed: this project is a GitHub repository MercurivOps cannot yet write to. */}
     {unconnected && chat.messages.some(item => item.role === "user") && <GitHubAppRepositories key={unconnected}
       base={base} only={unconnected} refresh={refresh}

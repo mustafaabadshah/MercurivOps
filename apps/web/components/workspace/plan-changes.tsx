@@ -11,6 +11,9 @@ type ChangeProposal = {
   pull: { number: number; url: string; verified: boolean } | null;
 };
 type Check = { verdict: string; reason: string };
+type Approval = { plan_id: string; expires_at: number; expired: boolean };
+
+const NEW_PLAN_REQUEST = "The approval for the last plan expired. Read the repository again and make a new plan for the same change.";
 
 const statusText: Record<string, string> = {
   PROPOSED: "Waiting for your approval. Nothing has been written to GitHub.",
@@ -36,17 +39,30 @@ function Diff({ path, diff }: { path: string; diff: string }) {
 }
 
 /** Exact file changes prepared for an approved plan. Opening the pull request is a second, separate approval. */
-export function PlanChanges({ base, conversation, owner, busy }: {
-  base: string; conversation: string; owner: boolean; busy: boolean;
+export function PlanChanges({ base, conversation, owner, busy, onRenew }: {
+  base: string; conversation: string; owner: boolean; busy: boolean; onRenew: (request: string) => void;
 }) {
+  const [approval, setApproval] = useState<Approval | null>(null);
+  const [ranOut, setRanOut] = useState(false);
   const [items, setItems] = useState<ChangeProposal[]>([]);
   const [working, setWorking] = useState("");
   const [opening, setOpening] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [loadError, setLoadError] = useState("");
   const [checks, setChecks] = useState<Record<string, Check>>({});
-  const read = useCallback(async () => (await load<{ proposals: ChangeProposal[] }>(
-    `${base}/conversations/${encodeURIComponent(conversation)}/change-proposals`)).proposals ?? [], [base, conversation]);
+  const read = useCallback(async () => {
+    const found = await load<{ proposals: ChangeProposal[]; approval?: Approval | null }>(
+      `${base}/conversations/${encodeURIComponent(conversation)}/change-proposals`);
+    setApproval(found.approval ?? null);
+    return found.proposals ?? [];
+  }, [base, conversation]);
+
+  // The approval can run out while the chat is open.
+  useEffect(() => {
+    if (!approval) return;
+    const timer = window.setTimeout(() => setRanOut(true), approval.expired ? 0 : Math.max(0, approval.expires_at * 1000 - Date.now()));
+    return () => { window.clearTimeout(timer); setRanOut(false); };
+  }, [approval]);
 
   useEffect(() => {
     if (busy) return;
@@ -94,9 +110,15 @@ export function PlanChanges({ base, conversation, owner, busy }: {
     setChecks(all => ({ ...all, [item.id]: result }));
   });
 
-  if (!items.length && !loadError) return null;
+  const expired = Boolean(approval && ranOut);
+  if (!items.length && !loadError && !expired) return null;
   return <section className="card stack" aria-label="Proposed file changes" data-testid="plan-changes">
     <strong>Proposed file changes</strong>
+    {expired && <>
+      <p className="banner warn" role="alert">Your plan approval expired before the changes were ready.</p>
+      {owner && <div className="row"><button type="button" className="primary" disabled={busy}
+        onClick={() => onRenew(NEW_PLAN_REQUEST)}>Make a new plan</button></div>}
+    </>}
     {loadError && <div className="error" role="alert">Could not load the file changes. {loadError}</div>}
     {items.map(item => {
       const waiting = item.status === "PROPOSED" || item.status === "APPROVED";

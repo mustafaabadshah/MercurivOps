@@ -32,6 +32,7 @@ class _Agent(BaseChatModel):
         start = max(i for i, item in enumerate(messages) if isinstance(item, HumanMessage))
         results = [item.text for item in messages[start + 1:] if isinstance(item, ToolMessage)]
         STATE.setdefault("offered", set()).update(self.tools)
+        STATE["prompt"] = "\n".join(str(item.content) for item in messages if item.type == "system")
         if not results and STATE.get("force", True):
             message = AIMessage(content="", tool_calls=[
                 {"id": f"call-{len(messages)}", "name": "propose_plan_changes", "args": STATE["args"]}])
@@ -66,6 +67,10 @@ def _shown(env):
     response = env.client.get(f"{env.api}/conversations/{CHAT}/change-proposals")
     assert response.status_code == 200, response.text
     return response.json()["proposals"]
+
+
+def _approval(env):
+    return env.client.get(f"{env.api}/conversations/{CHAT}/change-proposals").json()["approval"]
 
 
 def _untouched(env):
@@ -127,6 +132,18 @@ def test_ask_mode_and_an_expired_approval_do_not_offer_it(chat):
     _change(chat, Plan, "plan-1", approved_at=approved - plans.APPROVAL_TTL)
     chat.send()
     assert "propose_plan_changes" not in STATE["offered"] and _shown(chat) == []
+    # The agent is told why, instead of guessing that it lacks a tool.
+    assert "[Plan approval expired (authoritative)]" in STATE["prompt"]
+    assert _approval(chat)["expired"] is True
+
+
+def test_a_valid_approval_is_not_reported_as_expired(chat):
+    chat.digest = _approve(chat).json()["digest"]
+    assert _approval(chat)["expired"] is False
+    chat.send()
+    assert "Plan approval expired" not in STATE["prompt"]
+    # Once the changes are saved they have their own approval, so the plan's running out no longer matters.
+    assert _shown(chat) and _approval(chat) is None
 
 
 def test_another_digest_and_newer_commits_save_nothing(chat):

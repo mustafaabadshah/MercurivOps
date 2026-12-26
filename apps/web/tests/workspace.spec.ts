@@ -749,6 +749,35 @@ test("opens a pull request only after the exact file changes are approved", asyn
   await expect(card).toContainText("Checks failed. 1 workflow run(s) did not succeed.");
 });
 
+test("says when a plan approval has expired and makes a new plan in one click", async ({ page }) => {
+  const headers = { "access-control-allow-origin": "http://127.0.0.1:3100", "access-control-allow-credentials": "true",
+    "access-control-allow-headers": "content-type,x-csrf-token", "access-control-allow-methods": "GET,POST" };
+  const sent: Record<string, unknown>[] = [];
+  const expires_at = Date.now() / 1000 + 4;
+  await page.route("**/api/v1/workspaces/work/conversations/late-chat**", route => {
+    const path = new URL(route.request().url()).pathname;
+    const json = path.endsWith("/change-proposals") ? { proposals: [], approval: { plan_id: "plan-1", expires_at, expired: false } }
+      : path.endsWith("/events") ? { run_id: "r", status: "COMPLETED", next_sequence: 0, events: [], drafted_plans: [] }
+      : path.endsWith("/messages") ? { items: [{ role: "user", content: "Do it" }], next_cursor: null }
+      : path.endsWith("/runs") ? [{ id: "r", status: "COMPLETED" }]
+      : path.endsWith("/late-chat") ? { id: "late-chat", title: "Do it", repository_id: null, project_id: "proj-tools", updated_at: 1796500000 }
+      : [];
+    return route.fulfill({ status: 200, headers, json });
+  });
+  await page.route("**/api/v1/workspaces/work/chat", route => {
+    if (route.request().method() !== "POST") return route.fallback();
+    sent.push(route.request().postDataJSON());
+    return route.fulfill({ status: 200, contentType: "text/event-stream", headers,
+      body: 'event: delta\ndata: "Planning."\n\nevent: done\ndata: {}\n\n' });
+  });
+  await page.goto("/?conversation=late-chat");
+  const card = page.getByTestId("plan-changes");
+  await expect(card).toContainText("Your plan approval expired", { timeout: 9000 });
+  await card.getByRole("button", { name: "Make a new plan" }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0]).toMatchObject({ mode: "plan", task_type: "coding" });
+});
+
 test("an owner signs in, allows a repository on GitHub, and it connects on return", async ({ page, context }) => {
   const headers = { "access-control-allow-origin": "http://127.0.0.1:3100", "access-control-allow-credentials": "true",
     "access-control-allow-headers": "content-type,x-csrf-token", "access-control-allow-methods": "GET,POST" };

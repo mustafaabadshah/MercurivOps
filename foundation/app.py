@@ -1914,6 +1914,27 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             shown.append(item)
         return shown
 
+    def chat_approval(db, workspace_id, user_id, conversation_id):
+        """This chat's latest plan approval, unless its changes are already saved and can still be opened.
+
+        An approval lasts a few minutes. When it has run out, both the screen and the agent say so.
+        """
+        plan_id = db.scalar(select(AuditEvent.target).where(
+            AuditEvent.workspace_id == workspace_id, AuditEvent.conversation_id == conversation_id,
+            AuditEvent.actor_id == user_id, AuditEvent.action == "plan.approve", AuditEvent.decision == "allowed",
+        ).order_by(AuditEvent.id.desc()).limit(1))
+        row = db.get(Plan, plan_id) if plan_id else None
+        if row is None or row.status != "approved" or row.approved_at is None:
+            return None
+        for saved in db.scalars(select(GitHubProposalRecord).where(
+                GitHubProposalRecord.workspace_id == workspace_id, GitHubProposalRecord.status != "SUPERSEDED")):
+            prop = json.loads(saved.proposal_json)
+            if prop.get("plan_id") == plan_id and (
+                    saved.status not in {"PROPOSED", "APPROVED"} or now() < prop["expires_at"]):
+                return None
+        expires_at = row.approved_at + plans.APPROVAL_TTL
+        return {"plan_id": plan_id, "expires_at": expires_at, "expired": now() >= expires_at}
+
     def recent_plan_events(db, run_ids):
         if not run_ids:
             return []
@@ -4233,6 +4254,16 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                     "[Runtime capability & integration preflight (authoritative, read-only)]\n"
                     f"{json.dumps(capability_preflight_result, sort_keys=True)}"
                 )
+
+            if conversation_id and body.project_id and not sdk_chat:
+                with factory() as current:
+                    approval = chat_approval(current, workspace_id, session.user_id, conversation_id)
+                if approval and approval["expired"]:
+                    note = ("[Plan approval expired (authoritative)]\n"
+                            f"The user's approval of plan {approval['plan_id']} has expired, so its changes can no "
+                            "longer be saved. If the user wants to continue that work, say that the approval expired "
+                            "and that they can use \"Make a new plan\" and approve it. Do not say a tool is missing.")
+                    turn_preflight_note = "\n\n".join(filter(None, (turn_preflight_note, note)))
 
             def invoke_agent():
                 from foundation.observability.metrics import record_agent_run
@@ -11899,7 +11930,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         membership(db, session, workspace_id)
         conversation = owned_conversation(db, session, workspace_id, conversation_id)
         if not conversation.project_id:
-            return {"proposals": []}
+            return {"proposals": [], "approval": None}
         project_in_workspace(db, workspace_id, conversation.project_id)
         pulls = {}
         for operation in db.scalars(select(GitHubOperationRecord).where(
@@ -11930,7 +11961,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 "files": [{key: item[key] for key in ("path", "action", "diff")} for item in prop["files"]],
                 "pull": pulls.get(row.approval_digest) if row.approval_digest else None,
             })
-        return {"proposals": shown}
+        return {"proposals": shown, "approval": chat_approval(db, workspace_id, session.user_id, conversation_id)}
 
     @router.post("/workspaces/{workspace_id}/projects/{project_id}/github/proposals/{proposal_id}/approve")
     def approve_github_proposal_endpoint(
