@@ -3159,8 +3159,17 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                                     Plan.status == "approved",
                                 )
                             ).all()
+                            # A plan approved in chat counts only in the chat where this person approved it.
+                            approved_here = set(current.scalars(select(AuditEvent.target).where(
+                                AuditEvent.workspace_id == workspace_id, AuditEvent.actor_id == actor_id,
+                                AuditEvent.conversation_id == conversation_id,
+                                AuditEvent.action == "plan.approve", AuditEvent.decision == "allowed",
+                            ))) if conversation_id else set()
                             for plan_row in plan_rows:
                                 if approved_plan_filter is not None and plan_row.digest not in approved_plan_filter:
+                                    continue
+                                if (json.loads(plan_row.payload).get("policy_version") == plans.CHAT_PLAN_POLICY_VERSION
+                                        and plan_row.id not in approved_here):
                                     continue
                                 try:
                                     digest_value = bound_plan_digest(plan_row, repo_row)

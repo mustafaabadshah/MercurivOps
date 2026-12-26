@@ -12,7 +12,7 @@ from test_chat_plan_approval import CHAT, DIGEST, _approve, _change, world  # no
 from foundation import plans
 from foundation.agent_runtime.discovery import _PLAN_REQUEST
 from foundation.agent_runtime.repository_intent import annotate_planning_evidence_status
-from foundation.store import AuditEvent, GitHubProposalRecord, Member, Plan, Repository
+from foundation.store import AuditEvent, Conversation, GitHubProposalRecord, Member, Plan, Repository
 from foundation.v3.github_engineering import LiveGitHubClient, StatefulGitHubHarness, prepare_github_change_proposal
 from foundation.v3.plan_changes import ChangeList, PlanChangeError, PlanFileChange, outside_plan, resolve_plan_files
 
@@ -53,12 +53,12 @@ def chat(world, monkeypatch):  # noqa: F811
     world.api = f"/api/v1/workspaces/{world.wid}"
 
     def send(changes=EDIT, *, digest=None, mode="execute", title="Turn off debug mode",
-             question="Proceed with the approved plan.", tool="propose_plan_changes", args=None):
+             question="Proceed with the approved plan.", tool="propose_plan_changes", args=None, conversation=CHAT):
         STATE.update(args=args or {"plan_digest": digest or world.digest, "title": title,
                                    "summary": "Debug mode exposes a console.", "changes": changes},
                      tool=tool, offered=set(), results=[])
         response = world.client.post(f"{world.api}/chat", json={
-            "question": question, "conversation_id": CHAT, "mode": mode,
+            "question": question, "conversation_id": conversation, "mode": mode,
             "task_type": "coding"})
         assert response.status_code == 200, response.text
         return json.loads(STATE["results"][0]) if STATE["results"] and STATE["results"][0].startswith("{") else STATE["results"]
@@ -350,3 +350,17 @@ def test_changes_sent_as_json_text_are_read_and_other_text_is_refused():
     assert change.new_file_content == "x\n"
     with pytest.raises(ValueError):
         changes.validate_python("[{'path': 'a.txt'")
+
+
+def test_an_approval_counts_only_in_the_chat_where_it_was_given(chat):
+    chat.digest = _approve(chat).json()["digest"]
+    other = "e" * 32
+    with chat.app.state.database() as db:
+        db.add(Conversation(id=other, workspace_id=chat.wid, user_id=chat.uid, title="Other", updated_at=2,
+                            project_id="p"))
+        db.commit()
+    chat.send(conversation=other, question="Save the changes now.")
+    assert "propose_plan_changes" not in STATE["offered"]
+    assert chat.client.get(f"{chat.api}/conversations/{other}/change-proposals").json()["proposals"] == []
+    # The chat where the plan was approved can still save.
+    assert chat.send()["status"] == "awaiting_user_approval"
