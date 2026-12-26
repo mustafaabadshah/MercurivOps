@@ -238,3 +238,10 @@ def test_naming_a_file_returns_its_whole_text_so_an_exact_edit_can_be_written() 
     assert _files_named_in("show /demo/app.py", documents) == {"demo/app.py": "other"}
     assert _files_named_in("debug=True", documents) == {}
     assert _files_named_in("big.py secrets.py", documents) == {}
+
+
+def test_a_typed_follow_up_in_auto_mode_can_still_save_the_changes(chat):
+    chat.digest = _approve(chat).json()["digest"]
+    chat.send(mode="auto")
+    assert "propose_plan_changes" in STATE["offered"] and len(_shown(chat)) == 1
+    assert chat.harness.pulls == {}  # saved for review only

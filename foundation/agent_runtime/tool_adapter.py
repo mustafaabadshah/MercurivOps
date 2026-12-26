@@ -637,7 +637,9 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
                 "handoff": handoff.as_dict(),
                 "reason": "This query was already executed in this stage. Stop searching and synthesize findings or report remaining uncertainty.",
             })
-        if retrieval_state["attempted"] >= max_retrieval_calls:
+        # Reading a file by name is needed to edit it, so a spent search limit allows a few more of those.
+        named = _files_named_in(query, ctx.documents)
+        if retrieval_state["attempted"] >= max_retrieval_calls + (3 if named else 0):
             handoff = build_repo_evidence_handoff(
                 repository=ctx.repository_name,
                 commit_sha=ctx.commit_sha,
@@ -692,7 +694,8 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
         bounded_limit = max(1, min(int(limit), 6))
         cached = ctx.evidence_query_cache.get(norm_q) if norm_q else None
         if (
-            isinstance(cached, dict)
+            not named
+            and isinstance(cached, dict)
             and cached.get("repository") == ctx.repository_name
             and cached.get("commit_sha") == ctx.commit_sha
             and isinstance(cached.get("matches"), list)
@@ -730,7 +733,7 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
             ]
         else:
             hits = raw_hits
-        whole = _files_named_in(query, ctx.documents)
+        whole = named
         hits = [{"path": path, "score": 1.0, "excerpt": text} for path, text in whole.items()] + [
             item for item in hits if item.get("path") not in whole]
         outcome, outcome_reason = classify_repository_retrieval_outcome(
@@ -2344,7 +2347,7 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
             return json.dumps({"status": "blocked", "reason": reason, "written_to_github": False, **extra})
 
         with ctx.tool_lock:
-            if ctx.propose_changes_fn is None or not ctx.allow_mutation:
+            if ctx.propose_changes_fn is None:
                 return blocked("File changes cannot be proposed in this run.")
             if ctx.current_kill_switch() != "normal":
                 return blocked("The workspace emergency stop is active.")

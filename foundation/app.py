@@ -3008,6 +3008,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         managed_available,
         connector_reads,
         excluded_tool_keys,
+        may_propose=False,
         sdk_chat=False,
         repo_revoked=False,
         needs_index=False,
@@ -3164,7 +3165,8 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                     return False
 
         propose_changes_fn = None
-        if chat_plan_digests and allow_mutation and project_id and conversation_id and not managed_read_only:
+        # Saving a proposal writes nothing to GitHub, so a typed follow-up in Auto mode may do it too.
+        if chat_plan_digests and (allow_mutation or may_propose) and project_id and conversation_id and not managed_read_only:
             def propose_changes_fn(plan_digest, title, summary, changes):
                 """Save exact changes for one approved plan. Reads GitHub; writes only the local proposal."""
                 def load_plan(current):
@@ -3925,6 +3927,8 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                     resolution=resolution,
                     control=control,
                     allow_mutation=allow_mutation,
+                    may_propose=(body.mode == "auto" and member.role == "owner"
+                                 and ctrl["kill_switch_state"] == "normal"),
                     managed_available=managed_available,
                     connector_reads=connector_reads,
                     excluded_tool_keys={item for item in body.exclude_connection_ids if item} | excluded_connectors,
@@ -4793,6 +4797,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             resolution=resolution,
             control=control,
             allow_mutation=allow_mutation,
+            may_propose=body.mode == "auto" and actor_role == "owner" and kill_switch_state == "normal",
             managed_available=managed_available,
             connector_reads=connector_reads,
             excluded_tool_keys={item for item in body.exclude_connection_ids if item} | excluded_connectors,
