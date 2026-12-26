@@ -49,7 +49,7 @@ New connectors, live Azure or Google Cloud, Kubernetes, the desktop app and more
 
 ## Progress (2026-12-26)
 
-**Stage 1.** Live model (`omniroute`, `auto`), simulated GitHub, one-file change: 10 of 10 runs reached the exact saved change with one request and one plan approval (`tests/live_eval_chat_journey.py`). Each turn took 5 to 120 seconds. Fixed on the way: "make a plan" was not recognised as a plan request, and the status line said no plan existed after approval. Not measured: larger changes, real repositories. The GitHub checks result for the pushed commit is recorded separately.
+**Stage 1.** Live model (`omniroute`, `auto`), simulated GitHub, one-file change: 10 of 10 runs reached the exact saved change with one request and one plan approval (`tests/live_eval_chat_journey.py`). Each turn took 5 to 120 seconds. Fixed on the way: "make a plan" was not recognised as a plan request, and the status line said no plan existed after approval. Not measured: larger changes, real repositories. GitHub `Phase 1 checks` run #8 passed on `71e562e` (2026-12-27), after fixing a real bug: a correct same-size fix could be judged still failing because Python reused old bytecode.
 
 **Stage 2.** "Run this version" is built: `foundation/execution/local_app.py`, `foundation/routes/app_runs.py`, the card under an opened pull request. Real Docker with simulated GitHub: a good version ran, a failing one returned to the previous one, "Go back" worked. Fake Docker and browser tests cover approval and the card. NOT RUN: a real GitHub repository through Open Connector.
 
