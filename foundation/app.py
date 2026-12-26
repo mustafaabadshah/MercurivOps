@@ -3253,7 +3253,9 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                         record_audit(current, workspace_id, actor_id, "github.proposal.create", prop.proposal_id,
                                      "allowed", f"plan={plan_id}", conversation_id=conversation_id)
                         current.commit()
-                    return {"files": [{"path": item.path, "action": item.action} for item in prop.files]}
+                    # Line counts let the model notice a file that arrived incomplete.
+                    return {"files": [{"path": item.path, "action": item.action,
+                                       "lines": len(item.content.splitlines())} for item in prop.files]}
                 except PlanChangeError as exc:
                     return {"error": str(exc), **({"path": exc.path, "current_text": exc.current_text}
                                                   if exc.current_text is not None else {})}

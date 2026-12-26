@@ -6,6 +6,7 @@ from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 from m41_uch_fixture import new_client, register
+from pydantic import TypeAdapter
 from test_chat_plan_approval import CHAT, DIGEST, _approve, _change, world  # noqa: F401 - pytest fixture
 
 from foundation import plans
@@ -13,9 +14,9 @@ from foundation.agent_runtime.discovery import _PLAN_REQUEST
 from foundation.agent_runtime.repository_intent import annotate_planning_evidence_status
 from foundation.store import AuditEvent, GitHubProposalRecord, Member, Plan, Repository
 from foundation.v3.github_engineering import LiveGitHubClient, StatefulGitHubHarness, prepare_github_change_proposal
-from foundation.v3.plan_changes import PlanChangeError, PlanFileChange, outside_plan, resolve_plan_files
+from foundation.v3.plan_changes import ChangeList, PlanChangeError, PlanFileChange, outside_plan, resolve_plan_files
 
-EDIT = [{"path": "app.py", "edits": [{"find": "debug=True", "replace": "debug=False"}]}]
+EDIT = [{"path": "app.py", "edits": [{"find_lines": ["debug=True"], "replace_lines": ["debug=False"]}]}]
 STATE: dict = {}
 
 
@@ -169,11 +170,11 @@ def test_another_digest_and_newer_commits_save_nothing(chat):
 
 def test_a_wrong_edit_returns_the_real_file_and_a_newer_proposal_replaces_the_old(chat):
     chat.digest = _approve(chat).json()["digest"]
-    failed = chat.send([{"path": "app.py", "edits": [{"find": "DEBUG", "replace": "x"}]}])
+    failed = chat.send([{"path": "app.py", "edits": [{"find_lines": ["DEBUG"], "replace_lines": ["x"]}]}])
     assert failed["status"] == "blocked" and failed["current_text"] == "app.run(debug=True)\n"
     chat.send()
     [first] = _shown(chat)
-    chat.send([*EDIT, {"path": "docs/notes.md", "new_file_content": "Debug is off.\n"}])
+    chat.send([*EDIT, {"path": "docs/notes.md", "new_file_lines": ["Debug is off."]}])
     [second] = _shown(chat)
     assert second["id"] != first["id"] and second["outside_plan"] == ["docs/notes.md"]
     assert _post(chat, first, "approve").status_code == 409
@@ -213,20 +214,20 @@ def _resolve(changes, files):
 
 
 def test_edits_keep_windows_line_endings_and_refuse_anything_unclear():
-    edit = {"path": "a.txt", "edits": [{"find": "one\ntwo", "replace": "1\n2"}]}
+    edit = {"path": "a.txt", "edits": [{"find_lines": ["one", "two"], "replace_lines": ["1", "2"]}]}
     assert _resolve([edit], {"a.txt": "one\r\ntwo\r\n"}) == {"a.txt": "1\r\n2\r\n"}
     for changes, files in [
         ([edit], {}), ([edit], {"a.txt": "one\ntwo\none\ntwo"}), ([edit, edit], {"a.txt": "one\ntwo"}), ([], {}),
-        ([{"path": "a.txt", "new_file_content": "x"}], {"a.txt": ""}),
+        ([{"path": "a.txt", "new_file_lines": ["x"]}], {"a.txt": ""}),
         ([edit], {"a.txt": "one\ntwo\ufffd"}),
-        ([{"path": "../a.txt", "new_file_content": "x"}], {}),
+        ([{"path": "../a.txt", "new_file_lines": ["x"]}], {}),
     ]:
         with pytest.raises(ValueError):
             _resolve(changes, files)
     with pytest.raises(ValueError):
         PlanFileChange.model_validate({"path": "a.txt"})
     with pytest.raises(PlanChangeError) as refused:
-        _resolve([{"path": "a.txt", "edits": [{"find": "zz", "replace": "y"}]}], {"a.txt": 'password = "hunter2hunter2"\n'})
+        _resolve([{"path": "a.txt", "edits": [{"find_lines": ["zz"], "replace_lines": ["y"]}]}], {"a.txt": 'password = "hunter2hunter2"\n'})
     assert refused.value.current_text is None
     assert outside_plan(["src/app.py", "ci.yml"], "Edit app.py") == ["ci.yml"]
 
@@ -332,3 +333,20 @@ def test_the_status_line_says_what_happened_after_approval():
                                    "Prepare a short plan first", "Write me a plan", "Create a plan"])
 def test_everyday_ways_of_asking_for_a_plan_are_recognised(asked):
     assert _PLAN_REQUEST.search(asked)
+
+
+def test_new_file_lines_become_the_whole_file():
+    lines = ["FROM python:3.12-slim", "", "EXPOSE 8080"]
+    files = _resolve([{"path": "Dockerfile", "new_file_lines": lines}], {})
+    assert files == {"Dockerfile": "FROM python:3.12-slim\n\nEXPOSE 8080\n"}
+    # A single multi-line string is no longer accepted: it is the shape that arrived cut off.
+    with pytest.raises(ValueError):
+        PlanFileChange.model_validate({"path": "Dockerfile", "new_file_content": "FROM x\nEXPOSE 1\n"})
+
+
+def test_changes_sent_as_json_text_are_read_and_other_text_is_refused():
+    changes = TypeAdapter(ChangeList)
+    [change] = changes.validate_python(json.dumps([{"path": "a.txt", "new_file_lines": ["x"]}]))
+    assert change.new_file_content == "x\n"
+    with pytest.raises(ValueError):
+        changes.validate_python("[{'path': 'a.txt'")

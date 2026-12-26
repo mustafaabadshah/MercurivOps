@@ -60,7 +60,7 @@ from foundation.v3 import (
 )
 from foundation.v3.connector_contract import Contract, RegisteredOperation
 from foundation.v3.knowledge_connector import CAPABILITY_ID as KNOWLEDGE_SEARCH
-from foundation.v3.plan_changes import PlanFileChange
+from foundation.v3.plan_changes import ChangeList
 
 
 @dataclass(frozen=True)
@@ -231,6 +231,7 @@ class ToolRuntimeContext:
     task_contract: dict[str, Any] | None = None
     ci_investigation_fn: Callable[[dict[str, Any]], dict[str, Any]] | None = None
     propose_changes_fn: Callable[..., dict[str, Any]] | None = None
+    saved_changes_key: str | None = None
     working_memory_save_fn: Callable[[Any], None] | None = None
     working_memory_thread_id: str = "active"
     workflow_results: list[dict[str, Any]] = field(default_factory=list)
@@ -2363,10 +2364,12 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
             return prop.model_dump_json()
 
     @tool
-    def propose_plan_changes(plan_digest: str, title: str, summary: str, changes: list[PlanFileChange]) -> str:
+    def propose_plan_changes(plan_digest: str, title: str, summary: str, changes: ChangeList) -> str:
         """Save the exact file changes for an approved plan so the user can review them in chat.
 
-        Existing files take edits whose find text matches exactly once; new files take new_file_content.
+        Existing files take edits whose find_lines match exactly once; new files take new_file_lines.
+        Always give file text as a list with one string per line. Put every file of the plan in one call:
+        each call replaces what was saved before.
         Writes nothing to GitHub: only the user can approve the changes and open the pull request.
         """
         def blocked(reason: str, **extra: Any) -> str:
@@ -2391,10 +2394,15 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
                 return blocked("Give a title of at most 120 characters and a summary of at most 2000.")
             if not (github.safe_text(title) and github.safe_text(summary)):
                 return blocked("The title or summary contains credential-like text.")
+            key = json.dumps([plan_digest, [item.model_dump() for item in changes]], sort_keys=True)
+            if key == ctx.saved_changes_key:
+                return json.dumps({"status": "already_saved", "written_to_github": False,
+                                   "next": "These exact changes are saved. Do not call this again; answer the user."})
             result = ctx.propose_changes_fn(plan_digest, " ".join(title.split()), summary.strip(), changes)
             if result.get("error"):
                 return blocked(str(result.pop("error")), **result)
             ctx.changes_saved = True
+            ctx.saved_changes_key = key
             ctx.record("propose_plan_changes", {"allowed": True, "reason": "Saved for review.", "risk_level": "R1"},
                        {"plan_digest": plan_digest, "files": [item["path"] for item in result["files"]]})
             return json.dumps({"status": "awaiting_user_approval", "written_to_github": False, **result,
