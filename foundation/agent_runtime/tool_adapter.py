@@ -450,6 +450,25 @@ _REPORT_HEADING_RE = re.compile(
 )
 
 
+def _files_named_in(query: str, documents: Any) -> dict[str, str]:
+    """Whole text of up to two indexed files whose path or file name the query names.
+
+    Excerpts are too short to write an exact edit from. Large files and credential-like text stay excerpts.
+    """
+    words = {word.strip(".,:;'\"`()").lstrip("/").lower() for word in (query or "").split()}
+    found: dict[str, str] = {}
+    for match_name in (False, True):  # a full path wins over another file with the same name
+        for document in documents or ():
+            path = str(getattr(document, "path", "") or "")
+            key = path.rsplit("/", 1)[-1] if match_name else path
+            text = str(getattr(document, "text", "") or "")
+            if key.lower() in words and len(found) < 2 and len(text) <= 8000 and github.safe_text(text):
+                found.setdefault(path, text)
+        if found:
+            break
+    return found
+
+
 def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
     """Create policy-enforced LangChain @tool wrappers bound to a workspace context."""
     managed_read_only = _is_managed_read_only_context(ctx)
@@ -582,7 +601,10 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
 
     @tool
     def retrieve_repository_evidence(query: str, limit: int = 5, stage: str = "investigation") -> str:
-        """Search indexed repository documents for evidence matching a technical query."""
+        """Search indexed repository documents for evidence matching a technical query.
+
+        Results are short excerpts. To read a whole file before changing it, put its path in the query.
+        """
         from foundation.agent_runtime.repo_handoff import build_repo_evidence_handoff
         from foundation.agent_runtime.repository_intent import classify_repository_retrieval_outcome
 
@@ -708,6 +730,9 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
             ]
         else:
             hits = raw_hits
+        whole = _files_named_in(query, ctx.documents)
+        hits = [{"path": path, "score": 1.0, "excerpt": text} for path, text in whole.items()] + [
+            item for item in hits if item.get("path") not in whole]
         outcome, outcome_reason = classify_repository_retrieval_outcome(
             repository_name=ctx.repository_name,
             commit_sha=ctx.commit_sha,
@@ -738,6 +763,7 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
                     "path": item.get("path"),
                     "score": item.get("score"),
                     "excerpt": (item.get("excerpt") or "")[:350],
+                    **({"full_text": whole[item["path"]]} if item.get("path") in whole else {}),
                 }
                 for item in hits
             ],

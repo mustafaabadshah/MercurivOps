@@ -219,3 +219,22 @@ def test_a_file_github_will_not_return_is_never_treated_as_missing(monkeypatch):
         client.read_file_pinned(1, 2, "big.txt", "c" * 40)
     reply["encoding"] = "base64"
     assert client.read_file_pinned(1, 2, "empty.txt", "c" * 40) == ""
+
+
+def test_naming_a_file_returns_its_whole_text_so_an_exact_edit_can_be_written() -> None:
+    from types import SimpleNamespace
+
+    from foundation.agent_runtime.tool_adapter import _files_named_in
+
+    script = "import flask\n" * 60 + "app.run(debug= True)\n"
+    documents = [
+        SimpleNamespace(path="app.py", text=script),
+        SimpleNamespace(path="demo/app.py", text="other"),
+        SimpleNamespace(path="big.py", text="x" * 9000),
+        SimpleNamespace(path="secrets.py", text='password = "hunter2hunter2"'),
+    ]
+
+    assert _files_named_in("Read the file app.py.", documents) == {"app.py": script}
+    assert _files_named_in("show /demo/app.py", documents) == {"demo/app.py": "other"}
+    assert _files_named_in("debug=True", documents) == {}
+    assert _files_named_in("big.py secrets.py", documents) == {}
