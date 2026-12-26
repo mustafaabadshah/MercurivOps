@@ -245,3 +245,13 @@ def test_a_typed_follow_up_in_auto_mode_can_still_save_the_changes(chat):
     chat.send(mode="auto")
     assert "propose_plan_changes" in STATE["offered"] and len(_shown(chat)) == 1
     assert chat.harness.pulls == {}  # saved for review only
+
+
+def test_a_workflow_change_without_permission_saves_nothing_and_says_why(chat, monkeypatch):
+    chat.digest = _approve(chat).json()["digest"]
+    monkeypatch.setattr(chat.harness, "workflow_permission_problem", lambda files: "No workflow access.", raising=False)
+
+    result = chat.send()
+
+    assert result["status"] == "blocked" and "No workflow access." in result["reason"]
+    assert _shown(chat) == []

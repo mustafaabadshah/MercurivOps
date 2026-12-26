@@ -59,6 +59,7 @@ class FakeOpenConnector:
         self.writes: list[str] = []
         self.lose_response_for: str | None = None
         self.installations_status = 200
+        self.permissions: dict[str, str] = {}
         self.log: list[str] = []
         self.revoke_after: str | None = None
         self.transport = httpx.MockTransport(self.handle)
@@ -89,7 +90,7 @@ class FakeOpenConnector:
             if self.installations_status != 200:
                 return self.installations_status, {}
             if endpoint == "/user/installations":
-                return 200, {"installations": [{"id": INSTALL_ID, "app_slug": "example-app"}]}
+                return 200, {"installations": [{"id": INSTALL_ID, "app_slug": "example-app", "permissions": self.permissions}]}
             assert endpoint == f"/user/installations/{INSTALL_ID}/repositories"
             return 200, {"repositories": [{"id": REPO_ID, "full_name": self.repo_name, "default_branch": "main"}]}
         repo = f"/repos/{self.repo_name}"
@@ -648,3 +649,24 @@ def test_signing_in_again_uses_the_newest_sign_in(stamps: tuple[str, str], chose
 
     broker = OpenConnectorBroker(environ=ENV, transport=httpx.MockTransport(handle))
     assert broker._github_app_connection_id(USER) == chosen
+
+
+@pytest.mark.parametrize("granted", [False, True])
+def test_workflow_changes_need_the_workflows_permission_before_anything_is_written(granted: bool) -> None:
+    fake = FakeOpenConnector()
+    if granted:
+        fake.permissions = {"workflows": "write"}
+    engine = _engine(fake)
+    proposal = prepare_github_change_proposal(
+        workspace_id="ws_1", project_id="proj_1", repository_id=REPO_ID, repository_name=REPO,
+        installation_id=INSTALL_ID, base_branch="main", base_commit=BASE_SHA, target_branch="mercurivops/change",
+        proposed_files={".github/workflows/ci.yml": "name: CI\n"}, provider=engine.provider,
+    )
+    approval = issue_github_approval(proposal, actor_id="user_1", actor_role="owner", approved_operations=OPERATIONS)
+
+    if granted:
+        assert _branch(engine, proposal, approval).verified
+    else:
+        with pytest.raises(PermissionError, match="not allowed to change workflow files"):
+            _branch(engine, proposal, approval)
+        assert fake.writes == []

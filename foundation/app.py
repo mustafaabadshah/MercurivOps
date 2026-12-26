@@ -3197,6 +3197,9 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                         raise HTTPException(409, "GitHub has newer commits than the approved plan. Ask for a new plan.")
                     files = resolve_plan_files(
                         changes, lambda path: engine.provider.read_file_pinned(inst_id, rid, path, base_commit))
+                    check = getattr(engine.provider, "workflow_permission_problem", None)
+                    if check and (problem := check(files)):
+                        return {"error": problem + " Tell the user this and show the complete new file in chat."}
                     prop = prepare_github_change_proposal(
                         workspace_id=workspace_id, project_id=project_id, repository_id=rid,
                         repository_name=full_name, installation_id=inst_id, base_branch=meta.default_branch,

@@ -31,6 +31,13 @@ _PASSED_CONCLUSIONS = frozenset({"success", "neutral", "skipped"})
 READ_CHECK_SECONDS = 30.0
 
 
+WORKFLOW_PERMISSION_MISSING = (
+    "MercurivOps's GitHub App is not allowed to change workflow files (.github/workflows), so nothing was "
+    "written to GitHub. To allow it, set Workflows to Read and write in the app's permissions and accept the "
+    "new request under installed GitHub Apps, or make this change on GitHub yourself."
+)
+
+
 class OpenConnectorGitHubProvider(LiveGitHubClient):
     """``GitHubProviderProtocol`` bound to one connection, one user and one repository.
 
@@ -131,6 +138,22 @@ class OpenConnectorGitHubProvider(LiveGitHubClient):
         self._repository = (token, repo_path, repo)
         return self._repository
 
+    # -- permissions ---------------------------------------------------------
+
+    def workflow_permission_problem(self, paths: Any) -> str | None:
+        """Why these files cannot be written, if they are workflows and the installation may not write them.
+
+        GitHub only refuses at the commit, after a branch already exists, so ask first.
+        """
+        if not any(str(path).startswith(".github/workflows/") for path in paths):
+            return None
+        data = self._request("GET", "/user/installations?per_page=100", "")
+        for installation in (data or {}).get("installations") or []:
+            if installation.get("id") == self.installation_id:
+                granted = installation.get("permissions") or {}
+                return None if granted.get("workflows") == "write" else WORKFLOW_PERMISSION_MISSING
+        return WORKFLOW_PERMISSION_MISSING
+
     # -- approved writes -----------------------------------------------------
 
     def bind_authorized_mutation(self, operation_type: str, proposal: Any, approval: Any) -> None:
@@ -167,6 +190,8 @@ class OpenConnectorGitHubProvider(LiveGitHubClient):
         if base_commit != proposal.base_commit:
             raise PermissionError("Write does not match the approved base commit.")
         self._require_current_base(proposal)
+        if problem := self.workflow_permission_problem(f.path for f in proposal.files):
+            raise PermissionError(problem)
         return super().create_branch(installation_id, repo_id, branch_name, base_commit)
 
     def create_commit(
