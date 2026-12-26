@@ -749,6 +749,24 @@ test("opens a pull request only after the exact file changes are approved", asyn
   await expect(card).toContainText("Checks failed. 1 workflow run(s) did not succeed.");
 });
 
+test("shows a reply with deep headings and hash words instead of hanging", async ({ page }) => {
+  const headers = { "access-control-allow-origin": "http://127.0.0.1:3100", "access-control-allow-credentials": "true" };
+  const content = "Plan ready.\n\n#### Steps:\n1. Add a comment\n\n#hashtag\n##\nDone.";
+  await page.route("**/api/v1/workspaces/work/conversations/deep-chat**", route => {
+    const path = new URL(route.request().url()).pathname;
+    const json = path.endsWith("/events") ? { run_id: "r", status: "COMPLETED", next_sequence: 0, events: [], drafted_plans: [] }
+      : path.endsWith("/messages") ? { items: [{ role: "assistant", content }], next_cursor: null }
+      : path.endsWith("/runs") ? [{ id: "r", status: "COMPLETED" }]
+      : path.endsWith("/deep-chat") ? { id: "deep-chat", title: "Plan", repository_id: null, project_id: null, updated_at: 1796500000 }
+      : [];
+    return route.fulfill({ status: 200, headers, json });
+  });
+  await page.goto("/?conversation=deep-chat");
+  await expect(page.getByRole("heading", { name: "Steps:" })).toBeVisible();
+  await expect(page.getByText("#hashtag")).toBeVisible();
+  await expect(page.getByText("Done.")).toBeVisible();
+});
+
 test("says when a plan approval has expired and makes a new plan in one click", async ({ page }) => {
   const headers = { "access-control-allow-origin": "http://127.0.0.1:3100", "access-control-allow-credentials": "true",
     "access-control-allow-headers": "content-type,x-csrf-token", "access-control-allow-methods": "GET,POST" };

@@ -75,18 +75,10 @@ export default function MarkdownBody({ content }: { content: string }) {
       continue;
     }
 
-    if (trimmed.startsWith("### ")) {
-      blocks.push(<h4 key={key++} className="md-h4">{renderInline(trimmed.slice(4))}</h4>);
-      i++;
-      continue;
-    }
-    if (trimmed.startsWith("## ")) {
-      blocks.push(<h3 key={key++} className="md-h3">{renderInline(trimmed.slice(3))}</h3>);
-      i++;
-      continue;
-    }
-    if (trimmed.startsWith("# ")) {
-      blocks.push(<h2 key={key++} className="md-h2">{renderInline(trimmed.slice(2))}</h2>);
+    const heading = /^(#{1,6})\s+(.*)$/.exec(trimmed);
+    if (heading) {
+      const Tag = heading[1].length === 1 ? "h2" : heading[1].length === 2 ? "h3" : "h4";
+      blocks.push(<Tag key={key++} className={`md-${Tag}`}>{renderInline(heading[2])}</Tag>);
       i++;
       continue;
     }
@@ -165,12 +157,14 @@ export default function MarkdownBody({ content }: { content: string }) {
       continue;
     }
 
-    const paraLines: string[] = [];
+    // Always take this line: a line no rule above claims must still move the reader on, or the page hangs.
+    const paraLines: string[] = [trimmed];
+    i++;
     while (
       i < lines.length
       && lines[i].trim()
       && !lines[i].trim().startsWith("```")
-      && !lines[i].trim().startsWith("#")
+      && !/^#{1,6}\s/.test(lines[i].trim())
       && !lines[i].trim().startsWith("> ")
       && !/^---+$/.test(lines[i].trim())
       && !/^[-*•]\s+/.test(lines[i].trim())
