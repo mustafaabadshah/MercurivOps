@@ -9,6 +9,8 @@ from m41_uch_fixture import new_client, register
 from test_chat_plan_approval import CHAT, DIGEST, _approve, _change, world  # noqa: F401 - pytest fixture
 
 from foundation import plans
+from foundation.agent_runtime.discovery import _PLAN_REQUEST
+from foundation.agent_runtime.repository_intent import annotate_planning_evidence_status
 from foundation.store import AuditEvent, GitHubProposalRecord, Member, Plan, Repository
 from foundation.v3.github_engineering import LiveGitHubClient, StatefulGitHubHarness, prepare_github_change_proposal
 from foundation.v3.plan_changes import PlanChangeError, PlanFileChange, outside_plan, resolve_plan_files
@@ -313,3 +315,20 @@ def test_a_second_plan_the_model_drafts_anyway_is_refused(chat):
     assert result.get("approved_plan_digests") == [chat.digest], result
     with chat.app.state.database() as db:
         assert db.query(Plan).count() == before
+
+
+def test_the_status_line_says_what_happened_after_approval():
+    note = annotate_planning_evidence_status(
+        "Done.", intent="repository_investigation", has_snapshot_evidence=True, has_tool_receipts=True,
+        has_drafted_plan=False, plan_awaiting_changes=True)
+    assert "changes not saved yet" in note and "No plan has been registered" not in note
+    saved = annotate_planning_evidence_status(
+        "Done.", intent="repository_investigation", has_snapshot_evidence=True, has_tool_receipts=True,
+        has_drafted_plan=False, plan_awaiting_changes=True, changes_saved=True)
+    assert "Changes saved for your review" in saved
+
+
+@pytest.mark.parametrize("asked", ["Make a plan for this one change so I can approve it.",
+                                   "Prepare a short plan first", "Write me a plan", "Create a plan"])
+def test_everyday_ways_of_asking_for_a_plan_are_recognised(asked):
+    assert _PLAN_REQUEST.search(asked)

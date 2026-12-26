@@ -46,7 +46,7 @@ _READ_FILE_SCOPE = (
 )
 # A request for a plan must be able to save one; other turns keep the smaller tool set.
 _PLAN_REQUEST = re.compile(
-    r"\b(?:save|register|draft|create)\b[^.?!]{0,40}\bplan\b|\b(?:execution|deployment)\s+plan\b", re.IGNORECASE
+    r"\b(?:save|register|draft|create|make|prepare|write)\b[^.?!]{0,40}\bplan\b|\b(?:execution|deployment)\s+plan\b", re.IGNORECASE
 )
 
 class _InvocationState:

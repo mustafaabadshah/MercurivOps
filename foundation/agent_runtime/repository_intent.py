@@ -752,12 +752,18 @@ def annotate_planning_evidence_status(
     has_drafted_plan: bool,
     documents: list[Any] | None = None,
     partial_index: bool = False,
+    changes_saved: bool = False,
+    plan_awaiting_changes: bool = False,
 ) -> str:
     """Deterministically prepend an evidence-derived status badge (never trusts LLM self-claims)."""
     if not answer or intent not in {"deployment_analysis", "cicd_audit", "repository_investigation"}:
         return answer
     reviewed = bool(has_snapshot_evidence or has_tool_receipts)
-    if reviewed and has_drafted_plan:
+    if changes_saved:
+        badge = "> **Status:** `Changes saved for your review` — nothing has been written to GitHub."
+    elif plan_awaiting_changes:
+        badge = "> **Status:** `Plan approved, changes not saved yet` — nothing has been written to GitHub."
+    elif reviewed and has_drafted_plan:
         badge = "> **Status:** `Plan registered (repository reviewed)` — repository evidence was obtained and the plan is stored for approval. Execution and independent verification have not run."
     elif has_drafted_plan:
         badge = "> **Status:** `Plan registered (unverified draft)` — plan is stored, but no live repository read receipt was recorded for this turn."

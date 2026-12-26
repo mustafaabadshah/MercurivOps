@@ -725,9 +725,25 @@ test("opens a pull request only after the exact file changes are approved", asyn
     if (step === "execute") { await held; status = "EXECUTED"; }
     return route.fulfill({ status: 200, headers, json: {} });
   });
+  // After the pull request: the latest merged version can be run, once its exact commit is approved.
+  const commit = "b".repeat(40);
+  const approvedRuns: unknown[] = [];
+  let app = { state: "NOT_RUNNING", detail: "", commit: "", url: "", can_go_back: false };
+  await page.route("**/projects/proj-tools/app-run**", route => {
+    if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/preview")) return route.fulfill({ status: 200, headers,
+      json: { commit, branch: "main", repository: "team/app", has_dockerfile: true, warnings: ["Runs as root."] } });
+    if (path.endsWith("/run")) {
+      approvedRuns.push(route.request().postDataJSON());
+      app = { state: "HEALTHY", detail: "", commit, url: "http://127.0.0.1:50000/", can_go_back: false };
+    }
+    return route.fulfill({ status: 200, headers, json: app });
+  });
   await page.goto("/?conversation=change-chat");
   const card = page.getByTestId("plan-changes");
   await expect(card).toContainText("Nothing has been written to GitHub.");
+  await expect(card.getByTestId("app-run")).toHaveCount(0);
   await expect(card.locator(".removed")).toHaveText(["-app.run(debug=True)", "--- a/kept visible"]);
   await expect(card.locator(".added").first()).toHaveText("+app.run(debug=False)");
   await expect(card.getByText("Not named in the plan")).toHaveCount(1);
@@ -755,6 +771,15 @@ test("opens a pull request only after the exact file changes are approved", asyn
   expect((calls[1].body as { operation_id: string }).operation_id).toBe((calls[2].body as { operation_id: string }).operation_id);
   await card.getByRole("button", { name: "Check test results" }).click();
   await expect(card).toContainText("Checks failed. 1 workflow run(s) did not succeed.");
+  const run = card.getByTestId("app-run");
+  await expect(run).toContainText("Not running on this computer.");
+  await run.getByRole("button", { name: "Run this version" }).click();
+  await expect(run).toContainText("Runs as root.");
+  expect(approvedRuns).toHaveLength(0);
+  await run.getByRole("button", { name: "Approve & run" }).click();
+  await expect(run).toContainText("Running and answering its health check. Version bbbbbbb.");
+  await expect(run.getByRole("link", { name: "Open the app" })).toHaveAttribute("href", "http://127.0.0.1:50000/");
+  expect(approvedRuns).toEqual([{ commit }]);
 });
 
 test("shows a reply with deep headings and hash words instead of hanging", async ({ page }) => {

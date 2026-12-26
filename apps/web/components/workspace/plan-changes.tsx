@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { failureMessage, load, post } from "../../lib/workspace-api";
+import { AppRun } from "./app-run";
 
 type ChangeProposal = {
   id: string; project_id: string; status: string; title: string; summary: string;
@@ -130,6 +131,7 @@ export function PlanChanges({ base, conversation, owner, busy, onRenew }: {
   });
 
   const expired = Boolean(approval && ranOut);
+  const opened = items.find(item => item.status === "EXECUTED");
   if (!items.length && !loadError && !expired) return null;
   return <section className="card stack" aria-label="Proposed file changes" data-testid="plan-changes">
     <strong>Proposed file changes</strong>
@@ -170,5 +172,6 @@ export function PlanChanges({ base, conversation, owner, busy, onRenew }: {
         </div>
       </article>;
     })}
+    {owner && opened && <AppRun key={opened.project_id} base={base} project={opened.project_id} branch={opened.base_branch} />}
   </section>;
 }

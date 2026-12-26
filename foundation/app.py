@@ -85,6 +85,7 @@ from foundation.persistence import (
     validate_schema,
 )
 from foundation.project_repository import select_project_repository
+from foundation.routes.app_runs import install_app_run_routes
 from foundation.routes.devices import serialize_enrolled_device
 from foundation.routes.github_verification import install_github_verification_routes
 from foundation.routes.health import install_health_routes
@@ -4352,6 +4353,8 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                                 ),
                                 has_tool_receipts=repo_read_receipts > 0,
                                 has_drafted_plan=has_plan,
+                                changes_saved=ctx.changes_saved,
+                                plan_awaiting_changes=ctx.plan_awaiting_changes,
                                 documents=ctx.documents,
                                 partial_index=ctx.partial_index,
                             )
@@ -11813,6 +11816,20 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         router, auth=auth, get_db=get_db,
         authorize_read=_authorize_project_read, engine_for=_github_read_engine,
         authorize_owner=_authorize_project_owner, record_audit=record_audit,
+    )
+
+    def _authorize_app_owner(db, session, workspace_id, project_id):
+        _authorize_project_read(db, session, workspace_id, project_id)
+        return _verified_human_or_http(
+            db, session, workspace_id, project_id=project_id,
+            allowed_roles=("owner", "admin"), action="app.run.approve",
+        ).user_id
+
+    install_app_run_routes(
+        router, auth=auth, get_db=get_db,
+        authorize_read=_authorize_project_read, authorize_owner=_authorize_app_owner,
+        engine_for=_github_read_engine, record_audit=record_audit,
+        session_factory=lambda: app.state.database(), enabled=not production_persistence,
     )
 
     install_engineering_workflow_routes(

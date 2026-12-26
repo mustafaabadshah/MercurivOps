@@ -256,6 +256,10 @@ class M51JenkinsIntegrationHandoff(BaseModel):
     created_at: str = Field(default_factory=_now_iso)
 
 
+SOURCE_MAX_FILES = 300
+SOURCE_MAX_BYTES = 20_000_000
+
+
 class GitHubProviderProtocol(Protocol):
     def get_repo(self, installation_id: int, repo_id: int) -> dict[str, Any]: ...
     def list_branches(self, installation_id: int, repo_id: int, limit: int = 20) -> list[dict[str, str]]: ...
@@ -354,6 +358,27 @@ class LiveGitHubClient:
             return base64.b64decode(data["content"]).decode("utf-8", errors="replace")
         # Only a 404 means "no such file"; saying so here would let a change overwrite a large file.
         raise ValueError(f"'{path}' exists but GitHub did not return it as a readable file.")
+
+    def read_source_tree(self, installation_id: int, repo_id: int, commit_sha: str) -> dict[str, bytes]:
+        """Every file of one exact commit, byte for byte. Refuses rather than returning part of it."""
+        token, repo_path, _repo = self._repo_path(installation_id, repo_id)
+        tree = self._request("GET", f"{repo_path}/git/trees/{quote(commit_sha, safe='')}?recursive=1", token)
+        entries = tree.get("tree") if isinstance(tree, dict) else None
+        if not isinstance(entries, list) or tree.get("truncated"):
+            raise ValueError("GitHub did not list the whole repository.")
+        blobs = [item for item in entries if item.get("type") != "tree"]
+        if any(item.get("type") != "blob" or item.get("mode") == "120000" for item in blobs):
+            raise ValueError("The repository has links or submodules, which cannot be built here yet.")
+        if len(blobs) > SOURCE_MAX_FILES or sum(int(item.get("size") or 0) for item in blobs) > SOURCE_MAX_BYTES:
+            raise ValueError(f"The repository is larger than {SOURCE_MAX_FILES} files or "
+                             f"{SOURCE_MAX_BYTES // 1_000_000} MB, which cannot be built here yet.")
+        files: dict[str, bytes] = {}
+        for item in blobs:
+            data = self._request("GET", f"{repo_path}/git/blobs/{quote(str(item['sha']), safe='')}", token)
+            if not isinstance(data, dict) or data.get("encoding") != "base64":
+                raise ValueError(f"GitHub did not return '{item.get('path')}'.")
+            files[str(item["path"])] = base64.b64decode(str(data.get("content") or ""))
+        return files
 
     def list_pulls(self, installation_id: int, repo_id: int, state: str = "open", limit: int = 20) -> list[dict[str, Any]]:
         token, repo_path, _repo = self._repo_path(installation_id, repo_id)
@@ -541,6 +566,11 @@ class StatefulGitHubHarness:
         self._check_access(installation_id, repo_id, ("contents", "read"))
         self._log("read_file_pinned", path=path, commit_sha=commit_sha)
         return self.trees.get(commit_sha, {}).get(path)
+
+    def read_source_tree(self, installation_id: int, repo_id: int, commit_sha: str) -> dict[str, bytes]:
+        self._check_access(installation_id, repo_id, ("contents", "read"))
+        self._log("read_source_tree", commit_sha=commit_sha)
+        return {path: text.encode("utf-8") for path, text in self.trees.get(commit_sha, {}).items()}
 
     def list_pulls(self, installation_id: int, repo_id: int, state: str = "open", limit: int = 20) -> list[dict[str, Any]]:
         self._check_access(installation_id, repo_id, ("pull_requests", "read"))

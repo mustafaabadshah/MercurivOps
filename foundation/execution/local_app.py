@@ -1,0 +1,169 @@
+"""Build one merged commit with Docker, run it on this computer, check it, and go back if it fails.
+
+Docker is the record of what is running: names and labels carry the commit, the port and the previous image,
+so a restart of MercurivOps loses nothing. The app is published on loopback only, gets no MercurivOps
+settings or secrets, and is never called healthy without an HTTP answer from it.
+"""
+import json
+import shutil
+import socket
+import subprocess
+import tempfile
+import time
+from pathlib import Path, PurePosixPath
+from typing import Any
+
+import httpx
+
+from foundation.v3.container_engineering import _redact_container_logs
+
+BUILD_SECONDS = 900
+HEALTH_SECONDS = 60
+HEALTH_PATHS = ("/health", "/")
+RUN_LIMITS = ("--memory", "768m", "--cpus", "1", "--pids-limit", "256", "--cap-drop", "ALL",
+              "--security-opt", "no-new-privileges")
+
+
+class AppRunError(RuntimeError):
+    """A step that failed, in words the owner can act on."""
+
+
+def write_source(files: dict[str, bytes], root: Path) -> None:
+    for name, content in files.items():
+        pure = PurePosixPath(name)
+        if pure.is_absolute() or ".." in pure.parts or "\\" in name or ":" in name or not pure.parts:
+            raise AppRunError(f"The repository has an unsafe file path: {name[:120]}")
+        target = root.joinpath(*pure.parts)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(content)
+
+
+class LocalApp:
+    """One project's app. ``key`` is a short hex id, safe in Docker names."""
+
+    def __init__(self, key: str, *, health_seconds: float = HEALTH_SECONDS):
+        self.name = f"mercurivops-app-{key}"
+        self.health_seconds = health_seconds
+
+    def _docker(self, *args: str, timeout: float = 60.0, check: bool = True) -> subprocess.CompletedProcess:
+        exe = shutil.which("docker")
+        if not exe:
+            raise AppRunError("Docker is not installed on this computer.")
+        try:
+            done = subprocess.run([exe, *args], capture_output=True, text=True, encoding="utf-8", errors="replace",
+                                  timeout=timeout, check=False)
+        except subprocess.TimeoutExpired:
+            raise AppRunError(f"Docker did not finish within {int(timeout)} seconds.") from None
+        if check and done.returncode != 0:
+            tail = _redact_container_logs((done.stderr or done.stdout)[-1500:])[0]
+            raise AppRunError(f"Docker could not {args[0]}: {tail.strip()}")
+        return done
+
+    def current(self) -> dict[str, Any] | None:
+        """What Docker holds for this app now, or ``None``."""
+        found = self._docker("container", "inspect", self.name, check=False)
+        if found.returncode != 0:
+            return None
+        item = json.loads(found.stdout)[0]
+        labels = item["Config"].get("Labels") or {}
+        return {"image": item["Config"]["Image"], "running": bool(item["State"].get("Running")),
+                "port": int(labels.get("mercurivops.port") or 0), "commit": labels.get("mercurivops.commit", ""),
+                "previous": labels.get("mercurivops.previous", "")}
+
+    def _image_label(self, image: str, name: str) -> str:
+        found = self._docker("image", "inspect", image, check=False)
+        if found.returncode != 0:
+            raise AppRunError("That version is no longer on this computer. Run it again from GitHub.")
+        return (json.loads(found.stdout)[0]["Config"].get("Labels") or {}).get(name, "")
+
+    def _image_port(self, image: str) -> int:
+        item = json.loads(self._docker("image", "inspect", image).stdout)[0]
+        ports = sorted(int(port.split("/")[0]) for port in (item["Config"].get("ExposedPorts") or {})
+                       if port.endswith("/tcp"))
+        if not ports:
+            raise AppRunError("The Dockerfile does not say which port the app uses. Add an EXPOSE line.")
+        return ports[0]
+
+    def build(self, files: dict[str, bytes], commit: str) -> str:
+        if "Dockerfile" not in files:
+            raise AppRunError("This version has no Dockerfile, so it cannot be run yet.")
+        image = f"{self.name}:{commit}"
+        with tempfile.TemporaryDirectory(prefix="mercurivops-app-") as folder:
+            write_source(files, Path(folder))
+            self._docker("build", "--tag", image, "--label", f"mercurivops.commit={commit}", folder,
+                         timeout=BUILD_SECONDS)
+        return image
+
+    def healthy(self, port: int) -> bool:
+        for path in HEALTH_PATHS:
+            try:
+                status = httpx.get(f"http://127.0.0.1:{port}{path}", timeout=3.0, follow_redirects=False,
+                                   trust_env=False).status_code
+            except httpx.HTTPError:
+                return False
+            if status != 404:
+                return 200 <= status < 400
+        return False
+
+    def _wait_healthy(self, port: int) -> bool:
+        deadline = time.monotonic() + self.health_seconds
+        while time.monotonic() < deadline:
+            state = self.current()
+            if not state or not state["running"]:
+                return False
+            if self.healthy(port):
+                return True
+            time.sleep(1.0)
+        return False
+
+    def _start(self, image: str, port: int, previous: str) -> None:
+        commit = self._image_label(image, "mercurivops.commit")
+        self._docker("rm", "--force", self.name, check=False)
+        self._docker(
+            "run", "--detach", "--name", self.name, *RUN_LIMITS,
+            "--publish", f"127.0.0.1:{port}:{self._image_port(image)}",
+            "--label", f"mercurivops.port={port}", "--label", f"mercurivops.commit={commit}",
+            "--label", f"mercurivops.previous={previous}", image,
+        )
+
+    def deploy(self, image: str) -> dict[str, Any]:
+        """Start ``image`` in place of the current one; keep the current one if the new one fails its check."""
+        before = self.current()
+        port = before["port"] if before and before["port"] else _free_port()
+        self._image_port(image)  # refuse before touching the running app
+        if before:
+            replaced = before["image"] != image
+            previous = before["image"] if replaced else before["previous"]
+        else:
+            previous = ""
+        try:
+            self._start(image, port, previous)
+            ok = self._wait_healthy(port)
+            why = "" if ok else self._log_tail()
+        except AppRunError as error:
+            ok, why = False, str(error)
+        if ok:
+            return {"state": "HEALTHY", "port": port, "detail": ""}
+        self._docker("rm", "--force", self.name, check=False)
+        if not before or before["image"] == image:
+            return {"state": "FAILED", "port": port, "detail": f"The app did not answer its health check. {why}".strip()}
+        self._start(before["image"], port, before["previous"])
+        if self._wait_healthy(port):
+            return {"state": "ROLLED_BACK", "port": port, "detail":
+                    f"The new version did not answer its health check, so the previous one is running again. {why}".strip()}
+        return {"state": "FAILED", "port": port,
+                "detail": "The new version failed, and the previous one did not come back healthy."}
+
+    def _log_tail(self) -> str:
+        done = self._docker("logs", "--tail", "15", self.name, check=False)
+        text = _redact_container_logs((done.stdout + done.stderr)[-1200:])[0].strip()
+        return f"Last lines from the app: {text}" if text else "The app printed nothing."
+
+    def stop(self) -> None:
+        self._docker("rm", "--force", self.name, check=False)
+
+
+def _free_port() -> int:
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]

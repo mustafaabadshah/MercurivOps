@@ -172,6 +172,7 @@ class ToolRuntimeContext:
     approved_plan_digests: set[str] = field(default_factory=set)
     plan_digest_aliases: dict[str, str] = field(default_factory=dict)
     plan_awaiting_changes: bool = False  # this chat has an approved plan whose changes are not saved yet
+    changes_saved: bool = False  # this turn saved file changes for review
     consumed_plan_digests: set[str] = field(default_factory=set)
     consume_plan_fn: Callable[[str], bool] | None = None
     kill_switch_fn: Callable[[], str] | None = None
@@ -2393,6 +2394,7 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
             result = ctx.propose_changes_fn(plan_digest, " ".join(title.split()), summary.strip(), changes)
             if result.get("error"):
                 return blocked(str(result.pop("error")), **result)
+            ctx.changes_saved = True
             ctx.record("propose_plan_changes", {"allowed": True, "reason": "Saved for review.", "risk_level": "R1"},
                        {"plan_digest": plan_digest, "files": [item["path"] for item in result["files"]]})
             return json.dumps({"status": "awaiting_user_approval", "written_to_github": False, **result,
