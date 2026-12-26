@@ -13,3 +13,9 @@ Written 2026-12-26. Scope: the existing governed journey only (ask, plan, approv
 Rules for every stage: approvals that write to GitHub stay with the workspace owner; local commits only; nothing is pushed or deployed.
 
 Not in scope here and still open: production gates, M42-C/D, the earlier full-suite failures recorded in CURRENT.md.
+
+## Result (2026-12-26)
+
+Stages 1-4 done with local fixture tests. Stage 5 run live on the Chest CT scan repository with the configured model: plan, plan approval and saved file changes succeeded after two fixes; opening the pull request was **NOT RUN** (the owner decides it).
+
+Open: the model sometimes drafts a second plan after approval before saving the changes.
