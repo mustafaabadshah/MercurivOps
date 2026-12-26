@@ -334,6 +334,9 @@ def sanitize_environment(workspace_root: str | Path, *, host_env: dict[str, str]
     env["TMP"] = str(tmp)
     env["TMPDIR"] = str(tmp)
     env["PYTHONNOUSERSITE"] = "1"
+    # A fix can keep a file's size and land in the same second as the failing run. Python would then
+    # reuse the compiled copy of the old code and report a correct fix as still failing.
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
     env["PYTHONUTF8"] = "1"
     env["PYTHONIOENCODING"] = "utf-8"
     # Explicitly ensure proxy/credential variables never survive.

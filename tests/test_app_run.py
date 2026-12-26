@@ -185,3 +185,21 @@ def test_scrubbed_validation_still_finds_its_own_python_library(tmp_path, monkey
     assert validation_contract.interpreter_library_path(sys.executable) == {
         "LD_LIBRARY_PATH": str(tmp_path / "lib")}
     assert validation_contract.interpreter_library_path(str(tmp_path / "other-python")) == {}
+
+
+def test_validation_sees_a_same_size_fix_made_within_the_same_second(tmp_path):
+    env = validation_contract.sanitize_environment(tmp_path)
+    source = tmp_path / "calc.py"
+
+    def multiply():
+        done = subprocess.run([sys.executable, "-c", "import sys; sys.path.insert(0, '.'); import calc; "
+                               "print(calc.multiply(3, 4))"], cwd=tmp_path, env=env, capture_output=True, text=True,
+                              check=True)
+        return done.stdout.strip()
+
+    source.write_bytes(b"def multiply(a, b):\n    return a + b\n")
+    stamp = source.stat()
+    assert multiply() == "7"
+    source.write_bytes(b"def multiply(a, b):\n    return a * b\n")
+    os.utime(source, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+    assert multiply() == "12"
