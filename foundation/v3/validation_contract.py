@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import re
 import stat
@@ -582,6 +583,10 @@ class ValidationRunner:
                 status, code = "passed", None
             else:
                 status, code = "failed", "VALIDATION_COMMAND_FAILED"
+                # Already redacted and bounded. Without it "exit_code=1" cannot be diagnosed.
+                logging.getLogger(__name__).warning(
+                    "validation.command_failed exit_code=%s output=%s",
+                    exit_code, (bounded["stderr"] + bounded["stdout"])[-1500:])
             result = ValidationResult(
                 status=status,
                 executed=True,
