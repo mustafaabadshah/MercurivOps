@@ -6,7 +6,7 @@ from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 from m41_uch_fixture import new_client, register
-from test_chat_plan_approval import CHAT, _approve, _change, world  # noqa: F401 - pytest fixture
+from test_chat_plan_approval import CHAT, DIGEST, _approve, _change, world  # noqa: F401 - pytest fixture
 
 from foundation import plans
 from foundation.store import AuditEvent, GitHubProposalRecord, Member, Plan, Repository
@@ -144,6 +144,14 @@ def test_a_valid_approval_is_not_reported_as_expired(chat):
     assert "Plan approval expired" not in STATE["prompt"]
     # Once the changes are saved they have their own approval, so the plan's running out no longer matters.
     assert _shown(chat) and _approval(chat) is None
+
+
+def test_the_code_shown_in_chat_names_the_same_approved_plan(chat):
+    chat.digest = _approve(chat).json()["digest"]
+    # Models often repeat the code from their earlier reply instead of the one sent at approval.
+    assert DIGEST != chat.digest
+    assert chat.send(digest=DIGEST)["status"] == "awaiting_user_approval"
+    assert [item["plan_id"] for item in _shown(chat)] == ["plan-1"] and _untouched(chat)
 
 
 def test_another_digest_and_newer_commits_save_nothing(chat):

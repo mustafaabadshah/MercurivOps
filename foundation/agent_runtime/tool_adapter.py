@@ -169,6 +169,7 @@ class ToolRuntimeContext:
     repo_revoked: bool = False
     needs_index: bool = False
     approved_plan_digests: set[str] = field(default_factory=set)
+    plan_digest_aliases: dict[str, str] = field(default_factory=dict)
     consumed_plan_digests: set[str] = field(default_factory=set)
     consume_plan_fn: Callable[[str], bool] | None = None
     kill_switch_fn: Callable[[], str] | None = None
@@ -2353,6 +2354,7 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
                 return blocked("The workspace emergency stop is active.")
             if ctx.repo_revoked:
                 return blocked("Repository access was revoked.")
+            plan_digest = ctx.plan_digest_aliases.get(plan_digest, plan_digest)
             if plan_digest not in ctx.approved_plan_digests:
                 return blocked("This plan is not approved, or its approval expired.")
             if not title.strip() or len(title) > 120 or len(summary) > 2000:

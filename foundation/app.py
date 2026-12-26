@@ -3127,6 +3127,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
 
         approved_digests: set[str] = set()
         chat_plan_digests: set[str] = set()
+        plan_digest_aliases: dict[str, str] = {}
         consume_plan_fn = None
 
         def bound_plan_digest(plan_row, repo_row):
@@ -3163,8 +3164,11 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                                 try:
                                     digest_value = bound_plan_digest(plan_row, repo_row)
                                     approved_digests.add(digest_value)
-                                    if json.loads(plan_row.payload).get("policy_version") == plans.CHAT_PLAN_POLICY_VERSION:
+                                    payload = json.loads(plan_row.payload)
+                                    if payload.get("policy_version") == plans.CHAT_PLAN_POLICY_VERSION:
                                         chat_plan_digests.add(digest_value)
+                                        # The same plan also carries the code shown in chat before approval.
+                                        plan_digest_aliases[str(payload.get("chat_digest"))] = digest_value
                                 except ApprovalBindingError as exc:
                                     logger.warning(
                                         "m41.plan_binding_rejected workspace_id=%s code=%s",
@@ -3425,6 +3429,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             repo_revoked=bool(repo_revoked),
             needs_index=bool(needs_index),
             approved_plan_digests=approved_digests,
+            plan_digest_aliases=plan_digest_aliases,
             consume_plan_fn=consume_plan_fn,
             audit_fn=audit_fn,
             local_devices=_list_local_devices(workspace_id),

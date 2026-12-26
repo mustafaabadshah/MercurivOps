@@ -323,6 +323,7 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
 }) {
   const question = chat.draft;
   const setQuestion = chat.setDraft;
+  const [approvedPlans, setApprovedPlans] = useState<string[]>([]);
   const [readiness, setReadiness] = useState<ModelReadiness>();
   const [setup, setSetup] = useState(false);
   const [readinessError, setReadinessError] = useState("");
@@ -612,19 +613,20 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
     {chat.plans.length > 0 && <section className="card stack" role="region" aria-label="Execution plan" data-testid="chat-plan-card">
       <strong>Execution plan</strong>
       {chat.plans.map((plan, planIndex) => <div key={plan.plan_id || plan.workflow_id || plan.digest || planIndex} className="stack" data-plan-digest={plan.digest || ""}>
-        <PlanContent plan={plan} />
+        <PlanContent plan={approvedPlans.includes(plan.plan_id ?? "") ? { ...plan, status: "APPROVED" } : plan} />
         {chat.active && chat.recoveredRunId && plan.plan_id && !chat.busy && !chat.activeRun &&
           <DocumentReview key={`${chat.recoveredRunId}:${plan.plan_id}`} base={base} conversation={chat.active}
             run={chat.recoveredRunId} plan={plan.plan_id} />}
         <div className="row">
           {/* Workflow plans are decided in their own workflow card. */}
           {!plan.workflow_id && <PlanApproval base={base} conversation={chat.active} run={chat.recoveredRunId}
-            plan={plan} owner={owner} busy={chat.busy || Boolean(chat.activeRun)}
-            onApproved={digest => void chat.send(
+            plan={approvedPlans.includes(plan.plan_id ?? "") ? { ...plan, status: "APPROVED" } : plan}
+            owner={owner} busy={chat.busy || Boolean(chat.activeRun)}
+            onApproved={digest => { setApprovedPlans(ids => [...ids, plan.plan_id ?? ""]); void chat.send(
               `Approved plan ${plan.plan_id} (digest ${digest}). Call retrieve_repository_evidence with each file's path to get its full text, then save the exact edits with propose_plan_changes so I can review them before a pull request is opened. If that tool is not available, show the complete file changes here in chat. Do not write to GitHub or apply anything to a live system.`,
               "execute",
               "coding",
-            )} />}
+            ); }} />}
           {plan.digest && <button type="button" className="ghost" onClick={() => { void navigator.clipboard?.writeText(plan.digest!); }}>Copy digest</button>}
           <button type="button" className="ghost" onClick={openExecutions}>Executions</button>
         </div>
