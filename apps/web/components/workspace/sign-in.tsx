@@ -3,6 +3,7 @@
 import Image from "next/image";
 import { FormEvent, useEffect, useState } from "react";
 import { apiOrigin, failureMessage, load, post, workspaceTransportKind } from "../../lib/workspace-api";
+import { forgetSeenRepositories } from "./github-app-repositories";
 
 export function Brand() {
   return <span className="product-brand">
@@ -18,6 +19,8 @@ export function SignIn({ onSignedIn }: { onSignedIn: () => Promise<void> }) {
   const [methods, setMethods] = useState<{ password: boolean; github: boolean; oidc: boolean }>();
   const [optionsError, setOptionsError] = useState(false);
   const native = workspaceTransportKind() === "native";
+  // Whoever signs in next must not see the last person's repository names.
+  useEffect(() => forgetSeenRepositories(), []);
   useEffect(() => {
     const abort = new AbortController();
     void load<{ password: boolean; github: boolean; oidc: boolean }>("/auth/methods", abort.signal)

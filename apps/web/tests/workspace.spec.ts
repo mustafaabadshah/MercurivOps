@@ -845,6 +845,26 @@ test("an owner signs in, allows a repository on GitHub, and it connects on retur
   await expect(page.getByRole("heading", { name: "What should we do in Tools project?" })).toBeVisible();
 });
 
+test("shows the repository list at once on a return visit while GitHub is read again", async ({ page }) => {
+  const headers = { "access-control-allow-origin": "http://127.0.0.1:3100", "access-control-allow-credentials": "true" };
+  let reads = 0;
+  await page.route("**/api/v1/workspaces/work/integrations/broker", route => route.fulfill({ status: 200, headers,
+    json: { provider: "openconnector", status: "configured", credential_configured: true, self_hosted: false, reason: "" } }));
+  await page.route("**/api/v1/workspaces/work/integrations/openconnector/github/app-repositories", async route => {
+    if (++reads > 1) return; // GitHub never answers the second time, so anything shown is what was kept.
+    await route.fulfill({ status: 200, headers, json: { signed_in: true, reason: "", access_url: null,
+      repositories: [{ github_id: 5, name: "team/app", private: true, project_id: "proj-tools" }] } });
+  });
+  await page.goto("/?view=repositories");
+  const card = page.getByTestId("github-app-repositories");
+  await expect(card).toContainText("Ready");
+  await card.getByRole("button", { name: "Ask for a change" }).click();
+  await page.getByRole("button", { name: "Projects", exact: true }).click();
+  await expect(card).toContainText("team");
+  await expect(card.getByRole("status")).toContainText("Checking GitHub for changes…");
+  await expect(card.getByRole("button", { name: "Ask for a change" })).toBeEnabled();
+});
+
 test("chat asks for repository access where it is needed, then continues the request", async ({ page }) => {
   const headers = { "access-control-allow-origin": "http://127.0.0.1:3100", "access-control-allow-credentials": "true",
     "access-control-allow-headers": "content-type,x-csrf-token", "access-control-allow-methods": "GET,POST" };

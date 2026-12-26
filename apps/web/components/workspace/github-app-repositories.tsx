@@ -10,6 +10,10 @@ type Connected = { project_id: string; commit: string };
 // More newly allowed repositories than this are left for the user to pick: each one is read in full.
 const AUTO_CONNECT = 3;
 
+// The last list read in this tab, shown at once on the next visit while GitHub is read again.
+const seen = new Map<string, Access>();
+export const forgetSeenRepositories = () => seen.clear();
+
 /** True when GitHub is reached through Open Connector here. */
 export function useOpenConnector(base: string) {
   const [active, setActive] = useState(false);
@@ -31,8 +35,8 @@ export function GitHubAppRepositories({ base, only, refresh, openChat, plan, con
   base: string; only?: string; refresh: () => Promise<void>; openChat?: (project: string) => void;
   plan?: (name: string) => void; connected?: (name: string) => void;
 }) {
-  const [access, setAccess] = useState<Access>();
-  const [busy, setBusy] = useState("Reading from GitHub…");
+  const [access, setAccess] = useState<Access | undefined>(() => seen.get(base));
+  const [busy, setBusy] = useState(() => seen.has(base) ? "Checking GitHub for changes…" : "Reading from GitHub…");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [signInUrl, setSignInUrl] = useState("");
@@ -63,7 +67,12 @@ export function GitHubAppRepositories({ base, only, refresh, openChat, plan, con
     finally { working.current = false; setBusy(""); }
   }, []);
 
-  const read = useCallback(() => run("Reading from GitHub…", async () => {
+  useEffect(() => {
+    if (access?.signed_in) seen.set(base, access);
+    else if (access) seen.delete(base);
+  }, [base, access]);
+
+  const read = useCallback(() => run(seen.has(base) ? "Checking GitHub for changes…" : "Reading from GitHub…", async () => {
     const found = await load<Access>(base + "/integrations/openconnector/github/app-repositories");
     setAccess(found);
     const left = away.current;
@@ -175,8 +184,8 @@ export function GitHubAppRepositories({ base, only, refresh, openChat, plan, con
             ? <>
               <button type="button" className="ghost" disabled={Boolean(busy)} title="Read the newest commit from GitHub"
                 onClick={() => void run("Reading the latest changes…", () => connect(item))}>Sync</button>
-              {plan && <button type="button" disabled={Boolean(busy)} onClick={() => plan(item.name)}>Plan deployment</button>}
-              {openChat && <button type="button" className="primary" disabled={Boolean(busy)}
+              {plan && <button type="button" onClick={() => plan(item.name)}>Plan deployment</button>}
+              {openChat && <button type="button" className="primary"
                 onClick={() => openChat(item.project_id!)}>Ask for a change</button>}
             </>
             : <button type="button" className="primary" disabled={Boolean(busy)}
