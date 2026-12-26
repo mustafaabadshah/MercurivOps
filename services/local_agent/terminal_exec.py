@@ -23,6 +23,7 @@ ALLOWED_EXECUTABLES = {"python", "pytest", "node", "npm", "git", "ruff"}
 FORBIDDEN_ARG_TOKENS = (";", "&&", "||", "|", ">", "<", "`", "$(", "\n", "\r")
 FORBIDDEN_INLINE_FLAGS = {"-c", "-e", "--eval", "--exec"}
 APPROVED_ENV_VARS = {
+    "PYTHONDONTWRITEBYTECODE",
     "PATH",
     "PATHEXT",
     "SYSTEMROOT",
