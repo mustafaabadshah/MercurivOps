@@ -177,6 +177,7 @@ class LocalApp:
         except AppRunError as error:
             ok, why = False, str(error)
         if ok:
+            self._forget_old_versions(image, previous)
             return {"state": "HEALTHY", "port": port, "detail": ""}
         self._docker("rm", "--force", self.name, check=False)
         if not before or before["image"] == image:
@@ -187,6 +188,16 @@ class LocalApp:
                     f"The new version did not answer its health check, so the previous one is running again. {why}".strip()}
         return {"state": "FAILED", "port": port,
                 "detail": "The new version failed, and the previous one did not come back healthy."}
+
+    def _forget_old_versions(self, *keep: str) -> None:
+        """Every version builds an image. Only the running one and the one to go back to are needed."""
+        try:
+            listed = self._docker("image", "ls", self.name, "--format", "{{.Repository}}:{{.Tag}}", check=False)
+            for image in set(listed.stdout.split()) - set(keep):
+                if image.startswith(f"{self.name}:"):
+                    self._docker("image", "rm", image, check=False)
+        except AppRunError:
+            pass  # tidying up never turns a working run into a failed one
 
     def logs(self) -> str:
         """The last lines the app printed, with secrets removed."""

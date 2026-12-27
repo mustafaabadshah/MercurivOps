@@ -57,6 +57,10 @@ class FakeDocker:
             text = open(os.path.join(folder, "app.py"), encoding="utf-8").read()
             self.images[image] = {"Labels": {"mercurivops.commit": args[4].split("=")[1]},
                                   "ExposedPorts": {"8080/tcp": {}}, "healthy": "send_response(200)" in text}
+        elif args[:2] == ("image", "ls"):
+            return done("\n".join(self.images))
+        elif args[:2] == ("image", "rm"):
+            del self.images[args[2]]
         elif args[:2] == ("image", "inspect"):
             if args[2] not in self.images:
                 return done(code=1)
@@ -243,6 +247,15 @@ def test_a_server_that_stops_answering_raises_an_alert(world, fake, monkeypatch,
     monkeypatch.setattr(LocalApp, "_docker", lambda app, *a, **k: fake(app, *a, **k))
     check()
     assert world.client.get(_server(world)).json()["incident"] is None
+
+
+def test_only_the_running_version_and_the_one_to_go_back_to_are_kept(world, fake):  # noqa: F811
+    commits = [_commit(world, 1)]
+    _run(world, commits[0])
+    for number in (2, 3):
+        commits.append(_commit(world, number))
+        _run(world, commits[-1])
+    assert sorted(image.rsplit(":", 1)[1] for image in fake.images) == sorted(commits[1:])
 
 
 def _use_server(monkeypatch, host="ssh://ubuntu@203.0.113.10", url="https://app.example.com"):
