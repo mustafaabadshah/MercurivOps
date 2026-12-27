@@ -11980,14 +11980,17 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         if not conversation.project_id:
             return {"proposals": [], "approval": None}
         project_in_workspace(db, workspace_id, conversation.project_id)
-        pulls = {}
+        pulls, steps = {}, {}
         for operation in db.scalars(select(GitHubOperationRecord).where(
                 GitHubOperationRecord.workspace_id == workspace_id,
-                GitHubOperationRecord.project_id == conversation.project_id,
-                GitHubOperationRecord.operation_type == "github.pull.create")):
+                GitHubOperationRecord.project_id == conversation.project_id)):
             receipt = json.loads(operation.receipt_json)
             refs = receipt.get("external_refs") or {}
-            if receipt.get("approval_digest") and refs.get("pr_number"):
+            kind = {"github.branch.create": "branch", "github.commit.create": "commit",
+                    "github.pull.create": "pull"}.get(operation.operation_type)
+            if kind and receipt.get("approval_digest") and receipt.get("state") == "SUCCEEDED":
+                steps.setdefault(receipt["approval_digest"], set()).add(kind)
+            if kind == "pull" and receipt.get("approval_digest") and refs.get("pr_number"):
                 pulls[receipt["approval_digest"]] = {
                     "number": refs["pr_number"], "url": refs.get("html_url") or "",
                     "verified": receipt.get("state") == "SUCCEEDED"}
@@ -12008,6 +12011,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 "outside_plan": prop["outside_plan"], "changes_workflows": bool(prop["workflow_effects"]),
                 "files": [{key: item[key] for key in ("path", "action", "diff")} for item in prop["files"]],
                 "pull": pulls.get(row.approval_digest) if row.approval_digest else None,
+                "steps": sorted(steps.get(row.approval_digest, ())) if row.approval_digest else [],
             })
         return {"proposals": shown, "approval": chat_approval(db, workspace_id, session.user_id, conversation_id)}
 
@@ -12205,18 +12209,26 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 now=now(),
             )
 
+        def _record_step(step: str) -> None:
+            """Save a finished step at once, so the screen can show progress and a crash keeps the record."""
+            _persist_github_receipts(db, eng, workspace_id=workspace_id, project_id=project_id,
+                                     operation_ids=(f"{body.operation_id}:{step}",))
+            db.commit()
+
         try:
             br = eng.create_branch(
                 proposal=prop, approval=env, operation_id=f"{body.operation_id}:branch",
                 kill_switch_state=ctrl["kill_switch_state"], max_autonomy=ctrl["max_autonomy"], repo_revoked=revoked,
                 mutation_authorization=_lease("github.branch.create"),
             )
+            _record_step("branch")
             cm = eng.create_commit(
                 proposal=prop, approval=env, operation_id=f"{body.operation_id}:commit",
                 commit_message=body.commit_message, kill_switch_state=ctrl["kill_switch_state"],
                 max_autonomy=ctrl["max_autonomy"], repo_revoked=revoked,
                 mutation_authorization=_lease("github.commit.create"),
             )
+            _record_step("commit")
             pr = eng.create_pull(
                 proposal=prop, approval=env, operation_id=f"{body.operation_id}:pull",
                 title=body.pr_title, body=body.pr_body, kill_switch_state=ctrl["kill_switch_state"],

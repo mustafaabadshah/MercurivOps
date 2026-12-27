@@ -10,6 +10,7 @@ type ChangeProposal = {
   outside_plan: string[]; changes_workflows: boolean;
   files: { path: string; action: "create" | "modify"; diff: string }[];
   pull: { number: number; url: string; verified: boolean } | null;
+  steps?: string[];
 };
 type Check = { verdict: string; reason: string };
 type Approval = { plan_id: string; expires_at: number; expired: boolean };
@@ -29,6 +30,21 @@ const checkText: Record<string, string> = {
   VERIFIED: "Checks passed", FAILED: "Checks failed", PENDING: "Checks still running", NOT_RUN: "No checks have run",
   INCOMPLETE: "Checks incomplete", DRIFTED: "Pull request changed",
 };
+
+const openingSteps = [
+  { key: "branch", done: "Branch created", doing: "Creating the branch", todo: "Create the branch" },
+  { key: "commit", done: "Files added", doing: "Adding the files", todo: "Add the files" },
+  { key: "pull", done: "Pull request opened", doing: "Opening the pull request", todo: "Open the pull request" },
+];
+
+/** Only steps the server has recorded get a tick. While work runs, the first unrecorded one is under way. */
+function Progress({ done, running }: { done: string[]; running: boolean }) {
+  const current = running ? openingSteps.find(step => !done.includes(step.key))?.key : undefined;
+  return <ul aria-label="Progress" style={{ listStyle: "none", margin: 0, padding: 0 }}>
+    {openingSteps.map(step => <li key={step.key} className={done.includes(step.key) ? undefined : "muted"}>
+      {done.includes(step.key) ? `✓ ${step.done}` : step.key === current ? `… ${step.doing}` : `○ ${step.todo}`}</li>)}
+  </ul>;
+}
 
 function Diff({ path, diff }: { path: string; diff: string }) {
   return <pre className="change-diff" tabIndex={0} aria-label={`Changes to ${path}`}>
@@ -91,14 +107,16 @@ export function PlanChanges({ base, conversation, owner, busy, onRenew }: {
     }
   }, [items, owner, working, reconcile, read]);
 
-  // Another tab, or a reload, can find a pull request still being opened: follow it to its real outcome.
-  const following = !working && items.some(item => item.status === "EXECUTING");
+  // While a pull request is being opened, here, in another tab or before a reload, follow its steps and outcome.
+  const following = Boolean(opening) || (!working && items.some(item => item.status === "EXECUTING"));
   useEffect(() => {
     if (!following) return;
+    let current = true;
     const timer = window.setInterval(() => {
-      read().then(found => { setItems(found); setLoadError(""); }).catch(failure => setLoadError(failureMessage(failure)));
-    }, 4000);
-    return () => window.clearInterval(timer);
+      read().then(found => { if (current) { setItems(found); setLoadError(""); } })
+        .catch(failure => { if (current) setLoadError(failureMessage(failure)); });
+    }, 3000);
+    return () => { current = false; window.clearInterval(timer); };
   }, [following, read]);
 
   async function act(item: ChangeProposal, action: (url: string) => Promise<void>) {
@@ -147,6 +165,8 @@ export function PlanChanges({ base, conversation, owner, busy, onRenew }: {
         <h3>{item.title}</h3>
         {item.summary && <p>{item.summary}</p>}
         <p role="status">{statusText[opening === item.id ? "EXECUTING" : item.status] ?? item.status}</p>
+        {(opening === item.id || item.status === "EXECUTING" || item.status === "RECONCILIATION_REQUIRED") &&
+          <Progress done={item.steps ?? []} running={opening === item.id || item.status === "EXECUTING"} />}
         {item.files.map(file => <details key={file.path} open={waiting && item.files.length <= 3}>
           <summary>{file.action === "create" ? "New file" : "Edit"} <code>{file.path}</code>
             {item.outside_plan.includes(file.path) && <span className="pill warn">Not named in the plan</span>}</summary>

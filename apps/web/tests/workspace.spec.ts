@@ -702,7 +702,8 @@ test("opens a pull request only after the exact file changes are approved", asyn
     files: [
       { path: "app.py", action: "modify", diff: "--- a/app.py\n+++ b/app.py\n@@ -1,2 +1,1 @@\n-app.run(debug=True)\n--- a/kept visible\n+app.run(debug=False)\n" },
       { path: "notes.md", action: "create", diff: "--- a/notes.md\n+++ b/notes.md\n@@ -0,0 +1 @@\n+Debug is off.\n" }],
-    pull: status === "EXECUTED" ? { number: 7, url: "https://github.com/team/app/pull/7", verified: true } : null });
+    pull: status === "EXECUTED" ? { number: 7, url: "https://github.com/team/app/pull/7", verified: true } : null,
+    steps: status === "EXECUTING" ? ["branch"] : [] });
   await page.route("**/api/v1/workspaces/work/conversations/change-chat**", route => {
     const path = new URL(route.request().url()).pathname;
     const json = path.endsWith("/change-proposals") ? { proposals: [proposal()] }
@@ -759,6 +760,9 @@ test("opens a pull request only after the exact file changes are approved", asyn
   await page.reload();
   await expect(card.getByRole("status").first()).toContainText("Opening the pull request on GitHub.");
   await expect(card.getByRole("button", { name: /open pull request/i })).toHaveCount(0);
+  // Only the recorded step is ticked.
+  await expect(card.getByRole("list", { name: "Progress" }).getByRole("listitem"))
+    .toHaveText(["✓ Branch created", "… Adding the files", "○ Open the pull request"]);
   // Its opening may have been cut off, so the server is asked to look on GitHub once, and again on request.
   await expect(card).toContainText("No finished pull request is on GitHub yet.");
   expect(looks).toBe(1);

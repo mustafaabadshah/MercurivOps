@@ -12,7 +12,15 @@ from test_chat_plan_approval import CHAT, DIGEST, _approve, _change, world  # no
 from foundation import plans
 from foundation.agent_runtime.discovery import _PLAN_REQUEST
 from foundation.agent_runtime.repository_intent import annotate_planning_evidence_status
-from foundation.store import AuditEvent, Conversation, GitHubProposalRecord, Member, Plan, Repository
+from foundation.store import (
+    AuditEvent,
+    Conversation,
+    GitHubOperationRecord,
+    GitHubProposalRecord,
+    Member,
+    Plan,
+    Repository,
+)
 from foundation.v3.github_engineering import LiveGitHubClient, StatefulGitHubHarness, prepare_github_change_proposal
 from foundation.v3.plan_changes import ChangeList, PlanChangeError, PlanFileChange, outside_plan, resolve_plan_files
 
@@ -364,3 +372,22 @@ def test_an_approval_counts_only_in_the_chat_where_it_was_given(chat):
     assert chat.client.get(f"{chat.api}/conversations/{other}/change-proposals").json()["proposals"] == []
     # The chat where the plan was approved can still save.
     assert chat.send()["status"] == "awaiting_user_approval"
+
+
+def test_each_finished_step_is_saved_while_the_pull_request_is_still_opening(chat, monkeypatch):
+    chat.digest = _approve(chat).json()["digest"]
+    chat.send()
+    [proposal] = _shown(chat)
+    assert proposal["steps"] == []
+    assert _post(chat, proposal, "approve").status_code == 200
+    saved, real = [], chat.harness.create_pull
+
+    def create_pull(*args, **kwargs):
+        with chat.app.state.database() as db:
+            saved.extend(sorted(row.operation_type for row in db.query(GitHubOperationRecord)))
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(chat.harness, "create_pull", create_pull)
+    assert _execute(chat, proposal).status_code == 200
+    assert saved == ["github.branch.create", "github.commit.create"]
+    assert _shown(chat)[0]["steps"] == ["branch", "commit", "pull"]
