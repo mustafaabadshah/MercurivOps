@@ -7,6 +7,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 import time
 
 import httpx
@@ -15,7 +16,7 @@ from test_chat_plan_approval import world  # noqa: F401 - pytest fixture
 
 from foundation.execution.local_app import AppRunError, LocalApp, write_source
 from foundation.routes import app_runs
-from foundation.store import AuditEvent
+from foundation.store import AuditEvent, IncidentRecord
 from foundation.v3 import validation_contract
 from services.local_agent import terminal_exec
 
@@ -24,6 +25,9 @@ SERVER = """import http.server, os
 
 class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
+        if self.path == "/crash":
+            print("RuntimeError: the total was never set", flush=True)
+            os._exit(3)
         self.send_response({status})
         self.end_headers()
         self.wfile.write(b"{body}")
@@ -39,6 +43,7 @@ class FakeDocker:
 
     def __init__(self):
         self.images, self.container = {}, None
+        self.name, self.started, self.exit_code, self.off = "", 0, 0, False
 
     def __call__(self, app, *args, timeout=60.0, check=True):
         def done(out="", code=0):
@@ -57,10 +62,18 @@ class FakeDocker:
             if not self.container:
                 return done(code=1)
             image, labels = self.container
-            return done(json.dumps([{"Config": {"Image": image, "Labels": labels}, "State": {"Running": True}}]))
+            return done(json.dumps([{"Id": f"{self.started:012x}", "Config": {"Image": image, "Labels": labels},
+                                     "State": {"Running": not self.exit_code, "ExitCode": self.exit_code}}]))
+        elif args[:2] == ("container", "ls"):
+            if self.off:
+                raise AppRunError("Docker is not running.")
+            return done(f"{self.name}\n" if self.container else "")
+        elif args[0] == "logs":
+            return done("ZeroDivisionError: division by zero\npassword=hunter2hunter2\n")
         elif args[0] == "run":
             labels = dict(args[i + 1].split("=", 1) for i, item in enumerate(args) if item == "--label")
-            self.container = (args[-1], labels)
+            self.container, self.name = (args[-1], labels), args[3]
+            self.started, self.exit_code = self.started + 1, 0
         elif args[0] == "rm":
             self.container = None
         return done()
@@ -96,7 +109,8 @@ def _run(env, commit):
 def fake(monkeypatch):
     docker = FakeDocker()
     monkeypatch.setattr(LocalApp, "_docker", lambda app, *a, **k: docker(app, *a, **k))
-    monkeypatch.setattr(LocalApp, "healthy", lambda app, port: docker.images[docker.container[0]]["healthy"])
+    monkeypatch.setattr(LocalApp, "trouble", lambda app, port: "" if docker.images[docker.container[0]]["healthy"]
+                        else "The app answers with error 500 on /health.")
     monkeypatch.setattr(app_runs, "_jobs", {})
     return docker
 
@@ -129,6 +143,86 @@ def test_a_bad_version_returns_to_the_previous_one_and_go_back_works(world, fake
                    .order_by(AuditEvent.id)]
         approvals = db.query(AuditEvent).filter(AuditEvent.action == "app.run.approve").count()
     assert approvals == 3 and results == ["HEALTHY", "ROLLED_BACK", "HEALTHY", "HEALTHY"]
+
+
+def _incident(env):
+    return env.client.get(_url(env)).json()["incident"]
+
+
+def test_a_stopped_app_raises_one_incident_with_its_output_and_going_back_closes_it(world, fake):  # noqa: F811
+    first = _commit(world, 1)
+    _run(world, first)
+    second = _commit(world, 2)
+    _run(world, second)
+    check = world.app.state.check_apps
+    check()
+    assert _incident(world) is None
+
+    fake.exit_code = 3
+    check()
+    check()
+    incident = _incident(world)
+    assert incident["reason"] == "The app stopped (exit code 3)."
+    assert "ZeroDivisionError" in incident["logs"] and "hunter2" not in incident["logs"]
+    with world.app.state.database() as db:
+        assert db.query(IncidentRecord).count() == 1
+    assert fake.container[0].endswith(second)  # the watcher changes nothing itself
+
+    state = _finish(world, world.client.post(_url(world, "/go-back"), json={"commit": second}))
+    assert (state["state"], state["commit"], state["incident"]) == ("HEALTHY", first, None)
+    check()
+    with world.app.state.database() as db:
+        assert [row.status for row in db.query(IncidentRecord)] == ["resolved"]
+        watched = [(row.action, row.actor_id) for row in db.query(AuditEvent)
+                   .filter(AuditEvent.action.like("app.watch.%")).order_by(AuditEvent.id)]
+    assert watched == [("app.watch.failed", "app-watch"), ("app.watch.resolved", "app-watch")]
+
+
+def test_a_short_hiccup_is_not_a_failure_and_a_recovered_app_clears_its_alert(world, fake):  # noqa: F811
+    commit = _commit(world, 1)
+    _run(world, commit)
+    image, check = fake.images[fake.container[0]], world.app.state.check_apps
+    image["healthy"] = False
+    check()
+    check()
+    image["healthy"] = True
+    check()
+    image["healthy"] = False
+    check()
+    check()
+    assert _incident(world) is None
+    check()
+    assert _incident(world)["reason"] == "The app answers with error 500 on /health."
+    image["healthy"] = True
+    check()
+    assert _incident(world) is None
+
+
+def test_docker_being_off_or_a_build_is_not_an_app_failure(world, fake):  # noqa: F811
+    commit = _commit(world, 1)
+    _run(world, commit)
+    fake.exit_code, fake.off = 1, True
+    with pytest.raises(AppRunError):
+        world.app.state.check_apps()
+    fake.off = False
+    key = fake.name.removeprefix("mercurivops-app-")
+    app_runs._jobs[key] = {"state": "BUILDING"}
+    world.app.state.check_apps()
+    app_runs._jobs.pop(key)
+    assert _incident(world) is None
+
+
+def test_one_failed_look_does_not_end_the_watch():
+    looks, stop = [], threading.Event()
+
+    def check():
+        looks.append(1)
+        if len(looks) == 3:
+            stop.set()
+        raise RuntimeError("database is locked")
+
+    app_runs.watch_apps(check, stop, seconds=0.01)
+    assert len(looks) == 3
 
 
 def test_approval_does_not_carry_over_to_a_newer_commit(world, fake):  # noqa: F811
@@ -175,6 +269,37 @@ def test_real_docker_runs_rolls_back_and_goes_back(world, monkeypatch):  # noqa:
     finally:
         stopped = world.client.post(_url(world, "/stop"), json={})
         assert stopped.status_code == 200, stopped.text
+
+
+@pytest.mark.skipif(os.getenv("MERCURIVOPS_LIVE_DOCKER") != "1", reason="NOT RUN: needs MERCURIVOPS_LIVE_DOCKER=1")
+def test_real_docker_crash_is_noticed_and_going_back_repairs_it(world, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(app_runs, "_jobs", {})
+    stop = threading.Event()
+    watcher = threading.Thread(target=app_runs.watch_apps, args=(world.app.state.check_apps, stop, 1.0), daemon=True)
+    try:
+        first = _commit(world, 1)
+        assert _run(world, first)["state"] == "HEALTHY"
+        second = _commit(world, 2)
+        state = _run(world, second)
+        assert state["state"] == "HEALTHY", state
+        watcher.start()
+        with pytest.raises(httpx.HTTPError):
+            httpx.get(state["url"] + "crash", trust_env=False)
+
+        deadline = time.monotonic() + 60
+        while not (incident := _incident(world)) and time.monotonic() < deadline:
+            time.sleep(0.5)
+        assert incident and incident["reason"] == "The app stopped (exit code 3).", incident
+        assert "the total was never set" in incident["logs"]
+
+        state = _finish(world, world.client.post(_url(world, "/go-back"), json={"commit": second}))
+        assert (state["state"], state["commit"], state["incident"]) == ("HEALTHY", first, None), state
+        assert httpx.get(state["url"], trust_env=False).text == "v1"
+    finally:
+        stop.set()
+        if watcher.is_alive():
+            watcher.join(timeout=30)
+        assert world.client.post(_url(world, "/stop"), json={}).status_code == 200
 
 
 def test_scrubbed_validation_still_finds_its_own_python_library(tmp_path, monkeypatch):

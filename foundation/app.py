@@ -85,7 +85,7 @@ from foundation.persistence import (
     validate_schema,
 )
 from foundation.project_repository import select_project_repository
-from foundation.routes.app_runs import install_app_run_routes
+from foundation.routes.app_runs import install_app_run_routes, watch_apps
 from foundation.routes.devices import serialize_enrolled_device
 from foundation.routes.github_verification import install_github_verification_routes
 from foundation.routes.health import install_health_routes
@@ -1114,7 +1114,11 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
     @asynccontextmanager
     async def lifespan(_app):
         await run_in_threadpool(prepare_database)
+        stop_watching = threading.Event()
+        if _app.state.watch_apps and not production_persistence:
+            threading.Thread(target=watch_apps, args=(_app.state.check_apps, stop_watching), daemon=True).start()
         yield
+        stop_watching.set()
         engine.dispose()
 
     app = FastAPI(title="MercurivOps Phase 1", lifespan=lifespan)
@@ -1123,6 +1127,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
     async def persistence_conflict(_request, error):
         return JSONResponse(status_code=409, content={"detail": str(error)})
     app.state.database = factory
+    app.state.watch_apps = False  # only the served app watches; see the end of this file
     app.state.production_persistence = production_persistence
     app.state.prepare_database = prepare_database
     app.state.authentication_methods = authentication_methods
@@ -11836,7 +11841,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             allowed_roles=("owner", "admin"), action="app.run.approve",
         ).user_id
 
-    install_app_run_routes(
+    app.state.check_apps = install_app_run_routes(
         router, auth=auth, get_db=get_db,
         authorize_read=_authorize_project_read, authorize_owner=_authorize_app_owner,
         engine_for=_github_read_engine, record_audit=record_audit,
@@ -18610,3 +18615,4 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
 
 
 app = create_app()
+app.state.watch_apps = True

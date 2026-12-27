@@ -67,6 +67,8 @@ class LocalApp:
         item = json.loads(found.stdout)[0]
         labels = item["Config"].get("Labels") or {}
         return {"image": item["Config"]["Image"], "running": bool(item["State"].get("Running")),
+                "id": str(item.get("Id", ""))[:12], "exit_code": item["State"].get("ExitCode"),
+                "out_of_memory": bool(item["State"].get("OOMKilled")),
                 "port": int(labels.get("mercurivops.port") or 0), "commit": labels.get("mercurivops.commit", ""),
                 "previous": labels.get("mercurivops.previous", "")}
 
@@ -94,16 +96,35 @@ class LocalApp:
                          timeout=BUILD_SECONDS)
         return image
 
-    def healthy(self, port: int) -> bool:
+    def trouble(self, port: int) -> str:
+        """Why the app fails its health check, or an empty string when it passes."""
         for path in HEALTH_PATHS:
             try:
                 status = httpx.get(f"http://127.0.0.1:{port}{path}", timeout=3.0, follow_redirects=False,
                                    trust_env=False).status_code
             except httpx.HTTPError:
-                return False
+                return "The app is started but does not answer."
             if status != 404:
-                return 200 <= status < 400
-        return False
+                return "" if 200 <= status < 400 else f"The app answers with error {status} on {path}."
+        return "The app answers, but has no page at /health or /."
+
+    def healthy(self, port: int) -> bool:
+        return not self.trouble(port)
+
+    def failure(self, state: dict[str, Any]) -> str:
+        """What is wrong with the container ``current`` described, or an empty string."""
+        if state["running"]:
+            return self.trouble(state["port"])
+        if state["out_of_memory"]:
+            return "The app ran out of memory and stopped."
+        return f"The app stopped (exit code {state['exit_code']})."
+
+    @classmethod
+    def names(cls) -> set[str]:
+        """Every app container on this computer, stopped ones included. Fails if Docker does not answer."""
+        listed = cls("")._docker("container", "ls", "--all", "--filter", "name=mercurivops-app-",
+                                 "--format", "{{.Names}}")
+        return set(listed.stdout.split())
 
     def _wait_healthy(self, port: int) -> bool:
         deadline = time.monotonic() + self.health_seconds
@@ -154,9 +175,14 @@ class LocalApp:
         return {"state": "FAILED", "port": port,
                 "detail": "The new version failed, and the previous one did not come back healthy."}
 
-    def _log_tail(self) -> str:
+    def logs(self) -> str:
+        """The last lines the app printed, with secrets removed."""
         done = self._docker("logs", "--tail", "15", self.name, check=False)
-        text = _redact_container_logs((done.stdout + done.stderr)[-1200:])[0].strip()
+        # Redact before cutting, so a secret cut in half cannot slip through.
+        return _redact_container_logs(done.stdout + done.stderr, max_bytes=64_000)[0].strip()[-1200:]
+
+    def _log_tail(self) -> str:
+        text = self.logs()
         return f"Last lines from the app: {text}" if text else "The app printed nothing."
 
     def stop(self) -> None:

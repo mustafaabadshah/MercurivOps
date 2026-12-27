@@ -28,11 +28,13 @@ export function AppRun({ base, project, branch }: { base: string; project: strin
   useEffect(() => { read().catch(failure => setError(failureMessage(failure))); }, [read]);
 
   const building = run?.state === "BUILDING";
+  const started = Boolean(run?.url);
   useEffect(() => {
-    if (!building) return;
-    const timer = window.setInterval(() => { read().catch(failure => setError(failureMessage(failure))); }, 3000);
+    if (!building && !started) return;
+    const timer = window.setInterval(() => { read().catch(failure => setError(failureMessage(failure))); },
+      building ? 3000 : 15000);
     return () => window.clearInterval(timer);
-  }, [building, read]);
+  }, [building, started, read]);
 
   async function act(action: () => Promise<void>) {
     if (working) return;

@@ -1,23 +1,32 @@
 """Run the latest version of a project's default branch on this computer (see ``foundation.execution.local_app``).
 
 The owner approves one exact commit; a newer commit needs a new approval. Nothing here writes to GitHub.
+
+A running app is also watched. A failure becomes an open incident that the chat shows; the watcher only looks,
+so going back or fixing the code stays the owner's decision.
 """
 import hashlib
 import logging
 import re
 import threading
+import time
 from collections.abc import Callable
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 
 from foundation.execution.local_app import AppRunError, LocalApp
+from foundation.store import IncidentRecord, Project
 from foundation.v3.container_engineering import audit_dockerfile
 
 logger = logging.getLogger(__name__)
 _building = threading.Lock()  # one build at a time: this computer has little memory
 _jobs: dict[str, dict[str, str]] = {}  # progress and the last result; what runs is read from Docker
+WATCH_SECONDS = 15.0
+MISSES = 3  # failed checks in a row before a running app counts as broken; a stopped one counts at once
+WATCHER = "app-watch"
 
 
 class CommitApproval(BaseModel):
@@ -36,8 +45,11 @@ def install_app_run_routes(
     session_factory: Callable,
     enabled: bool,
     app_factory: Callable[[str], Any] = LocalApp,
-) -> None:
-    """The callables match ``install_github_verification_routes``. ``enabled`` is false on a hosted server."""
+) -> Callable[[], None]:
+    """The callables match ``install_github_verification_routes``. ``enabled`` is false on a hosted server.
+
+    Returns the check that looks once at every app; ``watch_apps`` repeats it.
+    """
     base = "/workspaces/{workspace_id}/projects/{project_id}/app-run"
 
     def key_for(workspace_id: str, project_id: str) -> str:
@@ -47,7 +59,51 @@ def install_app_run_routes(
         if not enabled:
             raise HTTPException(409, "Running apps works only when MercurivOps runs on your own computer.")
 
-    def view(key: str) -> dict[str, Any]:
+    def building(key: str) -> bool:
+        return _jobs.get(key, {}).get("state") == "BUILDING"
+
+    def open_incident(db, workspace_id: str, key: str) -> IncidentRecord | None:
+        return db.scalar(select(IncidentRecord).where(
+            IncidentRecord.workspace_id == workspace_id, IncidentRecord.source == f"app:{key}",
+            IncidentRecord.status == "open").order_by(IncidentRecord.created_at.desc()).limit(1))
+
+    def about(incident: IncidentRecord, found: dict[str, Any] | None) -> bool:
+        """An incident belongs to one container: another version, or the same one started again, begins clean."""
+        return bool(found) and incident.id.split("_")[2] == found["id"]
+
+    misses: dict[str, int] = {}
+
+    def check_apps() -> None:
+        present = app_factory("").names()  # raises when Docker is off: that says nothing about the apps
+        with session_factory() as db:
+            projects = db.execute(select(Project.workspace_id, Project.id)).all()
+        for workspace_id, project_id in projects:
+            key = key_for(workspace_id, project_id)
+            app = app_factory(key)
+            found = app.current() if app.name in present else None
+            reason = app.failure(found) if found else ""
+            if building(key):  # looked at after the check: a version being replaced is not a failure
+                misses.pop(key, None)
+                continue
+            misses[key] = misses.get(key, 0) + 1 if reason else 0
+            with session_factory() as db:
+                incident = open_incident(db, workspace_id, key)
+                if incident and (not reason or not about(incident, found)):
+                    incident.status = "resolved"
+                    outcome = "answers again" if about(incident, found) else "stopped or replaced"
+                    record_audit(db, workspace_id, WATCHER, "app.watch.resolved", project_id, "allowed", outcome)
+                    incident = None
+                if reason and not incident and (not found["running"] or misses[key] >= MISSES):
+                    at = int(time.time())
+                    db.add(IncidentRecord(
+                        id=f"inc_{key}_{found['id']}_{at}", workspace_id=workspace_id, severity="high",
+                        title=f"Version {found['commit'][:7]} of the running app failed", source=f"app:{key}",
+                        status="open", remediation_plan=reason, attempts=0, created_at=at))
+                    record_audit(db, workspace_id, WATCHER, "app.watch.failed", project_id, "allowed",
+                                 f"{found['commit']} {reason}")
+                db.commit()
+
+    def view(key: str, db=None, workspace_id: str = "") -> dict[str, Any]:
         job = _jobs.get(key, {})
         app = app_factory(key)
         try:
@@ -59,7 +115,12 @@ def install_app_run_routes(
         state = job.get("state") or ("HEALTHY" if healthy else "UNHEALTHY" if found else "NOT_RUNNING")
         if state == "HEALTHY" and not healthy:
             state = "UNHEALTHY"
+        incident = open_incident(db, workspace_id, key) if db is not None and found and state != "BUILDING" else None
+        if incident and not about(incident, found):
+            incident = None
         return {
+            "incident": {"id": incident.id, "reason": incident.remediation_plan, "since": incident.created_at,
+                         "logs": app.logs()} if incident else None,
             "state": state, "detail": job.get("detail", ""), "commit": found["commit"] if found else "",
             "url": f"http://127.0.0.1:{found['port']}/" if running else "",
             "can_go_back": bool(found and found["previous"]) and state != "BUILDING",
@@ -111,7 +172,7 @@ def install_app_run_routes(
                    session: Annotated[Any, Depends(auth)], db: Annotated[Any, Depends(get_db)]):
         authorize_read(db, session, workspace_id, project_id)
         require_local()
-        return view(key_for(workspace_id, project_id))
+        return view(key_for(workspace_id, project_id), db, workspace_id)
 
     @router.get(base + "/preview")
     def app_preview(workspace_id: str, project_id: str,
@@ -172,7 +233,7 @@ def install_app_run_routes(
         actor_id = authorize_owner(db, session, workspace_id, project_id)
         require_local()
         key = key_for(workspace_id, project_id)
-        if _jobs.get(key, {}).get("state") == "BUILDING":
+        if building(key):
             raise HTTPException(409, "A version is being built. Wait for it to finish.")
         try:
             app_factory(key).stop()
@@ -182,3 +243,16 @@ def install_app_run_routes(
         record_audit(db, workspace_id, actor_id, "app.run.stop", project_id, "allowed", "owner_stopped")
         db.commit()
         return view(key)
+
+    return check_apps
+
+
+def watch_apps(check: Callable[[], None], stop: threading.Event, seconds: float = WATCH_SECONDS) -> None:
+    """Repeat ``check`` until ``stop``. One failed look is logged and never ends the watch."""
+    while not stop.wait(seconds):
+        try:
+            check()
+        except AppRunError as error:
+            logger.info("app_watch.skipped %s", error)
+        except Exception:
+            logger.exception("app_watch.failed")
