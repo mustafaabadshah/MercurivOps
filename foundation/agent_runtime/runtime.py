@@ -777,6 +777,10 @@ class MercurivOpsAgentRuntime:
                 plan_tool.invoke(typed[0])
                 if ctx.drafted_plans:
                     answer = typed[1]
+        # The card shows the exact edits; models repeat whole files however they are asked not to.
+        if ctx.changes_saved and not interrupted:
+            answer = ("The changes are saved for you to review in the card below. "
+                      "Nothing has been written to GitHub.")
         interrupt_payload = None
         if interrupted:
             first = interrupts[0]

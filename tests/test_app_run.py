@@ -72,7 +72,8 @@ class FakeDocker:
                 raise AppRunError("Docker is not running.")
             return done(f"{self.name}\n" if self.container else "")
         elif args[0] == "logs":
-            return done("ZeroDivisionError: division by zero\npassword=hunter2hunter2\n")
+            check = '172.17.0.1 - - [27/Dec/2026] "GET /health HTTP/1.1" 200 -\n'
+            return done("ZeroDivisionError: division by zero\npassword=hunter2hunter2\n" + check * 40)
         elif args[0] == "run":
             labels = dict(args[i + 1].split("=", 1) for i, item in enumerate(args) if item == "--label")
             self.container, self.name = (args[-1], labels), args[3]
@@ -167,6 +168,8 @@ def test_a_stopped_app_raises_one_incident_with_its_output_and_going_back_closes
     incident = _incident(world)
     assert incident["reason"] == "The app stopped (exit code 3)."
     assert "ZeroDivisionError" in incident["logs"] and "hunter2" not in incident["logs"]
+    assert "GET /health" not in incident["logs"]
+    assert world.client.get(_url(world)).json()["state"] == "STOPPED"
     with world.app.state.database() as db:
         assert db.query(IncidentRecord).count() == 1
     assert fake.container[0].endswith(second)  # the watcher changes nothing itself
@@ -213,6 +216,33 @@ def test_docker_being_off_or_a_build_is_not_an_app_failure(world, fake):  # noqa
     world.app.state.check_apps()
     app_runs._jobs.pop(key)
     assert _incident(world) is None
+
+
+def test_a_server_that_stops_answering_raises_an_alert(world, fake, monkeypatch, tmp_path):  # noqa: F811
+    monkeypatch.setenv("MERCURIVOPS_HOME", str(tmp_path / "none"))
+    _use_server(monkeypatch)
+    commit = _commit(world, 1)
+    assert world.client.post(_server(world, "/run"), json={"commit": commit}).status_code == 202
+    deadline = time.monotonic() + 30
+    while world.client.get(_server(world)).json()["state"] == "BUILDING" and time.monotonic() < deadline:
+        time.sleep(0.05)
+    check = world.app.state.check_server_apps
+    check()
+
+    def down(app, *a, **k):
+        raise AppRunError("Docker could not be asked: ssh: connect timed out")
+
+    monkeypatch.setattr(LocalApp, "_docker", down)
+    for _ in range(4):
+        with pytest.raises(AppRunError):
+            check()
+    seen = world.client.get(_server(world)).json()
+    assert seen["state"] == "UNAVAILABLE" and seen["incident"]["reason"] == "The server cannot be reached."
+    with world.app.state.database() as db:
+        assert db.query(IncidentRecord).count() == 1
+    monkeypatch.setattr(LocalApp, "_docker", lambda app, *a, **k: fake(app, *a, **k))
+    check()
+    assert world.client.get(_server(world)).json()["incident"] is None
 
 
 def _use_server(monkeypatch, host="ssh://ubuntu@203.0.113.10", url="https://app.example.com"):

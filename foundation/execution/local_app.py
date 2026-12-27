@@ -5,6 +5,7 @@ so a restart of MercurivOps loses nothing. The app is published on loopback only
 settings or secrets, and is never called healthy without an HTTP answer from it.
 """
 import json
+import re
 import shutil
 import socket
 import subprocess
@@ -20,6 +21,7 @@ from foundation.v3.container_engineering import _redact_container_logs
 BUILD_SECONDS = 900
 HEALTH_SECONDS = 60
 HEALTH_PATHS = ("/health", "/")
+_PASSED_CHECK = re.compile(r'"GET /(health)? HTTP/[\d.]+" (2\d\d|3\d\d|404)\b')
 RUN_LIMITS = ("--memory", "768m", "--cpus", "1", "--pids-limit", "256", "--cap-drop", "ALL",
               "--security-opt", "no-new-privileges")
 
@@ -188,9 +190,11 @@ class LocalApp:
 
     def logs(self) -> str:
         """The last lines the app printed, with secrets removed."""
-        done = self._docker("logs", "--tail", "15", self.name, check=False)
+        done = self._docker("logs", "--tail", "400", self.name, check=False)
         # Redact before cutting, so a secret cut in half cannot slip through.
-        return _redact_container_logs(done.stdout + done.stderr, max_bytes=64_000)[0].strip()[-1200:]
+        text = _redact_container_logs(done.stdout + done.stderr, max_bytes=64_000)[0]
+        # The health checks would push the app's real output out of the last lines.
+        return "\n".join([line for line in text.splitlines() if not _PASSED_CHECK.search(line)][-15:]).strip()[-1200:]
 
     def _log_tail(self) -> str:
         text = self.logs()

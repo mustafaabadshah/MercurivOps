@@ -178,7 +178,7 @@ export function PlanChanges({ base, conversation, owner, busy, onRenew }: {
         {errors[item.id] && <div className="error" role="alert">{errors[item.id]}</div>}
         <div className="row">
           {waiting && (owner
-            ? <button type="button" className="primary" data-next-step="Check the changes, then open the pull request"
+            ? <button type="button" className="primary" data-next-step={item === items.at(-1) ? "Check the changes, then open the pull request" : undefined}
               disabled={busy || Boolean(working)} onClick={() => void openPull(item)}>
               {working === item.id ? "Opening…" : item.status === "APPROVED" ? "Open pull request" : "Approve & open pull request"}</button>
             : <span className="muted">A workspace owner must approve these changes.</span>)}

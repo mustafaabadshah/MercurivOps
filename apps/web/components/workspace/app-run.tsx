@@ -12,6 +12,7 @@ const stateText: Record<string, string> = {
   BUILDING: "Building and starting. The first build can take several minutes.",
   HEALTHY: "Running and answering its health check.",
   UNHEALTHY: "Started, but not answering its health check.",
+  STOPPED: "The app has stopped.",
   ROLLED_BACK: "The new version failed. The previous one is running again.",
   FAILED: "Could not run this version.",
   UNAVAILABLE: "Docker is not available.",

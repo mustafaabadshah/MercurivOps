@@ -56,14 +56,15 @@ export function AppAlert({ base, project, owner, busy, onFix, server = false }: 
   if (!status || !incident) return null;
   return <section className="card stack" aria-label="Running app problem" data-testid="app-alert">
     <div className="banner warn" role="alert"><strong>{server ? "The app on your server has a problem." : "Your running app has a problem."}</strong> {incident.reason}</div>
-    <small className="muted">Version <code>{status.commit.slice(0, 7)}</code>, since {new Date(incident.since * 1000).toLocaleString()}.</small>
-    <details>
+    <small className="muted">{status.commit && <>Version <code>{status.commit.slice(0, 7)}</code>, </>}since {new Date(incident.since * 1000).toLocaleString()}.</small>
+    {status.commit && <details>
       <summary>Last output of the app</summary>
       <pre className="change-diff" tabIndex={0} aria-label="Last output of the app">{incident.logs || "The app printed nothing."}</pre>
-    </details>
+    </details>}
     {error && <div className="error" role="alert">{error}</div>}
-    {owner ? <div className="row">
+    {owner ? status.commit && <div className="row">
       <button type="button" className="primary" disabled={busy || working || asked === incident.id}
+        data-next-step="Your app broke: plan a fix or go back"
         onClick={() => { setAsked(incident.id); onFix(fixRequest(status, incident)); }}>
         {asked === incident.id ? "Fix requested" : "Plan a fix"}</button>
       {status.can_go_back && <button type="button" className="ghost" disabled={working}

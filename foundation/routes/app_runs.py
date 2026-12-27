@@ -27,6 +27,7 @@ _building = threading.Lock()  # one build at a time: this computer has little me
 _jobs: dict[str, dict[str, str]] = {}  # progress and the last result; what runs is read from Docker
 WATCH_SECONDS = 15.0
 MISSES = 3  # failed checks in a row before a running app counts as broken; a stopped one counts at once
+GONE = "gone"  # stands for the container id when the machine cannot be asked
 WATCHER = "app-watch"
 
 
@@ -76,17 +77,45 @@ def install_app_run_routes(
         return bool(found) and incident.id.split("_")[2] == found["id"]
 
     misses: dict[str, int] = {}
+    seen: dict[str, tuple[str, str]] = {}  # apps that were on the server, by key
+    lost = [0]
+
+    def unreachable() -> None:
+        """A server that stops answering is a failure of every app on it. Docker being off here is not."""
+        lost[0] += 1
+        if not place or lost[0] < MISSES:
+            return
+        with session_factory() as db:
+            for key, (workspace_id, project_id) in seen.items():
+                if open_incident(db, workspace_id, key):
+                    continue
+                at = int(time.time())
+                db.add(IncidentRecord(
+                    id=f"inc_{key}_{GONE}_{at}", workspace_id=workspace_id, severity="high",
+                    title="The server of the running app cannot be reached", source=f"app:{key}",
+                    status="open", remediation_plan="The server cannot be reached.", attempts=0, created_at=at))
+                record_audit(db, workspace_id, WATCHER, "app.watch.failed", project_id, "allowed", "unreachable")
+            db.commit()
 
     def check_apps() -> None:
         if unavailable():
             return
-        present = app_factory("").names()  # raises when Docker is off: that says nothing about the apps
+        try:
+            present = app_factory("").names()  # raises when Docker is off: that says nothing about the apps
+        except AppRunError:
+            unreachable()
+            raise
+        lost[0] = 0
         with session_factory() as db:
             projects = db.execute(select(Project.workspace_id, Project.id)).all()
         for workspace_id, project_id in projects:
             key = key_for(workspace_id, project_id)
             app = app_factory(key)
             found = app.current() if app.name in present else None
+            if found:
+                seen[key] = (workspace_id, project_id)
+            else:
+                seen.pop(key, None)
             reason = app.failure(found) if found else ""
             if building(key):  # looked at after the check: a version being replaced is not a failure
                 misses.pop(key, None)
@@ -115,12 +144,15 @@ def install_app_run_routes(
         try:
             found = app.current()
         except AppRunError as error:
-            return {"state": "UNAVAILABLE", "detail": str(error)}
+            gone = open_incident(db, workspace_id, key) if db is not None else None
+            alert = {"id": gone.id, "reason": gone.remediation_plan, "since": gone.created_at, "logs": ""} if gone else None
+            return {"state": "UNAVAILABLE", "detail": str(error), "commit": "", "url": "", "incident": alert}
         running = bool(found and found["running"])
         healthy = running and app.healthy(found["port"])
-        state = job.get("state") or ("HEALTHY" if healthy else "UNHEALTHY" if found else "NOT_RUNNING")
+        state = job.get("state") or (
+            "HEALTHY" if healthy else "UNHEALTHY" if running else "STOPPED" if found else "NOT_RUNNING")
         if state == "HEALTHY" and not healthy:
-            state = "UNHEALTHY"
+            state = "UNHEALTHY" if running else "STOPPED" if found else "NOT_RUNNING"
         incident = open_incident(db, workspace_id, key) if db is not None and found and state != "BUILDING" else None
         if incident and not about(incident, found):
             incident = None
