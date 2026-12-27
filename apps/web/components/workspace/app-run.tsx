@@ -41,7 +41,8 @@ export function AppRun({ base, project, branch, server = false }: {
   }, [read, server, changes]);
 
   const building = run?.state === "BUILDING";
-  const started = Boolean(run?.url);
+  // Followed while a version exists here, even when it is down, so a recovery shows without a reload.
+  const started = Boolean(run?.commit);
   useEffect(() => {
     if (!building && !started) return;
     const timer = window.setInterval(() => { read().catch(failure => setError(failureMessage(failure))); },

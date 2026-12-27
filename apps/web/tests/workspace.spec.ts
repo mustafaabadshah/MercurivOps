@@ -688,6 +688,7 @@ test("starts work only after the server records the plan approval", async ({ pag
 });
 
 test("opens a pull request only after the exact file changes are approved", async ({ page }) => {
+  test.setTimeout(90_000);
   const headers = { "access-control-allow-origin": "http://127.0.0.1:3100", "access-control-allow-credentials": "true",
     "access-control-allow-headers": "content-type,x-csrf-token", "access-control-allow-methods": "GET,POST" };
   const calls: { step: string; body: unknown }[] = [];
@@ -810,6 +811,11 @@ test("opens a pull request only after the exact file changes are approved", asyn
   await expect(run).toContainText("Running and answering its health check. Version bbbbbbb.");
   await expect(run.getByRole("link", { name: "Open the app" })).toHaveAttribute("href", "http://127.0.0.1:50000/");
   expect(approvedRuns).toEqual([{ commit }]);
+  // An app that goes down and comes back is followed without a reload, even while it has no address.
+  app = { ...app, state: "UNHEALTHY", url: "" };
+  await expect(run).toContainText("not answering", { timeout: 20_000 });
+  app = { ...app, state: "HEALTHY", url: "http://127.0.0.1:50000/" };
+  await expect(run).toContainText("Running and answering its health check.", { timeout: 20_000 });
   // The server is a separate place with its own approval.
   expect(online).toHaveLength(0);
   const server = card.getByTestId("app-run-server");
