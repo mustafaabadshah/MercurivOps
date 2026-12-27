@@ -465,8 +465,10 @@ class UniversalCredentialBroker:
         self._generation_path: Path | None = None if production else (Path(vault_dir) / "recovery_generation.json" if vault_dir else None)
         self._lock = threading.RLock()
         self._loaded_digest = None
-        self._recovery_generation: int = 1 if production else self._load_recovery_generation()
-        self._records: dict[str, dict[str, Any]] = {} if production else self._load_records()
+        # Read both files under the writers' lock, so a save in progress is never seen half done.
+        with self._file_lock():
+            self._recovery_generation: int = 1 if production else self._load_recovery_generation()
+            self._records: dict[str, dict[str, Any]] = {} if production else self._load_records()
 
     def security_status(self):
         from foundation.persistence import persistence_mode
@@ -678,9 +680,10 @@ class UniversalCredentialBroker:
                 "expires_at": expires_at,
                 "recovery_generation": gen,
             }
-            self._persist()
+            # Generation first: records without it read as a tampered restore.
             if self._generation_path is not None and not self._generation_path.is_file():
                 self._write_recovery_generation(self._recovery_generation, reason="initialized")
+            self._persist()
             return cred_ref
 
     def rotate_secret(

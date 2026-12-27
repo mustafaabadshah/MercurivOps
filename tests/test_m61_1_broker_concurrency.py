@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
 import pytest
@@ -84,3 +85,29 @@ def test_corrupt_store_fails_closed(tmp_path):
     with pytest.raises(PermissionError):
         UniversalCredentialBroker(str(vault)).resolve_for_execution(
             ref, workspace_id="ws", owner_id="own", connection_id="c0", provider_id="mage")
+
+
+def test_a_starting_process_waits_for_a_write_in_progress(tmp_path):
+    vault = tmp_path / "vault"
+    writer = UniversalCredentialBroker(str(vault))
+    starting = threading.Thread(target=UniversalCredentialBroker, args=(str(vault),))
+    with writer._file_lock():
+        starting.start()
+        starting.join(timeout=1)
+        assert starting.is_alive(), "the store was read while another writer held it"
+    starting.join(timeout=30)
+    assert not starting.is_alive()
+
+
+def test_interrupted_first_save_does_not_quarantine_the_store(tmp_path, monkeypatch):
+    vault = tmp_path / "vault"
+    broker = UniversalCredentialBroker(str(vault))
+
+    def stopped(*args, **kwargs):
+        raise OSError("stopped while saving")
+
+    monkeypatch.setattr(broker, "_write_recovery_generation", stopped)
+    with pytest.raises(OSError):
+        broker.store_secret(workspace_id="ws", owner_id="own", connection_id="c0",
+                            provider_id="mage", plaintext_secret="s")
+    UniversalCredentialBroker(str(vault))
