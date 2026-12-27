@@ -40,8 +40,13 @@ function renderInline(text: string): ReactNode[] {
 // Record numbers models copy into replies. The plan card keeps them under "Plan details".
 const RECORD_LINE = /^\s*(?:[-*•]\s+)?\**(?:Plan ID|(?:Plan )?Digest)\**\s*:\**\s*`?[0-9a-f]{16,}`?\s*$/i;
 
-export default function MarkdownBody({ content }: { content: string }) {
-  const lines = content.replace(/\r\n/g, "\n").split("\n").filter(line => !RECORD_LINE.test(line));
+// Run states a model writes at the top of its reply. The cards below the chat show the real ones.
+const STATE_LINE = /^\s*(?:>\s*)?(?:#+\s*)?\**(?:Status\**\s*:\**\s*`|Outcome\**\s*:\**\s*`?[A-Z]+_[A-Z_]+)/;
+const LONG_CODE = 8;
+
+export default function MarkdownBody({ content, reply = false }: { content: string; reply?: boolean }) {
+  const lines = content.replace(/\r\n/g, "\n").split("\n")
+    .filter(line => !RECORD_LINE.test(line) && !(reply && STATE_LINE.test(line)));
   const blocks: ReactNode[] = [];
   let i = 0;
   let key = 0;
@@ -64,11 +69,10 @@ export default function MarkdownBody({ content }: { content: string }) {
         i++;
       }
       if (i < lines.length) i++;
-      blocks.push(
-        <pre key={key++} className="md-pre">
-          <code>{codeLines.join("\n")}</code>
-        </pre>,
-      );
+      const code = <pre key={key} className="md-pre"><code>{codeLines.join("\n")}</code></pre>;
+      blocks.push(codeLines.length <= LONG_CODE ? code
+        : <details key={key} className="md-code"><summary>Show code · {codeLines.length} lines</summary>{code}</details>);
+      key++;
       continue;
     }
 

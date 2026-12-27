@@ -2,6 +2,7 @@
 
 import { FormEvent, ReactNode, useEffect, useRef, useState } from "react";
 import MarkdownBody from "../../app/markdown";
+import { NextStep } from "./next-step";
 import { AccountResource, Context, failureMessage, generalContext, load, post, Project, Repository } from "../../lib/workspace-api";
 import { AccountChoice, buildChatToolGroups, ChatTools, ConnectorInstanceChoice } from "./chat-tools";
 import { useConversation } from "./use-conversation";
@@ -530,7 +531,7 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
         ));
         return <article className={`chat-message ${message.role}`} key={msgId ?? index}>
           <strong>{message.role === "user" ? "You" : "MercurivOps"}</strong>
-          <MarkdownBody content={shownText(message)} />
+          <MarkdownBody content={shownText(message)} reply={message.role === "assistant"} />
           {message.role === "assistant" && linkedWfIds.map(wfId => {
             const hist = chat.workflowHistory.find(item => item.workflow_id === wfId);
             const live = chat.workflowResults.find(item => textOf(item.workflow_id) === wfId);
@@ -551,7 +552,7 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
         <span className="chat-progress-indicator" aria-hidden="true" />{progressText(chat.activity, Boolean(projectId || repositoryId))}
       </div>}
       {chat.answer && <article className="chat-message assistant">
-        <strong>MercurivOps</strong><MarkdownBody content={chat.answer} />
+        <strong>MercurivOps</strong><MarkdownBody content={chat.answer} reply />
       </article>}
     </div>
     {chat.budgetInterrupt && <section className="card stack" role="region" aria-label="Run interrupted by resource limit"
@@ -828,6 +829,7 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
     </details>}
     {stale && <p role="status">Refresh this repository’s index in Projects before sending.</p>}
     <form className="conversation-composer" onSubmit={submit}>
+      <NextStep />
       <label className="sr-only" htmlFor="workspace-question">Message</label>
       <textarea ref={composer} id="workspace-question" rows={1} maxLength={3000} required
         placeholder={projectName ? "For example: turn off debug mode and open a pull request" : "Ask anything"}

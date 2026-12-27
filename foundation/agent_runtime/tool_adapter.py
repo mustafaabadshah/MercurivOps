@@ -1079,6 +1079,8 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
                 "approval_required": True,
                 "steps": draft["steps"],
                 "summary": draft["summary"],
+                "next": "Answer in two or three short sentences of plain words. The plan is shown in a card below; "
+                        "do not repeat its steps, code, digests or commit ids.",
             }
         )
 
@@ -2406,7 +2408,8 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
             ctx.record("propose_plan_changes", {"allowed": True, "reason": "Saved for review.", "risk_level": "R1"},
                        {"plan_digest": plan_digest, "files": [item["path"] for item in result["files"]]})
             return json.dumps({"status": "awaiting_user_approval", "written_to_github": False, **result,
-                               "next": "Ask the user to review the changes in the card below and open the pull request."})
+                               "next": "Answer in two or three short sentences of plain words: what changes and that the user "
+                                       "reviews it in the card below. Do not repeat code, file contents, digests or commit ids."})
 
     @tool
     def execute_approved_github_pr(

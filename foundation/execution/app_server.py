@@ -141,6 +141,24 @@ class AppServer:
             raise AppRunError("This computer's internet address could not be found. Try again.")
         return f"{address}/32"
 
+    def can_install(self) -> bool:
+        return bool(self._tool("winget"))
+
+    def install_tool(self, after: Callable[[str], None]) -> None:
+        """Installs AWS's own command line tool with Windows' package manager. Windows may ask for permission."""
+        winget = self._tool("winget")
+        if not winget:
+            raise AppRunError("Windows' package manager is not available. Install the AWS command line tool by hand.")
+
+        def work() -> None:
+            done = self._command([winget, "install", "--id", "Amazon.AWSCLI", "--exact", "--silent",
+                                  "--accept-source-agreements", "--accept-package-agreements"], 900.0)
+            if not self._tool("aws"):
+                text = _redact_container_logs(done.stdout[-500:])[0].strip()
+                raise AppRunError(f"The install did not finish. Windows said: {text}")
+
+        self._start("INSTALLING", work, after)
+
     def sign_in(self, region: str) -> None:
         """Opens AWS's own sign-in page in the browser on this computer, and returns without waiting for it."""
         exe = self._tool("aws")
@@ -168,7 +186,7 @@ class AppServer:
         if record:
             return self._view("UNFINISHED", record)
         if not self._tool("aws"):
-            return self._view("NO_TOOL", None)
+            return {**self._view("NO_TOOL", None), "can_install": self.can_install()}
         try:
             found = self.aws("sts", "get-caller-identity")
         except SignInNeeded:

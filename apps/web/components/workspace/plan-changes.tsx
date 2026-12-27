@@ -21,7 +21,7 @@ const statusText: Record<string, string> = {
   PROPOSED: "Waiting for your approval. Nothing has been written to GitHub.",
   APPROVED: "Approved, but the pull request is not open yet.",
   EXECUTING: "Opening the pull request on GitHub. This can take a minute or two; the branch and commit appear there first.",
-  EXECUTED: "Pull request opened and checked on GitHub. It has not been merged.",
+  EXECUTED: "Pull request opened and checked on GitHub.",
   BLOCKED: "Blocked. The pull request was not confirmed.",
   RECONCILIATION_REQUIRED: "Not fully confirmed. Check this branch on GitHub before trying again.",
   EXPIRED: "These changes expired. Ask for a new plan to continue.",
@@ -98,6 +98,7 @@ export function PlanChanges({ base, conversation, owner, busy, onRenew }: {
   }, [base]);
   // Once per stuck item: each look reads GitHub. The button repeats it.
   const looked = useRef(new Set<string>());
+  const unfinishedHere = useRef(new Set<string>());
   useEffect(() => {
     if (!owner || working) return;
     for (const item of items) {
@@ -161,7 +162,7 @@ export function PlanChanges({ base, conversation, owner, busy, onRenew }: {
     {loadError && <div className="error" role="alert">Could not load the file changes. {loadError}</div>}
     {items.map(item => {
       const waiting = item.status === "PROPOSED" || item.status === "APPROVED";
-      return <article key={item.id} className="stack" aria-label={item.title}>
+      const card = <article key={item.id} className="stack" aria-label={item.title}>
         <h3>{item.title}</h3>
         {item.summary && <p>{item.summary}</p>}
         <p role="status">{statusText[opening === item.id ? "EXECUTING" : item.status] ?? item.status}</p>
@@ -177,7 +178,8 @@ export function PlanChanges({ base, conversation, owner, busy, onRenew }: {
         {errors[item.id] && <div className="error" role="alert">{errors[item.id]}</div>}
         <div className="row">
           {waiting && (owner
-            ? <button type="button" className="primary" disabled={busy || Boolean(working)} onClick={() => void openPull(item)}>
+            ? <button type="button" className="primary" data-next-step="Check the changes, then open the pull request"
+              disabled={busy || Boolean(working)} onClick={() => void openPull(item)}>
               {working === item.id ? "Opening…" : item.status === "APPROVED" ? "Open pull request" : "Approve & open pull request"}</button>
             : <span className="muted">A workspace owner must approve these changes.</span>)}
           {item.pull?.url.startsWith("https://") && <a href={item.pull.url} target="_blank" rel="noreferrer">
@@ -191,6 +193,13 @@ export function PlanChanges({ base, conversation, owner, busy, onRenew }: {
           {checks[item.id] && <span role="status">{checkText[checks[item.id].verdict] ?? checks[item.id].verdict}. {checks[item.id].reason}</span>}
         </div>
       </article>;
+      // Work that was already finished takes one line; what finishes while it is watched stays open.
+      if (item.status !== "EXECUTED") unfinishedHere.current.add(item.id);
+      return unfinishedHere.current.has(item.id) ? card
+        : <details key={item.id} className="finished-change">
+          <summary>✓ {item.title}{item.pull ? ` · pull request ${item.pull.number}` : ""}</summary>
+          {card}
+        </details>;
     })}
     {owner && opened && [false, true].map(server => <AppRun key={`${opened.project_id}:${server}`} base={base}
       project={opened.project_id} branch={opened.base_branch} server={server} />)}

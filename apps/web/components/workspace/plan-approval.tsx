@@ -32,6 +32,7 @@ export function PlanApproval({ base, conversation, run, plan, owner, busy, onApp
   if (closed) return <p className="muted">{plan.status === "CANCELLED" ? "This plan was cancelled." : "This approval expired."} Ask for a new plan to continue.</p>;
   return <>
     <button type="button" className="primary" data-testid="chat-plan-approve"
+      data-next-step={approved ? "Start work on the approved plan" : "Read the plan, then approve it"}
       disabled={busy || saving || !ready} onClick={() => void approve()}>
       {saving ? "Approving…" : busy ? "Working…" : approved ? "Start work" : "Approve & start"}
     </button>

@@ -776,6 +776,12 @@ test("opens a pull request only after the exact file changes are approved", asyn
   await expect(card.locator(".added").first()).toHaveText("+app.run(debug=False)");
   await expect(card.getByText("Not named in the plan")).toHaveCount(1);
   expect(calls).toHaveLength(0);
+  // The waiting step stays above the message box; its button goes to the approval and presses nothing.
+  const next = page.locator(".next-step");
+  await expect(next).toContainText("Check the changes, then open the pull request");
+  await next.getByRole("button", { name: "Show me" }).click();
+  await expect(card.getByRole("button", { name: "Approve & open pull request" })).toBeFocused();
+  expect(calls).toHaveLength(0);
   await card.getByRole("button", { name: "Approve & open pull request" }).click();
   await expect(card.getByRole("alert")).toContainText("GitHub is unavailable.");
   refuse = false;
@@ -889,7 +895,7 @@ test("tells any chat of the project that its running app broke and asks for a fi
 
 test("shows a reply with deep headings and hash words instead of hanging", async ({ page }) => {
   const headers = { "access-control-allow-origin": "http://127.0.0.1:3100", "access-control-allow-credentials": "true" };
-  const content = "Plan ready.\n- **Plan ID**: `ea80d54de7994611912d823446b55125`\n- **Digest**: `9b44c18d37215036afda6fbb5f0a5455`\n\n#### Steps:\n1. Add a comment\n\n#hashtag\n##\nDone.";
+  const content = "### Outcome: PLAN_CREATED\n\n```\n" + "line\n".repeat(12) + "```\nPlan ready.\n- **Plan ID**: `ea80d54de7994611912d823446b55125`\n- **Digest**: `9b44c18d37215036afda6fbb5f0a5455`\n\n#### Steps:\n1. Add a comment\n\n#hashtag\n##\nDone.";
   await page.route("**/api/v1/workspaces/work/conversations/deep-chat**", route => {
     const path = new URL(route.request().url()).pathname;
     const json = path.endsWith("/events") ? { run_id: "r", status: "COMPLETED", next_sequence: 0, events: [], drafted_plans: [] }
@@ -904,6 +910,35 @@ test("shows a reply with deep headings and hash words instead of hanging", async
   await expect(page.getByText("#hashtag")).toBeVisible();
   await expect(page.getByText("Done.")).toBeVisible();
   await expect(page.getByText("ea80d54de799")).toHaveCount(0);
+  await expect(page.getByText("PLAN_CREATED")).toHaveCount(0);
+  await expect(page.locator(".md-code pre")).toBeHidden();
+  await page.getByText("Show code · 12 lines").click();
+  await expect(page.locator(".md-code pre")).toBeVisible();
+});
+
+test("folds finished work to one line when the chat is opened again", async ({ page }) => {
+  const headers = { "access-control-allow-origin": "http://127.0.0.1:3100", "access-control-allow-credentials": "true" };
+  await page.route("**/api/v1/workspaces/work/conversations/done-chat**", route => {
+    const path = new URL(route.request().url()).pathname;
+    const proposal = { id: "p1", project_id: "proj-tools", status: "EXECUTED", title: "Add a health page", summary: "",
+      repository: "team/app", base_branch: "main", target_branch: "change", expires_at: 1796500000, outside_plan: [],
+      changes_workflows: false, files: [], pull: { number: 7, url: "https://github.com/team/app/pull/7", verified: true } };
+    const json = path.endsWith("/change-proposals") ? { proposals: [proposal], approval: null }
+      : path.endsWith("/events") ? { run_id: "r", status: "COMPLETED", next_sequence: 0, events: [], drafted_plans: [] }
+      : path.endsWith("/messages") ? { items: [{ role: "assistant", content: "Done." }], next_cursor: null }
+      : path.endsWith("/runs") ? [{ id: "r", status: "COMPLETED" }]
+      : path.endsWith("/done-chat") ? { id: "done-chat", title: "Done", repository_id: null, project_id: "proj-tools", updated_at: 1796500000 }
+      : [];
+    return route.fulfill({ status: 200, headers, json });
+  });
+  await page.goto("/?conversation=done-chat");
+  const card = page.getByTestId("plan-changes");
+  const line = card.locator(".finished-change > summary");
+  await expect(line).toHaveText("✓ Add a health page · pull request 7");
+  await expect(card.getByRole("link", { name: "View pull request 7" })).toBeHidden();
+  await line.click();
+  await expect(card.getByRole("link", { name: "View pull request 7" })).toBeVisible();
+  await expect(page.locator(".next-step")).toHaveCount(0);
 });
 
 test("says when a plan approval has expired and makes a new plan in one click", async ({ page }) => {

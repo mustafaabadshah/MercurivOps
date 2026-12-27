@@ -63,6 +63,8 @@ def install_app_server_routes(router: APIRouter, *, auth: Callable, get_db: Call
         endpoint.__annotations__["body"] = body_type
         router.post(base + path, status_code=202)(endpoint)
 
+    approved("/install-tool", "app.server.install_tool", lambda body: "Amazon.AWSCLI",
+             lambda body, after: server.install_tool(after), RemoveApproval)
     approved("/sign-in", "app.server.sign_in", lambda body: body.region,
              lambda body, after: server.sign_in(body.region), SignIn)
     approved("/create", "app.server.create",

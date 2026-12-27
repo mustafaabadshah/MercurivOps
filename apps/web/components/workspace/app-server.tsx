@@ -5,12 +5,12 @@ import { failureMessage, load, post } from "../../lib/workspace-api";
 
 type Status = {
   state: string; detail: string; stack: string; account: string; region: string; url: string;
-  estimate?: string; template?: string; steps: { label: string; done: boolean }[];
+  estimate?: string; template?: string; can_install?: boolean; steps: { label: string; done: boolean }[];
 };
 
 const regions = [["us-east-1", "United States (Virginia)"], ["eu-central-1", "Europe (Frankfurt)"],
   ["ap-south-1", "India (Mumbai)"], ["ap-southeast-1", "Singapore"]];
-const working = new Set(["CREATING", "REMOVING"]);
+const working = new Set(["INSTALLING", "CREATING", "REMOVING"]);
 
 /** MercurivOps creates, connects and removes the owner's AWS server. The owner signs in and approves. */
 export function AppServer({ base, project, connected, onChange }: {
@@ -67,10 +67,17 @@ export function AppServer({ base, project, connected, onChange }: {
       {!status && !error && <p role="status">Checking…</p>}
       {status?.detail && <p className="banner warn" role="alert">{status.detail}</p>}
       {state === "NO_TOOL" && <>
-        <p>MercurivOps uses AWS&apos;s own tool, so it never sees your AWS keys. Install it once in PowerShell, then check again:</p>
-        <pre>winget install Amazon.AWSCLI</pre>
-        <div className="row"><button type="button" className="ghost" disabled={busy} onClick={() => void act(async () => undefined)}>Check again</button></div>
+        <p>MercurivOps uses AWS&apos;s own tool, so it never sees your AWS keys. It has to be installed once on this computer.</p>
+        {status!.can_install
+          ? <p className="muted">Installing also accepts Amazon&apos;s licence for the tool. Windows may ask for permission.</p>
+          : <><p>Install it in PowerShell, then check again:</p><pre>winget install Amazon.AWSCLI</pre></>}
+        <div className="row">
+          {status!.can_install && <button type="button" className="primary" disabled={busy}
+            onClick={() => send("install-tool", { stack: status!.stack })}>Approve &amp; install</button>}
+          <button type="button" className="ghost" disabled={busy} onClick={() => void act(async () => undefined)}>Check again</button>
+        </div>
       </>}
+      {state === "INSTALLING" && <p role="status">Installing AWS&apos;s tool. This takes a few minutes. Answer Windows if it asks for permission.</p>}
       {state === "SIGNED_OUT" && <>
         <p>Sign in on AWS&apos;s own page. No AWS account yet? <a href="https://aws.amazon.com/free/" target="_blank" rel="noreferrer">Create one on AWS</a> first.</p>
         {choose}

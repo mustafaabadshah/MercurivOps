@@ -393,3 +393,7 @@ summary { cursor: pointer; }
 .conversation-composer, .composer-actions, .conversation-composer textarea { min-width: 0; max-width: 100%; }
 .conversation-composer .composer-readiness { flex: 0 1 auto; }
 @media (max-width: 480px) { .conversation-composer .composer-readiness { display: none; } }
+.next-step { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .35rem .35rem .55rem .5rem; margin-bottom: .35rem; border-bottom: 1px solid var(--border); font-size: .88rem; }
+.next-step button { flex: none; }
+.finished-change > summary, .md-code > summary { cursor: pointer; color: var(--text-muted); font-size: .88rem; }
+.finished-change[open] > summary { margin-bottom: .6rem; }

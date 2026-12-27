@@ -214,3 +214,27 @@ def test_the_real_ssh_keygen_makes_a_usable_key(tmp_path, monkeypatch):
         pytest.skip("NOT RUN: ssh-keygen is not installed")
     server._job = {"done": []}
     assert server._make_key().startswith("ssh-ed25519 ") and server._make_key()
+
+
+def test_one_approval_installs_the_aws_tool(world, cloud):  # noqa: F811
+    installed = []
+
+    def run(command, timeout):
+        if command[0] == "winget":
+            installed.append(command)
+            return subprocess.CompletedProcess(command, 0, "Successfully installed", "")
+        return cloud.run(command, timeout)
+
+    cloud.server._command = run
+    cloud.server._tool = lambda name: name if name != "aws" or installed else None
+    assert _status(world) == {**_status(world), "state": "NO_TOOL", "can_install": True}
+    assert installed == []  # looking installs nothing
+    response = world.client.post(_url(world, "/install-tool"), json={"stack": "mercurivops-app-server"})
+    assert response.status_code == 202, response.text
+    deadline = time.monotonic() + 10
+    while _status(world)["state"] == "INSTALLING" and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert _status(world)["state"] == "READY"
+    assert [call[1:4] for call in installed] == [["install", "--id", "Amazon.AWSCLI"]]
+    with world.app.state.database() as db:
+        assert db.query(AuditEvent).filter(AuditEvent.action == "app.server.install_tool.approve").count() == 1

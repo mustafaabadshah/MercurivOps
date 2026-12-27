@@ -1,6 +1,7 @@
 "use client";
 
 import { GitHubAppRepositories } from "./github-app-repositories";
+import { AppServer } from "./app-server";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import CiReview from "../../app/ci-review";
 import ConnectorConnections from "../../app/connector-connections";
@@ -551,6 +552,10 @@ export function ConnectionsView({ base, repositories, projects, owner, userId, g
       additional={additionalAccount} composioAvailable={composioGithubReady}
       name={authorization.display_name} configured={authOptions ? Boolean(authOptions[authorization.provider_id]) : undefined}
       close={() => setAuthorization(undefined)} connected={authorized} />}
+    {tab === "connected" && owner && projects.length > 0 && <section className="card stack" aria-label="Your own server">
+      <h2>Your own server (AWS)</h2>
+      <AppServer base={base} project={projects[0].id} connected={false} onChange={() => undefined} />
+    </section>}
     {tab === "connected" && <section className="stack" aria-label="Connected accounts" aria-busy={!accountsReady && !connectionError}>
       <div className="section-row">
         <h2>Connected accounts</h2>
