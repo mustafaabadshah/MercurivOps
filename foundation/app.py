@@ -3487,6 +3487,43 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             control.authority_check = authority_fn
         return ctx
 
+    def _follow_github_head(db, session, workspace_id, project_id):
+        """Bring the project's copy to GitHub's newest commit, so a plan is not written from a merged-over one.
+
+        Read only. If GitHub cannot be read the chat goes on with the copy it has, and approval still refuses it.
+        """
+        if active_integration_broker() is None:
+            return
+        project = project_in_workspace(db, workspace_id, project_id)
+        source = db.get(ProjectSourceRecord, project.active_source_id) if project.active_source_id else None
+        if source is None or source.source_type != "git_repository" or source.provider != "github":
+            return
+        repo = _repository_for_project_source(db, session, workspace_id, project)
+        if repo is None or repo.revoked or membership(db, session, workspace_id).role != "owner":
+            return
+        try:
+            head = live_repository_head(db, session, workspace_id, project_id, repo)
+            if not head or (head == repo.commit and source.commit_sha == head):
+                return
+            # This project's own copy is updated; connecting again by name could create a second project.
+            user_id = session.user_id
+            granted = connect_openconnector_repository(
+                workspace_id, OpenConnectorRepositoryInput(full_name=repo.name), session, db)
+            db.rollback()
+            documents = active_integration_broker().read_repository_documents(
+                user_id=f"{workspace_id}:{user_id}", full_name=granted["name"], commit=granted["commit"])
+            project = project_in_workspace(db, workspace_id, project_id)
+            source = db.get(ProjectSourceRecord, project.active_source_id)
+            source.commit_sha, source.snapshot_json = granted["commit"], json.dumps(documents)
+            source.stale, source.updated_at = False, now()
+            record_audit(db, workspace_id, user_id, "project.follow_github", granted["name"], "allowed",
+                         f"commit={granted['commit'][:12]}")
+            db.commit()
+        except Exception as error:
+            db.rollback()
+            logger.warning("chat.follow_github_head skipped: %s %s", type(error).__name__,
+                           getattr(error, "detail", ""))
+
     @router.post("/workspaces/{workspace_id}/chat")
     def chat(workspace_id: str, body: ChatInput, session=Depends(auth), db=Depends(get_db)):
         member = membership(db, session, workspace_id)
@@ -3598,6 +3635,8 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 item["commit"] = repo_row.commit
                 item["url"] = f"{github.WEB}/{repo_row.name}/blob/{repo_row.commit}/{github.quote(item['path'])}"
         elif active_project_id:
+            if not sdk_chat:
+                _follow_github_head(db, session, workspace_id, active_project_id)
             project = project_in_workspace(db, workspace_id, active_project_id)
             project_record = project
             source = db.get(ProjectSourceRecord, project.active_source_id) if project.active_source_id else None
@@ -10224,7 +10263,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             if (recorded["base_commit"] != repo.commit or found["commit_sha"] != repo.commit
                     or recorded["evidence_revision"] != evidence or found["needs_index"]):
                 raise HTTPException(409, "The code changed since this plan was written. "
-                                         "Refresh the project source and ask for a new plan.")
+                                         "Ask for a new plan.")
             return conversation.project_id, repo, evidence
 
         project_id, repo, evidence = context()
@@ -10241,7 +10280,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             raise HTTPException(409, "The repository changed during approval. Try again.")
         if head != repo.commit and (head is not None or repo.needs_index):
             raise HTTPException(409, "GitHub has newer commits than this plan. "
-                                     "Refresh the project source and ask for a new plan.")
+                                     "Ask for a new plan.")
 
         payload = plans.chat_plan_payload(
             plan_id, workspace_id, repo, recorded, project_id=project_id, evidence_revision=evidence,

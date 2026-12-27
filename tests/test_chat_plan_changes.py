@@ -19,6 +19,8 @@ from foundation.store import (
     GitHubProposalRecord,
     Member,
     Plan,
+    Project,
+    ProjectSourceRecord,
     Repository,
 )
 from foundation.v3.github_engineering import LiveGitHubClient, StatefulGitHubHarness, prepare_github_change_proposal
@@ -391,3 +393,46 @@ def test_each_finished_step_is_saved_while_the_pull_request_is_still_opening(cha
     assert _execute(chat, proposal).status_code == 200
     assert saved == ["github.branch.create", "github.commit.create"]
     assert _shown(chat)[0]["steps"] == ["branch", "commit", "pull"]
+
+
+class _Broker:
+    """The Open Connector calls that bring a project's copy up to GitHub's newest commit."""
+
+    def __init__(self, env):
+        self.env, self.reads, self.down = env, [], False
+
+    def find_github_repository(self, *, user_id, full_name):
+        if self.down:
+            raise RuntimeError("Open Connector proxy returned HTTP 502.")
+        harness = self.env.harness
+        return {"installation_id": harness.installation_id, "github_id": harness.repository_id,
+                "name": harness.full_name, "commit": harness.branches[harness.default_branch]}
+
+    def read_repository_documents(self, *, user_id, full_name, commit):
+        self.reads.append(commit)
+        return [{"path": "app.py", "blob": "b2", "text": "app.run(debug=True)  # merged\n"}]
+
+
+def _copy_commit(env):
+    with env.app.state.database() as db:
+        return db.get(ProjectSourceRecord, "s").commit_sha
+
+
+def test_chat_reads_the_new_version_after_the_branch_moved(chat, monkeypatch):
+    broker = _Broker(chat)
+    monkeypatch.setattr("foundation.app.active_integration_broker", lambda: broker)
+    chat.send(question="Make a plan for the next change.", mode="plan")
+    assert broker.reads == []  # nothing moved, nothing is read again
+
+    merged = "f" * 40
+    chat.harness.trees[merged] = dict(chat.harness.trees[chat.head])
+    chat.harness.branches[chat.harness.default_branch] = merged
+    broker.down = True
+    chat.send(question="Make a plan for the next change.", mode="plan")  # GitHub trouble never blocks the chat
+    assert _copy_commit(chat) == chat.head
+
+    broker.down = False
+    chat.send(question="Make a plan for the next change.", mode="plan")
+    assert _copy_commit(chat) == merged and broker.reads == [merged]
+    with chat.app.state.database() as db:
+        assert db.query(Project).count() == 1
