@@ -31,14 +31,15 @@ export function AppAlert({ base, project, owner, busy, onFix, server = false }: 
     let current = true;
     let timer = 0;
     const look = async () => {
+      let next = POLL;
       try {
         const found = await read();
         if (current) setStatus(found);
       } catch (failure) {
-        // Apps cannot run in this place, so there is nothing to watch.
-        if (failure instanceof WorkspaceApiError && failure.status < 500) return;
+        // Apps cannot run in this place now; a server may be connected later.
+        if (failure instanceof WorkspaceApiError && failure.status < 500) next = 4 * POLL;
       }
-      if (current) timer = window.setTimeout(look, POLL);
+      if (current) timer = window.setTimeout(look, next);
     };
     void look();
     return () => { current = false; window.clearTimeout(timer); };

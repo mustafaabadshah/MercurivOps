@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { failureMessage, load, post, WorkspaceApiError } from "../../lib/workspace-api";
+import { AppServer } from "./app-server";
 
 type RunState = { state: string; detail: string; commit?: string; url?: string; can_go_back?: boolean };
 type Preview = { commit: string; branch: string; repository: string; has_dockerfile: boolean; warnings: string[] };
@@ -22,6 +23,9 @@ export function AppRun({ base, project, branch, server = false }: {
 }) {
   const url = `${base}/projects/${encodeURIComponent(project)}/app-run${server ? "-server" : ""}`;
   const [absent, setAbsent] = useState(false);
+  const [changes, setChanges] = useState(0);
+  const serverChanged = useCallback(() => { setAbsent(false); setRun(null); setChanges(count => count + 1); }, []);
+  const settings = server && <AppServer base={base} project={project} connected={!absent} onChange={serverChanged} />;
   const [run, setRun] = useState<RunState | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [working, setWorking] = useState(false);
@@ -30,11 +34,11 @@ export function AppRun({ base, project, branch, server = false }: {
   const read = useCallback(async () => setRun(await load<RunState>(url)), [url]);
   useEffect(() => {
     read().catch(failure => {
-      // No server set up: nothing to offer. A wrong setting is still shown.
+      // No server yet: offer to set one up. A wrong setting is still shown.
       if (server && failure instanceof WorkspaceApiError && failure.message === "No server is connected yet.") setAbsent(true);
-      setError(failureMessage(failure));
+      else setError(failureMessage(failure));
     });
-  }, [read, server]);
+  }, [read, server, changes]);
 
   const building = run?.state === "BUILDING";
   const started = Boolean(run?.url);
@@ -61,7 +65,7 @@ export function AppRun({ base, project, branch, server = false }: {
   const goBack = () => act(async () => { await post(`${url}/go-back`, { commit: run!.commit }); });
   const stop = () => act(async () => { await post(`${url}/stop`, {}); });
 
-  if (absent) return null;
+  if (absent) return <div className="stack" data-testid="app-run-server"><strong>Put it on your server</strong>{settings}</div>;
   return <div className="stack" data-testid={server ? "app-run-server" : "app-run"}>
     <strong>{server ? "Put it on your server" : "Run it on this computer"}</strong>
     <small className="muted">Merge the pull request on GitHub first. This runs the latest <code>{branch}</code>.</small>
@@ -83,5 +87,6 @@ export function AppRun({ base, project, branch, server = false }: {
       {run?.can_go_back && <button type="button" className="ghost" disabled={working} onClick={() => void goBack()}>Go back</button>}
       {run?.url && !building && <button type="button" className="ghost" disabled={working} onClick={() => void stop()}>Stop</button>}
     </div>
+    {settings}
   </div>;
 }

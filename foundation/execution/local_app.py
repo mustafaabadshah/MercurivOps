@@ -5,8 +5,6 @@ so a restart of MercurivOps loses nothing. The app is published on loopback only
 settings or secrets, and is never called healthy without an HTTP answer from it.
 """
 import json
-import os
-import re
 import shutil
 import socket
 import subprocess
@@ -203,7 +201,7 @@ class LocalApp:
 
 
 class ServerApp(LocalApp):
-    """The same app on the owner's one server, reached with their own SSH key, which MercurivOps never reads.
+    """The same app on the owner's one server, reached by SSH with a key kept on this computer.
 
     The server's web proxy sends the public address to ``PORT``, so a server holds one app. Health is checked
     through the public address, as a visitor would.
@@ -224,22 +222,6 @@ class ServerApp(LocalApp):
         if self.names() - {self.name}:
             raise AppRunError("This server already runs another project's app. Stop that one first.")
         return self.PORT
-
-
-def server_problem() -> str:
-    """Why no server can be used, or an empty string."""
-    host, url = os.getenv("MERCURIVOPS_APP_SERVER", ""), os.getenv("MERCURIVOPS_APP_SERVER_URL", "")
-    if not host and not url:
-        return "No server is connected yet."
-    if not re.fullmatch(r"ssh://[a-z_][\w-]*@[A-Za-z0-9][\w.-]*(:\d+)?", host):
-        return "MERCURIVOPS_APP_SERVER must look like ssh://ubuntu@203.0.113.10."
-    if not re.fullmatch(r"https://[A-Za-z0-9][A-Za-z0-9.-]+/?", url):
-        return "MERCURIVOPS_APP_SERVER_URL must look like https://app.example.com."
-    return ""
-
-
-def server_app(key: str) -> ServerApp:
-    return ServerApp(key, docker_host=os.environ["MERCURIVOPS_APP_SERVER"], url=os.environ["MERCURIVOPS_APP_SERVER_URL"])
 
 
 def _free_port() -> int:

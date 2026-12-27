@@ -742,8 +742,23 @@ test("opens a pull request only after the exact file changes are approved", asyn
     return route.fulfill({ status: 200, headers, json: app });
   });
   const online: unknown[] = [];
+  // No server yet: MercurivOps sets one up after one approval that names the account.
+  let connected = false;
+  const setup: { step: string; body: unknown }[] = [];
+  let place: Record<string, unknown> = { state: "SIGNED_OUT", detail: "", stack: "mercurivops-app-server", account: "", region: "", url: "", steps: [] };
+  await page.route("**/projects/proj-tools/app-server**", route => {
+    if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+    if (route.request().method() === "POST") {
+      const step = new URL(route.request().url()).pathname.split("/").pop()!;
+      setup.push({ step, body: route.request().postDataJSON() });
+      if (step === "sign-in") place = { ...place, state: "READY", account: "123456789012", template: "a".repeat(64), estimate: "About 20 US dollars a month." };
+      if (step === "create") { place = { ...place, state: "CONNECTED", region: "us-east-1", url: "https://app.example.com" }; connected = true; }
+    }
+    return route.fulfill({ status: 200, headers, json: place });
+  });
   await page.route("**/projects/proj-tools/app-run-server**", route => {
     if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+    if (!connected) return route.fulfill({ status: 409, headers, json: { detail: "No server is connected yet." } });
     const path = new URL(route.request().url()).pathname;
     if (path.endsWith("/preview")) return route.fulfill({ status: 200, headers,
       json: { commit, branch: "main", repository: "team/app", has_dockerfile: true, warnings: [] } });
@@ -798,6 +813,16 @@ test("opens a pull request only after the exact file changes are approved", asyn
   // The server is a separate place with its own approval.
   expect(online).toHaveLength(0);
   const server = card.getByTestId("app-run-server");
+  await server.getByText("Set up my AWS server").click();
+  await server.getByRole("button", { name: "Sign in to AWS" }).click();
+  await expect(server).toContainText("In AWS account 123456789012");
+  await expect(server).toContainText("It does not stop the server.");
+  expect(setup.map(item => item.step)).toEqual(["sign-in"]);
+  await server.getByLabel("Email for cost warnings").fill("owner@example.test");
+  await server.getByRole("button", { name: "Approve & create server" }).click();
+  await expect.poll(() => setup.length).toBe(2);
+  expect(setup[1]).toEqual({ step: "create", body: { account: "123456789012", template: "a".repeat(64), region: "us-east-1",
+    alert_email: "owner@example.test", monthly_limit_usd: 25 } });
   await server.getByRole("button", { name: "Run this version" }).click();
   await expect(server).toContainText("anyone on the internet can open the app");
   expect(online).toHaveLength(0);

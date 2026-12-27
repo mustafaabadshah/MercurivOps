@@ -61,7 +61,7 @@ from foundation.approval_binding import ApprovalBindingError, validate_plan_appr
 from foundation.authorization import Principal, authorize, connection_visible, current_membership
 from foundation.document_review import DocumentReviewInput, advance_review, public_review, start_review
 from foundation.env_loader import load_local_env
-from foundation.execution.local_app import server_app, server_problem
+from foundation.execution.app_server import AppServer, server_app, server_problem
 from foundation.github_account_routes import install_github_account_routes
 from foundation.identity import (
     active_user,
@@ -87,6 +87,7 @@ from foundation.persistence import (
 )
 from foundation.project_repository import select_project_repository
 from foundation.routes.app_runs import install_app_run_routes, watch_apps
+from foundation.routes.app_server import install_app_server_routes
 from foundation.routes.devices import serialize_enrolled_device
 from foundation.routes.github_verification import install_github_verification_routes
 from foundation.routes.health import install_health_routes
@@ -11855,6 +11856,10 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
     app.state.check_apps = install_app_run_routes(router, **app_run_wiring, unavailable=_app_place(lambda: ""))
     app.state.check_server_apps = install_app_run_routes(
         router, **app_run_wiring, unavailable=_app_place(server_problem), app_factory=server_app, place="server")
+    app.state.app_server = AppServer()
+    install_app_server_routes(
+        router, auth=auth, get_db=get_db, authorize_owner=_authorize_app_owner, record_audit=record_audit,
+        session_factory=lambda: app.state.database(), hosted=production_persistence, server=app.state.app_server)
 
     install_engineering_workflow_routes(
         router,

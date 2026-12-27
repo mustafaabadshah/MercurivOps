@@ -16,7 +16,8 @@ import pytest
 import yaml
 from test_chat_plan_approval import world  # noqa: F401 - pytest fixture
 
-from foundation.execution.local_app import AppRunError, LocalApp, ServerApp, server_problem, write_source
+from foundation.execution.app_server import server_problem
+from foundation.execution.local_app import AppRunError, LocalApp, ServerApp, write_source
 from foundation.routes import app_runs
 from foundation.store import AuditEvent, IncidentRecord
 from foundation.v3 import validation_contract
@@ -223,7 +224,8 @@ def _server(env, tail=""):
     return _url(env).replace("app-run", "app-run-server") + tail
 
 
-def test_the_server_is_a_separate_place_with_its_own_approval(world, fake, monkeypatch):  # noqa: F811
+def test_the_server_is_a_separate_place_with_its_own_approval(world, fake, monkeypatch, tmp_path):  # noqa: F811
+    monkeypatch.setenv("MERCURIVOPS_HOME", str(tmp_path / "none"))
     commit = _commit(world, 1)
     monkeypatch.delenv("MERCURIVOPS_APP_SERVER", raising=False)
     monkeypatch.delenv("MERCURIVOPS_APP_SERVER_URL", raising=False)
