@@ -1,13 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { failureMessage, load, post } from "../../lib/workspace-api";
+import { failureMessage, load, post, WorkspaceApiError } from "../../lib/workspace-api";
 
 type RunState = { state: string; detail: string; commit?: string; url?: string; can_go_back?: boolean };
 type Preview = { commit: string; branch: string; repository: string; has_dockerfile: boolean; warnings: string[] };
 
 const stateText: Record<string, string> = {
-  NOT_RUNNING: "Not running on this computer.",
+  NOT_RUNNING: "Not running here yet.",
   BUILDING: "Building and starting. The first build can take several minutes.",
   HEALTHY: "Running and answering its health check.",
   UNHEALTHY: "Started, but not answering its health check.",
@@ -16,16 +16,25 @@ const stateText: Record<string, string> = {
   UNAVAILABLE: "Docker is not available.",
 };
 
-/** Runs the latest merged version on this computer, after the owner approves that exact commit. */
-export function AppRun({ base, project, branch }: { base: string; project: string; branch: string }) {
-  const url = `${base}/projects/${encodeURIComponent(project)}/app-run`;
+/** Runs the latest merged version here or on the owner's server, after they approve that exact commit. */
+export function AppRun({ base, project, branch, server = false }: {
+  base: string; project: string; branch: string; server?: boolean;
+}) {
+  const url = `${base}/projects/${encodeURIComponent(project)}/app-run${server ? "-server" : ""}`;
+  const [absent, setAbsent] = useState(false);
   const [run, setRun] = useState<RunState | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
 
   const read = useCallback(async () => setRun(await load<RunState>(url)), [url]);
-  useEffect(() => { read().catch(failure => setError(failureMessage(failure))); }, [read]);
+  useEffect(() => {
+    read().catch(failure => {
+      // No server set up: nothing to offer. A wrong setting is still shown.
+      if (server && failure instanceof WorkspaceApiError && failure.message === "No server is connected yet.") setAbsent(true);
+      setError(failureMessage(failure));
+    });
+  }, [read, server]);
 
   const building = run?.state === "BUILDING";
   const started = Boolean(run?.url);
@@ -52,22 +61,23 @@ export function AppRun({ base, project, branch }: { base: string; project: strin
   const goBack = () => act(async () => { await post(`${url}/go-back`, { commit: run!.commit }); });
   const stop = () => act(async () => { await post(`${url}/stop`, {}); });
 
-  return <div className="stack" data-testid="app-run">
-    <strong>Run it on this computer</strong>
+  if (absent) return null;
+  return <div className="stack" data-testid={server ? "app-run-server" : "app-run"}>
+    <strong>{server ? "Put it on your server" : "Run it on this computer"}</strong>
     <small className="muted">Merge the pull request on GitHub first. This runs the latest <code>{branch}</code>.</small>
     {run && <p role="status">{stateText[run.state] ?? run.state}{run.commit ? ` Version ${run.commit.slice(0, 7)}.` : ""}</p>}
     {run?.detail && <p className="banner warn">{run.detail}</p>}
     {preview && <div className="stack">
       <p>Version <code>{preview.commit.slice(0, 7)}</code> of {preview.repository}, branch <code>{preview.branch}</code>.</p>
       {preview.has_dockerfile
-        ? <p className="muted">Building runs this repository&apos;s own code in Docker. It gets none of your keys.</p>
+        ? <p className="muted">Building runs this repository&apos;s own code in Docker{server ? " on your server, and anyone on the internet can open the app" : ""}. It gets none of your keys.</p>
         : <p className="banner warn">This version has no Dockerfile. Ask in chat to add one, then merge it.</p>}
       {preview.warnings.map(warning => <p key={warning} className="banner warn">{warning}</p>)}
     </div>}
     {error && <div className="error" role="alert">{error}</div>}
     <div className="row">
       {preview?.has_dockerfile
-        ? <button type="button" className="primary" disabled={working || building} onClick={() => void approve()}>Approve &amp; run</button>
+        ? <button type="button" className="primary" disabled={working || building} onClick={() => void approve()}>{server ? "Approve & put online" : "Approve & run"}</button>
         : <button type="button" className="ghost" disabled={working || building} onClick={() => void look()}>Run this version</button>}
       {run?.url && <a href={run.url} target="_blank" rel="noreferrer">Open the app</a>}
       {run?.can_go_back && <button type="button" className="ghost" disabled={working} onClick={() => void goBack()}>Go back</button>}

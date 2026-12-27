@@ -61,6 +61,7 @@ from foundation.approval_binding import ApprovalBindingError, validate_plan_appr
 from foundation.authorization import Principal, authorize, connection_visible, current_membership
 from foundation.document_review import DocumentReviewInput, advance_review, public_review, start_review
 from foundation.env_loader import load_local_env
+from foundation.execution.local_app import server_app, server_problem
 from foundation.github_account_routes import install_github_account_routes
 from foundation.identity import (
     active_user,
@@ -1116,7 +1117,8 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         await run_in_threadpool(prepare_database)
         stop_watching = threading.Event()
         if _app.state.watch_apps and not production_persistence:
-            threading.Thread(target=watch_apps, args=(_app.state.check_apps, stop_watching), daemon=True).start()
+            for check in (_app.state.check_apps, _app.state.check_server_apps):
+                threading.Thread(target=watch_apps, args=(check, stop_watching), daemon=True).start()
         yield
         stop_watching.set()
         engine.dispose()
@@ -11841,12 +11843,18 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             allowed_roles=("owner", "admin"), action="app.run.approve",
         ).user_id
 
-    app.state.check_apps = install_app_run_routes(
-        router, auth=auth, get_db=get_db,
-        authorize_read=_authorize_project_read, authorize_owner=_authorize_app_owner,
-        engine_for=_github_read_engine, record_audit=record_audit,
-        session_factory=lambda: app.state.database(), enabled=not production_persistence,
-    )
+    def _app_place(problem):
+        hosted = "Running apps works only when MercurivOps runs on your own computer."
+        return lambda: hosted if production_persistence else problem()
+
+    app_run_wiring = {
+        "auth": auth, "get_db": get_db, "authorize_read": _authorize_project_read,
+        "authorize_owner": _authorize_app_owner, "engine_for": _github_read_engine, "record_audit": record_audit,
+        "session_factory": lambda: app.state.database(),
+    }
+    app.state.check_apps = install_app_run_routes(router, **app_run_wiring, unavailable=_app_place(lambda: ""))
+    app.state.check_server_apps = install_app_run_routes(
+        router, **app_run_wiring, unavailable=_app_place(server_problem), app_factory=server_app, place="server")
 
     install_engineering_workflow_routes(
         router,

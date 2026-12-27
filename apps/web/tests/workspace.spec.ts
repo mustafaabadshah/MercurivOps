@@ -741,6 +741,17 @@ test("opens a pull request only after the exact file changes are approved", asyn
     }
     return route.fulfill({ status: 200, headers, json: app });
   });
+  const online: unknown[] = [];
+  await page.route("**/projects/proj-tools/app-run-server**", route => {
+    if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/preview")) return route.fulfill({ status: 200, headers,
+      json: { commit, branch: "main", repository: "team/app", has_dockerfile: true, warnings: [] } });
+    if (path.endsWith("/run")) online.push(route.request().postDataJSON());
+    return route.fulfill({ status: 200, headers, json: online.length
+      ? { state: "HEALTHY", detail: "", commit, url: "https://app.example.com/", can_go_back: false }
+      : { state: "NOT_RUNNING", detail: "", commit: "", url: "", can_go_back: false } });
+  });
   await page.goto("/?conversation=change-chat");
   const card = page.getByTestId("plan-changes");
   await expect(card).toContainText("Nothing has been written to GitHub.");
@@ -776,7 +787,7 @@ test("opens a pull request only after the exact file changes are approved", asyn
   await card.getByRole("button", { name: "Check test results" }).click();
   await expect(card).toContainText("Checks failed. 1 workflow run(s) did not succeed.");
   const run = card.getByTestId("app-run");
-  await expect(run).toContainText("Not running on this computer.");
+  await expect(run).toContainText("Not running here yet.");
   await run.getByRole("button", { name: "Run this version" }).click();
   await expect(run).toContainText("Runs as root.");
   expect(approvedRuns).toHaveLength(0);
@@ -784,6 +795,15 @@ test("opens a pull request only after the exact file changes are approved", asyn
   await expect(run).toContainText("Running and answering its health check. Version bbbbbbb.");
   await expect(run.getByRole("link", { name: "Open the app" })).toHaveAttribute("href", "http://127.0.0.1:50000/");
   expect(approvedRuns).toEqual([{ commit }]);
+  // The server is a separate place with its own approval.
+  expect(online).toHaveLength(0);
+  const server = card.getByTestId("app-run-server");
+  await server.getByRole("button", { name: "Run this version" }).click();
+  await expect(server).toContainText("anyone on the internet can open the app");
+  expect(online).toHaveLength(0);
+  await server.getByRole("button", { name: "Approve & put online" }).click();
+  await expect(server.getByRole("link", { name: "Open the app" })).toHaveAttribute("href", "https://app.example.com/");
+  expect(online).toEqual([{ commit }]);
 });
 
 test("tells any chat of the project that its running app broke and asks for a fix in one click", async ({ page }) => {
@@ -816,6 +836,8 @@ test("tells any chat of the project that its running app broke and asks for a fi
     return route.fulfill({ status: 200, contentType: "text/event-stream", headers,
       body: 'event: delta\ndata: "Planning."\n\nevent: done\ndata: {}\n\n' });
   });
+  await page.route("**/projects/proj-tools/app-run-server", route =>
+    route.fulfill({ status: 409, headers, json: { detail: "No server is connected yet." } }));
   await page.goto("/?conversation=watch-chat");
   const alert = page.getByTestId("app-alert");
   await expect(alert.getByRole("alert")).toContainText("Your running app has a problem. The app stopped (exit code 3).");

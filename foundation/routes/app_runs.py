@@ -1,4 +1,5 @@
-"""Run the latest version of a project's default branch on this computer (see ``foundation.execution.local_app``).
+"""Run the latest version of a project's default branch, on this computer or the owner's server
+(see ``foundation.execution.local_app``).
 
 The owner approves one exact commit; a newer commit needs a new approval. Nothing here writes to GitHub.
 
@@ -43,21 +44,24 @@ def install_app_run_routes(
     engine_for: Callable,
     record_audit: Callable,
     session_factory: Callable,
-    enabled: bool,
+    unavailable: Callable[[], str],
     app_factory: Callable[[str], Any] = LocalApp,
+    place: str = "",
 ) -> Callable[[], None]:
-    """The callables match ``install_github_verification_routes``. ``enabled`` is false on a hosted server.
+    """The callables match ``install_github_verification_routes``. ``unavailable`` says why apps cannot
+    run in this place, or nothing. ``place`` is empty for this computer; each place has its own address and state.
 
     Returns the check that looks once at every app; ``watch_apps`` repeats it.
     """
-    base = "/workspaces/{workspace_id}/projects/{project_id}/app-run"
+    base = "/workspaces/{workspace_id}/projects/{project_id}/app-run" + (f"-{place}" if place else "")
 
     def key_for(workspace_id: str, project_id: str) -> str:
-        return hashlib.sha256(f"{workspace_id}:{project_id}".encode()).hexdigest()[:12]
+        name = f"{workspace_id}:{project_id}" + (f":{place}" if place else "")
+        return hashlib.sha256(name.encode()).hexdigest()[:12]
 
-    def require_local() -> None:
-        if not enabled:
-            raise HTTPException(409, "Running apps works only when MercurivOps runs on your own computer.")
+    def require_place() -> None:
+        if reason := unavailable():
+            raise HTTPException(409, reason)
 
     def building(key: str) -> bool:
         return _jobs.get(key, {}).get("state") == "BUILDING"
@@ -74,6 +78,8 @@ def install_app_run_routes(
     misses: dict[str, int] = {}
 
     def check_apps() -> None:
+        if unavailable():
+            return
         present = app_factory("").names()  # raises when Docker is off: that says nothing about the apps
         with session_factory() as db:
             projects = db.execute(select(Project.workspace_id, Project.id)).all()
@@ -122,7 +128,7 @@ def install_app_run_routes(
             "incident": {"id": incident.id, "reason": incident.remediation_plan, "since": incident.created_at,
                          "logs": app.logs()} if incident else None,
             "state": state, "detail": job.get("detail", ""), "commit": found["commit"] if found else "",
-            "url": f"http://127.0.0.1:{found['port']}/" if running else "",
+            "url": app.address(found["port"]) + "/" if running else "",
             "can_go_back": bool(found and found["previous"]) and state != "BUILDING",
         }
 
@@ -171,7 +177,7 @@ def install_app_run_routes(
     def app_status(workspace_id: str, project_id: str,
                    session: Annotated[Any, Depends(auth)], db: Annotated[Any, Depends(get_db)]):
         authorize_read(db, session, workspace_id, project_id)
-        require_local()
+        require_place()
         return view(key_for(workspace_id, project_id), db, workspace_id)
 
     @router.get(base + "/preview")
@@ -179,7 +185,7 @@ def install_app_run_routes(
                     session: Annotated[Any, Depends(auth)], db: Annotated[Any, Depends(get_db)]):
         """What would be run: the exact commit and what its Dockerfile asks for. Nothing is built."""
         authorize_owner(db, session, workspace_id, project_id)
-        require_local()
+        require_place()
         engine, installation_id, repository_id, repo = head_of(db, session, workspace_id, project_id)
         commit = str(repo["head_commit"])
         try:
@@ -196,7 +202,7 @@ def install_app_run_routes(
     def app_run(workspace_id: str, project_id: str, body: CommitApproval,
                 session: Annotated[Any, Depends(auth)], db: Annotated[Any, Depends(get_db)]):
         actor_id = authorize_owner(db, session, workspace_id, project_id)
-        require_local()
+        require_place()
         engine, installation_id, repository_id, repo = head_of(db, session, workspace_id, project_id)
         if body.commit != repo["head_commit"]:
             raise HTTPException(409, "The branch has a newer commit than the one you approved. Look again.")
@@ -216,7 +222,7 @@ def install_app_run_routes(
                     session: Annotated[Any, Depends(auth)], db: Annotated[Any, Depends(get_db)]):
         """Return to the version that ran before. ``commit`` is the version being left."""
         actor_id = authorize_owner(db, session, workspace_id, project_id)
-        require_local()
+        require_place()
         key = key_for(workspace_id, project_id)
         try:
             found = app_factory(key).current()
@@ -231,7 +237,7 @@ def install_app_run_routes(
     def app_stop(workspace_id: str, project_id: str,
                  session: Annotated[Any, Depends(auth)], db: Annotated[Any, Depends(get_db)]):
         actor_id = authorize_owner(db, session, workspace_id, project_id)
-        require_local()
+        require_place()
         key = key_for(workspace_id, project_id)
         if building(key):
             raise HTTPException(409, "A version is being built. Wait for it to finish.")

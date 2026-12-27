@@ -1,10 +1,12 @@
-"""Build one merged commit with Docker, run it on this computer, check it, and go back if it fails.
+"""Build one merged commit with Docker, run it on this computer or one server, check it, and go back if it fails.
 
 Docker is the record of what is running: names and labels carry the commit, the port and the previous image,
 so a restart of MercurivOps loses nothing. The app is published on loopback only, gets no MercurivOps
 settings or secrets, and is never called healthy without an HTTP answer from it.
 """
 import json
+import os
+import re
 import shutil
 import socket
 import subprocess
@@ -41,6 +43,9 @@ def write_source(files: dict[str, bytes], root: Path) -> None:
 class LocalApp:
     """One project's app. ``key`` is a short hex id, safe in Docker names."""
 
+    host: tuple[str, ...] = ()  # extra Docker arguments that choose the machine
+    run_extra: tuple[str, ...] = ()
+
     def __init__(self, key: str, *, health_seconds: float = HEALTH_SECONDS):
         self.name = f"mercurivops-app-{key}"
         self.health_seconds = health_seconds
@@ -50,7 +55,7 @@ class LocalApp:
         if not exe:
             raise AppRunError("Docker is not installed on this computer.")
         try:
-            done = subprocess.run([exe, *args], capture_output=True, text=True, encoding="utf-8", errors="replace",
+            done = subprocess.run([exe, *self.host, *args], stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace",
                                   timeout=timeout, check=False)
         except subprocess.TimeoutExpired:
             raise AppRunError(f"Docker did not finish within {int(timeout)} seconds.") from None
@@ -63,7 +68,10 @@ class LocalApp:
         """What Docker holds for this app now, or ``None``."""
         found = self._docker("container", "inspect", self.name, check=False)
         if found.returncode != 0:
-            return None
+            if "no such container" in found.stderr.lower():
+                return None
+            # Not an answer about the app: Docker is off or the server cannot be reached.
+            raise AppRunError(f"Docker could not be asked: {_redact_container_logs(found.stderr[-500:])[0].strip()}")
         item = json.loads(found.stdout)[0]
         labels = item["Config"].get("Labels") or {}
         return {"image": item["Config"]["Image"], "running": bool(item["State"].get("Running")),
@@ -96,11 +104,17 @@ class LocalApp:
                          timeout=BUILD_SECONDS)
         return image
 
+    def address(self, port: int) -> str:
+        return f"http://127.0.0.1:{port}"
+
+    def new_port(self) -> int:
+        return _free_port()
+
     def trouble(self, port: int) -> str:
         """Why the app fails its health check, or an empty string when it passes."""
         for path in HEALTH_PATHS:
             try:
-                status = httpx.get(f"http://127.0.0.1:{port}{path}", timeout=3.0, follow_redirects=False,
+                status = httpx.get(self.address(port) + path, timeout=3.0, follow_redirects=False,
                                    trust_env=False).status_code
             except httpx.HTTPError:
                 return "The app is started but does not answer."
@@ -119,11 +133,10 @@ class LocalApp:
             return "The app ran out of memory and stopped."
         return f"The app stopped (exit code {state['exit_code']})."
 
-    @classmethod
-    def names(cls) -> set[str]:
-        """Every app container on this computer, stopped ones included. Fails if Docker does not answer."""
-        listed = cls("")._docker("container", "ls", "--all", "--filter", "name=mercurivops-app-",
-                                 "--format", "{{.Names}}")
+    def names(self) -> set[str]:
+        """Every app container on this machine, stopped ones included. Fails if Docker does not answer."""
+        listed = self._docker("container", "ls", "--all", "--filter", "name=mercurivops-app-",
+                              "--format", "{{.Names}}")
         return set(listed.stdout.split())
 
     def _wait_healthy(self, port: int) -> bool:
@@ -141,7 +154,7 @@ class LocalApp:
         commit = self._image_label(image, "mercurivops.commit")
         self._docker("rm", "--force", self.name, check=False)
         self._docker(
-            "run", "--detach", "--name", self.name, *RUN_LIMITS,
+            "run", "--detach", "--name", self.name, *RUN_LIMITS, *self.run_extra,
             "--publish", f"127.0.0.1:{port}:{self._image_port(image)}",
             "--label", f"mercurivops.port={port}", "--label", f"mercurivops.commit={commit}",
             "--label", f"mercurivops.previous={previous}", image,
@@ -150,7 +163,7 @@ class LocalApp:
     def deploy(self, image: str) -> dict[str, Any]:
         """Start ``image`` in place of the current one; keep the current one if the new one fails its check."""
         before = self.current()
-        port = before["port"] if before and before["port"] else _free_port()
+        port = before["port"] if before and before["port"] else self.new_port()
         self._image_port(image)  # refuse before touching the running app
         if before:
             replaced = before["image"] != image
@@ -187,6 +200,46 @@ class LocalApp:
 
     def stop(self) -> None:
         self._docker("rm", "--force", self.name, check=False)
+
+
+class ServerApp(LocalApp):
+    """The same app on the owner's one server, reached with their own SSH key, which MercurivOps never reads.
+
+    The server's web proxy sends the public address to ``PORT``, so a server holds one app. Health is checked
+    through the public address, as a visitor would.
+    """
+
+    PORT = 18080
+    run_extra = ("--restart", "unless-stopped")  # back after a server restart
+
+    def __init__(self, key: str, *, docker_host: str, url: str, health_seconds: float = 120):
+        super().__init__(key, health_seconds=health_seconds)
+        self.host = ("--host", docker_host)
+        self.url = url.rstrip("/")
+
+    def address(self, port: int) -> str:
+        return self.url
+
+    def new_port(self) -> int:
+        if self.names() - {self.name}:
+            raise AppRunError("This server already runs another project's app. Stop that one first.")
+        return self.PORT
+
+
+def server_problem() -> str:
+    """Why no server can be used, or an empty string."""
+    host, url = os.getenv("MERCURIVOPS_APP_SERVER", ""), os.getenv("MERCURIVOPS_APP_SERVER_URL", "")
+    if not host and not url:
+        return "No server is connected yet."
+    if not re.fullmatch(r"ssh://[a-z_][\w-]*@[A-Za-z0-9][\w.-]*(:\d+)?", host):
+        return "MERCURIVOPS_APP_SERVER must look like ssh://ubuntu@203.0.113.10."
+    if not re.fullmatch(r"https://[A-Za-z0-9][A-Za-z0-9.-]+/?", url):
+        return "MERCURIVOPS_APP_SERVER_URL must look like https://app.example.com."
+    return ""
+
+
+def server_app(key: str) -> ServerApp:
+    return ServerApp(key, docker_host=os.environ["MERCURIVOPS_APP_SERVER"], url=os.environ["MERCURIVOPS_APP_SERVER_URL"])
 
 
 def _free_port() -> int:

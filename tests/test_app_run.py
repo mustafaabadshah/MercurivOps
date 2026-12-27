@@ -9,12 +9,14 @@ import subprocess
 import sys
 import threading
 import time
+from pathlib import Path
 
 import httpx
 import pytest
+import yaml
 from test_chat_plan_approval import world  # noqa: F401 - pytest fixture
 
-from foundation.execution.local_app import AppRunError, LocalApp, write_source
+from foundation.execution.local_app import AppRunError, LocalApp, ServerApp, server_problem, write_source
 from foundation.routes import app_runs
 from foundation.store import AuditEvent, IncidentRecord
 from foundation.v3 import validation_contract
@@ -47,7 +49,7 @@ class FakeDocker:
 
     def __call__(self, app, *args, timeout=60.0, check=True):
         def done(out="", code=0):
-            return subprocess.CompletedProcess(args, code, out, "")
+            return subprocess.CompletedProcess(args, code, out, "Error: No such container" if code else "")
 
         if args[0] == "build":
             folder, image = args[-1], args[2]
@@ -59,7 +61,7 @@ class FakeDocker:
                 return done(code=1)
             return done(json.dumps([{"Config": self.images[args[2]]}]))
         elif args[:2] == ("container", "inspect"):
-            if not self.container:
+            if not self.container or args[2] != self.name:
                 return done(code=1)
             image, labels = self.container
             return done(json.dumps([{"Id": f"{self.started:012x}", "Config": {"Image": image, "Labels": labels},
@@ -212,6 +214,71 @@ def test_docker_being_off_or_a_build_is_not_an_app_failure(world, fake):  # noqa
     assert _incident(world) is None
 
 
+def _use_server(monkeypatch, host="ssh://ubuntu@203.0.113.10", url="https://app.example.com"):
+    monkeypatch.setenv("MERCURIVOPS_APP_SERVER", host)
+    monkeypatch.setenv("MERCURIVOPS_APP_SERVER_URL", url)
+
+
+def _server(env, tail=""):
+    return _url(env).replace("app-run", "app-run-server") + tail
+
+
+def test_the_server_is_a_separate_place_with_its_own_approval(world, fake, monkeypatch):  # noqa: F811
+    commit = _commit(world, 1)
+    monkeypatch.delenv("MERCURIVOPS_APP_SERVER", raising=False)
+    monkeypatch.delenv("MERCURIVOPS_APP_SERVER_URL", raising=False)
+    refused = world.client.post(_server(world, "/run"), json={"commit": commit})
+    assert (refused.status_code, refused.json()["detail"]) == (409, "No server is connected yet.")
+    world.app.state.check_server_apps()  # nothing to watch, and no error
+
+    _use_server(monkeypatch)
+    assert world.client.post(_server(world, "/run"), json={"commit": commit}).status_code == 202
+    deadline = time.monotonic() + 30
+    while (state := world.client.get(_server(world)).json())["state"] == "BUILDING" and time.monotonic() < deadline:
+        time.sleep(0.1)
+    assert (state["state"], state["url"]) == ("HEALTHY", "https://app.example.com/")
+    assert fake.container[1]["mercurivops.port"] == str(ServerApp.PORT)
+    assert world.client.get(_url(world)).json()["state"] == "NOT_RUNNING"
+
+    fake.exit_code = 1
+    world.app.state.check_server_apps()
+    assert world.client.get(_server(world)).json()["incident"]["reason"] == "The app stopped (exit code 1)."
+    assert _incident(world) is None
+
+
+def test_one_server_holds_one_project(fake):
+    fake.container, fake.name = ("x", {}), "mercurivops-app-other"
+    fake.images["img"] = {"ExposedPorts": {"8080/tcp": {}}, "Labels": {}, "healthy": True}
+    app = ServerApp("mine", docker_host="ssh://ubuntu@203.0.113.10", url="https://app.example.com")
+    with pytest.raises(AppRunError, match="another project"):
+        app.deploy("img")
+    assert fake.name == "mercurivops-app-other" and fake.container
+
+
+@pytest.mark.parametrize("host,url", [
+    ("ssh://ubuntu@203.0.113.10", ""), ("tcp://203.0.113.10:2375", "https://app.example.com"),
+    ("ssh://-oProxyCommand=x@h", "https://app.example.com"), ("ssh://ubuntu@-x", "https://app.example.com"),
+    ("ssh://ubuntu@203.0.113.10", "http://app.example.com"), ("ssh://ubuntu@h", "https://app.example.com/a?b")])
+def test_unsafe_or_partial_server_settings_are_refused(monkeypatch, host, url):
+    _use_server(monkeypatch, host, url)
+    assert server_problem()
+
+
+def test_an_unreachable_server_is_not_mistaken_for_no_app(monkeypatch):
+    seen = []
+
+    def run(command, **_):
+        seen.append(command)
+        return subprocess.CompletedProcess(command, 1, "", "error during connect: ssh: Connection timed out")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr("shutil.which", lambda _: "docker")
+    app = ServerApp("mine", docker_host="ssh://ubuntu@203.0.113.10", url="https://app.example.com")
+    with pytest.raises(AppRunError, match="could not be asked"):
+        app.current()
+    assert seen[0][:3] == ["docker", "--host", "ssh://ubuntu@203.0.113.10"]
+
+
 def test_one_failed_look_does_not_end_the_watch():
     looks, stop = [], threading.Event()
 
@@ -300,6 +367,39 @@ def test_real_docker_crash_is_noticed_and_going_back_repairs_it(world, monkeypat
         if watcher.is_alive():
             watcher.join(timeout=30)
         assert world.client.post(_url(world, "/stop"), json={}).status_code == 200
+
+
+@pytest.mark.skipif(os.getenv("MERCURIVOPS_LIVE_DOCKER") != "1", reason="NOT RUN: needs MERCURIVOPS_LIVE_DOCKER=1")
+def test_real_docker_server_place_runs_and_goes_back(monkeypatch):
+    """This computer's Docker, chosen by address, stands in for the server. NOT RUN here: SSH, AWS and HTTPS."""
+    monkeypatch.setattr(ServerApp, "names", lambda app: set())  # this computer may run other apps; a server may not
+    host = "npipe:////./pipe/docker_engine" if os.name == "nt" else "unix:///var/run/docker.sock"
+    app = ServerApp("stage3test", docker_host=host, url=f"http://127.0.0.1:{ServerApp.PORT}", health_seconds=30)
+    try:
+        images = [app.build({"Dockerfile": DOCKERFILE.encode(), "app.py": SERVER.format(
+            status=status, body=f"v{number}").encode()}, f"{number:040x}") for number, status in ((1, 200), (2, 500), (3, 200))]
+        states = [app.deploy(image)["state"] for image in images]
+        assert states == ["HEALTHY", "ROLLED_BACK", "HEALTHY"]
+        assert httpx.get(app.url, trust_env=False).text == "v3"
+        assert app.deploy(app.current()["previous"])["state"] == "HEALTHY"
+        assert httpx.get(app.url, trust_env=False).text == "v1"
+    finally:
+        app.stop()
+
+
+def test_the_server_template_keeps_its_safety_settings():
+    class Loader(yaml.SafeLoader):
+        pass
+
+    Loader.add_multi_constructor("!", lambda loader, suffix, node: {suffix: getattr(node, "value", None)})
+    text = (Path(__file__).resolve().parents[1] / "deploy/aws-app-server/server.yaml").read_text(encoding="utf-8")
+    parts = yaml.load(text, Loader)["Resources"]
+    server = parts["Server"]["Properties"]
+    assert server["MetadataOptions"] == {"HttpTokens": "required", "HttpPutResponseHopLimit": 1}
+    assert "IamInstanceProfile" not in server
+    rules = {rule["FromPort"]: rule["CidrIp"] for rule in parts["Firewall"]["Properties"]["SecurityGroupIngress"]}
+    assert rules == {80: "0.0.0.0/0", 443: "0.0.0.0/0", 22: {"Ref": "MyIpAddress"}}
+    assert f"127.0.0.1:{ServerApp.PORT}" in text
 
 
 def test_scrubbed_validation_still_finds_its_own_python_library(tmp_path, monkeypatch):

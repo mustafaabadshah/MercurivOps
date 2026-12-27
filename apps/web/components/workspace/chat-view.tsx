@@ -633,9 +633,9 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
         </div>
       </div>)}
     </section>}
-    {chat.context.project_id && <AppAlert key={chat.context.project_id} base={base} project={chat.context.project_id}
-      owner={owner} busy={chat.busy || Boolean(chat.activeRun)}
-      onFix={request => void chat.send(request, "plan", "coding")} />}
+    {chat.context.project_id && [false, true].map(server => <AppAlert key={`${chat.context.project_id}:${server}`}
+      base={base} project={chat.context.project_id!} server={server} owner={owner} busy={chat.busy || Boolean(chat.activeRun)}
+      onFix={request => void chat.send(request, "plan", "coding")} />)}
     {chat.active && chat.context.project_id && <PlanChanges key={chat.active} base={base} conversation={chat.active}
       owner={owner} busy={chat.busy || Boolean(chat.activeRun)}
       onRenew={request => void chat.send(request, "plan", "coding")} />}

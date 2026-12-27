@@ -192,6 +192,7 @@ export function PlanChanges({ base, conversation, owner, busy, onRenew }: {
         </div>
       </article>;
     })}
-    {owner && opened && <AppRun key={opened.project_id} base={base} project={opened.project_id} branch={opened.base_branch} />}
+    {owner && opened && [false, true].map(server => <AppRun key={`${opened.project_id}:${server}`} base={base}
+      project={opened.project_id} branch={opened.base_branch} server={server} />)}
   </section>;
 }
