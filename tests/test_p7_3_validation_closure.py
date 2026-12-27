@@ -829,7 +829,7 @@ def test_p7_3_closure_postgres_persistence_restart_and_authorization(tmp_path):
                 vault_entries = sorted(
                     p.name for p in (workspace_base / "vault").iterdir()
                 )
-                assert set(vault_entries) <= {"broker.key"}, vault_entries
+                assert set(vault_entries) <= {"broker.key", "broker_records.lock"}, vault_entries
 
         # Persisted database rows contain no raw synthetic log secret.
         with engine.connect() as connection:
