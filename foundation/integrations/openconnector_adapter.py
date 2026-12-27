@@ -316,6 +316,10 @@ class UnsupportedBrokerCapabilityError(RuntimeError):
     """The active integration broker cannot perform the requested operation."""
 
 
+class ConnectorUnavailable(RuntimeError):
+    """A read did not get an answer. Nothing was changed, so trying again is safe."""
+
+
 def _require_openconnector(environ: Mapping[str, str] | None) -> IntegrationBrokerConfig:
     cfg = resolve_integration_broker_config(environ=environ)
     if cfg.provider != "openconnector" or cfg.status != "configured":
@@ -406,16 +410,23 @@ def openconnector_github_proxy(
         request["query"] = query
     if body is not None:
         request["body"] = body
-    unknown = TimeoutError if verb != "GET" else RuntimeError
-    try:
-        with _broker_client("github_proxy", transport, timeout_sec) as client:
-            resp = client.post(
-                f"{cfg.base_url}/api/v1/connections/{cid}/proxy",
-                headers={**build_openconnector_headers(environ=environ), "Content-Type": "application/json"},
-                json=request,
-            )
-    except httpx.TransportError as exc:
-        raise unknown(f"Open Connector did not answer ({type(exc).__name__}).") from None
+    unknown = TimeoutError if verb != "GET" else ConnectorUnavailable
+    # Reading again changes nothing; a write is sent once.
+    attempts = 2 if verb == "GET" else 1
+    for attempt in range(1, attempts + 1):
+        try:
+            with _broker_client("github_proxy", transport, timeout_sec) as client:
+                resp = client.post(
+                    f"{cfg.base_url}/api/v1/connections/{cid}/proxy",
+                    headers={**build_openconnector_headers(environ=environ), "Content-Type": "application/json"},
+                    json=request,
+                )
+        except httpx.TransportError as exc:
+            if attempt < attempts:
+                continue
+            raise unknown(f"Open Connector did not answer ({type(exc).__name__}).") from None
+        if attempt == attempts or not (resp.status_code >= 500 or resp.status_code == 408):
+            break
     if resp.status_code in {401, 403, 404, 409, 410}:
         # The broker itself refused; GitHub errors arrive inside a 200 envelope.
         raise PermissionError(f"Open Connector refused the GitHub request (HTTP {resp.status_code}).")

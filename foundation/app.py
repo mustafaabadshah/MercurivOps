@@ -73,6 +73,7 @@ from foundation.identity import (
 from foundation.identity_routes import install_identity_routes
 from foundation.integrations.broker import UnsupportedBrokerCapabilityError
 from foundation.integrations.broker import get_active_integration_broker as active_integration_broker
+from foundation.integrations.openconnector_adapter import ConnectorUnavailable
 from foundation.local_vault import windows_local_key
 from foundation.login_throttle import LoginThrottle
 from foundation.model_gateway import ModelConfigurationError, resolve_model
@@ -1174,6 +1175,10 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         raise PersistenceUnavailable("Configure the exact supported desktop origin.")
     app.add_middleware(CORSMiddleware, allow_origins=[ORIGIN, DESKTOP_ORIGIN], allow_credentials=True,
                        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"], allow_headers=["Content-Type", "Authorization", "X-Request-ID", "Idempotency-Key"])
+
+    @app.exception_handler(ConnectorUnavailable)
+    async def connector_unavailable(_request, _error):
+        return JSONResponse({"detail": "GitHub could not be reached just now. Try again."}, status_code=503)
 
     @app.exception_handler(UnsupportedBrokerCapabilityError)
     async def unsupported_broker_capability(_request, exc):
