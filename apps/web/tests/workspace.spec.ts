@@ -300,6 +300,7 @@ test("keeps an active prompt and progress in the transcript and drafts a follow-
     const transcript = page.getByRole("log");
     await expect(transcript.getByText("Review my deployment", { exact: true })).toBeVisible();
     await expect(transcript.getByRole("status")).toHaveText("Working on your request…");
+    await expect(transcript.getByText(/^\d+ s$/)).toBeVisible();
   } finally { release(); }
   await expect(page.getByText("The fixture review is ready.")).toBeVisible();
   await page.locator("details.run-details > summary").click();
@@ -805,6 +806,11 @@ test("opens a pull request only after the exact file changes are approved", asyn
     }
     return route.fulfill({ status: 200, headers, json: app });
   });
+  // Links to the charts and model records appear only for tools that are running.
+  await page.route("**/projects/proj-tools/monitoring**", route => route.fulfill({ status: 200, headers,
+    json: { state: "RUNNING", detail: "", dashboard: "http://127.0.0.1:3002/d/apps", prometheus: "http://127.0.0.1:9090/", apps: [] } }));
+  await page.route("**/projects/proj-tools/model-tracking**", route => route.fulfill({ status: 200, headers,
+    json: { state: "NOT_RUNNING", url: "", detail: "", runs: [], models: [] } }));
   const online: unknown[] = [];
   // No server yet: MercurivOps sets one up after one approval that names the account.
   let connected = false;
@@ -885,6 +891,9 @@ test("opens a pull request only after the exact file changes are approved", asyn
   await expect(run).toContainText("Running and answering its health check. Version bbbbbbb.");
   await expect(run.getByRole("link", { name: "Open the app" })).toHaveAttribute("href", "http://127.0.0.1:50000/");
   expect(approvedRuns).toEqual([{ commit }]);
+  await expect(run.getByRole("link", { name: "Charts (Grafana)" })).toHaveAttribute("href", "http://127.0.0.1:3002/d/apps");
+  await expect(run.getByRole("link", { name: "Prometheus" })).toBeVisible();
+  await expect(run.getByRole("link", { name: "Model records (MLflow)" })).toHaveCount(0);
   // An app that goes down and comes back is followed without a reload, even while it has no address.
   app = { ...app, state: "UNHEALTHY", url: "" };
   await expect(run).toContainText("not answering", { timeout: 20_000 });

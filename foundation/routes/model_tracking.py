@@ -1,4 +1,5 @@
 """MLflow from the Connectors page. Starting, stopping and recording the example each need their own approval."""
+import hashlib
 from collections.abc import Callable
 from typing import Annotated, Any
 
@@ -44,6 +45,34 @@ def install_model_tracking_routes(router: APIRouter, *, auth: Callable, get_db: 
                 record_audit(db, workspace_id, actor_id, f"{action}.result", NAME, "allowed", outcome)
                 db.commit()
             return act(tracking.status)
+
+    @router.post(base + "/record")
+    def record_running_model(workspace_id: str, project_id: str,
+                             session: Annotated[Any, Depends(auth)], db: Annotated[Any, Depends(get_db)]):
+        actor_id = authorize_owner(db, session, workspace_id, project_id)
+        key = hashlib.sha256(f"{workspace_id}:{project_id}".encode()).hexdigest()[:12]
+
+        def work() -> dict[str, Any]:
+            app = tracking.app_factory(key)
+            found = app.current()
+            if not (found and found["running"]):
+                raise AppRunError("Run the app first. Only a running model can be recorded.")
+            return tracking.record(app.address(found["port"]) + "/", found["commit"])
+
+        act(lambda: None)
+        record_audit(db, workspace_id, actor_id, "model_tracking.record.approve", NAME, "allowed", "owner_approved")
+        db.commit()
+        outcome = "done"
+        try:
+            recorded = act(work)
+            outcome = f"{recorded['name']} version {recorded['version']}"
+        except HTTPException as error:
+            outcome = str(error.detail)[:300]
+            raise
+        finally:
+            record_audit(db, workspace_id, actor_id, "model_tracking.record.result", NAME, "allowed", outcome)
+            db.commit()
+        return recorded
 
     approved("/start", "model_tracking.start", tracking.start)
     approved("/stop", "model_tracking.stop", tracking.stop)

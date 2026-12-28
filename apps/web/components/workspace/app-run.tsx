@@ -40,6 +40,49 @@ function ScanResult({ scan }: { scan: Scan }) {
   </div>;
 }
 
+/** Links to the charts and model records, shown only for the tools that are running now. */
+function ToolLinks({ base, project }: { base: string; project: string }) {
+  const [links, setLinks] = useState<{ label: string; href: string }[]>([]);
+  const [recording, setRecording] = useState(false);
+  const [recorded, setRecorded] = useState("");
+  async function record() {
+    setRecording(true); setRecorded("");
+    try {
+      const done = await post<{ name: string; version: number; accuracy: number; already: boolean }>(
+        `${base}/projects/${encodeURIComponent(project)}/model-tracking/record`, {});
+      setRecorded(`${done.already ? "Already recorded" : "Recorded"}: ${done.name} version ${done.version}, accuracy ${done.accuracy}.`);
+    } catch (failure) { setRecorded(failureMessage(failure)); }
+    finally { setRecording(false); }
+  }
+  useEffect(() => {
+    let live = true;
+    const root = `${base}/projects/${encodeURIComponent(project)}`;
+    const read = async () => {
+      const [watch, records] = await Promise.all([
+        load<{ state: string; dashboard: string; prometheus: string }>(`${root}/monitoring`).catch(() => null),
+        load<{ state: string; url: string }>(`${root}/model-tracking`).catch(() => null),
+      ]);
+      if (!live) return;
+      setLinks([
+        ...(watch?.state === "RUNNING" ? [{ label: "Charts (Grafana)", href: watch.dashboard },
+          { label: "Prometheus", href: watch.prometheus }] : []),
+        ...(records?.state === "RUNNING" ? [{ label: "Model records (MLflow)", href: records.url }] : []),
+      ]);
+    };
+    void read();
+    const timer = window.setInterval(() => void read(), 30000);
+    return () => { live = false; window.clearInterval(timer); };
+  }, [base, project]);
+  if (!links.length) return null;
+  return <>
+    <p className="row" aria-label="Watch this app">Watch it: {links.map(link =>
+      <a key={link.href} href={link.href} target="_blank" rel="noreferrer">{link.label}</a>)}
+      {links.some(link => link.label.includes("MLflow")) && <button type="button" className="ghost"
+        disabled={recording} onClick={() => void record()}>{recording ? "Recording…" : "Approve & record model"}</button>}</p>
+    {recorded && <p role="status">{recorded}</p>}
+  </>;
+}
+
 /** Runs the latest merged version here or on the owner's server, after they approve that exact commit. */
 export function AppRun({ base, project, branch, server = false }: {
   base: string; project: string; branch: string; server?: boolean;
@@ -122,6 +165,7 @@ export function AppRun({ base, project, branch, server = false }: {
       {run?.can_go_back && <button type="button" className="ghost" disabled={working} onClick={() => void goBack()}>Go back</button>}
       {run?.url && !building && <button type="button" className="ghost" disabled={working} onClick={() => void stop()}>Stop</button>}
     </div>
+    {!server && started && <ToolLinks base={base} project={project} />}
     {settings}
   </div>;
 }

@@ -29,6 +29,8 @@ Owner's decisions: GitHub goes through Open Connector. AWS is skipped for now. S
 
 A connector is added only when a stage needs it. Terraform and Kubernetes wait until there is something to deploy with them.
 
+Stage A is done on this computer: the iris model app (pull request 13 on the test repository) was built, answered predictions, was stopped on purpose, went back a version and returned, and its name, accuracy (0.9737) and commit are recorded in MLflow. The model file stays inside the app and is not stored in MLflow.
+
 ## Test record
 
 | Check | Result |
@@ -37,4 +39,6 @@ A connector is added only when a stage needs it. Terraform and Kubernetes wait u
 | Browser tests with a stand-in backend | 35 passed, 38 skipped |
 | Contract checks | 4 passed |
 | Live on this computer, from the buttons | Security check, MLflow start, record and stop, monitoring start, crash alert, go back, run again |
-| Browser tests against a real backend | **6 journeys in `backend-workspace.spec.ts` fail** (lines 121, 301, 417, 647, 1322, 1660), also when run alone. Cause not yet known. The other groups were **not run** |
+| Browser tests against a real backend | Fixed in `089a65f`: the 30 journeys and the first-use, live progress, account, Mage and document review groups passed on this computer. One MCP journey failed once and passed alone. `m41` is skipped by its own setting. The two PostgreSQL browser groups were **not run** |
+| All test files on GitHub | Runs #27 (`b887a35`) and #28 (`089a65f`) passed |
+| Test repository's own check | Replaced through MercurivOps chat (pull request 12, merged); passes on `main` |

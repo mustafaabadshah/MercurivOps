@@ -64,3 +64,41 @@ def test_docker_that_does_not_answer_is_said_so():
 
     view = ModelTracking(run=down).status()
     assert view["state"] == "UNAVAILABLE" and "daemon is not running" in view["detail"]
+
+
+class RunningApp:
+    def current(self):
+        return {"running": True, "port": 53000, "commit": "c" * 40}
+
+    def address(self, port):
+        return f"http://127.0.0.1:{port}"
+
+
+def test_records_the_running_model_once_for_each_commit(world):  # noqa: F811
+    versions, described = [], {"name": "iris", "accuracy": 0.973684}
+
+    def fetch(method, url, **request):
+        path, body = url.split("/mlflow/")[-1], {}
+        if url == "http://127.0.0.1:53000/model":
+            body = described
+        elif path == "model-versions/search":
+            body = {"model_versions": versions}
+        elif path == "experiments/create":
+            body = {"experiment_id": "7"}
+        elif path == "runs/create":
+            body = {"run": {"info": {"run_id": "r1", "artifact_uri": "mlflow-artifacts:/7/r1/artifacts"}}}
+        elif path == "model-versions/create":
+            versions.append({"version": "1", "tags": request["json"]["tags"]})
+            body = {"model_version": {"version": "1"}}
+        return httpx.Response(200, json=body, request=httpx.Request(method, url))
+
+    fake = Fake()
+    fake.state = "running"
+    world.app.state.model_tracking.__init__(run=fake.run, fetch=fetch, app_factory=lambda key: RunningApp())
+    url = f"/api/v1/workspaces/{world.wid}/projects/p/model-tracking/record"
+
+    assert world.client.post(url).json() == {"name": "iris", "version": 1, "accuracy": 0.9737, "already": False}
+    assert world.client.post(url).json()["already"] is True
+    assert len(versions) == 1
+    described["name"] = "iris' OR '1'='1"
+    assert "does not describe a model" in world.client.post(url).json()["detail"]

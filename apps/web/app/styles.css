@@ -376,6 +376,7 @@ summary { cursor: pointer; }
 .step-lines { list-style: none; margin: 0; padding: 0 0 0 .85rem; border-inline-start: 2px solid var(--border); display: grid; gap: .3rem; font-size: .87rem; color: var(--text-secondary); }
 .step-lines li::before { content: "✓"; margin-inline-end: .55rem; color: var(--emerald); }
 .step-lines li[data-failed]::before { content: "✕"; color: var(--red); }
+.step-lines li[data-running]::before { content: "…"; color: var(--text-muted); }
 .technical-log > .stack { margin-top: .5rem; font-size: .85rem; }
 .conversation-evidence { background: transparent; border: 0; padding: 0; font-size: .85rem; color: var(--text-muted); }
 .conversation-composer { border-radius: 26px; border-color: var(--border); padding: .55rem .65rem .5rem; box-shadow: 0 4px 22px #00000014; }
@@ -386,9 +387,14 @@ summary { cursor: pointer; }
 .conversation-composer .composer-readiness { font-size: .75rem; color: var(--text-muted); min-width: 0; }
 .conversation[data-empty="true"] .conversation-composer { border-radius: 26px; padding: .65rem .75rem; }
 .conversation[data-empty="true"] .conversation-composer textarea { min-height: 3rem; }
+.working-panel { display: grid; gap: .55rem; padding: .7rem .85rem; border: 1px solid var(--border); border-radius: 14px; background: var(--surface-elevated); }
+.working-panel .chat-progress { color: var(--text-primary); font-size: .92rem; }
+.working-panel .chat-progress-indicator { flex: none; width: 14px; height: 14px; border: 2px solid var(--border); border-top-color: var(--accent); background: transparent; animation: working-spin .8s linear infinite; }
+.working-time { margin-inline-start: auto; color: var(--text-muted); font-size: .8rem; font-variant-numeric: tabular-nums; }
+@keyframes working-spin { to { transform: rotate(1turn); } }
 .chat-progress-indicator { animation: chat-pulse 1.2s ease-in-out infinite; }
 @keyframes chat-pulse { 50% { opacity: .25; transform: scale(.7); } }
-@media (prefers-reduced-motion: reduce) { .chat-progress-indicator { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .chat-progress-indicator, .working-panel .chat-progress-indicator { animation: none; } }
 .conversation-composer, .composer-actions, .conversation-composer textarea { min-width: 0; max-width: 100%; }
 .conversation-composer .composer-readiness { flex: 0 1 auto; }
 @media (max-width: 480px) { .conversation-composer .composer-readiness { display: none; } }

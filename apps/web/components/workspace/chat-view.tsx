@@ -13,6 +13,7 @@ import { PlanContent } from "./plan-content";
 import { AppAlert } from "./app-alert";
 import { PlanChanges } from "./plan-changes";
 import { ActivitySummary } from "./activity-summary";
+import { WorkingPanel } from "./working-panel";
 import { UnifiedApprovalCard } from "./unified-approval-card";
 import { PlanningProgress } from "./planning-progress";
 import { DocumentReview } from "./document-review";
@@ -551,12 +552,8 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
       {chat.pendingQuestion && <article className="chat-message user" aria-label="Message being sent">
         <strong>You</strong><MarkdownBody content={shownText({ role: "user", content: chat.pendingQuestion })} />
       </article>}
-      {chat.busy && steps.length > 0 && <ul className="step-lines" aria-label="Work in progress">
-        {steps.map((step, index) => <li key={index} data-failed={step.failed || undefined}>{step.label}</li>)}
-      </ul>}
-      {chat.busy && <div className="chat-progress" role="status">
-        <span className="chat-progress-indicator" aria-hidden="true" />{progressText(chat.activity, Boolean(projectId || repositoryId))}
-      </div>}
+      {chat.busy && <WorkingPanel activity={chat.activity} writing={Boolean(chat.answer)}
+        fallback={progressText(chat.activity, Boolean(projectId || repositoryId))} />}
       {chat.answer && <article className="chat-message assistant">
         <strong>MercurivOps</strong><MarkdownBody content={chat.answer} reply />
       </article>}

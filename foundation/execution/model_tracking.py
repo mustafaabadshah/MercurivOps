@@ -3,6 +3,8 @@
 One server for the installation, published on loopback only, with its records in a Docker volume so they
 survive a stop or a restart. It gets no MercurivOps settings or secrets. MLflow has no sign-in of its own.
 """
+import math
+import re
 import shutil
 import subprocess
 import time
@@ -11,13 +13,14 @@ from typing import Any
 
 import httpx
 
-from foundation.execution.local_app import AppRunError
+from foundation.execution.local_app import AppRunError, LocalApp
 from foundation.v3.container_engineering import _redact_container_logs
 
 NAME = "mercurivops-mlflow"
 IMAGE = "ghcr.io/mlflow/mlflow:latest"
 URL = "http://127.0.0.1:5000"
 SHOWN = 10
+APPS_EXPERIMENT = "mercurivops-apps"
 
 # Trains a tiny model on a built-in example data set, to show that recording and versions work.
 EXAMPLE = """
@@ -55,8 +58,8 @@ def _failed(what: str, done: subprocess.CompletedProcess) -> AppRunError:
 
 class ModelTracking:
     def __init__(self, *, run: Callable = _run, fetch: Callable = httpx.request,
-                 wait: Callable[[float], None] = time.sleep):
-        self._docker, self._fetch, self._wait = run, fetch, wait
+                 wait: Callable[[float], None] = time.sleep, app_factory: Callable = LocalApp):
+        self._docker, self._fetch, self._wait, self.app_factory = run, fetch, wait, app_factory
 
     def _container(self) -> str:
         """``running``, ``stopped`` or ``absent``. Fails when Docker does not answer."""
@@ -117,6 +120,53 @@ class ModelTracking:
         done = self._docker(["exec", NAME, "python3", "-c", EXAMPLE], 300.0)
         if done.returncode != 0:
             raise _failed("The example did not finish", done)
+
+    def _described_model(self, app_url: str) -> tuple[str, float]:
+        """What the running app says about its model. The app is not trusted: only these two values are read."""
+        try:
+            answer = self._fetch("GET", app_url + "model", timeout=5.0, trust_env=False)
+            answer.raise_for_status()
+            if len(answer.content) > 10_000:
+                raise ValueError("too large")
+            said = answer.json()
+            name, accuracy = said["name"], float(said["accuracy"])
+            if not (isinstance(name, str) and re.fullmatch(r"[A-Za-z0-9_.-]{1,60}", name)) or not math.isfinite(accuracy):
+                raise ValueError("unusable values")
+        except (httpx.HTTPError, ValueError, KeyError, TypeError):
+            raise AppRunError("This app does not describe a model. It needs a /model page that gives "
+                              "a name and an accuracy.") from None
+        return name, round(accuracy, 4)
+
+    def record(self, app_url: str, commit: str) -> dict[str, Any]:
+        """Save the running model's name and accuracy as a new version tied to its code. One per commit."""
+        if self._container() != "running":
+            raise AppRunError("Start MLflow first.")
+        name, accuracy = self._described_model(app_url)
+        done = self._read("GET", "model-versions/search", params={"filter": f"name='{name}'", "max_results": 100})
+        for item in done.get("model_versions", []):
+            if any(tag["key"] == "mercurivops.commit" and tag["value"] == commit for tag in item.get("tags", [])):
+                return {"name": name, "version": int(item["version"]), "accuracy": accuracy, "already": True}
+        experiments = self._read("POST", "experiments/search", json={"max_results": 100}).get("experiments", [])
+        experiment = next((item["experiment_id"] for item in experiments if item["name"] == APPS_EXPERIMENT), None)
+        if experiment is None:
+            experiment = self._read("POST", "experiments/create", json={"name": APPS_EXPERIMENT})["experiment_id"]
+        now = int(time.time() * 1000)
+        tags = [{"key": "mercurivops.commit", "value": commit}]
+        run = self._read("POST", "runs/create", json={
+            "experiment_id": experiment, "run_name": f"{name}-{commit[:7]}", "start_time": now, "tags": tags})["run"]
+        run_id = run["info"]["run_id"]
+        self._read("POST", "runs/log-parameter", json={"run_id": run_id, "key": "commit", "value": commit})
+        self._read("POST", "runs/log-metric", json={"run_id": run_id, "key": "accuracy", "value": accuracy,
+                                                    "timestamp": now})
+        self._read("POST", "runs/update", json={"run_id": run_id, "status": "FINISHED", "end_time": now})
+        if not any(item["name"] == name for item in self._read(
+                "GET", "registered-models/search", params={"max_results": 100}).get("registered_models", [])):
+            self._read("POST", "registered-models/create", json={"name": name})
+        version = self._read("POST", "model-versions/create", json={
+            "name": name, "source": run["info"]["artifact_uri"], "run_id": run_id, "tags": tags,
+            "description": "Recorded from the running app. The model itself stays inside the app."})
+        return {"name": name, "version": int(version["model_version"]["version"]), "accuracy": accuracy,
+                "already": False}
 
     def status(self) -> dict[str, Any]:
         view: dict[str, Any] = {"state": "NOT_RUNNING", "url": "", "detail": "", "runs": [], "models": []}
