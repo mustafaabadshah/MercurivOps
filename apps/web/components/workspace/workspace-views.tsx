@@ -4,6 +4,9 @@ import { GitHubAppRepositories } from "./github-app-repositories";
 import { AppServer } from "./app-server";
 import { ModelTracking } from "./model-tracking";
 import { Monitoring } from "./monitoring";
+import { ToolRow } from "./tool-row";
+import { AppLogo, hasLogo } from "./app-logo";
+import { Modal } from "./modal";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import CiReview from "../../app/ci-review";
 import ConnectorConnections from "../../app/connector-connections";
@@ -169,7 +172,8 @@ const DIRECTORY_ORDER = new Map([
   "github", "gitlab", "google_drive", "azure_cloud", "aws", "gcp", "slack", "jenkins", "kubernetes", "mage", "grafana", "notion",
 ].map((id, index) => [id, index]));
 
-function AppMark({ name, category }: { name: string; category: string }) {
+function AppMark({ id, name, category }: { id: string; name: string; category: string }) {
+  if (hasLogo(id)) return <span className="app-mark logo" aria-hidden="true"><AppLogo id={id} /></span>;
   return <span className="app-mark" data-category={category} aria-hidden="true">{name.trim().split(/\s+/).map(word => word[0]).join("").slice(0, 2).toUpperCase()}</span>;
 }
 type Setup =
@@ -251,6 +255,7 @@ export function ConnectionsView({ base, repositories, projects, owner, userId, g
   const [focusedError, setFocusedError] = useState("");
   const [managed, setManaged] = useState("");
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [popup, setPopup] = useState<"" | "mcp" | "local_agent">("");
   const [selectedConnector, setSelectedConnector] = useState("");
   const [authorization, setAuthorization] = useState<DirectProviderMetadata>();
   const [additionalAccount, setAdditionalAccount] = useState(false);
@@ -530,7 +535,6 @@ export function ConnectionsView({ base, repositories, projects, owner, userId, g
       setAuthorization(undefined);
       setSetup({ kind: "account", provider });
     }
-    window.requestAnimationFrame(() => document.querySelector(".connections-view [role=dialog]")?.scrollIntoView({ block: "nearest" }));
   }
   function switchTab(next: "discover" | "connected") {
     setAuthorization(undefined);
@@ -545,27 +549,12 @@ export function ConnectionsView({ base, repositories, projects, owner, userId, g
       <button className="ghost" aria-pressed={tab === "discover"} onClick={() => switchTab("discover")}>Discover</button>
       <button className="ghost" aria-pressed={tab === "connected"} onClick={() => switchTab("connected")}>Connected</button>
     </div>
-    {owner && <button type="button" className="ghost" aria-expanded={advancedOpen} aria-pressed={advancedOpen} onClick={() => {
-      setAdvancedOpen(true);
-      window.requestAnimationFrame(() => document.getElementById("custom-connector")?.querySelector("input")?.focus());
-    }}><WorkspaceIcon name="plus" /> Custom app</button>}
+    {owner && <button type="button" className="ghost" aria-expanded={advancedOpen} aria-pressed={advancedOpen} onClick={() => setPopup("mcp")}><WorkspaceIcon name="plus" /> Custom app</button>}
     </div>
     {authorization && <AccountAuthorization key={`${authorization.provider_id}:${additionalAccount}`} base={base} provider={authorization.provider_id}
       additional={additionalAccount} composioAvailable={composioGithubReady}
       name={authorization.display_name} configured={authOptions ? Boolean(authOptions[authorization.provider_id]) : undefined}
       close={() => setAuthorization(undefined)} connected={authorized} />}
-    {tab === "connected" && owner && projects.length > 0 && <section className="card stack" aria-label="Your own server">
-      <h2>Your own server (AWS)</h2>
-      <AppServer base={base} project={projects[0].id} connected={false} onChange={() => undefined} />
-    </section>}
-    {tab === "connected" && owner && projects.length > 0 && <section className="card stack" aria-label="Model tracking">
-      <h2>Model tracking (MLflow)</h2>
-      <ModelTracking base={base} project={projects[0].id} />
-    </section>}
-    {tab === "connected" && owner && projects.length > 0 && <section className="card stack" aria-label="Monitoring">
-      <h2>Monitoring (Prometheus and Grafana)</h2>
-      <Monitoring base={base} project={projects[0].id} />
-    </section>}
     {tab === "connected" && <section className="stack" aria-label="Connected accounts" aria-busy={!accountsReady && !connectionError}>
       <div className="section-row">
         <h2>Connected accounts</h2>
@@ -576,10 +565,10 @@ export function ConnectionsView({ base, repositories, projects, owner, userId, g
         </div>
       </div>
       {connectionError && <p role="alert">{connectionError}</p>}
-      {brokerGitHubConnected && <div className="account-card broker-account-card">
-        <div className="row"><strong>GitHub</strong><span className="pill success">Connected</span></div>
-        <small>Open Connector · {broker?.self_hosted ? "Self-hosted" : "Cloud"}</small>
-        <button type="button" className="ghost" disabled={ocBusy} onClick={() => void refreshOpenConnector()}>Refresh status</button>
+      {brokerGitHubConnected && <div className="tool-list">
+        <ToolRow logo="github" mark="GH" name="GitHub" about={`Reads your repositories and opens pull requests you approve. Through Open Connector (${broker?.self_hosted ? "self-hosted" : "cloud"}).`}
+          state="Connected" tone="success" actions={<button type="button" className="ghost" disabled={ocBusy}
+            onClick={() => void refreshOpenConnector()}>Refresh status</button>} />
       </div>}
       {!accountsReady ? !connectionError && <p role="status">Loading connected accounts…</p>
         : accounts.length + projectConnectors.length === 0 && !brokerGitHubConnected
@@ -660,9 +649,23 @@ export function ConnectionsView({ base, repositories, projects, owner, userId, g
         </div>}
     </section>}
 
-    {owner && broker?.provider === "openconnector" && broker.status === "configured" &&
+    {(tab === "connected" || !brokerGitHubConnected) && owner && broker?.provider === "openconnector" && broker.status === "configured" &&
       <GitHubAppRepositories key={base} base={base} refresh={refresh} openChat={openChat} />}
-    {broker && <section className="card stack" aria-label="Active integration broker" data-testid="active-integration-broker">
+    {tab === "connected" && owner && projects.length > 0 && <section className="tool-section" aria-label="Tools on this computer">
+      <h2>Tools on this computer</h2>
+      <p className="muted">Each one starts only after you approve it, and can only be reached from this computer.</p>
+      <div className="tool-list">
+        <ModelTracking base={base} project={projects[0].id} />
+        <Monitoring base={base} project={projects[0].id} />
+        <ToolRow mark="AWS" name="Your own server" about="Put your app online on one server in your AWS account.">
+          <AppServer base={base} project={projects[0].id} connected={false} onChange={() => undefined} />
+        </ToolRow>
+      </div>
+    </section>}
+
+    {broker && (tab === "connected" || !brokerGitHubConnected) && (brokerGitHubConnected
+      ? <details className="connection-settings"><summary>GitHub connection settings</summary>
+        <section className="card stack" aria-label="Active integration broker" data-testid="active-integration-broker">
       <div className="row" style={{ justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.5rem" }}>
         <div className="row">
           <strong>{broker.provider === "openconnector" ? (broker.self_hosted ? "Open Connector (Self-Hosted)" : "Open Connector (Cloud)") : "Composio (Managed)"}</strong>
@@ -690,7 +693,37 @@ export function ConnectionsView({ base, repositories, projects, owner, userId, g
       {broker.provider === "openconnector" && ocStatus && !ocStatus.github_ready && <small className="muted">
         One-time setup: in <a href="https://openconnector.dev" target="_blank" rel="noopener noreferrer">Open Connector</a>, open your project → <strong>Auth Configs</strong> → add a <strong>GitHub</strong> Auth Config (OAuth or GitHub App, read-only <code>read:user</code> + <code>repo</code>), then click <strong>Refresh status</strong> and <strong>Connect GitHub</strong>.
       </small>}
-    </section>}
+    </section>
+      </details>
+      : <section className="card stack" aria-label="Active integration broker" data-testid="active-integration-broker">
+      <div className="row" style={{ justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.5rem" }}>
+        <div className="row">
+          <strong>{broker.provider === "openconnector" ? (broker.self_hosted ? "Open Connector (Self-Hosted)" : "Open Connector (Cloud)") : "Composio (Managed)"}</strong>
+          <span className={`pill ${broker.status === "configured" ? "success" : "warn"}`}>{broker.status}</span>
+          {broker.provider === "openconnector" && <span className="pill">{broker.self_hosted ? "self-hosted" : "cloud"}</span>}
+          {broker.provider === "openconnector" && ocStatus && <span className={`pill ${ocStatus.github_connected ? "success" : ocStatus.github_ready ? "info" : "warn"}`}>
+            {ocStatus.github_connected ? "GitHub connected" : ocStatus.github_ready ? "GitHub ready" : "GitHub Auth Config needed"}
+          </span>}
+        </div>
+        {broker.provider === "openconnector" && broker.status === "configured" && <div className="row">
+          <button type="button" className="primary" disabled={ocBusy} onClick={() => void connectGitHubViaOpenConnector()}>
+            {ocStatus?.github_connected ? "Reconnect GitHub" : "Connect GitHub"}
+          </button>
+          <button type="button" className="ghost" disabled={ocBusy} onClick={() => void refreshOpenConnector()}>
+            {ocBusy ? "Checking…" : "Refresh status"}
+          </button>
+        </div>}
+      </div>
+      <small className="muted">
+        {broker.base_url ? <>Endpoint: <code>{broker.base_url}</code> · </> : null}
+        {ocStatus?.reason || broker.reason}
+      </small>
+      {ocNotice && <p role="status">{ocNotice}</p>}
+      {ocError && <p role="alert">{ocError}</p>}
+      {broker.provider === "openconnector" && ocStatus && !ocStatus.github_ready && <small className="muted">
+        One-time setup: in <a href="https://openconnector.dev" target="_blank" rel="noopener noreferrer">Open Connector</a>, open your project → <strong>Auth Configs</strong> → add a <strong>GitHub</strong> Auth Config (OAuth or GitHub App, read-only <code>read:user</code> + <code>repo</code>), then click <strong>Refresh status</strong> and <strong>Connect GitHub</strong>.
+      </small>}
+    </section>)}
 
     {tab === "discover" && <section className="stack apps-directory" aria-label="Discover connectors">
       {connectionError && <p role="alert">{connectionError}</p>}
@@ -701,7 +734,7 @@ export function ConnectionsView({ base, repositories, projects, owner, userId, g
       <div className="app-grid">
         {visibleEntries.map(item => {
           const canConnect = item.action !== "planned" && (owner || SIGN_IN_PROVIDERS.has(item.connectorId));
-          const tile = <><AppMark name={item.name} category={item.category} /><span className="app-tile-name">{item.name}</span>
+          const tile = <><AppMark id={item.connectorId} name={item.name} category={item.category} /><span className="app-tile-name">{item.name}</span>
             <span className="app-tile-description">{item.description}</span></>;
           return <article key={item.key} className="app-tile" aria-label={item.name}>
             {item.connectorId === "github" && brokerGitHubConnected
@@ -710,8 +743,8 @@ export function ConnectionsView({ base, repositories, projects, owner, userId, g
               : canConnect ? <button type="button" className="app-tile-link" aria-label={`${item.action === "guided" ? "Set up" : "Connect"} ${item.name}`}
               onClick={() => {
                 if (item.action === "guided" || item.connectorId === "ssh") guide(item.connectorId);
-                else if (item.connectorId === "mcp") { setAdvancedOpen(true); window.requestAnimationFrame(() => document.getElementById("custom-connector")?.querySelector("input")?.focus()); }
-                else if (item.connectorId === "local_agent") { setAdvancedOpen(true); changeTab("connected"); }
+                else if (item.connectorId === "mcp") setPopup("mcp");
+                else if (item.connectorId === "local_agent") setPopup("local_agent");
                 else if (item.setup?.kind === "account") openAccount(item.setup.provider);
                 else { setAuthorization(undefined); setSetup(item.setup); setFocusedError(""); }
               }}>{tile}<WorkspaceIcon name="next" /></button>
@@ -723,8 +756,8 @@ export function ConnectionsView({ base, repositories, projects, owner, userId, g
       </div>
     </section>}
 
-    {setup && <section className="card stack" role="dialog" aria-modal="false"
-      aria-label={setup.kind === "account" ? "Configure " + setup.provider.display_name : "Configure " + setup.connector.name}>
+    {setup && <Modal label={setup.kind === "account" ? "Configure " + setup.provider.display_name : "Configure " + setup.connector.name}
+      onClose={() => setSetup(undefined)}><section className="stack">
       <h2>{setup.kind === "account" ? setup.provider.display_name : setup.connector.name}</h2>
       <p className="muted">{setup.kind === "account"
         ? "Connect this account once. Personal accounts are private to you; project and organization scope is explicit."
@@ -786,7 +819,16 @@ export function ConnectionsView({ base, repositories, projects, owner, userId, g
             <button type="button" disabled={focusedBusy} onClick={() => setSetup(undefined)}>Cancel</button>
           </div>
         </form>}
-    </section>}
+    </section></Modal>}
+
+    {popup === "mcp" && <Modal label="Add a custom app" onClose={() => setPopup("")}>
+      <SelfServiceConnections base={base} projects={projects} only="mcp" />
+    </Modal>}
+    {popup === "local_agent" && <Modal label="Local agent" onClose={() => setPopup("")}><section className="stack">
+      <h2>Local agent</h2>
+      <p>A local agent lets MercurivOps read from another computer that you enroll.</p>
+      <p className="muted">{devices.length ? `Enrolled devices: ${devices.map(item => item.label).join(", ")}` : "No enrolled devices."}</p>
+    </section></Modal>}
 
     <details className="card stack" aria-label="Advanced settings" open={advancedOpen}
       onToggle={event => setAdvancedOpen(event.currentTarget.open)}>
@@ -887,7 +929,7 @@ export function ConnectionsView({ base, repositories, projects, owner, userId, g
             : <p>No files recorded.</p>}
         </div>}
       </section>
-      <SelfServiceConnections base={base} projects={projects} />
+      <SelfServiceConnections base={base} projects={projects} hideMcp={popup === "mcp"} />
       <section className="card stack">
         <h2>Research provider catalogue</h2>
         {providerError ? <p role="alert">{providerError}</p> : providers.map(item =>

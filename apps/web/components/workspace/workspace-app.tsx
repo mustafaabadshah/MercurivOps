@@ -26,6 +26,12 @@ import { SignIn } from "./sign-in";
 import { useConversation } from "./use-conversation";
 import { View, views, WorkspaceShell } from "./workspace-shell";
 import { AutomationsView, ConnectionsView, ExecutionsView, SettingsView, Theme } from "./workspace-views";
+import { Modal } from "./modal";
+
+/** The apps that have a setup form below. */
+const PROVIDER_SETUP: Record<string, string> = {
+  aws: "AWS", azure_cloud: "Azure", gcp: "Google Cloud", kubernetes: "Kubernetes", mage: "Mage",
+};
 
 function useView() {
   const [view, setView] = useState<View>("chat");
@@ -107,6 +113,30 @@ function WorkspaceExperience({ user, workspaces, workspace, choose, signOut, cre
     return () => { current = false; };
   }, [refresh]);
 
+  const providerPanels = <>
+        {projects.length === 0 && <p>Create a project before setting up an infrastructure connection.</p>}
+        {projects.length > 0 && (!providerGuide || providerGuide === "aws") && <section className="workspace-sections" aria-label="AWS connections">
+          {projectPicker("Project for AWS connections")}
+          {projectId && <AwsPanel key={projectId} base={base} projectId={projectId} />}
+        </section>}
+        {projects.length > 0 && (!providerGuide || providerGuide === "azure_cloud") && <section className="workspace-sections" aria-label="Azure Cloud">
+          {projectPicker("Project for Azure connections")}
+          {projectId && <AzureCloudPanel key={projectId} base={base} projectId={projectId} />}
+        </section>}
+        {projects.length > 0 && (!providerGuide || providerGuide === "gcp") && <section className="workspace-sections" aria-label="Google Cloud">
+          {projectPicker("Project for GCP connections")}
+          {projectId && <GcpCloudPanel key={projectId} base={base} projectId={projectId} />}
+        </section>}
+        {projects.length > 0 && (!providerGuide || providerGuide === "kubernetes") && <section className="workspace-sections" aria-label="Kubernetes">
+          {projectPicker("Project for Kubernetes connections")}
+          {projectId && <KubePanel key={projectId} base={base} projectId={projectId} />}
+        </section>}
+        {projects.length > 0 && (!providerGuide || providerGuide === "mage") && <section className="workspace-sections" aria-label="Mage">
+          {projectPicker("Project for Mage connections")}
+          {projectId && <MagePanel key={projectId} base={base} projectId={projectId} />}
+        </section>}
+  </>;
+
   return <WorkspaceShell user={user} workspaces={workspaces} selected={workspace.id} view={view}
     busy={chat.busy} recent={chat.recent} active={chat.active} activeTitle={chat.title} navigate={navigate}
     changeWorkspace={choose} signOut={signOut}
@@ -177,35 +207,19 @@ function WorkspaceExperience({ user, workspaces, workspace, choose, signOut, cre
       <ConnectionsView refresh={refresh}
         openChat={id => { chat.reset({ ...generalContext, project_id: id }); navigate("chat"); }} base={base} repositories={repositories} projects={projects} owner={owner} userId={user.id}
         tab={view === "integrations" ? "discover" : "connected"}
-        changeTab={changeAppTab} guide={id => {
-        setProviderGuide(id);
-        window.requestAnimationFrame(() => document.getElementById("provider-setup")?.scrollIntoView({ block: "start" }));
-      }} />
-      {owner && <details className="workspace-sections advanced-provider-setup" id="provider-setup"
-        open={Boolean(providerGuide) || undefined} onToggle={event => { if (!event.currentTarget.open) setProviderGuide(""); }}>
-        <summary>Advanced provider setup</summary>
-        {projects.length === 0 && <p>Create a project before setting up an infrastructure connection.</p>}
-        {projects.length > 0 && (!providerGuide || providerGuide === "aws") && <section className="workspace-sections" aria-label="AWS connections">
-          {projectPicker("Project for AWS connections")}
-          {projectId && <AwsPanel key={projectId} base={base} projectId={projectId} />}
-        </section>}
-        {projects.length > 0 && (!providerGuide || providerGuide === "azure_cloud") && <section className="workspace-sections" aria-label="Azure Cloud">
-          {projectPicker("Project for Azure connections")}
-          {projectId && <AzureCloudPanel key={projectId} base={base} projectId={projectId} />}
-        </section>}
-        {projects.length > 0 && (!providerGuide || providerGuide === "gcp") && <section className="workspace-sections" aria-label="Google Cloud">
-          {projectPicker("Project for GCP connections")}
-          {projectId && <GcpCloudPanel key={projectId} base={base} projectId={projectId} />}
-        </section>}
-        {projects.length > 0 && (!providerGuide || providerGuide === "kubernetes") && <section className="workspace-sections" aria-label="Kubernetes">
-          {projectPicker("Project for Kubernetes connections")}
-          {projectId && <KubePanel key={projectId} base={base} projectId={projectId} />}
-        </section>}
-        {projects.length > 0 && (!providerGuide || providerGuide === "mage") && <section className="workspace-sections" aria-label="Mage">
-          {projectPicker("Project for Mage connections")}
-          {projectId && <MagePanel key={projectId} base={base} projectId={projectId} />}
-        </section>}
-      </details>}
+        changeTab={changeAppTab} guide={setProviderGuide} />
+      {owner && (providerGuide
+        ? <Modal label="Set up connection" onClose={() => setProviderGuide("")}>
+          <div className="workspace-sections">
+            <h2>Set up {PROVIDER_SETUP[providerGuide] ?? "this app"}</h2>
+            {PROVIDER_SETUP[providerGuide] ? providerPanels
+              : <p>There is no setup form for this app here yet.</p>}
+          </div>
+        </Modal>
+        : <details className="workspace-sections advanced-provider-setup">
+          <summary>Advanced provider setup</summary>
+          {providerPanels}
+        </details>)}
     </>}
     {view === "knowledge" && <KnowledgePanel base={base} load={load}
       refreshEvidence={owner ? () => post(base + "/knowledge/refresh") : undefined} />}

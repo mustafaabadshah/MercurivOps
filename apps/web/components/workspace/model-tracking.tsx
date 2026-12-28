@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { failureMessage, load, post } from "../../lib/workspace-api";
+import { ToolRow } from "./tool-row";
 
 type Tracking = {
   state: string; url: string; detail: string;
@@ -10,8 +11,7 @@ type Tracking = {
 };
 
 const stateText: Record<string, string> = {
-  NOT_RUNNING: "Not running.", STARTING: "Starting…", RUNNING: "Running on this computer.",
-  UNAVAILABLE: "Docker is not available.",
+  NOT_RUNNING: "Not running", STARTING: "Starting…", RUNNING: "Running", UNAVAILABLE: "Docker is off",
 };
 
 /** MLflow: experiments and model versions. The owner approves each change. */
@@ -31,27 +31,28 @@ export function ModelTracking({ base, project }: { base: string; project: string
   }
 
   const running = status?.state === "RUNNING";
-  return <div className="stack" data-testid="model-tracking">
-    <p className="muted">MLflow keeps a record of training runs and model versions. It uses about half a gigabyte of memory.</p>
-    <p role="status">{working === "start" ? "Starting MLflow. This can take a minute."
-      : working === "example" ? "Training a small example model…"
-        : status ? stateText[status.state] ?? status.state : "Checking…"}</p>
-    {status?.detail && <p className="banner warn">{status.detail}</p>}
-    {running && status.runs.length > 0 && <ul aria-label="Recent runs">{status.runs.map(run => <li key={run.id}>
-      <strong>{run.name}</strong> in {run.experiment}: {run.status.toLowerCase()}
-      {Object.entries(run.metrics).map(([key, value]) => `, ${key} ${value}`)}</li>)}</ul>}
-    {running && status.models.length > 0 && <ul aria-label="Model versions">{status.models.map(model =>
-      <li key={model.name}><strong>{model.name}</strong> version {model.version}</li>)}</ul>}
-    {error && <div className="error" role="alert">{error}</div>}
-    <div className="row">
-      {!running && <button type="button" className="primary" disabled={Boolean(working)}
-        onClick={() => void act("start")}>Approve &amp; start</button>}
-      {running && <>
-        <a href={status.url} target="_blank" rel="noreferrer">Open MLflow</a>
-        <button type="button" className="ghost" disabled={Boolean(working)}
-          onClick={() => void act("example")}>Record an example model</button>
-        <button type="button" className="ghost" disabled={Boolean(working)} onClick={() => void act("stop")}>Stop</button>
-      </>}
-    </div>
-  </div>;
+  const busy = Boolean(working);
+  const details = Boolean(status?.detail || error || (running && (status.runs.length || status.models.length)));
+  return <ToolRow testId="model-tracking" logo="mlflow" mark="ML" name="MLflow"
+    about="Keeps your training runs and model versions. Uses about 500 MB of memory while on."
+    state={working === "start" ? "Starting…" : working === "example" ? "Training…"
+      : status ? stateText[status.state] ?? status.state : "Checking…"}
+    tone={running ? "success" : status?.state === "UNAVAILABLE" ? "warn" : undefined}
+    actions={running ? <>
+      <a href={status.url} target="_blank" rel="noreferrer">Open MLflow</a>
+      <button type="button" className="ghost" disabled={busy}
+        onClick={() => void act("example")}>Record an example model</button>
+      <button type="button" className="ghost" disabled={busy} onClick={() => void act("stop")}>Stop</button>
+    </> : <button type="button" className="primary" disabled={busy}
+      onClick={() => void act("start")}>Approve &amp; start</button>}>
+    {details && <>
+      {status?.detail && <p className="banner warn">{status.detail}</p>}
+      {running && status.runs.length > 0 && <ul aria-label="Recent runs">{status.runs.map(run => <li key={run.id}>
+        <strong>{run.name}</strong> in {run.experiment}: {run.status.toLowerCase()}
+        {Object.entries(run.metrics).map(([key, value]) => `, ${key} ${value}`)}</li>)}</ul>}
+      {running && status.models.length > 0 && <ul aria-label="Model versions">{status.models.map(model =>
+        <li key={model.name}><strong>{model.name}</strong> version {model.version}</li>)}</ul>}
+      {error && <div className="error" role="alert">{error}</div>}
+    </>}
+  </ToolRow>;
 }

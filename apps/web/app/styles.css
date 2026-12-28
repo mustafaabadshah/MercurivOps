@@ -345,7 +345,6 @@ summary { cursor: pointer; }
 .workspace-page-heading .workspace-page-title { margin: 0; font-weight: 620; }
 .workspace-page-heading .workspace-eyebrow { margin: 0; color: var(--accent); }
 .workspace-page-heading .section-desc { font-size: .95rem; }
-.broker-account-card { display: grid; justify-items: start; gap: .4rem; }
 @media (max-width: 600px) {
   .conversation[data-empty="true"] { justify-content: flex-start; padding-block: 2rem; }
   .chat-starters { grid-template-columns: 1fr; gap: .5rem; }
@@ -397,3 +396,35 @@ summary { cursor: pointer; }
 .next-step button { flex: none; }
 .finished-change > summary, .md-code > summary { cursor: pointer; color: var(--text-muted); font-size: .88rem; }
 .finished-change[open] > summary { margin-bottom: .6rem; }
+
+/* Connectors: one calm column, one row per tool. */
+.connections-view { width: 100%; max-width: 780px; margin-inline: auto; gap: 1.75rem; }
+.connections-view h2 { font-size: var(--font-lg); }
+.tool-section { display: grid; gap: .5rem; min-width: 0; }
+.tool-section > p { margin: 0; font-size: var(--font-sm); }
+.tool-list { border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface-elevated); overflow: hidden; }
+.tool-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: .35rem .9rem; padding: 1rem 1.1rem; }
+.tool-row + .tool-row { border-top: 1px solid var(--border); }
+.tool-mark { display: grid; place-items: center; width: 2.4rem; height: 2.4rem; border-radius: var(--radius-md); background: var(--accent-soft); color: var(--accent); font-size: var(--font-xs); font-weight: 700; }
+.tool-title { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.tool-title h3 { margin: 0; font-size: .95rem; }
+.tool-text p { margin: .15rem 0 0; font-size: var(--font-sm); color: var(--text-muted); }
+.tool-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .6rem; font-size: var(--font-sm); }
+.tool-body { grid-column: 2 / -1; display: grid; gap: .5rem; min-width: 0; font-size: var(--font-sm); overflow-wrap: anywhere; }
+.tool-body ul { margin: 0; padding-inline-start: 1.1rem; }
+.connection-settings > summary { cursor: pointer; color: var(--text-muted); font-size: var(--font-sm); }
+.connection-settings > section { margin-top: .6rem; }
+@media (max-width: 640px) {
+  .tool-row { grid-template-columns: auto minmax(0, 1fr); }
+  .tool-actions { grid-column: 2; justify-content: flex-start; }
+}
+.advanced-provider-setup { width: 100%; max-width: 780px; margin-inline: auto; }
+
+.connect-popup { width: min(560px, calc(100vw - 2rem)); max-height: min(85vh, 760px); padding: 0; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface-elevated); color: var(--text); box-shadow: 0 24px 64px rgb(0 0 0 / .28); overflow: auto; }
+.connect-popup::backdrop { background: rgb(0 0 0 / .4); }
+.connect-popup-body { position: relative; display: grid; gap: .8rem; padding: 1.4rem; min-width: 0; }
+.connect-popup-body h2 { margin: 0; padding-inline-end: 2.5rem; font-size: var(--font-lg); }
+.connect-popup-body .card { border: 0; padding: 0; background: transparent; }
+.connect-popup-close { position: absolute; inset-block-start: .8rem; inset-inline-end: .8rem; font-size: 1.3rem; line-height: 1; z-index: 1; }
+.app-logo { display: block; width: 22px; height: 22px; background: currentColor; mask-position: center; mask-repeat: no-repeat; mask-size: contain; }
+.app-mark.logo, .tool-mark.logo { background: var(--bg); border: 1px solid var(--border); }

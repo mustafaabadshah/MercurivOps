@@ -257,7 +257,10 @@ test("renders the reference chat layout and one searchable Connectors destinatio
   await expect(page.getByRole("article", { name: "GitHub", exact: true })).toBeVisible();
   if (evidence) await page.screenshot({ path: resolve(evidence, "connectors-discover.png"), animations: "disabled" });
   await page.getByRole("button", { name: "Custom app" }).click();
+  await expect(page.getByRole("dialog", { name: "Add a custom app" })).toBeVisible();
   await expect(page.getByLabel("MCP server name")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   // Read-only until focused, so browsers do not autofill it.
   await page.getByRole("searchbox", { name: "Search connectors" }).click();
   await page.getByRole("searchbox", { name: "Search connectors" }).fill("GitLab");
@@ -369,7 +372,7 @@ test("starts MLflow only after approval and shows its records", async ({ page })
   await page.getByRole("button", { name: "Connectors", exact: true }).click();
   await page.getByRole("button", { name: "Connected", exact: true }).click();
   const card = page.getByTestId("model-tracking");
-  await expect(card).toContainText("Not running.");
+  await expect(card).toContainText("Not running");
   expect(started).toBe(false);
   await card.getByRole("button", { name: "Approve & start" }).click();
   await expect(card).toContainText("example-iris in mercurivops-example: finished, accuracy 0.9737");
@@ -399,7 +402,7 @@ test("starts monitoring only after approval and shows what it measures", async (
   await page.getByRole("button", { name: "Connectors", exact: true }).click();
   await page.getByRole("button", { name: "Connected", exact: true }).click();
   const card = page.getByTestId("monitoring");
-  await expect(card).toContainText("Not running.");
+  await expect(card).toContainText("Not running");
   expect(started).toBe(false);
   await card.getByRole("button", { name: "Approve & start" }).click();
   await expect(card).toContainText("Example (this computer): answering, responds in 12 ms, uses 30 MB");
@@ -643,10 +646,10 @@ test("routes MCP and Local agent to dedicated onboarding and surfaces retry on p
 
   await page.getByRole("button", { name: "Connect Custom MCP server", exact: true }).click();
   await expect(page.getByLabel("MCP server name")).toBeVisible();
+  await page.getByRole("button", { name: "Close", exact: true }).click();
 
-  await page.getByRole("button", { name: "Discover", exact: true }).click();
   await page.getByRole("button", { name: "Connect Local agent", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Local agents" })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Local agent" })).toContainText("No enrolled devices.");
 });
 
 test("retains the inspected project across workspace pages", async ({ page }) => {

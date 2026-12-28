@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { failureMessage, post, request } from "../../lib/workspace-api";
+import { Modal } from "./modal";
 
 const authorizeEndpoints: Record<string, string> = {
   github: "https://github.com/login/oauth/authorize",
@@ -83,7 +84,7 @@ export function AccountAuthorization({ base, provider, name, configured, composi
     close();
   }
 
-  return <section className="card stack app-authorization" role="dialog" aria-label={`Connect ${name}`}>
+  return <Modal label={`Connect ${name}`} onClose={() => void cancel()}><section className="stack app-authorization">
     <h2>Connect {name}</h2>
     {configured === undefined ? <p role="status">Checking availability…</p>
       : !configured ? (
@@ -103,5 +104,5 @@ export function AccountAuthorization({ base, provider, name, configured, composi
       <p role="status">Waiting for authorization. Return here after signing in.</p>
     </> : configured && <button className="primary" type="button" disabled={busy} onClick={() => void start()}>Continue to {name}</button>}
     <button className="ghost" type="button" disabled={busy || opening} onClick={() => void cancel()}>Cancel</button>
-  </section>;
+  </section></Modal>;
 }

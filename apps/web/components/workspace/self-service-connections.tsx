@@ -27,9 +27,13 @@ type CustomMcp = {
 export function SelfServiceConnections({
   base,
   projects,
+  only,
+  hideMcp,
 }: {
   base: string;
   projects: Array<{ id: string; name: string }>;
+  only?: "mcp";
+  hideMcp?: boolean;
 }) {
   const [items, setItems] = useState<V31Connection[]>([]);
   const [mcps, setMcps] = useState<CustomMcp[]>([]);
@@ -148,6 +152,35 @@ export function SelfServiceConnections({
     }
   }
 
+  const customApp = (
+      <div className="stack" id="custom-connector">
+        <h3>Custom MCP onboarding (quarantined)</h3>
+        <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
+          <label>
+            MCP server name
+            <input value={mcpName} onChange={(e) => setMcpName(e.target.value)} placeholder="e.g. internal-docs-mcp" />
+          </label>
+          <label>
+            Endpoint
+            <input value={mcpEndpoint} onChange={(e) => setMcpEndpoint(e.target.value)} placeholder="https://mcp.example.internal" />
+          </label>
+          <button type="button" disabled={busy || !mcpName.trim() || !mcpEndpoint.trim()} onClick={() => void onboardMcp()}>
+            Register custom MCP
+          </button>
+        </div>
+        {mcps.map((m) => (
+          <div className="data-row" key={m.server_id}>
+            <strong>{m.name}</strong>
+            <span>
+              {m.transport} · {m.status}
+            </span>
+          </div>
+        ))}
+      </div>
+  );
+
+  if (only === "mcp") return <div className="stack">{err && <p role="alert">{err}</p>}{customApp}</div>;
+
   return (
     <section aria-label="Self-service provider connections" className="card stack">
       <h2>Self-service connections (v3.1)</h2>
@@ -231,30 +264,7 @@ export function SelfServiceConnections({
           )}
         </div>
       ))}
-      <div className="stack" id="custom-connector" style={{ marginTop: 8 }}>
-        <h3>Custom MCP onboarding (quarantined)</h3>
-        <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
-          <label>
-            MCP server name
-            <input value={mcpName} onChange={(e) => setMcpName(e.target.value)} placeholder="e.g. internal-docs-mcp" />
-          </label>
-          <label>
-            Endpoint
-            <input value={mcpEndpoint} onChange={(e) => setMcpEndpoint(e.target.value)} placeholder="https://mcp.example.internal" />
-          </label>
-          <button type="button" disabled={busy || !mcpName.trim() || !mcpEndpoint.trim()} onClick={() => void onboardMcp()}>
-            Register custom MCP
-          </button>
-        </div>
-        {mcps.map((m) => (
-          <div className="data-row" key={m.server_id}>
-            <strong>{m.name}</strong>
-            <span>
-              {m.transport} · {m.status}
-            </span>
-          </div>
-        ))}
-      </div>
+      {!hideMcp && customApp}
     </section>
   );
 }
