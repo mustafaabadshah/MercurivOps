@@ -20,6 +20,7 @@ from sqlalchemy import select
 
 from foundation.execution import security_scan
 from foundation.execution.local_app import AppRunError, LocalApp
+from foundation.observability.metrics import record_app
 from foundation.store import IncidentRecord, Project
 from foundation.v3.container_engineering import audit_dockerfile
 
@@ -99,6 +100,18 @@ def install_app_run_routes(
                 record_audit(db, workspace_id, WATCHER, "app.watch.failed", project_id, "allowed", "unreachable")
             db.commit()
 
+    def measure(key: str, app: Any, found: dict[str, Any] | None, reason: str, seconds: float) -> None:
+        """What Prometheus collects: the same look the watcher takes, plus the memory in use."""
+        if not found:
+            record_app(key, place or "this computer", None)
+            return
+        values = {"up": 0.0 if reason else 1.0}
+        if not reason:
+            values["seconds"] = round(seconds, 4)
+        if found["running"] and (used := app.memory()) is not None:
+            values["memory"] = used
+        record_app(key, place or "this computer", values)
+
     def check_apps() -> None:
         if unavailable():
             return
@@ -118,7 +131,9 @@ def install_app_run_routes(
                 seen[key] = (workspace_id, project_id)
             else:
                 seen.pop(key, None)
+            began = time.monotonic()
             reason = app.failure(found) if found else ""
+            measure(key, app, found, reason, time.monotonic() - began)
             if building(key):  # looked at after the check: a version being replaced is not a failure
                 misses.pop(key, None)
                 continue

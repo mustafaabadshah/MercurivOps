@@ -133,6 +133,16 @@ class LocalApp:
             return "The app ran out of memory and stopped."
         return f"The app stopped (exit code {state['exit_code']})."
 
+    def memory(self) -> float | None:
+        """Bytes the running app uses now, or ``None`` when Docker does not say."""
+        try:
+            done = self._docker("stats", "--no-stream", "--format", "{{.MemUsage}}", self.name, check=False,
+                                timeout=20.0)
+        except AppRunError:
+            return None
+        used = re.match(r"\s*([\d.]+)\s*(B|KiB|MiB|GiB)", done.stdout if done.returncode == 0 else "")
+        return float(used[1]) * 1024 ** ("B", "KiB", "MiB", "GiB").index(used[2]) if used else None
+
     def names(self) -> set[str]:
         """Every app container on this machine, stopped ones included. Fails if Docker does not answer."""
         listed = self._docker("container", "ls", "--all", "--filter", "name=mercurivops-app-",

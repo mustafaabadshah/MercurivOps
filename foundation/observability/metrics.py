@@ -14,6 +14,11 @@ _HTTP_REQUESTS: Counter[tuple[str, str, str]] = Counter()
 _AGENT_RUNS: Counter[tuple[str, str]] = Counter()
 _BROKER_CALLS: Counter[tuple[str, str, str]] = Counter()
 
+# The newest look at each running app, by (app short id, place). At most two per project.
+_APPS: dict[tuple[str, str], dict[str, float]] = {}
+_APP_METRICS = {"up": ("mercurivops_app_up", "1 when the app passes its health check."),
+                "seconds": ("mercurivops_app_response_seconds", "How long the health check took."),
+                "memory": ("mercurivops_app_memory_bytes", "Memory the app uses.")}
 _ALLOWED_STATUS_CLASSES = frozenset({"2xx", "3xx", "4xx", "5xx", "other"})
 
 
@@ -53,6 +58,15 @@ def record_broker_call(*, provider: str, operation: str, outcome: str) -> None:
         _BROKER_CALLS[(prov, op, out)] += 1
 
 
+def record_app(app: str, place: str, values: dict[str, float] | None) -> None:
+    """Keep the newest measurements of one app, or forget it when there is no app."""
+    with _LOCK:
+        if values is None:
+            _APPS.pop((app, place), None)
+        else:
+            _APPS[(app, place)] = values
+
+
 def render_prometheus_metrics() -> str:
     """Render Prometheus text exposition format (version 0.0.4)."""
     lines = [
@@ -70,4 +84,10 @@ def render_prometheus_metrics() -> str:
         lines.append("# TYPE mercurivops_broker_calls_total counter")
         for (prov, op, out), count in sorted(_BROKER_CALLS.items()):
             lines.append(f'mercurivops_broker_calls_total{{provider="{prov}",operation="{op}",outcome="{out}"}} {count}')
+        for measure, (name, help_text) in _APP_METRICS.items():
+            lines.append(f"# HELP {name} {help_text}")
+            lines.append(f"# TYPE {name} gauge")
+            for (app, place), values in sorted(_APPS.items()):
+                if measure in values:
+                    lines.append(f'{name}{{app="{app}",place="{place}"}} {values[measure]:g}')
     return "\n".join(lines) + "\n"

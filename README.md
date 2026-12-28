@@ -4,8 +4,49 @@ MercurivOps is an agent-native software engineering and DevOps automation platfo
 
 **Core invariant:** the agent proposes and reasons; MercurivOps governance decides what is permitted; scoped workers execute approved actions; independent verification establishes whether the outcome actually succeeded.
 
+## What works today (2026-12-28)
+
+You ask in chat. MercurivOps reads the repository, proposes a plan and the exact file changes, and opens a pull request only after you approve. You merge it on GitHub. Then **Run this version** builds and runs that exact commit with Docker on your computer, watches it, and offers **Go back** or **Plan a fix** when it fails.
+
+| Step | State | What was actually checked |
+| --- | --- | --- |
+| Connect GitHub through Open Connector, read a repository | **Works live** | Real repositories |
+| Plan, approve, exact changes, approve, pull request | **Works live** | Latest three small changes each needed one request and one plan approval. This is not proof for large changes |
+| Run the merged version, health check, go back | **Works live** | Local Docker, real test repository |
+| Alert on a crash and propose a fix | **Works live** | A deliberate crash was noticed, fixed by a new pull request and run again |
+| Start, stop, back up and restore your installation | **Works live** | [Local use guide](docs/runbooks/LOCAL_USE.md) |
+
+## Connected tools
+
+| Tool | What it does here | State |
+| --- | --- | --- |
+| Gitleaks, Trivy | Check a version for secrets and known holes before you run it. It informs; it does not block | **Works live** |
+| MLflow | Records training runs and model versions | **Works live** with a small example model, run through the same code as the buttons |
+| Prometheus, Grafana | Record whether your app answers, how fast, and its memory use | **Works live** on this computer with one app; charts seen in Grafana. Charts name an app by its short id |
+| AI models | OmniRoute by default, or your own provider key | **Works live** with OmniRoute |
+| AWS server (one app over SSH) | Same run, watch and go back on a server | Built and simulated. **Not run** on a real AWS account |
+| GitLab, Jenkins, Azure Pipelines, Terraform, Ansible, Kubernetes, Azure, Google Cloud, Mage | Code from earlier phases | Local tests only. **Not proven live** |
+| Slack, PagerDuty, DVC, Evidently, KServe, SageMaker | | **Not built** |
+
+MLflow, Prometheus and Grafana are started from **Connectors → Connected**, each after your approval. They use memory only while running and are published on this computer only. MLflow and Grafana have no sign-in of their own.
+
+## What comes next
+
+1. A real app with a model served from Docker, recorded in MLflow (the CT scan project is the planned test; it may not fit in this computer's Docker memory).
+2. One real server, which needs an AWS account.
+3. Alerts outside the app (for example Slack), which need an account.
+4. Safe use by other people: real sign-in, managed keys and database, security review.
+5. Launch: usage limits, billing, first invited users.
+
+Details and history: [Plan to finish](docs/milestones/PLAN_TO_FINISH.md).
+
+## Not ready yet
+
+This is a single-owner installation for your own computer. It is **not** ready for other people's code or data: production sign-in, managed keys, hosted database, penetration test and billing are all open. See [production readiness](docs/runbooks/PRODUCTION_READINESS.md). Running an app executes that repository's code on your computer.
+
 ## Documentation
 
+- [Local use guide](docs/runbooks/LOCAL_USE.md)
 - [Master Product Architecture](docs/architecture/MERCURIVOPS_MASTER_PRODUCT_ARCHITECTURE.md)
 - [Current Engineering Index](docs/CURRENT.md)
 - [Roadmap](docs/milestones/ROADMAP.md)
@@ -14,31 +55,23 @@ MercurivOps is an agent-native software engineering and DevOps automation platfo
 - [Security](SECURITY.md) · [Threat Model](docs/security/THREAT_MODEL.md)
 - [Phase 1 Setup](docs/milestones/PHASE_1.md)
 
-## Capability Maturity Status
-
-Status labels distinguish real evidence from planned scope:
-
-| Area | Status | Notes |
-| --- | --- | --- |
-| Multi-tenant identity, workspace isolation & approval binding | **Locally verified** | Local SQLite and disposable PostgreSQL 16/17.7 suites; production KMS/OIDC **Not verified** |
-| Deep Agents + LangGraph orchestration, turn budgets & structured repo handoffs | **Locally verified** | Per-stage retrieval caps (`investigation`, `architecture`, `cicd`), `RepoEvidenceHandoff`, timeout cancellation |
-| Open Connector Cloud (`github.oauth2`) inline popup OAuth, repo list & commit-pinned snapshot proxy | **Live-provider verified** | Verified with `INTEGRATION_PROVIDER=openconnector`, `OPEN_CONNECTOR_BASE_URL=https://api.openconnector.dev`, and `OPEN_CONNECTOR_PROJECT_KEY`; multi-connection `?connection_id=` selector implemented |
-| Legacy Composio adapter | **Implemented** (sidelined) | Opt-in compatibility only; 4 direct callers still scheduled for migration behind `IntegrationBroker` |
-| M43 — Architecture generation & document handoffs | **Locally verified** | Partial live runtime continuation/verification still open ([M43 report](docs/milestones/M43_IMPLEMENTATION_REPORT.md)) |
-| M44 — Pipeline DAG enumeration | **Locally verified** | Fixture/local tests; live Actions execution **Planned** (M50) |
-| M45 — Compatibility & explainable ranking | **Locally verified** | Local evaluation suites |
-| M46 — Artifact compilation (Actions, Jenkins, Docker, Compose, systemd, Nginx, K8s) | **Locally verified** | Local Compose validation receipt verified with Docker `25.0.3` |
-| M47 — Pricing & cost intelligence | **Locally verified** | Local evaluation suites |
-| M48 — Comparative architecture explorer | **Locally verified** | Unified engineering explorer UI |
-| M49 — Engineering recommendation workflow & M50 handoff | **Locally verified** | Stage receipts and handoff contracts |
-| Bounded-label Prometheus `/metrics` & ratio alert rules | **Implemented** | `GET /metrics` live; hosted OTel Collector, dashboards & tested alert routing **Not verified** |
-| AWS Free Tier Option A (`amplify.yml`, `Dockerfile.api`, EC2 + Caddy) | **Implemented** | Configs committed; live AWS account deployment **Not verified** |
-| M50 — Governed live GitHub Actions read-to-write execution & independent verification | **Planned** | Next active milestone |
-| Commercial SaaS (billing, quotas, KMS, OIDC, pen-test, HA Postgres) | **Not verified** | External release gates open |
+Earlier engineering areas (architecture generation, pipeline and artifact compilation, pricing, recommendations) are verified locally only; see [Current Engineering Index](docs/CURRENT.md).
 
 ## Run Locally
 
-Use Python 3.12 (existing `.venv-agent`) and Node 20+/24 (`apps/web`):
+Needs Docker Desktop, Node 20+ and a Python 3.12 environment in `.venv-agent`, with `apps/web` dependencies installed (`npm ci`). On Windows, double-click `Start MercurivOps.cmd`, or run:
+
+```powershell
+& ".\Start MercurivOps.cmd"
+```
+
+It serves <http://127.0.0.1:3000>. The tool images are not downloaded automatically:
+
+```powershell
+docker pull aquasec/trivy:latest; docker pull zricethezav/gitleaks:latest; docker pull ghcr.io/mlflow/mlflow:latest; docker pull prom/prometheus:latest; docker pull grafana/grafana:latest
+```
+
+For development, start the two parts yourself:
 
 ```powershell
 # Backend API (port 8100)
@@ -46,7 +79,6 @@ Use Python 3.12 (existing `.venv-agent`) and Node 20+/24 (`apps/web`):
 
 # Frontend workspace (port 3000)
 Set-Location apps/web
-npm ci
 npm run dev
 ```
 

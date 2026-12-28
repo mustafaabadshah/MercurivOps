@@ -377,6 +377,35 @@ test("starts MLflow only after approval and shows its records", async ({ page })
   await expect(card.getByRole("link", { name: "Open MLflow" })).toHaveAttribute("href", "http://127.0.0.1:5000/");
 });
 
+test("starts monitoring only after approval and shows what it measures", async ({ page }) => {
+  let started = false;
+  await page.route("**/api/v1/workspaces/work/projects", route => route.fulfill({
+    headers: { "access-control-allow-origin": "http://127.0.0.1:3100", "access-control-allow-credentials": "true" },
+    json: [{ id: "proj-mon", name: "Example", github_bound: false }] }));
+  await page.route("**/projects/proj-mon/model-tracking**", route => route.fulfill({
+    headers: { "access-control-allow-origin": "http://127.0.0.1:3100", "access-control-allow-credentials": "true" },
+    json: { state: "NOT_RUNNING", url: "", detail: "", runs: [], models: [] } }));
+  await page.route("**/projects/proj-mon/monitoring**", route => {
+    const headers = { "access-control-allow-origin": "http://127.0.0.1:3100", "access-control-allow-credentials": "true",
+      "access-control-allow-headers": "Content-Type", "access-control-allow-methods": "GET, POST, OPTIONS" };
+    if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+    if (route.request().method() === "POST") started = true;
+    return route.fulfill({ headers, json: started
+      ? { state: "RUNNING", detail: "", dashboard: "http://127.0.0.1:3002/d/mercurivops-apps", prometheus: "http://127.0.0.1:9090/",
+        apps: [{ name: "Example (this computer)", up: 1, seconds: 0.012, memory: 31457280 }] }
+      : { state: "NOT_RUNNING", detail: "", dashboard: "", prometheus: "", apps: [] } });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Connectors", exact: true }).click();
+  await page.getByRole("button", { name: "Connected", exact: true }).click();
+  const card = page.getByTestId("monitoring");
+  await expect(card).toContainText("Not running.");
+  expect(started).toBe(false);
+  await card.getByRole("button", { name: "Approve & start" }).click();
+  await expect(card).toContainText("Example (this computer): answering, responds in 12 ms, uses 30 MB");
+  await expect(card.getByRole("link", { name: "Open charts (Grafana)" })).toBeVisible();
+});
+
 test("keeps settings keyboard-reachable and restores dark theme on a phone viewport", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
