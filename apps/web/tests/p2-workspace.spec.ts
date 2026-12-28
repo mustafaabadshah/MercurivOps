@@ -29,7 +29,7 @@ for (const cancel of [false, true]) {
     await page.locator("details.run-details > summary").click();
     await page.getByText("Technical log", { exact: true }).click();
     await page.getByText(/^Activity ·/).click();
-    await expect(page.locator(".conversation-evidence li").filter({ hasText: "Using: retrieve repository evidence" })).toBeVisible();
+    await expect(page.locator(".conversation-evidence li").filter({ hasText: "Started: retrieve repository evidence" })).toBeVisible();
     expect(await (await request.get(fixture + "/state")).json()).toEqual({ started: true, finished: false });
     await page.screenshot({ path: resolve(evidence, cancel ? "before-cancel.png" : "live-activity.png") });
     if (cancel) {

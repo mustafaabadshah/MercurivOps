@@ -37,6 +37,8 @@ def main():
     worker = LocalAgentClient(
         api_url="http://127.0.0.1:8100", state_file=args.root / "agent.json",
         allowed_roots=(source,), allow_execution=True,
+        # The command journey runs one script this file wrote itself, on the test machine.
+        allow_unsandboxed_commands=args.command_fixture,
     )
     result = (worker.enroll(workspace_id=args.workspace, enrollment_token=os.environ["M407_ENROLLMENT_TOKEN"])
               if args.action == "enroll" else worker.poll_once(include_env=False))

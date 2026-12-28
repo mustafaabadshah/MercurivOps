@@ -181,7 +181,7 @@ summary { cursor: pointer; }
 .conversation-options summary { display: flex; align-items: center; gap: .3rem; padding: .35rem .55rem; color: var(--text-secondary); font-size: .87rem; border-radius: 20px; }
 .conversation-options summary:hover { background: var(--surface-hover); }
 .context-menu summary { min-width: 34px; min-height: 34px; background: var(--surface); justify-content: center; padding: 0; }
-.conversation-options-panel { position: relative; margin-top: .45rem; padding: .75rem; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-elevated); width: min(68vw, 228px); }
+.conversation-options-panel { position: absolute; bottom: calc(100% + .45rem); inset-inline-end: 0; z-index: 8; max-height: min(55vh, 420px); overflow-y: auto; box-shadow: 0 8px 26px #00000022; padding: .75rem; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-elevated); width: min(68vw, 228px); }
 .context-menu .conversation-options-panel { inset-inline: 0 auto; }
 .messages { display: grid; gap: 1rem; align-content: start; min-width: 0; }
 .chat-empty { margin-top: clamp(55px, 29vh, 310px); margin-bottom: .35rem; text-align: center; font-size: clamp(1.9rem, 4.2vw, 3.15rem); line-height: 1.14; letter-spacing: -.047em; font-weight: 550; }

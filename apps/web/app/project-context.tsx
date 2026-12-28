@@ -1,6 +1,6 @@
 "use client";
 
-import { ReactNode, useEffect, useState } from "react";
+import { ReactNode, useEffect, useState, useRef } from "react";
 
 export type ProjectSummary = { id: string; name: string };
 type ProjectEvidence = {
@@ -31,11 +31,16 @@ export default function ProjectContext({ base, projects, active, select, load, o
   const [revision, setRevision] = useState(0);
   const [switching, setSwitching] = useState(false);
   const [loading, setLoading] = useState(false);
+  const shown = useRef("");
   useEffect(() => {
     if (!projectId) return;
     let current = true;
-    setEvidence(null);
-    setSources(undefined);
+    // Kept while the same project is read again, so an open list does not close under the reader.
+    if (shown.current !== projectId) {
+      shown.current = projectId;
+      setEvidence(null);
+      setSources(undefined);
+    }
     setLoading(true);
     setError("");
     const project = `${base}/projects/${encodeURIComponent(projectId)}`;

@@ -67,6 +67,10 @@ class BrowserEngineeringModel(ScriptedToolChatModel):
         if "task" in self.bound_tool_names:
             for message in reversed(messages):
                 if isinstance(message, HumanMessage):
+                    if any(said in str(message.content) for said in
+                           ("Hello from the browser", "Explain how to investigate a failing CI pipeline.")):
+                        return ChatResult(generations=[ChatGeneration(
+                            message=AIMessage(content="Backend-integrated fixture reply."))])
                     if "Prepare deallocation of my fixture Azure VM" in str(message.content):
                         return run_browser_azure_deallocation_script(messages)
                     if "Prepare a graceful stop of my fixture GCP instance" in str(message.content):
@@ -604,7 +608,7 @@ def main():
         original_tools = runtime.build_governed_tools
         def p2_tools(ctx):
             offered = original_tools(ctx)
-            def read(query, limit=5):
+            def read(query, limit=5, stage="investigation"):
                 started.set()
                 if not release.wait(20):
                     raise TimeoutError("Controlled browser barrier timed out")
