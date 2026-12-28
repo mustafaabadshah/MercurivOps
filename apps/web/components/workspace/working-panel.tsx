@@ -10,6 +10,11 @@ const plain: Record<string, [string, string]> = {
   "draft governed plan": ["Writing the plan", "Wrote the plan"],
 };
 
+/** A recorded tool name as the finished step a person reads. */
+export function doneWords(name: string) {
+  return plain[name]?.[1] ?? name.charAt(0).toUpperCase() + name.slice(1);
+}
+
 /** What is happening right now, built only from recorded events. */
 export function WorkingPanel({ activity, fallback, writing }: {
   activity: Activity[]; fallback: string; writing: boolean;
@@ -46,5 +51,10 @@ export function WorkingPanel({ activity, fallback, writing }: {
       {done.map((step, index) => <li key={index} data-failed={step.phase === "Failed" || undefined}
         data-running={step.phase === "Started" || undefined}>{step.label}</li>)}
     </ul>}
+    {activity.length > 0 && <details className="working-technical">
+      <summary>Technical details</summary>
+      <ol>{activity.map((item, index) => <li key={index}>{item.text}
+        {item.detail && <small className="muted"> · {item.detail}</small>}</li>)}</ol>
+    </details>}
   </div>;
 }

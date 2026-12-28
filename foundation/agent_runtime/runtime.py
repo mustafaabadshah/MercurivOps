@@ -52,6 +52,7 @@ from foundation.agent_runtime.turn_budget import TurnBudget, TurnBudgetExceeded
 from foundation.agent_runtime.verification import verify_orchestrator_results_detailed
 from foundation.github import CREDENTIAL, _is_illustrative_credential_match, is_safe_model_answer
 from foundation.persistence import PersistenceUnavailable, persistence_mode
+from foundation.v3.change_review import review_changes
 
 
 def _credential_match_category(match_text: str) -> str:
@@ -630,6 +631,9 @@ class MercurivOpsAgentRuntime:
                     "effective_model": fallback_model,
                 }
         ctx.model_mode = "local_evidence" if (isinstance(llm, LocalEvidenceChatModel) or provider == "local") else "live_model"
+        if not isinstance(llm, LocalEvidenceChatModel):
+            ctx.review_changes_fn = lambda plan, files: review_changes(
+                llm, request=ctx.turn_question or "", plan=plan, files=files)
         if ctx.run_control and ctx.authority_fn:
             ctx.run_control.authority_check = ctx.authority_fn
         if ctx.run_control and budget:

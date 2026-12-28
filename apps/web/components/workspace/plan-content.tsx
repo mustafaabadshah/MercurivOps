@@ -29,21 +29,21 @@ export function PlanContent({ plan }: { plan: PlanSummary }) {
   ].filter(Boolean);
   return <div className="stack plan-content">
     <div className="row">
-      <strong>{plan.summary || "Execution plan"}</strong>
+      <strong>{plan.summary?.replace(/\s*\(R\d\)$/, "") || "Execution plan"}</strong>
       <small className="pill">{status}</small>
     </div>
     {plan.objective && plan.objective !== plan.summary && <p><strong>Objective</strong> · {plan.objective}</p>}
     {!!plan.steps?.length && <ol>{plan.steps.map((step, index) => <li key={index}>{stepLabel(step, index)}</li>)}</ol>}
-    {([
-      ["Dependencies", plan.dependencies], ["Acceptance criteria", plan.acceptance_criteria],
-      ["Source references", plan.source_references], ["Open questions", plan.unknowns],
-    ] as const).map(([label, values]) => values?.length ? <div key={label} className="stack">
-      <strong>{label}</strong><ul>{values.map((value, index) => <li key={index}>{stepLabel(value, index)}</li>)}</ul>
-    </div> : null)}
     <details>
       <summary className="muted">Plan details</summary>
       <small className="muted">Plan {plan.plan_id || "—"} · revision {plan.revision ?? "—"} · digest {plan.digest ? plan.digest.slice(0, 16) : "—"}</small>
       {missing.length > 0 && <small className="muted"> · Not recorded: {missing.join(", ")}</small>}
+      {([
+        ["Dependencies", plan.dependencies], ["Acceptance criteria", plan.acceptance_criteria],
+        ["Source references", plan.source_references], ["Open questions", plan.unknowns],
+      ] as const).map(([label, values]) => values?.length ? <div key={label} className="stack">
+        <strong>{label}</strong><ul>{values.map((value, index) => <li key={index}>{stepLabel(value, index)}</li>)}</ul>
+      </div> : null)}
     </details>
   </div>;
 }

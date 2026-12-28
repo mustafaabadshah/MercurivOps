@@ -232,6 +232,7 @@ class ToolRuntimeContext:
     ci_investigation_fn: Callable[[dict[str, Any]], dict[str, Any]] | None = None
     propose_changes_fn: Callable[..., dict[str, Any]] | None = None
     saved_changes_key: str | None = None
+    review_changes_fn: Callable[..., list[str] | None] | None = None
     working_memory_save_fn: Callable[[Any], None] | None = None
     working_memory_thread_id: str = "active"
     workflow_results: list[dict[str, Any]] = field(default_factory=list)
@@ -1008,10 +1009,12 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
         )
         payload_obj = json.loads(payload_json)
         parsed_steps: list[dict[str, Any]] = []
-        raw_lines = [
-            re.sub(r"^\s*(?:\d+[.)]\s*|[-*]\s*)", "", part).strip()
-            for part in re.split(r"[\n;]+", steps_summary or "")
-        ]
+        # One step per line. A semicolon separates steps only when everything arrived on one line,
+        # and a leading "*" is a bullet only when a space follows it ("*.pyc" is a file pattern).
+        parts = [part for part in (steps_summary or "").split("\n") if part.strip()]
+        if len(parts) == 1:
+            parts = re.split(r";\s+", parts[0])
+        raw_lines = [re.sub(r"^\s*(?:\d+[.)]\s+|[-*•]\s+)", "", part).strip() for part in parts]
         clean_lines = [line for line in raw_lines if len(line) >= 4][:8]
         if clean_lines:
             prev_id: str | None = None
@@ -1019,7 +1022,7 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
                 sid = f"step_{idx}"
                 parsed_steps.append({
                     "id": sid,
-                    "title": title[:160],
+                    "title": title[:400],
                     "depends_on": [prev_id] if prev_id else [],
                 })
                 prev_id = sid
@@ -2400,7 +2403,8 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
             if key == ctx.saved_changes_key:
                 return json.dumps({"status": "already_saved", "written_to_github": False,
                                    "next": "These exact changes are saved. Do not call this again; answer the user."})
-            result = ctx.propose_changes_fn(plan_digest, " ".join(title.split()), summary.strip(), changes)
+            result = ctx.propose_changes_fn(plan_digest, " ".join(title.split()), summary.strip(), changes,
+                                            review=ctx.review_changes_fn)
             if result.get("error"):
                 return blocked(str(result.pop("error")), **result)
             ctx.changes_saved = True

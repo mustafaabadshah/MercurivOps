@@ -42,11 +42,14 @@ class _Agent(BaseChatModel):
         return self.model_copy(update={"tools": tuple(getattr(tool, "name", "") for tool in tools)})
 
     def _generate(self, messages, stop=None, run_manager=None, **_kwargs):
+        if messages[-1].text.startswith("You check a code change"):
+            STATE.setdefault("reviewed", []).append(messages[-1].text)
+            return ChatResult(generations=[ChatGeneration(message=AIMessage(content=STATE.get("review", "")))])
         start = max(i for i, item in enumerate(messages) if isinstance(item, HumanMessage))
         results = [item.text for item in messages[start + 1:] if isinstance(item, ToolMessage)]
         STATE.setdefault("offered", set()).update(self.tools)
         STATE["prompt"] = "\n".join(str(item.content) for item in messages if item.type == "system")
-        if not results and STATE.get("force", True):
+        if len(results) < STATE.get("calls", 1) and STATE.get("force", True):
             message = AIMessage(content="", tool_calls=[
                 {"id": f"call-{len(messages)}", "name": STATE["tool"], "args": STATE["args"]}])
         else:
@@ -131,6 +134,38 @@ def test_the_whole_journey_from_approved_plan_to_pull_request(chat):
     assert len(chat.harness.pulls) == 1
     with chat.app.state.database() as db:
         assert "github.proposal.create" in {row.action for row in db.query(AuditEvent)}
+
+
+def test_a_change_that_breaks_a_file_is_not_saved(chat):
+    chat.digest = _approve(chat).json()["digest"]
+    broken = [{"path": "app.py", "edits": [{"find_lines": ["debug=True)"], "replace_lines": ["debug=False"]}]}]
+    refused = chat.send(broken)
+    assert refused["status"] == "blocked" and "'app.py' cannot be read" in refused["reason"]
+    assert _shown(chat) == []
+
+
+def test_what_the_check_finds_is_sent_back_once_and_then_shown_to_the_user(chat):
+    chat.digest = _approve(chat).json()["digest"]
+    STATE.update(review='Result: {"problems": ["The forced failure is still there."]}', calls=2)
+    chat.send()
+    first, second = [json.loads(item) for item in STATE["results"]]
+    assert first["status"] == "blocked" and first["problems"] == ["The forced failure is still there."]
+    assert second["status"] == "awaiting_user_approval" and second["unresolved_problems"] == first["problems"]
+    [proposal] = _shown(chat)
+    assert proposal["review_checked"] is True and proposal["review_problems"] == first["problems"]
+    assert "app.run(debug=False)" in STATE["reviewed"][0]
+
+
+def test_a_clean_check_is_recorded_and_an_unreadable_answer_counts_as_not_checked(chat):
+    chat.digest = _approve(chat).json()["digest"]
+    STATE["review"] = '{"problems": []}'
+    chat.send()
+    [proposal] = _shown(chat)
+    assert (proposal["review_checked"], proposal["review_problems"]) == (True, [])
+    STATE["review"] = "Looks fine to me."
+    chat.send()
+    [proposal] = _shown(chat)
+    assert proposal["review_checked"] is False
 
 
 def test_without_an_approved_plan_the_tool_is_not_offered(chat):

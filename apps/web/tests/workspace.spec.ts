@@ -304,7 +304,7 @@ test("keeps an active prompt and progress in the transcript and drafts a follow-
   } finally { release(); }
   await expect(page.getByText("The fixture review is ready.")).toBeVisible();
   await page.locator("details.run-details > summary").click();
-  await page.getByText("Technical log", { exact: true }).click();
+  await page.getByText("For developers: technical log", { exact: true }).click();
   const activity = page.getByRole("region", { name: "Recorded run activity" });
   await expect(activity).toContainText("Run updates");
   await expect(page.getByText("Activity ·", { exact: false })).toBeVisible();
@@ -468,7 +468,7 @@ test("recovers from an interrupted stream and presents controlled reconciliation
   await message.fill("Provider pause fixture");
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await openSummary(page, null, "details.run-details > summary");
-  await openSummary(page, null, 'summary:text-is("Technical log")');
+  await openSummary(page, null, 'summary:text-is("For developers: technical log")');
   await openSummary(page, null, 'summary:text-matches("^Activity")');
   await expect(page.getByText("Model provider paused this run.").first()).toBeVisible();
   await page.goto("/?conversation=reconciliation-fixture");
@@ -840,7 +840,8 @@ test("opens a pull request only after the exact file changes are approved", asyn
   await page.goto("/?conversation=change-chat");
   const card = page.getByTestId("plan-changes");
   await expect(card).toContainText("Nothing has been written to GitHub.");
-  await expect(card.getByTestId("app-run")).toHaveCount(0);
+  await expect(page.getByTestId("app-run")).toHaveCount(0);
+  await expect(page.getByRole("list", { name: "Progress of this change" }).locator("[aria-current]")).toHaveText("Check changes");
   await expect(card.locator(".removed")).toHaveText(["-app.run(debug=True)", "--- a/kept visible"]);
   await expect(card.locator(".added").first()).toHaveText("+app.run(debug=False)");
   await expect(card.getByText("Not named in the plan")).toHaveCount(1);
@@ -877,7 +878,7 @@ test("opens a pull request only after the exact file changes are approved", asyn
   expect((calls[1].body as { operation_id: string }).operation_id).toBe((calls[2].body as { operation_id: string }).operation_id);
   await card.getByRole("button", { name: "Check test results" }).click();
   await expect(card).toContainText("Checks failed. 1 workflow run(s) did not succeed.");
-  const run = card.getByTestId("app-run");
+  const run = page.getByTestId("app-run");
   await expect(run).toContainText("Not running here yet.");
   await run.getByRole("button", { name: "Run this version" }).click();
   await expect(run).toContainText("Runs as root.");
@@ -908,7 +909,8 @@ test("opens a pull request only after the exact file changes are approved", asyn
   await expect(run).toContainText("Running and answering its health check.", { timeout: 20_000 });
   // The server is a separate place with its own approval.
   expect(online).toHaveLength(0);
-  const server = card.getByTestId("app-run-server");
+  await page.getByText("Put it online", { exact: true }).click();
+  const server = page.getByTestId("app-run-server");
   await server.getByText("Set up my AWS server").click();
   await server.getByRole("button", { name: "Sign in to AWS" }).click();
   await expect(server).toContainText("In AWS account 123456789012");
@@ -1171,7 +1173,7 @@ test("shows recorded specialist handoffs and stage updates", async ({ page }) =>
   await expect(handoffs).toContainText("completed");
   await expect(handoffs).toContainText("Review outline");
   await page.locator("details.run-details > summary").click();
-  await page.getByText("Technical log", { exact: true }).click();
+  await page.getByText("For developers: technical log", { exact: true }).click();
   await page.getByText("Recorded stage progress", { exact: true }).click();
   await expect(page.locator("details.activity-detail").getByText("Delegation finished: Reviewer — Review outline", { exact: true })).toBeVisible();
 });
@@ -1254,7 +1256,7 @@ test("reloads saved planning progress without replaying interrupted work", async
   await page.goto("/?conversation=plan-recovery");
   const progress = page.getByRole("region", { name: "Saved planning progress" });
   await openSummary(page, null, "details.run-details > summary");
-  await openSummary(page, null, 'summary:text-is("Technical log")');
+  await openSummary(page, null, 'summary:text-is("For developers: technical log")');
   await expect(progress).toContainText("INTERRUPTED");
   await progress.getByText("Saved specialist findings").click();
   await expect(progress).toContainText("Include a FAQ");
@@ -1289,6 +1291,7 @@ test("says the local model app is not running, and clears it once the app is ope
   await expect(page.getByRole("button", { name: "omniroute · not running" })).toBeVisible();
   await expect(page.getByText("Nothing is answering at 127.0.0.1:31415.")).toBeVisible();
   open = true;
+  await page.getByLabel("Response options", { exact: true }).click();
   await expect(page.getByRole("button", { name: "omniroute · configured locally" })).toBeVisible({ timeout: 20000 });
   await expect(page.getByText("Nothing is answering at")).toHaveCount(0);
 });

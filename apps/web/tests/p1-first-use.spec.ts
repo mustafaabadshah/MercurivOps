@@ -38,7 +38,9 @@ test("fresh user configures a model without losing the first objective", async (
   await click("Save and return");
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.getByLabel("Message", { exact: true })).toHaveValue(question);
+  await page.getByLabel("Response options", { exact: true }).click();
   await expect(page.getByRole("button", { name: "groq · configured locally", exact: true })).toBeVisible();
+  await page.getByLabel("Response options", { exact: true }).click();
   expect(chatRequests).toBe(0); // Saving never triggers a provider request.
   const readiness = await (await page.request.get(base + "/model/readiness")).json();
   expect(readiness.externally_verified).toBe(false);

@@ -27,7 +27,7 @@ for (const cancel of [false, true]) {
     await page.getByRole("button", { name: "Send", exact: true }).click();
     await expect(page.getByRole("button", { name: "Stop run", exact: true })).toBeVisible();
     await page.locator("details.run-details > summary").click();
-    await page.getByText("Technical log", { exact: true }).click();
+    await page.getByText("For developers: technical log", { exact: true }).click();
     await page.getByText(/^Activity ·/).click();
     await expect(page.locator(".conversation-evidence li").filter({ hasText: "Started: retrieve repository evidence" })).toBeVisible();
     expect(await (await request.get(fixture + "/state")).json()).toEqual({ started: true, finished: false });

@@ -378,6 +378,7 @@ from foundation.v3.azure_governance import (
 )
 from foundation.v3.azure_mutations import AzureMutations
 from foundation.v3.capability_registry import CapabilityManifest
+from foundation.v3.change_review import syntax_problems
 from foundation.v3.cloud_governance import (
     PREPARE_STOP,
     REGISTER_MANAGEMENT,
@@ -3225,7 +3226,9 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         propose_changes_fn = None
         # Saving a proposal writes nothing to GitHub, so a typed follow-up in Auto mode may do it too.
         if chat_plan_digests and (allow_mutation or may_propose) and project_id and conversation_id and not managed_read_only:
-            def propose_changes_fn(plan_digest, title, summary, changes):
+            sent_back = []
+
+            def propose_changes_fn(plan_digest, title, summary, changes, review=None):
                 """Save exact changes for one approved plan. Reads GitHub; writes only the local proposal."""
                 def load_plan(current):
                     enforce_control(current, workspace_id, mutating=True)
@@ -3253,11 +3256,24 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                     meta = engine.inspect_repo(inst_id, rid)
                     if meta.head_commit != base_commit:
                         raise HTTPException(409, "GitHub has newer commits than the approved plan. Ask for a new plan.")
-                    files = resolve_plan_files(
-                        changes, lambda path: engine.provider.read_file_pinned(inst_id, rid, path, base_commit))
+                    before = {}
+
+                    def read_pinned(path):
+                        before[path] = engine.provider.read_file_pinned(inst_id, rid, path, base_commit)
+                        return before[path]
+
+                    files = resolve_plan_files(changes, read_pinned)
                     check = getattr(engine.provider, "workflow_permission_problem", None)
                     if check and (problem := check(files)):
                         return {"error": problem + " Tell the user this and show the complete new file in chat."}
+                    if broken := syntax_problems(before, files):
+                        return {"error": " ".join(broken) + " Correct the edits and call this again."}
+                    found = review(plan_text, files) if review else None
+                    # The model gets one chance to fix what the check found; what remains is shown to the user.
+                    if found and not sent_back:
+                        sent_back.append(True)
+                        return {"error": "A check of the result found problems. Fix them and call this again with "
+                                         "all the edits.", "problems": found}
                     prop = prepare_github_change_proposal(
                         workspace_id=workspace_id, project_id=project_id, repository_id=rid,
                         repository_name=full_name, installation_id=inst_id, base_branch=meta.default_branch,
@@ -3266,6 +3282,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                     ).model_copy(update={
                         "plan_id": plan_id, "conversation_id": conversation_id, "title": title, "summary": summary,
                         "outside_plan": outside_plan(files, plan_text),
+                        "review_checked": found is not None, "review_problems": found or [],
                     })
                     with factory() as current:
                         current.scalar(select(Repository.id).where(Repository.id == context_repo_id).with_for_update())
@@ -3287,7 +3304,8 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                         current.commit()
                     # Line counts let the model notice a file that arrived incomplete.
                     return {"files": [{"path": item.path, "action": item.action,
-                                       "lines": len(item.content.splitlines())} for item in prop.files]}
+                                       "lines": len(item.content.splitlines())} for item in prop.files],
+                            **({"unresolved_problems": found} if found else {})}
                 except PlanChangeError as exc:
                     return {"error": str(exc), **({"path": exc.path, "current_text": exc.current_text}
                                                   if exc.current_text is not None else {})}
@@ -12089,6 +12107,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 "repository": prop["repository_name"], "base_branch": prop["base_branch"],
                 "target_branch": prop["target_branch"], "expires_at": prop["expires_at"],
                 "outside_plan": prop["outside_plan"], "changes_workflows": bool(prop["workflow_effects"]),
+                "review_checked": prop.get("review_checked", False), "review_problems": prop.get("review_problems", []),
                 "files": [{key: item[key] for key in ("path", "action", "diff")} for item in prop["files"]],
                 "pull": pulls.get(row.approval_digest) if row.approval_digest else None,
                 "steps": sorted(steps.get(row.approval_digest, ())) if row.approval_digest else [],

@@ -1,13 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { failureMessage, load, post } from "../../lib/workspace-api";
 import { AppRun } from "./app-run";
 
 type ChangeProposal = {
   id: string; project_id: string; status: string; title: string; summary: string;
   repository: string; base_branch: string; target_branch: string; expires_at: number;
-  outside_plan: string[]; changes_workflows: boolean;
+  outside_plan: string[]; changes_workflows: boolean; review_checked?: boolean; review_problems?: string[];
   files: { path: string; action: "create" | "modify"; diff: string }[];
   pull: { number: number; url: string; verified: boolean } | null;
   steps?: string[];
@@ -56,9 +57,11 @@ function Diff({ path, diff }: { path: string; diff: string }) {
 }
 
 /** Exact file changes prepared for an approved plan. Opening the pull request is a second, separate approval. */
-export function PlanChanges({ base, conversation, owner, busy, onRenew }: {
+export function PlanChanges({ base, conversation, owner, busy, onRenew, panel, onStage }: {
   base: string; conversation: string; owner: boolean; busy: boolean; onRenew: (request: string) => void;
+  panel: HTMLElement | null; onStage: (stage: number | null) => void;
 }) {
+  const [everyLine, setEveryLine] = useState<Record<string, boolean>>({});
   const [approval, setApproval] = useState<Approval | null>(null);
   const [ranOut, setRanOut] = useState(false);
   const [items, setItems] = useState<ChangeProposal[]>([]);
@@ -149,6 +152,12 @@ export function PlanChanges({ base, conversation, owner, busy, onRenew }: {
     setChecks(all => ({ ...all, [item.id]: result }));
   });
 
+  // The newest change decides where the progress bar stands.
+  const latest = items.at(-1)?.status;
+  const stage = !latest ? null : latest === "PROPOSED" ? 1 : latest === "EXECUTED" ? 3 : 2;
+  useEffect(() => { onStage(stage); }, [stage, onStage]);
+  useEffect(() => () => onStage(null), [onStage]);
+
   const expired = Boolean(approval && ranOut);
   const opened = items.find(item => item.status === "EXECUTED");
   if (!items.length && !loadError && !expired) return null;
@@ -162,17 +171,33 @@ export function PlanChanges({ base, conversation, owner, busy, onRenew }: {
     {loadError && <div className="error" role="alert">Could not load the file changes. {loadError}</div>}
     {items.map(item => {
       const waiting = item.status === "PROPOSED" || item.status === "APPROVED";
-      const card = <article key={item.id} className="stack" aria-label={item.title}>
+      const showAll = everyLine[item.id] ?? Boolean(item.review_problems?.length);
+      const card = <article key={item.id} className={waiting ? "stack turn-card" : "stack"} aria-label={item.title}>
+        {waiting && <span className="turn-label">Your turn: check the changes</span>}
         <h3>{item.title}</h3>
         {item.summary && <p>{item.summary}</p>}
         <p role="status">{statusText[opening === item.id ? "EXECUTING" : item.status] ?? item.status}</p>
         {(opening === item.id || item.status === "EXECUTING" || item.status === "RECONCILIATION_REQUIRED") &&
           <Progress done={item.steps ?? []} running={opening === item.id || item.status === "EXECUTING"} />}
-        {item.files.map(file => <details key={file.path} open={waiting && item.files.length <= 3}>
-          <summary>{file.action === "create" ? "New file" : "Edit"} <code>{file.path}</code>
-            {item.outside_plan.includes(file.path) && <span className="pill warn">Not named in the plan</span>}</summary>
-          <Diff path={file.path} diff={file.diff} />
-        </details>)}
+        <div className="change-files">
+          {item.files.map(file => {
+            const changed = file.diff.split("\n").slice(2);
+            const added = changed.filter(line => line.startsWith("+")).length;
+            const removed = changed.filter(line => line.startsWith("-")).length;
+            return <details key={`${file.path}:${showAll}`} open={showAll || undefined}>
+              <summary>{file.action === "create" ? "New file" : "Edit"} <code>{file.path}</code>
+                {item.outside_plan.includes(file.path) && <span className="pill warn">Not named in the plan</span>}
+                <small className="line-counts"><span className="count-plus">+{added}</span> <span className="count-minus">−{removed}</span></small></summary>
+              <Diff path={file.path} diff={file.diff} />
+            </details>;
+          })}
+        </div>
+        {waiting && (item.review_problems?.length
+          ? <div className="banner warn" role="alert">The automatic check found possible problems. Read these lines before approving.
+            <ul>{item.review_problems.map(problem => <li key={problem}>{problem}</li>)}</ul></div>
+          : <p className="muted">{item.review_checked
+            ? "A second automatic check found no problems. It can miss things, so read the changed lines."
+            : "These changes were not checked automatically. Read the changed lines."}</p>)}
         {item.changes_workflows && <p className="banner warn">This changes GitHub Actions workflows, which run code in your repository.</p>}
         <small className="muted">{item.repository}: <code>{item.target_branch}</code> into <code>{item.base_branch}</code></small>
         {errors[item.id] && <div className="error" role="alert">{errors[item.id]}</div>}
@@ -182,6 +207,8 @@ export function PlanChanges({ base, conversation, owner, busy, onRenew }: {
               disabled={busy || Boolean(working)} onClick={() => void openPull(item)}>
               {working === item.id ? "Opening…" : item.status === "APPROVED" ? "Open pull request" : "Approve & open pull request"}</button>
             : <span className="muted">A workspace owner must approve these changes.</span>)}
+          {waiting && <button type="button" className="ghost" aria-pressed={showAll}
+            onClick={() => setEveryLine(all => ({ ...all, [item.id]: !showAll }))}>{showAll ? "Hide lines" : "See every line"}</button>}
           {item.pull?.url.startsWith("https://") && <a href={item.pull.url} target="_blank" rel="noreferrer">
             View pull request {item.pull.number}{item.pull.verified ? "" : " (not confirmed)"}</a>}
           {owner && (item.status === "EXECUTING" || item.status === "RECONCILIATION_REQUIRED") && opening !== item.id &&
@@ -201,7 +228,11 @@ export function PlanChanges({ base, conversation, owner, busy, onRenew }: {
           {card}
         </details>;
     })}
-    {owner && opened && [false, true].map(server => <AppRun key={`${opened.project_id}:${server}`} base={base}
-      project={opened.project_id} branch={opened.base_branch} server={server} />)}
+    {owner && opened && panel && createPortal(<>
+      <AppRun key={`${opened.project_id}:false`} base={base} project={opened.project_id} branch={opened.base_branch} />
+      <details className="put-online"><summary>Put it online</summary>
+        <AppRun key={`${opened.project_id}:true`} base={base} project={opened.project_id} branch={opened.base_branch} server />
+      </details>
+    </>, panel)}
   </section>;
 }

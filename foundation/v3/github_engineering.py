@@ -155,6 +155,8 @@ class GitHubChangeProposal(BaseModel):
     title: str | None = None
     summary: str | None = None
     outside_plan: list[str] = Field(default_factory=list)
+    review_checked: bool = False
+    review_problems: list[str] = Field(default_factory=list)
     files: list[ProposedFileChange] = Field(default_factory=list)
     workflow_effects: dict[str, Any] = Field(default_factory=dict)
     required_permissions: list[str] = Field(default_factory=lambda: ["contents:write", "pull_requests:write"])

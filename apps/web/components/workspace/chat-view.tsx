@@ -13,7 +13,8 @@ import { PlanContent } from "./plan-content";
 import { AppAlert } from "./app-alert";
 import { PlanChanges } from "./plan-changes";
 import { ActivitySummary } from "./activity-summary";
-import { WorkingPanel } from "./working-panel";
+import { doneWords, WorkingPanel } from "./working-panel";
+import { AppPanel, StageBar } from "./chat-layout";
 import { UnifiedApprovalCard } from "./unified-approval-card";
 import { PlanningProgress } from "./planning-progress";
 import { DocumentReview } from "./document-review";
@@ -268,6 +269,11 @@ function WorkflowResultCard({ base, projectId, owner, initial, openExecutions, o
 }
 
 
+/** Once changes exist, the approved plan is history: one line that opens. */
+function PlanFold({ done, children }: { done: boolean; children: ReactNode }) {
+  return done ? <details className="finished-change"><summary>✓ Plan approved</summary>{children}</details> : <>{children}</>;
+}
+
 function progressText(activity: ReturnType<typeof useConversation>["activity"], hasSourceContext: boolean) {
   const latest = activity.at(-1);
   if (latest?.kind === "status" && latest.text === "Investigating repository" && !hasSourceContext) {
@@ -471,15 +477,24 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
     if (!await chat.send(text.trim(), mode, task)) setQuestion(current => current || text);
   }
 
+  const [changeStage, setChangeStage] = useState<number | null>(null);
+  const [appSlot, setAppSlot] = useState<HTMLDivElement | null>(null);
+  const planWaiting = chat.plans.some(plan => plan.status !== "APPROVED" && !approvedPlans.includes(plan.plan_id ?? ""));
   const needsAttention = ["VERIFIED_FAILURE", "INSUFFICIENT_EVIDENCE"].includes(chat.verification?.status ?? "");
   const statusIsImportant = chat.modelMode === "local_evidence" || chat.model.startsWith("Local evidence") || chat.reGroundingApplied;
   const steps = chat.activity.flatMap(item => {
     const match = item.kind === "tool" ? /^(Finished|Failed): (.+)$/.exec(item.text) : null;
     if (!match || match[2] === "task") return [];
-    const name = match[2].charAt(0).toUpperCase() + match[2].slice(1);
-    return [{ label: name, failed: match[1] === "Failed" }];
+    return [{ label: doneWords(match[2]), failed: match[1] === "Failed" }];
   });
-  const statusRow = (chat.recoveredRunId || chat.runtimeEngine || chat.modelMode === "local_evidence" || chat.reGroundingApplied) && <div className="row chat-execution-status" data-testid="chat-recovery-status">
+  // The same step several times in a row is one line with a count.
+  const stepLines = steps.reduce<{ label: string; failed: boolean; times: number }[]>((lines, step) => {
+    const last = lines.at(-1);
+    if (last && last.label === step.label && last.failed === step.failed) last.times += 1;
+    else lines.push({ ...step, times: 1 });
+    return lines;
+  }, []);
+  const statusRow = (chat.recoveredRunId || chat.runtimeEngine) && <div className="row chat-execution-status" data-testid="chat-recovery-status">
       {chat.recoveredRunId && (() => {
         const isCancelled = chat.activity.some(item => item.kind === "status" && /^Run cancelled/i.test(item.text));
         const label = chat.activeRun || chat.busy
@@ -502,9 +517,16 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
         return <small>Execution trace · run {chat.recoveredRunId.slice(0, 12)} · {label}</small>;
       })()}
       {chat.runtimeEngine && <small>{chat.runtimeEngine}</small>}
-      {(chat.modelMode === "local_evidence" || chat.model.startsWith("Local evidence")) && <strong data-testid="chat-local-evidence-badge" title="Deterministic local evidence mode does not call a live reasoning model">Local evidence · deterministic (no live model reasoning)</strong>}
-      {chat.reGroundingApplied && <small data-testid="chat-regrounded">Repository evidence changed — prior claims marked stale and re-grounded.</small>}
     </div>;
+  const modelReady = Boolean(readiness?.ready_to_attempt && !readiness.unreachable_at && readiness.state !== "LOCAL_EVIDENCE");
+  const modelStatus = (
+  <button type="button" className="ghost composer-readiness" onClick={() => setSetup(true)}>
+            {readiness?.state === "LOCAL_EVIDENCE" ? "Local evidence · no model reasoning"
+              : readiness?.unreachable_at ? `${readiness.effective_provider} · not running`
+              : readiness?.ready_to_attempt ? `${readiness.effective_provider} · configured locally`
+                : readinessError ? "Model status unavailable · retry setup" : readiness ? "Connect a model to start" : "Checking model readiness…"}
+          </button>
+  );
   const empty = !chat.messages.length && !chat.answer && !chat.busy;
   const canSuggest = !chat.busy && !chat.error && chat.messages.at(-1)?.role === "assistant";
   function suggest(prompt: string) {
@@ -528,6 +550,9 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
         <p>Explore a project, develop an idea, or pick up where you left off.</p>
       </>}
     </div>}
+    {(changeStage !== null || chat.plans.length > 0 || (chat.busy && approvedPlans.length > 0)) &&
+      <StageBar stage={changeStage ?? (planWaiting ? 0 : 1)} />}
+    {chat.context.project_id && <AppPanel slot={setAppSlot} />}
     <div className="messages" role="log" aria-live="polite">
       {chat.hasEarlier && <button type="button" className="ghost" onClick={() => void chat.loadEarlier()}
         disabled={chat.busy || chat.loadingEarlier}>{chat.loadingEarlier ? "Loading earlier messages…" : "Load earlier messages"}</button>}
@@ -558,6 +583,67 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
         <strong>MercurivOps</strong><MarkdownBody content={chat.answer} reply />
       </article>}
     </div>
+    {statusIsImportant && <div className="row chat-execution-status">
+      {(chat.modelMode === "local_evidence" || chat.model.startsWith("Local evidence")) && <strong data-testid="chat-local-evidence-badge" title="Deterministic local evidence mode does not call a live reasoning model">Local evidence · deterministic (no live model reasoning)</strong>}
+      {chat.reGroundingApplied && <small data-testid="chat-regrounded">The repository changed since earlier answers, so this one was checked again.</small>}
+    </div>}
+    {(chat.verification || chat.activity.length > 0 || chat.evidence.length > 0 || chat.recoveredRunId) &&
+    <details className="run-details" ref={runDetails} open={needsAttention || undefined}>
+      <summary>{steps.length > 0 && !chat.busy ? `Worked through ${steps.length} step${steps.length === 1 ? "" : "s"}` : "Details"}
+        {chat.verification ? ` · ${verificationLabel(chat.verification.status)}` : ""}</summary>
+      <div className="stack">
+        {steps.length > 0 && <ul className="step-lines" aria-label="Steps taken">
+          {stepLines.map((step, index) => <li key={index} data-failed={step.failed || undefined}>
+            {step.failed ? "Did not work: " : ""}{step.label}{step.times > 1 ? ` (${step.times} times)` : ""}</li>)}
+        </ul>}
+    {chat.verification && <section className="card stack" role="region" aria-label="Verification result" data-testid="chat-verification-card" data-verification-status={chat.verification.status}>
+      <div className="row"><strong>Independent verification</strong><code data-testid="chat-verification-status">{chat.verification.status}</code></div>
+      {chat.verification.reasons.length > 0 && <ul>{chat.verification.reasons.map((reason, index) => <li key={index}>{reason}</li>)}</ul>}
+      {chat.verification.checks.length > 0 && <details open={chat.verification.status === "VERIFIED_FAILURE" || chat.verification.status === "INSUFFICIENT_EVIDENCE"}>
+        <summary>Verification checks · {chat.verification.checks.length}</summary>
+        <ul>{chat.verification.checks.map((item, index) => {
+          const check = asRecord(item);
+          return <li key={index} data-check-status={textOf(check.status)}>
+            <code>{textOf(check.name, "check")}</code>: {textOf(check.status)} — {textOf(check.detail)}
+            {textOf(check.evidence_ref) && <small className="muted"> · {textOf(check.evidence_ref)}</small>}
+          </li>;
+        })}</ul>
+      </details>}
+      {chat.verification.unverified_claims.length > 0 && <div className="stack" data-testid="chat-unverified-claims">
+        <strong>Unverified claims</strong>
+        <ul>{chat.verification.unverified_claims.map((claim, index) => <li key={index}>{claim}</li>)}</ul>
+      </div>}
+    </section>}
+    {(chat.activity.length > 0 || chat.recoveredRunId) && <details className="technical-log">
+      <summary>For developers: technical log</summary>
+      <div className="stack">
+        {statusRow}
+    <PlanningProgress plans={chat.plans} activity={chat.activity} delegations={chat.delegations}
+      status={chat.savedRunStatus} verificationStatus={chat.verification?.status}
+      canRefresh={Boolean(chat.active && chat.recoveredRunId && !chat.busy && !chat.activeRun)}
+      refresh={chat.progressRefresh} onRefresh={() => void chat.refreshSavedProgress()} />
+    <ActivitySummary activity={chat.activity} delegations={chat.delegations} />
+    {chat.activity.length > 0 && <details className="conversation-evidence">
+      <summary>Activity · {chat.activity.length} {chat.activity.length === 1 ? "event" : "events"}</summary>
+      <ol className="activity-timeline">{chat.activity.map((item, index) => <li key={index} data-kind={item.kind}>
+        <span>{item.text}</span>{item.detail && <small className="muted"> · {item.detail}</small>}
+      </li>)}</ol>
+      {(chat.activity.some(item => item.kind === "plan" || item.kind === "interrupt") || chat.workflowResults.length > 0) &&
+        <button onClick={openExecutions}>Open executions</button>}
+    </details>}
+      </div>
+    </details>}
+    {chat.evidence.length > 0 && <details className="conversation-evidence" ref={sourceDetails}>
+      <summary>Conversation repository evidence · {chat.evidence.length} files</summary>
+      <ul>{chat.evidence.map(item => <li key={item.path}>
+        {item.url?.startsWith("https://github.com/") ? <a href={item.url} target="_blank" rel="noreferrer">
+          <code>{item.path}</code></a> : <code>{item.path}</code>}
+        {item.commit && <small> · {item.commit.slice(0, 8)}</small>}
+        {item.excerpt?.replace(/[`\s]/g, "") && <details><summary>Evidence excerpt</summary><pre>{item.excerpt.slice(0, 2000)}</pre></details>}
+      </li>)}</ul>
+    </details>}
+      </div>
+    </details>}
     {chat.budgetInterrupt && <section className="card stack" role="region" aria-label="Run interrupted by resource limit"
       data-testid="chat-budget-interrupt" data-resume-from={chat.budgetInterrupt.resume_from || ""}>
       <div className="row"><strong>Run paused — resource limit reached</strong><code>{chat.budgetInterrupt.reason}</code></div>
@@ -615,7 +701,9 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
         <button type="button" className="ghost" onClick={openExecutions}>Open executions</button>
       </div>
     </section>}
-    {chat.plans.length > 0 && <section className="card stack" role="region" aria-label="Execution plan" data-testid="chat-plan-card">
+    {chat.plans.length > 0 && <PlanFold done={changeStage !== null}>
+    <section className={changeStage === null && planWaiting ? "card stack turn-card" : "card stack"} role="region" aria-label="Execution plan" data-testid="chat-plan-card">
+      {changeStage === null && planWaiting && <span className="turn-label">Your turn: read the plan</span>}
       <strong>Execution plan</strong>
       {chat.plans.map((plan, planIndex) => <div key={plan.plan_id || plan.workflow_id || plan.digest || planIndex} className="stack" data-plan-digest={plan.digest || ""}>
         <PlanContent plan={approvedPlans.includes(plan.plan_id ?? "") ? { ...plan, status: "APPROVED" } : plan} />
@@ -632,16 +720,18 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
               "execute",
               "coding",
             ); }} />}
-          {plan.digest && <button type="button" className="ghost" onClick={() => { void navigator.clipboard?.writeText(plan.digest!); }}>Copy digest</button>}
-          <button type="button" className="ghost" onClick={openExecutions}>Executions</button>
+          <details className="plan-more"><summary>More</summary>
+            {plan.digest && <button type="button" className="ghost" onClick={() => { void navigator.clipboard?.writeText(plan.digest!); }}>Copy digest</button>}
+            <button type="button" className="ghost" onClick={openExecutions}>Executions</button>
+          </details>
         </div>
       </div>)}
-    </section>}
+    </section></PlanFold>}
     {chat.context.project_id && [false, true].map(server => <AppAlert key={`${chat.context.project_id}:${server}`}
       base={base} project={chat.context.project_id!} server={server} owner={owner} busy={chat.busy || Boolean(chat.activeRun)}
       onFix={request => void chat.send(request, "plan", "coding")} />)}
     {chat.active && chat.context.project_id && <PlanChanges key={chat.active} base={base} conversation={chat.active}
-      owner={owner} busy={chat.busy || Boolean(chat.activeRun)}
+      owner={owner} busy={chat.busy || Boolean(chat.activeRun)} panel={appSlot} onStage={setChangeStage}
       onRenew={request => void chat.send(request, "plan", "coding")} />}
     {/* Asked for where it is needed: this project is a GitHub repository MercurivOps cannot yet write to. */}
     {unconnected && chat.messages.some(item => item.role === "user") && <GitHubAppRepositories key={unconnected}
@@ -672,63 +762,6 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
         ))}
       </>;
     })()}
-    {statusIsImportant && statusRow}
-    {(chat.verification || chat.activity.length > 0 || chat.evidence.length > 0 || chat.recoveredRunId) &&
-    <details className="run-details" ref={runDetails} open={needsAttention || undefined}>
-      <summary>{steps.length > 0 && !chat.busy ? `Worked through ${steps.length} step${steps.length === 1 ? "" : "s"}` : "Details"}
-        {chat.verification ? ` · ${verificationLabel(chat.verification.status)}` : ""}</summary>
-      <div className="stack">
-        {steps.length > 0 && <ul className="step-lines" aria-label="Steps taken">
-          {steps.map((step, index) => <li key={index} data-failed={step.failed || undefined}>{step.label}</li>)}
-        </ul>}
-    {chat.verification && <section className="card stack" role="region" aria-label="Verification result" data-testid="chat-verification-card" data-verification-status={chat.verification.status}>
-      <div className="row"><strong>Independent verification</strong><code data-testid="chat-verification-status">{chat.verification.status}</code></div>
-      {chat.verification.reasons.length > 0 && <ul>{chat.verification.reasons.map((reason, index) => <li key={index}>{reason}</li>)}</ul>}
-      {chat.verification.checks.length > 0 && <details open={chat.verification.status === "VERIFIED_FAILURE" || chat.verification.status === "INSUFFICIENT_EVIDENCE"}>
-        <summary>Verification checks · {chat.verification.checks.length}</summary>
-        <ul>{chat.verification.checks.map((item, index) => {
-          const check = asRecord(item);
-          return <li key={index} data-check-status={textOf(check.status)}>
-            <code>{textOf(check.name, "check")}</code>: {textOf(check.status)} — {textOf(check.detail)}
-            {textOf(check.evidence_ref) && <small className="muted"> · {textOf(check.evidence_ref)}</small>}
-          </li>;
-        })}</ul>
-      </details>}
-      {chat.verification.unverified_claims.length > 0 && <div className="stack" data-testid="chat-unverified-claims">
-        <strong>Unverified claims</strong>
-        <ul>{chat.verification.unverified_claims.map((claim, index) => <li key={index}>{claim}</li>)}</ul>
-      </div>}
-    </section>}
-    {(chat.activity.length > 0 || chat.recoveredRunId) && <details className="technical-log">
-      <summary>Technical log</summary>
-      <div className="stack">
-        {!statusIsImportant && statusRow}
-    <PlanningProgress plans={chat.plans} activity={chat.activity} delegations={chat.delegations}
-      status={chat.savedRunStatus} verificationStatus={chat.verification?.status}
-      canRefresh={Boolean(chat.active && chat.recoveredRunId && !chat.busy && !chat.activeRun)}
-      refresh={chat.progressRefresh} onRefresh={() => void chat.refreshSavedProgress()} />
-    <ActivitySummary activity={chat.activity} delegations={chat.delegations} />
-    {chat.activity.length > 0 && <details className="conversation-evidence">
-      <summary>Activity · {chat.activity.length} {chat.activity.length === 1 ? "event" : "events"}</summary>
-      <ol className="activity-timeline">{chat.activity.map((item, index) => <li key={index} data-kind={item.kind}>
-        <span>{item.text}</span>{item.detail && <small className="muted"> · {item.detail}</small>}
-      </li>)}</ol>
-      {(chat.activity.some(item => item.kind === "plan" || item.kind === "interrupt") || chat.workflowResults.length > 0) &&
-        <button onClick={openExecutions}>Open executions</button>}
-    </details>}
-      </div>
-    </details>}
-    {chat.evidence.length > 0 && <details className="conversation-evidence" ref={sourceDetails}>
-      <summary>Conversation repository evidence · {chat.evidence.length} files</summary>
-      <ul>{chat.evidence.map(item => <li key={item.path}>
-        {item.url?.startsWith("https://github.com/") ? <a href={item.url} target="_blank" rel="noreferrer">
-          <code>{item.path}</code></a> : <code>{item.path}</code>}
-        {item.commit && <small> · {item.commit.slice(0, 8)}</small>}
-        {item.excerpt?.replace(/[`\s]/g, "") && <details><summary>Evidence excerpt</summary><pre>{item.excerpt.slice(0, 2000)}</pre></details>}
-      </li>)}</ul>
-    </details>}
-      </div>
-    </details>}
     {chat.error && !chat.structuredError && <p className="banner error" role="alert">{chat.error}</p>}
     {chat.structuredError && <section className="banner error" role="alert" data-testid="chat-structured-error">
       <p>{chat.structuredError.reason || chat.error}</p>
@@ -894,12 +927,7 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
         <ChatTools projectId={projectId ?? ""} openConnections={openConnections}
           excluded={chat.excluded} setConnectionEnabled={chat.setConnectionEnabled} groups={groups} />
         <span className="composer-status" aria-hidden="true" />
-        <button type="button" className="ghost composer-readiness" onClick={() => setSetup(true)}>
-          {readiness?.state === "LOCAL_EVIDENCE" ? "Local evidence · no model reasoning"
-            : readiness?.unreachable_at ? `${readiness.effective_provider} · not running`
-            : readiness?.ready_to_attempt ? `${readiness.effective_provider} · configured locally`
-              : readinessError ? "Model status unavailable · retry setup" : readiness ? "Connect a model to start" : "Checking model readiness…"}
-        </button>
+        {!modelReady && modelStatus}
       <details className="conversation-options">
         <summary aria-label="Response options">{{ auto: "Auto", ask: "Ask", plan: "Plan", execute: "Execute", autopilot: "Autopilot" }[mode]}</summary>
         <div className="conversation-options-panel stack">
@@ -928,6 +956,7 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
             <option value="auto">Auto</option><option value="chat">Q&amp;A</option><option value="planning">Architecture</option>
             <option value="coding">Engineering</option><option value="review">Review</option>
           </select></label>
+          {modelReady && modelStatus}
           <button className="ghost" type="button" onClick={() => setSetup(true)}>Model settings</button>
           {chat.model && <small>{chat.model}</small>}
           {!chat.active && <button className="ghost" type="button" disabled={chat.busy} onClick={chat.showEarlier}>Earlier messages</button>}

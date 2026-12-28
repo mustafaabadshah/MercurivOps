@@ -143,7 +143,8 @@ export function AppRun({ base, project, branch, server = false }: {
   return <div className="stack" data-testid={server ? "app-run-server" : "app-run"}>
     <strong>{server ? "Put it on your server" : "Run it on this computer"}</strong>
     <small className="muted">Merge the pull request on GitHub first. This runs the latest <code>{branch}</code>.</small>
-    {run && <p role="status">{stateText[run.state] ?? run.state}{run.commit ? ` Version ${run.commit.slice(0, 7)}.` : ""}</p>}
+    {run && <p role="status">{building && <span className="spinner" aria-hidden="true" />}
+      {stateText[run.state] ?? run.state}{run.commit ? ` Version ${run.commit.slice(0, 7)}.` : ""}</p>}
     {run?.detail && run.state !== "UNAVAILABLE" && <p className="banner warn">{run.detail}</p>}
     {preview && <div className="stack">
       <p>Version <code>{preview.commit.slice(0, 7)}</code> of {preview.repository}, branch <code>{preview.branch}</code>.</p>
