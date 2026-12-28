@@ -5,6 +5,11 @@ import { failureMessage, load, post, WorkspaceApiError } from "../../lib/workspa
 import { AppServer } from "./app-server";
 
 type RunState = { state: string; detail: string; commit?: string; url?: string; can_go_back?: boolean };
+type Scan = {
+  tools: { name: string; ran: boolean; detail: string }[];
+  findings: { tool: string; severity: string; title: string; file: string; line: number }[];
+  total: number; files: number;
+};
 type Preview = { commit: string; branch: string; repository: string; has_dockerfile: boolean; warnings: string[] };
 
 const stateText: Record<string, string> = {
@@ -18,6 +23,23 @@ const stateText: Record<string, string> = {
   UNAVAILABLE: "Docker is not available.",
 };
 
+/** What the checks found. A tool that did not run is said so, never counted as clean. */
+function ScanResult({ scan }: { scan: Scan }) {
+  const ran = scan.tools.filter(tool => tool.ran).map(tool => tool.name).join(" and ");
+  return <div className="stack" data-testid="security-check">
+    {scan.tools.filter(tool => !tool.ran).map(tool =>
+      <p key={tool.name} className="banner warn">{tool.name} did not run. {tool.detail}</p>)}
+    {ran && <p role="status">{ran} checked {scan.files} files: {scan.total === 0 ? "nothing found."
+      : `${scan.total} problem${scan.total === 1 ? "" : "s"} found.`}</p>}
+    {scan.findings.length > 0 && <details open={scan.findings.length <= 5}>
+      <summary>Show the problems</summary>
+      <ul>{scan.findings.map((item, index) => <li key={index}>
+        <strong>{item.severity}</strong> {item.title} <code>{item.file}{item.line ? `:${item.line}` : ""}</code></li>)}</ul>
+    </details>}
+    {scan.total > scan.findings.length && <p className="muted">The {scan.findings.length} most serious are shown.</p>}
+  </div>;
+}
+
 /** Runs the latest merged version here or on the owner's server, after they approve that exact commit. */
 export function AppRun({ base, project, branch, server = false }: {
   base: string; project: string; branch: string; server?: boolean;
@@ -30,6 +52,8 @@ export function AppRun({ base, project, branch, server = false }: {
   const [run, setRun] = useState<RunState | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [working, setWorking] = useState(false);
+  const [scan, setScan] = useState<Scan | null>(null);
+  const [scanning, setScanning] = useState(false);
   const [error, setError] = useState("");
 
   const read = useCallback(async () => setRun(await load<RunState>(url)), [url]);
@@ -59,7 +83,12 @@ export function AppRun({ base, project, branch, server = false }: {
     finally { setWorking(false); }
   }
 
-  const look = () => act(async () => setPreview(await load<Preview>(`${url}/preview`)));
+  const look = () => act(async () => { setScan(null); setPreview(await load<Preview>(`${url}/preview`)); });
+  const check = () => act(async () => {
+    setScanning(true); setScan(null);
+    try { setScan(await post<Scan>(`${url}/scan`, { commit: preview!.commit })); }
+    finally { setScanning(false); }
+  });
   const approve = () => act(async () => {
     await post(`${url}/run`, { commit: preview!.commit });
     setPreview(null);
@@ -79,12 +108,16 @@ export function AppRun({ base, project, branch, server = false }: {
         ? <p className="muted">Building runs this repository&apos;s own code in Docker{server ? " on your server, and anyone on the internet can open the app" : ""}. It gets none of your keys.</p>
         : <p className="banner warn">This version has no Dockerfile. Ask in chat to add one, then merge it.</p>}
       {preview.warnings.map(warning => <p key={warning} className="banner warn">{warning}</p>)}
+      {scanning && <p role="status">Checking the files. The first check also downloads a list of known holes.</p>}
+      {scan && <ScanResult scan={scan} />}
     </div>}
     {error && <div className="error" role="alert">{error}</div>}
     <div className="row">
       {preview?.has_dockerfile
         ? <button type="button" className="primary" disabled={working || building} onClick={() => void approve()}>{server ? "Approve & put online" : "Approve & run"}</button>
         : <button type="button" className="ghost" disabled={working || building} onClick={() => void look()}>Run this version</button>}
+      {preview && <button type="button" className="ghost" disabled={working || building} onClick={() => void check()}>
+        {scanning ? "Checking…" : "Check for security problems"}</button>}
       {run?.url && <a href={run.url} target="_blank" rel="noreferrer">Open the app</a>}
       {run?.can_go_back && <button type="button" className="ghost" disabled={working} onClick={() => void goBack()}>Go back</button>}
       {run?.url && !building && <button type="button" className="ghost" disabled={working} onClick={() => void stop()}>Stop</button>}

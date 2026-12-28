@@ -736,6 +736,9 @@ test("opens a pull request only after the exact file changes are approved", asyn
     const path = new URL(route.request().url()).pathname;
     if (path.endsWith("/preview")) return route.fulfill({ status: 200, headers,
       json: { commit, branch: "main", repository: "team/app", has_dockerfile: true, warnings: ["Runs as root."] } });
+    if (path.endsWith("/scan")) return route.fulfill({ status: 200, headers, json: { files: 3, total: 1,
+      tools: [{ name: "Gitleaks", ran: true, detail: "" }, { name: "Trivy", ran: false, detail: "no list yet" }],
+      findings: [{ tool: "Gitleaks", severity: "HIGH", title: "Private key", file: "app.py", line: 3 }] } });
     if (path.endsWith("/run")) {
       approvedRuns.push(route.request().postDataJSON());
       app = { state: "HEALTHY", detail: "", commit, url: "http://127.0.0.1:50000/", can_go_back: false };
@@ -812,6 +815,11 @@ test("opens a pull request only after the exact file changes are approved", asyn
   await expect(run).toContainText("Not running here yet.");
   await run.getByRole("button", { name: "Run this version" }).click();
   await expect(run).toContainText("Runs as root.");
+  expect(approvedRuns).toHaveLength(0);
+  await run.getByRole("button", { name: "Check for security problems" }).click();
+  await expect(run).toContainText("Trivy did not run. no list yet");
+  await expect(run).toContainText("Gitleaks checked 3 files: 1 problem found.");
+  await expect(run).toContainText("HIGH Private key app.py:3");
   expect(approvedRuns).toHaveLength(0);
   await run.getByRole("button", { name: "Approve & run" }).click();
   await expect(run).toContainText("Running and answering its health check. Version bbbbbbb.");

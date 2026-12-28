@@ -18,12 +18,14 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
+from foundation.execution import security_scan
 from foundation.execution.local_app import AppRunError, LocalApp
 from foundation.store import IncidentRecord, Project
 from foundation.v3.container_engineering import audit_dockerfile
 
 logger = logging.getLogger(__name__)
 _building = threading.Lock()  # one build at a time: this computer has little memory
+_scanning = threading.Lock()
 _jobs: dict[str, dict[str, str]] = {}  # progress and the last result; what runs is read from Docker
 WATCH_SECONDS = 15.0
 MISSES = 3  # failed checks in a row before a running app counts as broken; a stopped one counts at once
@@ -229,6 +231,31 @@ def install_app_run_routes(
             "has_dockerfile": dockerfile is not None,
             "warnings": [finding.message for finding in audit_dockerfile(dockerfile)] if dockerfile else [],
         }
+
+    @router.post(base + "/scan")
+    def app_scan(workspace_id: str, project_id: str, body: CommitApproval,
+                 session: Annotated[Any, Depends(auth)], db: Annotated[Any, Depends(get_db)]):
+        """Check the previewed commit's files for secrets and known holes. Nothing from the repository is run."""
+        actor_id = authorize_owner(db, session, workspace_id, project_id)
+        require_place()
+        engine, installation_id, repository_id, repo = head_of(db, session, workspace_id, project_id)
+        if body.commit != repo["head_commit"]:
+            raise HTTPException(409, "The branch has a newer commit than the one shown. Look again.")
+        db.rollback()  # no transaction is held while the tools work
+        if not _scanning.acquire(blocking=False):
+            raise HTTPException(409, "Another check is running. Try again when it finishes.")
+        try:
+            files = engine.provider.read_source_tree(installation_id, repository_id, body.commit)
+            result = security_scan.scan(files)
+        except (ValueError, PermissionError, AppRunError) as error:
+            raise HTTPException(409, str(error)) from None
+        finally:
+            _scanning.release()
+        ran = ",".join(tool["name"] for tool in result["tools"] if tool["ran"]) or "none"
+        record_audit(db, workspace_id, actor_id, "app.scan", f"{repo['full_name']}@{body.commit}", "allowed",
+                     f"ran={ran} findings={result['total']}")
+        db.commit()
+        return result
 
     @router.post(base + "/run", status_code=202)
     def app_run(workspace_id: str, project_id: str, body: CommitApproval,
