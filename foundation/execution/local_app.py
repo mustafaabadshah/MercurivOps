@@ -19,7 +19,7 @@ import httpx
 from foundation.v3.container_engineering import _redact_container_logs
 
 BUILD_SECONDS = 900
-HEALTH_SECONDS = 60
+HEALTH_SECONDS = 420  # a model library can take minutes to load; a crashed app is noticed at once
 HEALTH_PATHS = ("/health", "/")
 _PASSED_CHECK = re.compile(r'"GET /(health)? HTTP/[\d.]+" (2\d\d|3\d\d|404)\b')
 RUN_LIMITS = ("--memory", "768m", "--cpus", "1", "--pids-limit", "256", "--cap-drop", "ALL",

@@ -260,6 +260,34 @@ class M51JenkinsIntegrationHandoff(BaseModel):
 
 SOURCE_MAX_FILES = 300
 SOURCE_MAX_BYTES = 20_000_000
+# A public repository's large files (a committed model, say) are fetched straight from GitHub without
+# any sign-in, because the connector will not carry them. The owner approved this on 2026-12-28.
+PUBLIC_SOURCE_MAX_BYTES = 100_000_000
+PUBLIC_DIRECT_BYTES = 5_000_000
+
+
+def fetch_public_blob(repository: str, commit_sha: str, path: str, sha: str, size: int,
+                      transport: httpx.BaseTransport | None = None) -> bytes:
+    """One file of a public repository, accepted only if it is exactly the file the commit names."""
+    url = (f"https://raw.githubusercontent.com/{quote(repository, safe='/')}/"
+           f"{quote(commit_sha, safe='')}/{quote(path, safe='/')}")
+    data = bytearray()
+    try:
+        with httpx.Client(transport=transport, timeout=120.0, trust_env=False) as client, \
+                client.stream("GET", url) as response:
+            if response.status_code != 200:
+                raise ValueError(f"GitHub did not return '{path}' (HTTP {response.status_code}).")
+            for chunk in response.iter_bytes():
+                data += chunk
+                if len(data) > size:
+                    break
+    except httpx.HTTPError as exc:
+        raise ValueError(f"'{path}' could not be downloaded from GitHub ({type(exc).__name__}).") from None
+    # Git's own fingerprint of a file: the same bytes, or nothing.
+    found = hashlib.sha1(b"blob %d\0" % len(data) + bytes(data), usedforsecurity=False).hexdigest()
+    if found != sha:
+        raise ValueError(f"The downloaded '{path}' does not match this version of the repository.")
+    return bytes(data)
 
 
 class GitHubProviderProtocol(Protocol):
@@ -363,7 +391,9 @@ class LiveGitHubClient:
 
     def read_source_tree(self, installation_id: int, repo_id: int, commit_sha: str) -> dict[str, bytes]:
         """Every file of one exact commit, byte for byte. Refuses rather than returning part of it."""
-        token, repo_path, _repo = self._repo_path(installation_id, repo_id)
+        token, repo_path, repo = self._repo_path(installation_id, repo_id)
+        public = repo.get("private") is False
+        limit = PUBLIC_SOURCE_MAX_BYTES if public else SOURCE_MAX_BYTES
         tree = self._request("GET", f"{repo_path}/git/trees/{quote(commit_sha, safe='')}?recursive=1", token)
         entries = tree.get("tree") if isinstance(tree, dict) else None
         if not isinstance(entries, list) or tree.get("truncated"):
@@ -371,11 +401,16 @@ class LiveGitHubClient:
         blobs = [item for item in entries if item.get("type") != "tree"]
         if any(item.get("type") != "blob" or item.get("mode") == "120000" for item in blobs):
             raise ValueError("The repository has links or submodules, which cannot be built here yet.")
-        if len(blobs) > SOURCE_MAX_FILES or sum(int(item.get("size") or 0) for item in blobs) > SOURCE_MAX_BYTES:
+        if len(blobs) > SOURCE_MAX_FILES or sum(int(item.get("size") or 0) for item in blobs) > limit:
             raise ValueError(f"The repository is larger than {SOURCE_MAX_FILES} files or "
-                             f"{SOURCE_MAX_BYTES // 1_000_000} MB, which cannot be built here yet.")
+                             f"{limit // 1_000_000} MB, which cannot be built here yet.")
         files: dict[str, bytes] = {}
         for item in blobs:
+            size = int(item.get("size") or 0)
+            if public and size > PUBLIC_DIRECT_BYTES:
+                files[str(item["path"])] = fetch_public_blob(
+                    str(repo["full_name"]), commit_sha, str(item["path"]), str(item["sha"]), size)
+                continue
             data = self._request("GET", f"{repo_path}/git/blobs/{quote(str(item['sha']), safe='')}", token)
             if not isinstance(data, dict) or data.get("encoding") != "base64":
                 raise ValueError(f"GitHub did not return '{item.get('path')}'.")

@@ -551,7 +551,7 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
       </>}
     </div>}
     {(changeStage !== null || chat.plans.length > 0 || (chat.busy && approvedPlans.length > 0)) &&
-      <StageBar stage={changeStage ?? (planWaiting ? 0 : 1)} />}
+      <StageBar stage={planWaiting ? 0 : changeStage ?? 1} />}
     {chat.context.project_id && <AppPanel slot={setAppSlot} />}
     <div className="messages" role="log" aria-live="polite">
       {chat.hasEarlier && <button type="button" className="ghost" onClick={() => void chat.loadEarlier()}
@@ -701,9 +701,9 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
         <button type="button" className="ghost" onClick={openExecutions}>Open executions</button>
       </div>
     </section>}
-    {chat.plans.length > 0 && <PlanFold done={changeStage !== null}>
-    <section className={changeStage === null && planWaiting ? "card stack turn-card" : "card stack"} role="region" aria-label="Execution plan" data-testid="chat-plan-card">
-      {changeStage === null && planWaiting && <span className="turn-label">Your turn: read the plan</span>}
+    {chat.plans.length > 0 && <PlanFold done={changeStage !== null && !planWaiting}>
+    <section className={planWaiting ? "card stack turn-card" : "card stack"} role="region" aria-label="Execution plan" data-testid="chat-plan-card">
+      {planWaiting && <span className="turn-label">Your turn: read the plan</span>}
       <strong>Execution plan</strong>
       {chat.plans.map((plan, planIndex) => <div key={plan.plan_id || plan.workflow_id || plan.digest || planIndex} className="stack" data-plan-digest={plan.digest || ""}>
         <PlanContent plan={approvedPlans.includes(plan.plan_id ?? "") ? { ...plan, status: "APPROVED" } : plan} />
