@@ -19,6 +19,7 @@ except ImportError:  # pragma: no cover - fallback when deepagents is absent
     FilesystemPermission = None  # type: ignore[assignment]
     DEEPAGENTS_AVAILABLE = False
 
+from foundation import models
 from foundation.agent_runtime.adaptive_harness import (
     HarnessProfile,
     build_system_prompt_for_profile,
@@ -1036,8 +1037,13 @@ class MercurivOpsAgentRuntime:
                 err_class = classify_provider_error(exc) if not isinstance(exc, ProviderCooldownError) else "TRANSIENT_RATE_LIMIT"
                 is_timeout = err_class == "NETWORK_FAILURE"
                 if is_timeout:
+                    adapter = models.available_providers().get(provider)
+                    address = models.unreachable_local_address(adapter.endpoint if adapter else "")
                     return AgentTurnResult(
                         answer=(
+                            f"Paused: nothing is answering at {address}, where the `{provider}` model app should be. "
+                            "Open the model app, then send your message again."
+                        ) if address else (
                             f"Paused: Provider `{provider}` timed out or encountered a network error ({type(exc).__name__}). "
                             "This is a timeout, not a rate/quota limit. Retry or switch models."
                         ),

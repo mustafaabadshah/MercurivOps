@@ -7,6 +7,7 @@ import { failureMessage, load, put } from "../../lib/workspace-api";
 export type ModelReadiness = {
   state: string; reason: string; ready_to_attempt: boolean; externally_verified: boolean;
   effective_provider: string | null; effective_model: string | null; tool_calling: boolean;
+  unreachable_at?: string;
 };
 
 export function ModelSetup({ base, close, configured, advanced, reason }: {

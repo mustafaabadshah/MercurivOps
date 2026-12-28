@@ -890,6 +890,13 @@ test("opens a pull request only after the exact file changes are approved", asyn
   await expect(run).toContainText("not answering", { timeout: 20_000 });
   app = { ...app, state: "HEALTHY", url: "http://127.0.0.1:50000/" };
   await expect(run).toContainText("Running and answering its health check.", { timeout: 20_000 });
+  // Docker stopping and starting again is followed too, although no version is reported while it is stopped.
+  const healthy = app;
+  app = { state: "UNAVAILABLE", detail: "error during connect", commit: "", url: "", can_go_back: false };
+  await expect(run).toContainText("Start Docker Desktop; this updates by itself.", { timeout: 20_000 });
+  await expect(run).not.toContainText("error during connect");
+  app = healthy;
+  await expect(run).toContainText("Running and answering its health check.", { timeout: 20_000 });
   // The server is a separate place with its own approval.
   expect(online).toHaveLength(0);
   const server = card.getByTestId("app-run-server");
@@ -1260,4 +1267,40 @@ test("reloads saved planning progress without replaying interrupted work", async
   await expect(page.getByRole("region", { name: "Verification result" })).toContainText("VERIFIED_SUCCESS");
   await expect(page.locator('[aria-label="Specialist handoffs"]')).toContainText("Reviewer · completed");
   expect(recoveryPosts).toBe(postsBefore);
+});
+
+test("says the local model app is not running, and clears it once the app is open", async ({ page }) => {
+  const headers = { "access-control-allow-origin": "http://127.0.0.1:3100", "access-control-allow-credentials": "true" };
+  let open = false;
+  await page.route("**/api/v1/workspaces/work/model/readiness**", route => route.fulfill({ status: 200, headers,
+    json: { state: "READY_TO_ATTEMPT", reason: "Ready to try.", ready_to_attempt: true, externally_verified: false,
+      effective_provider: "omniroute", effective_model: "auto", tool_calling: true,
+      ...(open ? {} : { unreachable_at: "127.0.0.1:31415" }) } }));
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: "omniroute · not running" })).toBeVisible();
+  await expect(page.getByText("Nothing is answering at 127.0.0.1:31415.")).toBeVisible();
+  open = true;
+  await expect(page.getByRole("button", { name: "omniroute · configured locally" })).toBeVisible({ timeout: 20000 });
+  await expect(page.getByText("Nothing is answering at")).toHaveCount(0);
+});
+
+test("does not say there are no accounts while GitHub is still being read", async ({ page }) => {
+  const headers = { "access-control-allow-origin": "http://127.0.0.1:3100", "access-control-allow-credentials": "true" };
+  let answer = () => {};
+  const held = new Promise<void>(resolve => { answer = resolve; });
+  await page.route("**/api/v1/workspaces/work/connections/v31", route => route.fulfill({ status: 200, headers, json: { connections: [] } }));
+  await page.route("**/api/v1/workspaces/work/integrations/broker", route => route.fulfill({ status: 200, headers,
+    json: { provider: "openconnector", status: "configured", credential_configured: true, self_hosted: false, reason: "" } }));
+  await page.route("**/api/v1/workspaces/work/integrations/openconnector/status", async route => {
+    await held;
+    await route.fulfill({ status: 200, headers, json: { reachable: true, github_ready: true, github_connected: true,
+      github_auth_configs: [], github_connections: [], reason: "" } });
+  });
+  await page.goto("/?view=connectors");
+  const accounts = page.getByRole("region", { name: "Connected accounts" });
+  await expect(accounts).toContainText("Loading connected accounts…");
+  await expect(accounts).not.toContainText("No accounts connected yet.");
+  answer();
+  await expect(accounts).toContainText("GitHub");
+  await expect(accounts).not.toContainText("No accounts connected yet.");
 });

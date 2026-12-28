@@ -188,6 +188,7 @@ export function ConnectionsView({ base, repositories, projects, owner, userId, g
   const [broker, setBroker] = useState<{ provider: string; base_url?: string | null; credential_configured: boolean; self_hosted: boolean; status: string; reason: string } | null>(null);
   const [ocStatus, setOcStatus] = useState<{ reachable: boolean; github_ready: boolean; github_connected: boolean; github_auth_configs: { id: string; name?: string; auth_method_id?: string; status?: string }[]; github_connections: { id: string; status: string; label?: string }[]; reason: string } | null>(null);
   const [ocBusy, setOcBusy] = useState(false);
+  const [brokerChecked, setBrokerChecked] = useState(false);
   const [ocNotice, setOcNotice] = useState("");
   const [ocError, setOcError] = useState("");
   const refreshOpenConnector = useCallback(async () => {
@@ -226,10 +227,11 @@ export function ConnectionsView({ base, repositories, projects, owner, userId, g
         if (info.provider === "openconnector" && info.status === "configured") {
           void load<{ reachable: boolean; github_ready: boolean; github_connected: boolean; github_auth_configs: { id: string; name?: string; auth_method_id?: string; status?: string }[]; github_connections: { id: string; status: string; label?: string }[]; reason: string }>(base + "/integrations/openconnector/status")
             .then(status => { if (active) setOcStatus(status); })
-            .catch(() => {});
-        }
+            .catch(() => {})
+            .finally(() => { if (active) setBrokerChecked(true); });
+        } else setBrokerChecked(true);
       })
-      .catch(() => { if (active) setBroker(null); });
+      .catch(() => { if (active) { setBroker(null); setBrokerChecked(true); } });
     return () => { active = false; };
   }, [base]);
   const [connections, setConnections] = useState<Connection[]>([]);
@@ -570,7 +572,7 @@ export function ConnectionsView({ base, repositories, projects, owner, userId, g
           state="Connected" tone="success" actions={<button type="button" className="ghost" disabled={ocBusy}
             onClick={() => void refreshOpenConnector()}>Refresh status</button>} />
       </div>}
-      {!accountsReady ? !connectionError && <p role="status">Loading connected accounts…</p>
+      {!accountsReady || (!brokerChecked && accounts.length + projectConnectors.length === 0) ? !connectionError && <p role="status">Loading connected accounts…</p>
         : accounts.length + projectConnectors.length === 0 && !brokerGitHubConnected
         ? <div className="row"><p className="muted">No accounts connected yet.</p>
           <button className="ghost" type="button" onClick={() => changeTab("discover")}>Find an app</button></div>

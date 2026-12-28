@@ -1584,13 +1584,19 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         member = membership(db, session, workspace_id)
         return {**model_settings(db, workspace_id), "can_configure": member.role == "owner"}
 
+    def with_reachability(resolution):
+        """A saved configuration is not a connection: say when a model on this computer is not running."""
+        result = resolution.public()
+        address = models.unreachable_local_address(resolution.adapter.endpoint) if resolution.ready and resolution.adapter else None
+        return {**result, "unreachable_at": address} if address else result
+
     @router.get("/workspaces/{workspace_id}/model/readiness")
     def model_readiness(workspace_id: str, task_type: str = "chat", session=Depends(auth), db=Depends(get_db)):
         membership(db, session, workspace_id)
         if task_type not in models.TASK_TYPES:
             raise HTTPException(422, "Choose a supported task.")
         resolution, _key = workspace_model_resolution(db, workspace_id, task_type, required=False)
-        return resolution.public()
+        return with_reachability(resolution)
 
     @router.post("/workspaces/{workspace_id}/model/readiness")
     def question_model_readiness(workspace_id: str, body: ModelReadinessInput, session=Depends(auth), db=Depends(get_db)):
@@ -1599,7 +1605,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         task = detected_task if body.task_type == "auto" else body.task_type
         mode = detected_mode if body.mode == "auto" else body.mode
         resolution, _key = workspace_model_resolution(db, workspace_id, task, required=False)
-        result = resolution.public()
+        result = with_reachability(resolution)
         if (body.agent or mode in {"plan", "execute", "autopilot"}) and resolution.ready and not resolution.tool_calling:
             result.update(state="UNSUPPORTED_CONFIGURATION", ready_to_attempt=False,
                           reason="Tool calling is not qualified for this configuration. Choose a supported agent model or use general Q&A.")

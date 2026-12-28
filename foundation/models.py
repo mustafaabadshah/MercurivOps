@@ -2,6 +2,7 @@ import ast
 import json
 import os
 import re
+import socket
 from dataclasses import dataclass, replace
 from urllib.parse import urlsplit
 
@@ -125,6 +126,22 @@ NATIVE_PROVIDERS = {
         supported_models=("claude-sonnet-4-5", "claude-opus-4-1", "claude-3-5-haiku-latest"),
     ),
 }
+
+
+def unreachable_local_address(endpoint):
+    """host:port when a model service on this computer is not listening, otherwise None.
+
+    Only addresses on this computer are tried, so asking never sends anything outside it.
+    """
+    parts = urlsplit(endpoint or "")
+    if parts.hostname not in {"localhost", "127.0.0.1", "::1"}:
+        return None
+    port = parts.port or (443 if parts.scheme == "https" else 80)
+    try:
+        with socket.create_connection((parts.hostname, port), timeout=0.5):
+            return None
+    except OSError:
+        return f"{parts.hostname}:{port}"
 
 
 def available_providers():

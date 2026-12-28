@@ -341,6 +341,12 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
   const [mode, setMode] = useState("auto");
   const [task, setTask] = useState("auto");
   useEffect(() => { void refreshReadiness(); }, [base, task]);
+  // Looks again while the model app is closed, so opening it clears the message without a reload.
+  useEffect(() => {
+    if (!readiness?.unreachable_at) return;
+    const timer = window.setInterval(() => { void refreshReadiness(); }, 10000);
+    return () => window.clearInterval(timer);
+  }, [readiness?.unreachable_at, base, task]);
   const [accounts, setAccounts] = useState<AccountChoice[]>([]);
   const [instances, setInstances] = useState<ConnectorInstanceChoice[]>([]);
   const [accountResources, setAccountResources] = useState<AccountResource[]>([]);
@@ -893,6 +899,7 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
         <span className="composer-status" aria-hidden="true" />
         <button type="button" className="ghost composer-readiness" onClick={() => setSetup(true)}>
           {readiness?.state === "LOCAL_EVIDENCE" ? "Local evidence · no model reasoning"
+            : readiness?.unreachable_at ? `${readiness.effective_provider} · not running`
             : readiness?.ready_to_attempt ? `${readiness.effective_provider} · configured locally`
               : readinessError ? "Model status unavailable · retry setup" : readiness ? "Connect a model to start" : "Checking model readiness…"}
         </button>
@@ -939,6 +946,7 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
       </div>
     </form>
     {readiness && !readiness.ready_to_attempt && <p className="chat-hint" role="status">{readiness.reason} Your question will be preserved.</p>}
+    {readiness?.unreachable_at && <p className="chat-hint" role="status">Nothing is answering at {readiness.unreachable_at}. Open your model app, or choose another model.</p>}
     {readinessError && <p role="alert">{readinessError}</p>}
     {empty && <div className="chat-starters" aria-label="Conversation starters">
       {(projectName ? [

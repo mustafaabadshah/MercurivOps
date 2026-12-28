@@ -20,7 +20,7 @@ const stateText: Record<string, string> = {
   STOPPED: "The app has stopped.",
   ROLLED_BACK: "The new version failed. The previous one is running again.",
   FAILED: "Could not run this version.",
-  UNAVAILABLE: "Docker is not available.",
+  UNAVAILABLE: "Docker is not available. Start Docker Desktop; this updates by itself.",
 };
 
 /** What the checks found. A tool that did not run is said so, never counted as clean. */
@@ -67,7 +67,7 @@ export function AppRun({ base, project, branch, server = false }: {
 
   const building = run?.state === "BUILDING";
   // Followed while a version exists here, even when it is down, so a recovery shows without a reload.
-  const started = Boolean(run?.commit);
+  const started = Boolean(run?.commit) || run?.state === "UNAVAILABLE";
   useEffect(() => {
     if (!building && !started) return;
     const timer = window.setInterval(() => { read().catch(failure => setError(failureMessage(failure))); },
@@ -101,7 +101,7 @@ export function AppRun({ base, project, branch, server = false }: {
     <strong>{server ? "Put it on your server" : "Run it on this computer"}</strong>
     <small className="muted">Merge the pull request on GitHub first. This runs the latest <code>{branch}</code>.</small>
     {run && <p role="status">{stateText[run.state] ?? run.state}{run.commit ? ` Version ${run.commit.slice(0, 7)}.` : ""}</p>}
-    {run?.detail && <p className="banner warn">{run.detail}</p>}
+    {run?.detail && run.state !== "UNAVAILABLE" && <p className="banner warn">{run.detail}</p>}
     {preview && <div className="stack">
       <p>Version <code>{preview.commit.slice(0, 7)}</code> of {preview.repository}, branch <code>{preview.branch}</code>.</p>
       {preview.has_dockerfile
