@@ -8,6 +8,7 @@ from test_chat_plan_approval import world  # noqa: F401 - pytest fixture
 
 from foundation.execution.local_app import LocalApp
 from foundation.execution.monitoring import Monitoring
+from foundation.observability import metrics
 
 
 def test_both_are_local_only_and_grafana_has_no_accounts(tmp_path):
@@ -37,7 +38,8 @@ def test_both_are_local_only_and_grafana_has_no_accounts(tmp_path):
         "mercurivops_app_up", "mercurivops_app_response_seconds", "mercurivops_app_memory_bytes"]
 
 
-def test_the_watcher_publishes_what_it_sees(world, fake):  # noqa: F811
+def test_the_watcher_publishes_what_it_sees(world, fake, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(metrics, "_APPS", {})  # measurements live in the process; other tests leave theirs
     _finish(world, world.client.post(_url(world, "/run"), json={"commit": _commit(world, 1)}))
     world.app.state.check_apps()
     text = world.client.get("/api/v1/metrics").text
