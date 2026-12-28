@@ -349,6 +349,34 @@ test("streams chat and reads authorized inventory through the connections tab", 
   await expect(page.getByRole("button", { name: "Reconnect inventory" })).toBeVisible();
 });
 
+test("starts MLflow only after approval and shows its records", async ({ page }) => {
+  let started = false;
+  await page.route("**/api/v1/workspaces/work/projects", route => route.fulfill({
+    headers: { "access-control-allow-origin": "http://127.0.0.1:3100", "access-control-allow-credentials": "true" },
+    json: [{ id: "proj-ml", name: "Example", github_bound: false }] }));
+  await page.route("**/projects/proj-ml/model-tracking**", route => {
+    const headers = { "access-control-allow-origin": "http://127.0.0.1:3100", "access-control-allow-credentials": "true",
+      "access-control-allow-headers": "Content-Type", "access-control-allow-methods": "GET, POST, OPTIONS" };
+    if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+    if (route.request().method() === "POST") started = true;
+    return route.fulfill({ headers, json: started
+      ? { state: "RUNNING", url: "http://127.0.0.1:5000/", detail: "",
+        runs: [{ id: "r1", name: "example-iris", experiment: "mercurivops-example", status: "FINISHED", metrics: { accuracy: 0.9737 } }],
+        models: [{ name: "example-iris", version: 1 }] }
+      : { state: "NOT_RUNNING", url: "", detail: "", runs: [], models: [] } });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Connectors", exact: true }).click();
+  await page.getByRole("button", { name: "Connected", exact: true }).click();
+  const card = page.getByTestId("model-tracking");
+  await expect(card).toContainText("Not running.");
+  expect(started).toBe(false);
+  await card.getByRole("button", { name: "Approve & start" }).click();
+  await expect(card).toContainText("example-iris in mercurivops-example: finished, accuracy 0.9737");
+  await expect(card).toContainText("example-iris version 1");
+  await expect(card.getByRole("link", { name: "Open MLflow" })).toHaveAttribute("href", "http://127.0.0.1:5000/");
+});
+
 test("keeps settings keyboard-reachable and restores dark theme on a phone viewport", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");

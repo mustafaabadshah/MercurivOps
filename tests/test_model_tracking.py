@@ -1,0 +1,66 @@
+"""MLflow control. Docker and MLflow are stand-ins here; live runs are recorded in the change description."""
+import subprocess
+
+import httpx
+from test_chat_plan_approval import world  # noqa: F401 - pytest fixture
+
+from foundation.execution.model_tracking import ModelTracking
+from foundation.store import AuditEvent
+
+
+class Fake:
+    def __init__(self):
+        self.state, self.commands = "absent", []
+
+    def run(self, arguments, timeout):
+        self.commands.append(arguments)
+        verb = arguments[0]
+        if verb == "container":
+            if self.state == "absent":
+                return subprocess.CompletedProcess(arguments, 1, "", "Error: No such container: mercurivops-mlflow")
+            return subprocess.CompletedProcess(arguments, 0, "true" if self.state == "running" else "false", "")
+        self.state = {"run": "running", "start": "running", "stop": "stopped"}.get(verb, self.state)
+        return subprocess.CompletedProcess(arguments, 0, "", "")
+
+    def fetch(self, method, url, **request):
+        if url.endswith("/health"):
+            body = {}
+        elif url.endswith("experiments/search"):
+            body = {"experiments": [{"experiment_id": "1", "name": "example"}]}
+        elif url.endswith("runs/search"):
+            body = {"runs": [{"info": {"run_id": "r1", "run_name": "first", "experiment_id": "1", "status": "FINISHED"},
+                              "data": {"metrics": [{"key": "accuracy", "value": 0.973684}]}}]}
+        else:
+            body = {"registered_models": [{"name": "iris", "latest_versions": [{"version": "2"}]}]}
+        return httpx.Response(200, json=body, request=httpx.Request(method, url))
+
+
+def test_start_publishes_on_loopback_only_and_stop_keeps_the_records(world):  # noqa: F811
+    fake = Fake()
+    world.app.state.model_tracking.__init__(run=fake.run, fetch=fake.fetch, wait=lambda seconds: None)
+    url = f"/api/v1/workspaces/{world.wid}/projects/p/model-tracking"
+
+    assert world.client.get(url).json()["state"] == "NOT_RUNNING"
+    assert world.client.post(url + "/example").status_code == 409
+    view = world.client.post(url + "/start").json()
+    assert view["state"] == "RUNNING"
+    assert view["runs"][0]["metrics"] == {"accuracy": 0.9737}
+    assert view["models"] == [{"name": "iris", "version": 2}]
+    [started] = [command for command in fake.commands if command[0] == "run"]
+    assert started[started.index("--publish") + 1] == "127.0.0.1:5000:5000"
+    assert started[started.index("--pull") + 1] == "never"
+    assert "mercurivops-mlflow:/mlflow" in started
+
+    assert world.client.post(url + "/stop").json()["state"] == "NOT_RUNNING"
+    assert not any(command[0] in {"rm", "volume"} for command in fake.commands)
+    with world.app.state.database() as db:
+        actions = [row.action for row in db.query(AuditEvent).filter(AuditEvent.target == "mercurivops-mlflow")]
+    assert "model_tracking.start.approve" in actions and "model_tracking.stop.result" in actions
+
+
+def test_docker_that_does_not_answer_is_said_so():
+    def down(arguments, timeout):
+        return subprocess.CompletedProcess(arguments, 1, "", "error during connect: daemon is not running")
+
+    view = ModelTracking(run=down).status()
+    assert view["state"] == "UNAVAILABLE" and "daemon is not running" in view["detail"]

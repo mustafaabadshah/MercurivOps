@@ -2,6 +2,7 @@
 
 import { GitHubAppRepositories } from "./github-app-repositories";
 import { AppServer } from "./app-server";
+import { ModelTracking } from "./model-tracking";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import CiReview from "../../app/ci-review";
 import ConnectorConnections from "../../app/connector-connections";
@@ -555,6 +556,10 @@ export function ConnectionsView({ base, repositories, projects, owner, userId, g
     {tab === "connected" && owner && projects.length > 0 && <section className="card stack" aria-label="Your own server">
       <h2>Your own server (AWS)</h2>
       <AppServer base={base} project={projects[0].id} connected={false} onChange={() => undefined} />
+    </section>}
+    {tab === "connected" && owner && projects.length > 0 && <section className="card stack" aria-label="Model tracking">
+      <h2>Model tracking (MLflow)</h2>
+      <ModelTracking base={base} project={projects[0].id} />
     </section>}
     {tab === "connected" && <section className="stack" aria-label="Connected accounts" aria-busy={!accountsReady && !connectionError}>
       <div className="section-row">

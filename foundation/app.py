@@ -62,6 +62,7 @@ from foundation.authorization import Principal, authorize, connection_visible, c
 from foundation.document_review import DocumentReviewInput, advance_review, public_review, start_review
 from foundation.env_loader import load_local_env
 from foundation.execution.app_server import AppServer, server_app, server_problem
+from foundation.execution.model_tracking import ModelTracking
 from foundation.github_account_routes import install_github_account_routes
 from foundation.identity import (
     active_user,
@@ -98,6 +99,7 @@ from foundation.routes.local_grants import (
     format_grant_audit_label,
     normalize_canonical_root,
 )
+from foundation.routes.model_tracking import install_model_tracking_routes
 from foundation.store import (
     AgentRun,
     AnsibleOperationRecord,
@@ -11904,6 +11906,10 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
     install_app_server_routes(
         router, auth=auth, get_db=get_db, authorize_owner=_authorize_app_owner, record_audit=record_audit,
         session_factory=lambda: app.state.database(), hosted=production_persistence, server=app.state.app_server)
+    app.state.model_tracking = ModelTracking()
+    install_model_tracking_routes(
+        router, auth=auth, get_db=get_db, authorize_owner=_authorize_app_owner, record_audit=record_audit,
+        hosted=production_persistence, tracking=app.state.model_tracking)
 
     install_engineering_workflow_routes(
         router,
