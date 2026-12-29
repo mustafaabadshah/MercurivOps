@@ -85,7 +85,7 @@ function ToolLinks({ base, project }: { base: string; project: string }) {
 
 /** Runs the latest merged version here or on the owner's server, after they approve that exact commit. */
 export function AppRun({ base, project, branch, server = false, ask = false, onState }: {
-  base: string; project: string; branch: string; server?: boolean; ask?: boolean; onState?: (state: string) => void;
+  base: string; project: string; branch: string; server?: boolean; ask?: boolean; onState?: (state: string, commit: string) => void;
 }) {
   const url = `${base}/projects/${encodeURIComponent(project)}/app-run${server ? "-server" : ""}`;
   const [absent, setAbsent] = useState(false);
@@ -109,7 +109,8 @@ export function AppRun({ base, project, branch, server = false, ask = false, onS
   }, [read, server, changes]);
 
   const state = run?.state;
-  useEffect(() => { if (state) onState?.(state); }, [state]); // eslint-disable-line react-hooks/exhaustive-deps
+  const commit = run?.commit ?? "";
+  useEffect(() => { if (state) onState?.(state, commit); }, [state, commit]); // eslint-disable-line react-hooks/exhaustive-deps
   const building = run?.state === "BUILDING";
   // Followed always: the app may be started from another box, or recover, without this one being told.
   const started = Boolean(run?.commit) || run?.state === "UNAVAILABLE";
@@ -138,6 +139,8 @@ export function AppRun({ base, project, branch, server = false, ask = false, onS
     if (!ask) return;
     load<Preview>(`${url}/preview`).then(setPreview).catch(failure => setError(failureMessage(failure)));
   }, [ask, url]);
+  // Nothing to approve when the version on offer is the one already answering.
+  const offered = preview && !(run?.state === "HEALTHY" && run.commit === preview.commit) ? preview : null;
   const approve = () => act(async () => {
     await post(`${url}/run`, { commit: preview!.commit });
     setPreview(null);
@@ -152,21 +155,21 @@ export function AppRun({ base, project, branch, server = false, ask = false, onS
     {run && <p role="status">{building && <span className="spinner" aria-hidden="true" />}
       {stateText[run.state] ?? run.state}{run.commit ? ` Version ${run.commit.slice(0, 7)}.` : ""}</p>}
     {run?.detail && run.state !== "UNAVAILABLE" && <p className="banner warn">{run.detail}</p>}
-    {preview && <div className="stack">
-      <p>Version <code>{preview.commit.slice(0, 7)}</code> of {preview.repository}, branch <code>{preview.branch}</code>.</p>
-      {preview.has_dockerfile
+    {offered && <div className="stack">
+      <p>Version <code>{offered.commit.slice(0, 7)}</code> of {offered.repository}, branch <code>{offered.branch}</code>.</p>
+      {offered.has_dockerfile
         ? <p className="muted">Building runs this repository&apos;s own code in Docker{server ? " on your server, and anyone on the internet can open the app" : ""}. It gets none of your keys.</p>
         : <p className="banner warn">This version has no Dockerfile. Ask in chat to add one, then merge it.</p>}
-      {preview.warnings.map(warning => <p key={warning} className="banner warn">{warning}</p>)}
+      {offered.warnings.map(warning => <p key={warning} className="banner warn">{warning}</p>)}
       {scanning && <p role="status">Checking the files. The first check also downloads a list of known holes.</p>}
       {scan && <ScanResult scan={scan} />}
     </div>}
     {error && <div className="error" role="alert">{error}</div>}
     <div className="row">
-      {preview?.has_dockerfile
+      {offered?.has_dockerfile
         ? <button type="button" className="primary" disabled={working || building} onClick={() => void approve()}>{server ? "Approve & put online" : "Approve & run"}</button>
         : <button type="button" className="ghost" disabled={working || building} onClick={() => void look()}>{run?.url ? "Run the latest version" : "Run this version"}</button>}
-      {preview && <button type="button" className="ghost" disabled={working || building} onClick={() => void check()}>
+      {offered && <button type="button" className="ghost" disabled={working || building} onClick={() => void check()}>
         {scanning ? "Checking…" : "Check for security problems"}</button>}
       {run?.url && <a href={run.url} target="_blank" rel="noreferrer">Open the app</a>}
       {run?.can_go_back && <button type="button" className="ghost" disabled={working} onClick={() => void goBack()}>Go back</button>}

@@ -15,7 +15,7 @@ import { AppAlert } from "./app-alert";
 import { PlanChanges } from "./plan-changes";
 import { ActivitySummary } from "./activity-summary";
 import { doneWords, WorkingPanel } from "./working-panel";
-import { AppPanel, StageBar } from "./chat-layout";
+import { AppPanel, TaskCard } from "./chat-layout";
 import { UnifiedApprovalCard } from "./unified-approval-card";
 import { PlanningProgress } from "./planning-progress";
 import { DocumentReview } from "./document-review";
@@ -76,7 +76,7 @@ function stepText(step: unknown, index: number) {
   return label || `Step ${index + 1}`;
 }
 
-type AppAsk = { kind: "run" | "status" | "stop" | "merge"; project: string; conversation: string; text: string };
+type AppAsk = { kind: "run" | "status" | "stop" | "merge" | "unclear"; project: string; conversation: string; text: string };
 
 /** Short requests about the running app or the pull request, answered from real records instead of the model.
  * Anything that asks to write or change code goes to the model as usual. */
@@ -97,7 +97,12 @@ const appAnswer: Record<AppAsk["kind"], string> = {
   status: "This is what is running right now. Press Open the app for its link.",
   stop: "Press Stop below to stop the app.",
   merge: "",
+  unclear: "I want to get this right. What should I change or check? For example: “fix the error on the /predict page” or “add a test for the model”.",
 };
+
+/** "fix it", "make it better": nothing says what "it" is. */
+const isVague = (text: string) =>
+  /^\s*(please\s+)?(can you\s+)?(just\s+)?(fix|improve|change|update|make)\s+(it|this|that|things?|everything|the (app|project|code))(\s+(better|good|nice|work))?(\s+please)?\s*[.!?]*$/i.test(text);
 
 function WorkflowResultCard({ base, projectId, owner, initial, openExecutions, onUpdated }: {
   base: string; projectId?: string; owner: boolean; initial: Record<string, unknown>;
@@ -305,7 +310,7 @@ function progressText(activity: ReturnType<typeof useConversation>["activity"], 
   }
   if (latest?.kind === "status" || latest?.kind === "interrupt") return latest.text;
   if (latest?.kind === "plan") return "Preparing a proposal for your review…";
-  if (latest?.kind === "tool") return "Checking available tools and evidence…";
+  if (latest?.kind === "tool") return "Looking things up…";
   return "Working on your request…";
 }
 
@@ -500,7 +505,8 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const kind = owner && projectId ? appRequest(question) : null;
+    const kind = !owner || !projectId ? null
+      : !chat.messages.length && isVague(question) ? "unclear" as const : appRequest(question);
     if (kind && projectId) {
       keepAppAsk({ kind, project: projectId, conversation: chat.active ?? "", text: question.trim() });
       if (kind === "merge") {
@@ -598,8 +604,6 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
         <p>Explore a project, develop an idea, or pick up where you left off.</p>
       </>}
     </div>}
-    {(changeStage !== null || chat.plans.length > 0 || (chat.busy && approvedPlans.length > 0)) &&
-      <StageBar stage={planWaiting ? 0 : changeStage ?? 1} />}
     {chat.context.project_id && <AppPanel slot={setAppSlot} />}
     <div className="messages" role="log" aria-live="polite">
       {chat.hasEarlier && <button type="button" className="ghost" onClick={() => void chat.loadEarlier()}
@@ -636,7 +640,7 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
           <strong>MercurivOps</strong>
           <p>{appAsk.kind === "merge" ? mergeNote || "Ask again to open the merge popup." : appAnswer[appAsk.kind]}</p>
           {/terraform/i.test(appAsk.text) && <p>I cannot run Terraform yet.</p>}
-          {appAsk.kind !== "merge" && <section className="card stack turn-card">
+          {appAsk.kind !== "merge" && appAsk.kind !== "unclear" && <section className="card stack turn-card">
             <AppRun key={`${projectId}:${appAsk.kind}`} base={base} project={projectId} branch="" ask={appAsk.kind === "run"} />
           </section>}
         </article>
@@ -924,6 +928,10 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
       </div>
     </details>}
     {stale && <p role="status">Refresh this repository’s index in Projects before sending.</p>}
+    {(changeStage !== null || chat.plans.length > 0 || (chat.busy && approvedPlans.length > 0)) &&
+      <TaskCard stage={planWaiting ? 0 : changeStage ?? 1}
+        working={planWaiting || (changeStage ?? 1) !== 1 ? "" : chat.busy ? "Preparing the changes…"
+          : changeStage === null ? "Ask me to prepare the changes." : ""} />}
     <form className="conversation-composer" onSubmit={submit}>
       <NextStep />
       <label className="sr-only" htmlFor="workspace-question">Message</label>

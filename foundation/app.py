@@ -12133,9 +12133,11 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             return {"proposals": [], "approval": None}
         project_in_workspace(db, workspace_id, conversation.project_id)
         pulls, steps, commits = {}, {}, {}
-        merged = set(db.scalars(select(AuditEvent.target).where(
-            AuditEvent.workspace_id == workspace_id, AuditEvent.action == "github.pull.merge",
-            AuditEvent.decision == "allowed")))
+        # Each merge record ends with the commit it made, which tells whether the running app has it.
+        merged = {target: detail.rpartition("merge=")[2] for target, detail in db.execute(select(
+            AuditEvent.target, AuditEvent.detail).where(
+                AuditEvent.workspace_id == workspace_id, AuditEvent.action == "github.pull.merge",
+                AuditEvent.decision == "allowed"))}
         for operation in db.scalars(select(GitHubOperationRecord).where(
                 GitHubOperationRecord.workspace_id == workspace_id,
                 GitHubOperationRecord.project_id == conversation.project_id)):
@@ -12173,7 +12175,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                                                 now()),
                 "pull": pulls.get(row.approval_digest) if row.approval_digest else None,
                 "commit": commits.get(row.approval_digest) if row.approval_digest else None,
-                "merged": row.id in merged,
+                "merged": row.id in merged, "merge_sha": merged.get(row.id),
                 "steps": sorted(steps.get(row.approval_digest, ())) if row.approval_digest else [],
             })
         return {"proposals": shown, "approval": chat_approval(db, workspace_id, session.user_id, conversation_id)}

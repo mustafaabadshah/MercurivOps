@@ -97,3 +97,12 @@ def test_a_reply_nobody_is_working_on_is_not_shown_as_working(chat):  # noqa: F8
         conversation, run_id = run.conversation_id, run.id
     url = f"{chat.api}/conversations/{conversation}/runs/{run_id}/events"
     assert chat.client.get(url).json()["status"] == "CANCELLED"
+
+
+def test_a_test_that_needs_an_app_nobody_starts_is_flagged():
+    from foundation.v3.change_review import syntax_problems
+
+    calls = {"tests/test_app.py": 'import requests\n\n\ndef test_home():\n    requests.get("http://127.0.0.1:8080/")\n'}
+    assert "nothing starts" in syntax_problems({}, calls)[0]
+    starts = {"tests/test_app.py": "import subprocess\n" + calls["tests/test_app.py"]}
+    assert syntax_problems({}, starts) == []

@@ -5,6 +5,7 @@ import type { Activity } from "./conversation-types";
 
 /** Plain words for the tools people meet most: [while it runs, once it is done]. */
 const plain: Record<string, [string, string]> = {
+  "discover agent tools": ["Looking at what I can use", "Looked at what I can use"],
   "retrieve repository evidence": ["Reading your repository", "Read your repository"],
   "propose plan changes": ["Writing the file changes", "Wrote the file changes"],
   "draft governed plan": ["Writing the plan", "Wrote the plan"],
@@ -47,6 +48,7 @@ export function WorkingPanel({ activity, fallback, writing }: {
       <span role="status">{headline}</span>
       <span className="working-time" aria-hidden="true">{seconds < 60 ? `${seconds} s` : `${Math.floor(seconds / 60)} min ${seconds % 60} s`}</span>
     </div>
+    {seconds >= 20 && <small className="muted">The model is still working. A free model can take a minute or more.</small>}
     {done.length > 0 && <ul className="step-lines" aria-label="Work in progress">
       {done.map((step, index) => <li key={index} data-failed={step.phase === "Failed" || undefined}
         data-running={step.phase === "Started" || undefined}>{step.label}</li>)}

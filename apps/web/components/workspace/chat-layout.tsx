@@ -2,14 +2,20 @@
 
 import { useEffect, useRef } from "react";
 
-const STAGES = ["Plan", "Check changes", "Pull request", "Run"];
+const STAGES = ["Plan", "Check changes", "Pull request", "Merge", "Run"];
+const NOW = ["Your turn: read and approve the plan", "Your turn: check the changes", "Opening the pull request…",
+  "Your turn: merge the pull request", "Your turn: run the app", "All done. Your app is running."];
 
-/** Where a change stands, from plan to running app. */
-export function StageBar({ stage }: { stage: number }) {
-  return <ol className="stage-bar" aria-label="Progress of this change">
-    {STAGES.map((label, index) => <li key={label} aria-current={index === stage ? "step" : undefined}
-      data-done={index < stage || undefined}>{index < stage ? "✓ " : ""}{label}</li>)}
-  </ol>;
+/** The task list for a change, from plan to running app. It ticks only what the records show. */
+export function TaskCard({ stage, working }: { stage: number; working: string }) {
+  return <details className="task-card" open>
+    <summary><strong>Progress</strong><span>{Math.min(stage, STAGES.length)} of {STAGES.length} done</span></summary>
+    <ol aria-label="Progress of this change">
+      {STAGES.map((label, index) => <li key={label} aria-current={index === stage ? "step" : undefined}
+        data-done={index < stage || undefined}>{index < stage ? "✓ " : ""}{label}</li>)}
+    </ol>
+    <p role="status">{working || NOW[stage]}</p>
+  </details>;
 }
 
 /** The running app, apart from the conversation: a side column on wide screens, a fold on narrow ones.

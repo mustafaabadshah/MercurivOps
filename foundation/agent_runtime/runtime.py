@@ -82,7 +82,8 @@ SUPERVISOR_CORE_RULES = (
     "6. Never fabricate paths, SHAs, run IDs, test outputs, or cluster/connection states.\n"
     "7. State mutations require draft_governed_plan + human approval before execute_governed_plan_step. P7 approvals never authorize GitHub writes. When propose_plan_changes is offered, an approved plan is waiting: do this yourself, even if an earlier turn said it could not. Get each file's full text with retrieve_repository_evidence, putting its path in the query, then call propose_plan_changes with that plan's digest and the exact edits instead of only showing code or calling execute_governed_plan_step. It writes nothing to GitHub; only the user can approve the changes and open the pull request, so never say a branch or pull request exists.\n"
     "8. Obey emergency halt / kill-switch blocks immediately.\n"
-    "9. Local directory paths pasted in chat (e.g. E:\\app or /home/dev/app) require an explicit workspace LocalDirectoryGrant before inspection; do NOT delegate to repository_intelligence and never claim to read it directly until the grant is attached."
+    "9. Local directory paths pasted in chat (e.g. E:\\app or /home/dev/app) require an explicit workspace LocalDirectoryGrant before inspection; do NOT delegate to repository_intelligence and never claim to read it directly until the grant is attached.\n"
+    "10. The user may not be technical. If a request is unclear or could mean two different things, ask one short question in simple English before planning or changing anything."
 )
 
 SUPERVISOR_SYSTEM_PROMPT = (

@@ -13,7 +13,7 @@ type ChangeProposal = {
   overlaps?: { title: string; files: string[]; pull: number | null }[];
   files: { path: string; action: "create" | "modify"; diff: string }[];
   pull: { number: number; url: string; verified: boolean } | null;
-  steps?: string[]; commit?: string | null; merged?: boolean;
+  steps?: string[]; commit?: string | null; merged?: boolean; merge_sha?: string | null;
 };
 type Check = { verdict: string; reason: string };
 type Approval = { plan_id: string; expires_at: number; expired: boolean };
@@ -75,7 +75,7 @@ export function PlanChanges({ base, conversation, owner, busy, onRenew, panel, o
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [checks, setChecks] = useState<Record<string, Check>>({});
   const [asking, setAsking] = useState("");
-  const [appRunning, setAppRunning] = useState(false);
+  const [runningCommit, setRunningCommit] = useState("");
   const read = useCallback(async () => {
     const found = await load<{ proposals: ChangeProposal[]; approval?: Approval | null }>(
       `${base}/conversations/${encodeURIComponent(conversation)}/change-proposals`);
@@ -188,8 +188,10 @@ export function PlanChanges({ base, conversation, owner, busy, onRenew, panel, o
 
   // The newest change decides where the progress bar stands.
   const latest = items.at(-1)?.status;
+  // An older version still answering is not this change running.
+  const appRunning = Boolean(runningCommit && runningCommit.startsWith(items.at(-1)?.merge_sha ?? ""));
   const stage = !latest ? null : latest === "PROPOSED" ? 1 : latest !== "EXECUTED" ? 2
-    : items.at(-1)?.merged && appRunning ? 4 : 3;
+    : !items.at(-1)?.merged ? 3 : appRunning ? 5 : 4;
   useEffect(() => { onStage(stage); }, [stage, onStage]);
   useEffect(() => () => onStage(null), [onStage]);
 
@@ -292,7 +294,7 @@ export function PlanChanges({ base, conversation, owner, busy, onRenew, panel, o
     </section>}
     {owner && opened && panel && createPortal(<>
       <AppRun key={`${opened.project_id}:false`} base={base} project={opened.project_id} branch={opened.base_branch}
-        onState={state => setAppRunning(state === "HEALTHY")} />
+        onState={(state, commit) => setRunningCommit(state === "HEALTHY" ? commit : "")} />
       <details className="put-online"><summary>Put it online</summary>
         <AppRun key={`${opened.project_id}:true`} base={base} project={opened.project_id} branch={opened.base_branch} server />
       </details>

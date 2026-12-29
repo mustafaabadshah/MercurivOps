@@ -65,11 +65,22 @@ def _import_problems(after: dict[str, str]) -> list[str]:
             and re.search(r"(?m)^\s*(?:-\s*)?(?:run:\s*)?pytest\b", text)]
 
 
+def _server_problems(after: dict[str, str]) -> list[str]:
+    """A test that calls this computer's port fails in CI unless something starts the app first."""
+    if any(path.rsplit("/", 1)[-1] == "conftest.py" for path in after):
+        return []
+    return [f"'{path}' calls a running server that nothing starts, so it fails when the tests run. "
+            "The test must start the app itself." for path, text in after.items()
+            if path.startswith("tests/") and path.endswith(".py")
+            and re.search(r"https?://(?:127\.0\.0\.1|localhost|0\.0\.0\.0)", text)
+            and not re.search(r"Popen|subprocess|Thread\b|serve_forever|HTTPServer|fixture", text)]
+
+
 def syntax_problems(before: dict[str, str | None], after: dict[str, str]) -> list[str]:
     """Files the change broke. A file that already did not parse is not blamed on the change."""
     broken = [problem for check in (_parse_error, _workflow_error) for path, text in after.items()
               if (problem := check(path, text)) and not (before.get(path) and check(path, before[path]))]
-    return broken + _import_problems(after)
+    return broken + _import_problems(after) + _server_problems(after)
 
 
 def review_changes(llm, *, request: str, plan: str, files: dict[str, str]) -> list[str] | None:
