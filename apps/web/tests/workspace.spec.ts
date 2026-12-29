@@ -782,6 +782,8 @@ test("opens a pull request only after the exact file changes are approved", asyn
     const step = new URL(route.request().url()).pathname.split("/").pop()!;
     if (step === "verification") return route.fulfill({ status: 200, headers, json: { verdict: "FAILED", reason: "1 workflow run(s) did not succeed." } });
     if (step === "reconcile") { looks += 1; return route.fulfill({ status: 200, headers, json: { status, reason: "No finished pull request is on GitHub yet." } }); }
+    // The page looks by itself whether the pull request is merged. That only reads, so it is not one of the approvals.
+    if (step === "merge-state") return route.fulfill({ status: 200, headers, json: { merged: false } });
     calls.push({ step, body: route.request().postDataJSON() });
     if (step === "approve") status = "APPROVED";
     if (step === "execute" && refuse) return route.fulfill({ status: 409, headers, json: { detail: "GitHub is unavailable." } });
@@ -977,6 +979,88 @@ test("tells any chat of the project that its running app broke and asks for a fi
   await alert.getByRole("button", { name: "Go back to the previous version" }).click();
   await expect(alert).toHaveCount(0);
   expect(wentBack).toEqual([{ commit }]);
+});
+
+test("runs the app with Terraform only after its exact plan is approved, and connects Slack without keeping the address", async ({ page }) => {
+  const headers = { "access-control-allow-origin": "http://127.0.0.1:3100", "access-control-allow-credentials": "true",
+    "access-control-allow-headers": "content-type,x-csrf-token", "access-control-allow-methods": "GET,POST" };
+  const commit = "d".repeat(40);
+  const digest = "e".repeat(64);
+  const posts: { step: string; body: unknown }[] = [];
+  const asked: unknown[] = [];
+  let app = { state: "HEALTHY", detail: "", commit, url: "http://127.0.0.1:50000/", can_go_back: true, terraform: false };
+  let terraform: Record<string, unknown> = { state: "", detail: "", version: "1.17.3", manages: false, plan: null };
+  let slack: Record<string, unknown> = { state: "NOT_CONNECTED", on: false, waiting: 0, last: null };
+  await page.route("**/api/v1/workspaces/work/conversations/tf-chat**", route => {
+    const path = new URL(route.request().url()).pathname;
+    const json = path.endsWith("/change-proposals") ? { proposals: [], approval: null }
+      : path.endsWith("/events") ? { run_id: "r", status: "COMPLETED", next_sequence: 0, events: [], drafted_plans: [] }
+      : path.endsWith("/messages") ? { items: [{ role: "user", content: "Hello" }], next_cursor: null }
+      : path.endsWith("/runs") ? [{ id: "r", status: "COMPLETED" }]
+      : path.endsWith("/tf-chat") ? { id: "tf-chat", title: "Hello", repository_id: null, project_id: "proj-tools", updated_at: 1796500000 }
+      : [];
+    return route.fulfill({ status: 200, headers, json });
+  });
+  await page.route("**/projects/proj-tools/app-run**", route => {
+    if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/preview")) return route.fulfill({ status: 200, headers,
+      json: { commit, branch: "main", repository: "team/app", has_dockerfile: true, warnings: [] } });
+    if (route.request().method() === "POST") {
+      const step = path.split("/").pop()!;
+      posts.push({ step, body: route.request().postDataJSON() });
+      if (step === "plan") terraform = { ...terraform, state: "PLANNED", plan: { id: "tfap_0123456789ab", digest,
+        action: "create", commit, port: 50000, remove: false, takes_over: true, replaces: true } };
+      if (step === "apply") {
+        terraform = { ...terraform, state: "HEALTHY", manages: true, plan: null, detail: "Checked again: Terraform finds no changes, and the app answers." };
+        app = { ...app, can_go_back: false, terraform: true };
+      }
+      return route.fulfill({ status: 202, headers, json: { state: "BUILDING" } });
+    }
+    return route.fulfill({ status: 200, headers, json: path.endsWith("/terraform") ? terraform : app });
+  });
+  await page.route("**/projects/proj-tools/slack**", route => {
+    if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+    if (route.request().method() === "POST") {
+      posts.push({ step: "slack", body: route.request().postDataJSON() });
+      slack = { state: "CONNECTED", on: true, waiting: 0, last: { text: "MercurivOps is connected.", at: 1796500000, sent: true, detail: "" } };
+    }
+    return route.fulfill({ status: 200, headers, json: slack });
+  });
+  await page.route("**/api/v1/workspaces/work/chat", route => {
+    if (route.request().method() === "POST") asked.push(route.request().postDataJSON());
+    return route.fallback();
+  });
+  await page.goto("/?conversation=tf-chat");
+  const message = page.getByLabel("Message", { exact: true });
+  await message.fill("run this app with terraform");
+  await message.press("Enter");
+  const card = page.getByTestId("app-run");
+  await expect(card).toContainText("Run it with Terraform");
+  await expect(card.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
+  await card.getByRole("button", { name: "Make a plan" }).click();
+  await expect(card).toContainText("Plan: 1 to add, 0 to change, 0 to remove.");
+  await expect(card).toContainText("Terraform will replace the running app with version ddddddd on port 50000.");
+  expect(posts).toEqual([{ step: "plan", body: { commit } }]);
+  await card.getByRole("button", { name: "Approve & replace the running app" }).click();
+  await expect(card).toContainText("Terraform finds no changes, and the app answers.");
+  expect(posts[1]).toEqual({ step: "apply", body: { proposal: "tfap_0123456789ab", digest, replaces: true } });
+  await expect(card.getByRole("button", { name: "Plan to remove it" })).toBeVisible();
+  await expect(card.getByRole("button", { name: /^(Stop|Go back|Run )/ })).toHaveCount(0);
+
+  await message.fill("tell me on slack if my app stops");
+  await message.press("Enter");
+  const alerts = page.getByTestId("slack-alerts");
+  const address = "https://hooks.slack.com/services/T0EXAMPLE/B0EXAMPLE/" + "x".repeat(24);
+  await expect(alerts.getByLabel("Slack webhook address")).toHaveAttribute("type", "password");
+  await alerts.getByLabel("Slack webhook address").fill(address);
+  await alerts.getByRole("button", { name: "Connect and send a test message" }).click();
+  await expect(alerts).toContainText("Last message sent");
+  await expect(alerts.getByRole("button", { name: "Pause alerts" })).toBeVisible();
+  expect(posts[2]).toEqual({ step: "slack", body: { address } });
+  expect(await page.content()).not.toContain("x".repeat(24));
+  // Both requests are answered by MercurivOps itself; no model is asked.
+  expect(asked).toHaveLength(0);
 });
 
 test("shows a reply with deep headings and hash words instead of hanging", async ({ page }) => {

@@ -4,6 +4,7 @@ import { GitHubAppRepositories } from "./github-app-repositories";
 import { AppServer } from "./app-server";
 import { ModelTracking } from "./model-tracking";
 import { Monitoring } from "./monitoring";
+import { SlackAlerts } from "./slack-alerts";
 import { ToolRow } from "./tool-row";
 import { AppLogo, hasLogo } from "./app-logo";
 import { Modal } from "./modal";
@@ -659,6 +660,7 @@ export function ConnectionsView({ base, repositories, projects, owner, userId, g
       <div className="tool-list">
         <ModelTracking base={base} project={projects[0].id} />
         <Monitoring base={base} project={projects[0].id} />
+        <SlackAlerts base={base} project={projects[0].id} />
         <ToolRow mark="AWS" name="Your own server" about="Put your app online on one server in your AWS account.">
           <AppServer base={base} project={projects[0].id} connected={false} onChange={() => undefined} />
         </ToolRow>

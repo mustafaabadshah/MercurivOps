@@ -19,8 +19,10 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from foundation.execution import security_scan
-from foundation.execution.local_app import AppRunError, LocalApp
+from foundation.execution.local_app import MEMORY_BYTES, AppRunError, LocalApp
+from foundation.execution.slack_alerts import MEMORY_SHARE, SLOW_SECONDS, SlackAlerts
 from foundation.observability.metrics import record_app
+from foundation.routes.terraform_app import install_terraform_app_routes
 from foundation.store import IncidentRecord, Project
 from foundation.v3.container_engineering import audit_dockerfile
 
@@ -49,8 +51,11 @@ def install_app_run_routes(
     record_audit: Callable,
     session_factory: Callable,
     unavailable: Callable[[], str],
+    alerts: SlackAlerts,
     app_factory: Callable[[str], Any] = LocalApp,
     place: str = "",
+    terraform: Callable[[str, Any], Any] | None = None,
+    control: Callable[[Any, str], dict[str, str]] | None = None,
 ) -> Callable[[], None]:
     """The callables match ``install_github_verification_routes``. ``unavailable`` says why apps cannot
     run in this place, or nothing. ``place`` is empty for this computer; each place has its own address and state.
@@ -79,15 +84,26 @@ def install_app_run_routes(
         """An incident belongs to one container: another version, or the same one started again, begins clean."""
         return bool(found) and incident.id.split("_")[2] == found["id"]
 
+    slow: dict[str, int] = {}
     misses: dict[str, int] = {}
     seen: dict[str, tuple[str, str]] = {}  # apps that were on the server, by key
     lost = [0]
+
+    def name_of(db, project_id: str) -> str:
+        project = db.get(Project, project_id)
+        return f"{project.name if project else 'Your app'} ({place or 'this computer'})"
+
+    def tell(messages: list[tuple[str, str]]) -> None:
+        """Only after the incident is saved, so an alert always matches a record."""
+        for workspace_id, text in messages:
+            alerts.tell(workspace_id, text)
 
     def unreachable() -> None:
         """A server that stops answering is a failure of every app on it. Docker being off here is not."""
         lost[0] += 1
         if not place or lost[0] < MISSES:
             return
+        told: list[tuple[str, str]] = []
         with session_factory() as db:
             for key, (workspace_id, project_id) in seen.items():
                 if open_incident(db, workspace_id, key):
@@ -98,23 +114,49 @@ def install_app_run_routes(
                     title="The server of the running app cannot be reached", source=f"app:{key}",
                     status="open", remediation_plan="The server cannot be reached.", attempts=0, created_at=at))
                 record_audit(db, workspace_id, WATCHER, "app.watch.failed", project_id, "allowed", "unreachable")
+                told.append((workspace_id, f"🔴 {name_of(db, project_id)}: the server of the app cannot be reached."))
             db.commit()
+        tell(told)
 
-    def measure(key: str, app: Any, found: dict[str, Any] | None, reason: str, seconds: float) -> None:
+    def measure(key: str, app: Any, found: dict[str, Any] | None, reason: str, seconds: float) -> dict[str, float]:
         """What Prometheus collects: the same look the watcher takes, plus the memory in use."""
         if not found:
             record_app(key, place or "this computer", None)
-            return
+            return {}
         values = {"up": 0.0 if reason else 1.0}
         if not reason:
             values["seconds"] = round(seconds, 4)
         if found["running"] and (used := app.memory()) is not None:
             values["memory"] = used
         record_app(key, place or "this computer", values)
+        return values
+
+    def warn(workspace_id: str, project_id: str, key: str, values: dict[str, float]) -> None:
+        """Working, but too slow or nearly out of memory. A broken app has its own alert."""
+        if values.get("up") != 1.0:
+            return
+        slow[key] = slow.get(key, 0) + 1 if values["seconds"] > SLOW_SECONDS else 0
+        with session_factory() as db:
+            name = name_of(db, project_id)
+        if slow[key] == 0 or slow[key] >= MISSES:
+            alerts.warn(workspace_id, f"{key}:slow", slow[key] > 0,
+                        f"🟡 {name}: the app answers slowly, {values['seconds']:.1f} seconds.",
+                        f"🟢 {name}: the app answers quickly again.")
+        if "memory" in values:
+            share = values["memory"] / MEMORY_BYTES
+            alerts.warn(workspace_id, f"{key}:memory", share > MEMORY_SHARE,
+                        f"🟡 {name}: the app uses {share:.0%} of its memory and may stop.",
+                        f"🟢 {name}: memory use is normal again.")
 
     def check_apps() -> None:
         if unavailable():
             return
+        try:
+            look()
+        finally:
+            alerts.deliver()
+
+    def look() -> None:
         try:
             present = app_factory("").names()  # raises when Docker is off: that says nothing about the apps
         except AppRunError:
@@ -133,17 +175,21 @@ def install_app_run_routes(
                 seen.pop(key, None)
             began = time.monotonic()
             reason = app.failure(found) if found else ""
-            measure(key, app, found, reason, time.monotonic() - began)
+            values = measure(key, app, found, reason, time.monotonic() - began)
             if building(key):  # looked at after the check: a version being replaced is not a failure
                 misses.pop(key, None)
                 continue
             misses[key] = misses.get(key, 0) + 1 if reason else 0
+            warn(workspace_id, project_id, key, values)
+            told: list[tuple[str, str]] = []
             with session_factory() as db:
                 incident = open_incident(db, workspace_id, key)
                 if incident and (not reason or not about(incident, found)):
                     incident.status = "resolved"
-                    outcome = "answers again" if about(incident, found) else "stopped or replaced"
+                    outcome = "answers again" if about(incident, found) else "was stopped or replaced"
                     record_audit(db, workspace_id, WATCHER, "app.watch.resolved", project_id, "allowed", outcome)
+                    told.append((workspace_id, f"🟢 {name_of(db, project_id)}: the app {outcome}. "
+                                 "This problem is closed."))
                     incident = None
                 if reason and not incident and (not found["running"] or misses[key] >= MISSES):
                     at = int(time.time())
@@ -153,7 +199,10 @@ def install_app_run_routes(
                         status="open", remediation_plan=reason, attempts=0, created_at=at))
                     record_audit(db, workspace_id, WATCHER, "app.watch.failed", project_id, "allowed",
                                  f"{found['commit']} {reason}")
+                    told.append((workspace_id, f"🔴 {name_of(db, project_id)}: version {found['commit'][:7]} "
+                                 f"failed. {reason}"))
                 db.commit()
+            tell(told)
 
     def view(key: str, db=None, workspace_id: str = "") -> dict[str, Any]:
         job = _jobs.get(key, {})
@@ -179,6 +228,7 @@ def install_app_run_routes(
             "state": state, "detail": job.get("detail", ""), "commit": found["commit"] if found else "",
             "url": app.address(found["port"]) + "/" if running else "",
             "can_go_back": bool(found and found["previous"]) and state != "BUILDING",
+            "terraform": bool(found and found.get("managed_by") == "terraform"),
         }
 
     def work(key: str, workspace_id: str, actor_id: str, action: Callable[[Any], dict[str, Any]], label: str) -> None:
@@ -198,7 +248,10 @@ def install_app_run_routes(
         finally:
             # Published last, so whoever sees the result also finds its audit record and a free builder.
             _building.release()
-            _jobs[key] = {"state": result["state"], "detail": result.get("detail", "")}
+            if result.get("own"):  # Terraform shows its own result; what runs is read from Docker
+                _jobs.pop(key, None)
+            else:
+                _jobs[key] = {"state": result["state"], "detail": result.get("detail", "")}
 
     def start(db, workspace_id: str, actor_id: str, key: str, label: str,
               action: Callable[[Any], dict[str, Any]], audit_action: str) -> dict[str, str]:
@@ -213,6 +266,15 @@ def install_app_run_routes(
             _building.release()
             raise
         return {"state": "BUILDING"}
+
+    def not_terraform(key: str) -> None:
+        """One owner per app: what Terraform runs, only Terraform changes."""
+        try:
+            found = app_factory(key).current()
+        except AppRunError as error:
+            raise HTTPException(409, str(error)) from None
+        if found and found.get("managed_by") == "terraform":
+            raise HTTPException(409, "Terraform runs this app. Change or remove it with Terraform.")
 
     def head_of(db, session, workspace_id: str, project_id: str):
         engine, installation_id, repository_id = engine_for(db, session, workspace_id, project_id)
@@ -280,6 +342,7 @@ def install_app_run_routes(
         engine, installation_id, repository_id, repo = head_of(db, session, workspace_id, project_id)
         if body.commit != repo["head_commit"]:
             raise HTTPException(409, "The branch has a newer commit than the one you approved. Look again.")
+        not_terraform(key_for(workspace_id, project_id))
 
         def action(app: Any) -> dict[str, Any]:
             try:
@@ -315,6 +378,7 @@ def install_app_run_routes(
         key = key_for(workspace_id, project_id)
         if building(key):
             raise HTTPException(409, "A version is being built. Wait for it to finish.")
+        not_terraform(key)
         try:
             app_factory(key).stop()
         except AppRunError as error:
@@ -323,6 +387,13 @@ def install_app_run_routes(
         record_audit(db, workspace_id, actor_id, "app.run.stop", project_id, "allowed", "owner_stopped")
         db.commit()
         return view(key)
+
+    if terraform and control:
+        install_terraform_app_routes(
+            router, base=base, auth=auth, get_db=get_db, authorize_read=authorize_read,
+            authorize_owner=authorize_owner, record_audit=record_audit, session_factory=session_factory,
+            control=control, require_place=require_place, key_for=key_for, head_of=head_of, building=building,
+            start=start, app_factory=app_factory, terraform=terraform)
 
     # What runs for a project, for the chat: it must not guess whether the app is up or where.
     check_apps.status = lambda workspace_id, project_id: view(key_for(workspace_id, project_id))

@@ -1,6 +1,7 @@
 # Slack alerts, Terraform and DVC: full plan
 
-**Status:** plan only, written 2026-12-29 and reordered the same day: Slack first, cloud set aside. Nothing here is built. Architecture and security review are pending.
+**Status on 2026-12-29:** Stages 1 and 2 are built. DVC (Stage 3) and the one prompt (Stage 4) are not. Architecture and
+security review are pending. The full server tests of Stage 0 have no result yet: one batch of 14 ran (137 passed, 7 skipped).
 It replaces steps 7 and 8 of [the chat plan](CHAT_END_TO_END_PLAN.md) and adds Slack alerts.
 
 ## The goal
@@ -36,6 +37,9 @@ Read from the code on 2026-12-29.
 
 ## Stage 1: Slack alerts
 
+**Built.** The "done when" test passed with a pretend Slack. The real Slack is connected and accepted a test message; a
+real "app stopped" message has not been tried yet.
+
 First because the detection already works, it is small, and it does not depend on the AI model.
 
 1. A Slack card on the Connectors page. You create an "incoming webhook" in your own Slack and paste its address there
@@ -56,6 +60,10 @@ No Alertmanager or Grafana alerts: MercurivOps already measures the apps, and mo
 and one recovery message arrives.
 
 ## Stage 2: Terraform from chat
+
+**Built.** On `iris-practice` the owner approved a plan in chat, Terraform replaced the running app, its second plan
+found no changes, and Prometheus still saw the app. Real Terraform refused a used plan on a throwaway app. The plan is shown
+in a card in the chat, not a popup. Removing the real app from chat has not been tried.
 
 1. A runner for the real Terraform program: `init`, `validate`, `plan`, `apply`, `destroy`. It gets no MercurivOps
    secrets in its environment.

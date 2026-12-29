@@ -16,6 +16,7 @@ import { PlanChanges } from "./plan-changes";
 import { ActivitySummary } from "./activity-summary";
 import { doneWords, WorkingPanel } from "./working-panel";
 import { AppPanel, TaskCard } from "./chat-layout";
+import { SlackAlerts } from "./slack-alerts";
 import { UnifiedApprovalCard } from "./unified-approval-card";
 import { PlanningProgress } from "./planning-progress";
 import { DocumentReview } from "./document-review";
@@ -76,7 +77,7 @@ function stepText(step: unknown, index: number) {
   return label || `Step ${index + 1}`;
 }
 
-type AppAsk = { kind: "run" | "status" | "stop" | "merge" | "unclear"; project: string; conversation: string; text: string };
+type AppAsk = { kind: "run" | "status" | "stop" | "merge" | "unclear" | "slack" | "terraform"; project: string; conversation: string; text: string };
 
 /** Short requests about the running app or the pull request, answered from real records instead of the model.
  * Anything that asks to write or change code goes to the model as usual. */
@@ -84,6 +85,10 @@ function appRequest(text: string): AppAsk["kind"] | null {
   const said = text.trim();
   if (said.length > 200 || /https?:|\brepo|github/i.test(said)) return null;
   if (/^(please\s+|ok\s+|yes\s+)?(now\s+)?merge(\s+(it|this|that|the (pull request|pr|changes?)))?(\s+now)?(\s+please)?\s*[.!]?$/i.test(said)) return "merge";
+  if (!/^(how|why|what|explain)\b/i.test(said) && !/\b(code|file|plan|workflow|pipeline)\b/i.test(said)
+    && (/\bslack\b/i.test(said) || /\b(stop|pause|turn (on|off)) (the |my )?alerts?\b/i.test(said)
+      || /\b(tell|alert|notify|message|warn) me\b.{0,30}\b(stops?|breaks?|down|fails?|crash\w*|slow)\b/i.test(said))) return "slack";
+  if (/\bterraform\b/i.test(said) && !/^(how|why|what|explain)\b/i.test(said) && !/\b(files?|code|write|create|add|fix|don'?t)\b/i.test(said)) return "terraform";
   if (/\b(plan|dockerfile|workflow|pipeline|add|write|create|fix|change|don'?t)\b/i.test(said)) return null;
   if (/\b(stop|shut down)\b[^.?!]{0,20}\b(app|it|container)\b/i.test(said) && !/^(how|why|should)\b/i.test(said)) return "stop";
   if ((/\b(links?|url|address)\b/i.test(said) && /\b(app|it|live|deploy\w*|others?|grafana)\b/i.test(said) && !/^(why|explain)\b/i.test(said))
@@ -97,6 +102,8 @@ const appAnswer: Record<AppAsk["kind"], string> = {
   status: "This is what is running right now. Press Open the app for its link.",
   stop: "Press Stop below to stop the app.",
   merge: "",
+  slack: "Here are your Slack alerts. I send one message when your app breaks and one when it recovers.",
+  terraform: "Terraform can run this app on this computer. First I make a plan, and nothing changes until you approve it.",
   unclear: "I want to get this right. What should I change or check? For example: “fix the error on the /predict page” or “add a test for the model”.",
 };
 
@@ -639,9 +646,9 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
         <article className="chat-message assistant" aria-label="Deploy">
           <strong>MercurivOps</strong>
           <p>{appAsk.kind === "merge" ? mergeNote || "Ask again to open the merge popup." : appAnswer[appAsk.kind]}</p>
-          {/terraform/i.test(appAsk.text) && <p>I cannot run Terraform yet.</p>}
-          {appAsk.kind !== "merge" && appAsk.kind !== "unclear" && <section className="card stack turn-card">
-            <AppRun key={`${projectId}:${appAsk.kind}`} base={base} project={projectId} branch="" ask={appAsk.kind === "run"} />
+          {appAsk.kind === "slack" && <section className="card stack"><SlackAlerts base={base} project={projectId} /></section>}
+          {!["merge", "unclear", "slack"].includes(appAsk.kind) && <section className="card stack turn-card">
+            <AppRun key={`${projectId}:${appAsk.kind}`} base={base} project={projectId} branch="" ask={appAsk.kind === "run"} terraform={appAsk.kind === "terraform"} />
           </section>}
         </article>
       </>}

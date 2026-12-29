@@ -22,6 +22,7 @@ BUILD_SECONDS = 900
 HEALTH_SECONDS = 420  # a model library can take minutes to load; a crashed app is noticed at once
 HEALTH_PATHS = ("/health", "/")
 _PASSED_CHECK = re.compile(r'"GET /(health)? HTTP/[\d.]+" (2\d\d|3\d\d|404)\b')
+MEMORY_BYTES = 768 * 1024 ** 2
 RUN_LIMITS = ("--memory", "768m", "--cpus", "1", "--pids-limit", "256", "--cap-drop", "ALL",
               "--security-opt", "no-new-privileges")
 
@@ -78,7 +79,8 @@ class LocalApp:
                 "id": str(item.get("Id", ""))[:12], "exit_code": item["State"].get("ExitCode"),
                 "out_of_memory": bool(item["State"].get("OOMKilled")),
                 "port": int(labels.get("mercurivops.port") or 0), "commit": labels.get("mercurivops.commit", ""),
-                "previous": labels.get("mercurivops.previous", "")}
+                "previous": labels.get("mercurivops.previous", ""),
+                "managed_by": labels.get("mercurivops.managed_by", "")}
 
     def _image_label(self, image: str, name: str) -> str:
         found = self._docker("image", "inspect", image, check=False)
@@ -93,6 +95,9 @@ class LocalApp:
         if not ports:
             raise AppRunError("The Dockerfile does not say which port the app uses. Add an EXPOSE line.")
         return ports[0]
+
+    def has(self, commit: str) -> bool:
+        return self._docker("image", "inspect", f"{self.name}:{commit}", check=False).returncode == 0
 
     def build(self, files: dict[str, bytes], commit: str) -> str:
         if "Dockerfile" not in files:

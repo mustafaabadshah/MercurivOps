@@ -120,6 +120,8 @@ def fake(monkeypatch):
     monkeypatch.setattr(LocalApp, "trouble", lambda app, port: "" if docker.images[docker.container[0]]["healthy"]
                         else "The app answers with error 500 on /health.")
     monkeypatch.setattr(app_runs, "_jobs", {})
+    # The real wait is minutes long, for slow model libraries; the stand-in answers at once.
+    monkeypatch.setitem(LocalApp.__init__.__kwdefaults__, "health_seconds", 3)
     return docker
 
 
