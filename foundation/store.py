@@ -321,6 +321,17 @@ class AutomationRule(Base):
     created_at: Mapped[int]
 
 
+class ChatGoalRecord(Base):
+    """One request for several jobs, kept so it survives a closed tab. The ticks come from the other records."""
+    __tablename__ = "chat_goals"
+    conversation_id: Mapped[str] = mapped_column(ForeignKey("conversations.id", ondelete="CASCADE"), primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"))
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id"))
+    text: Mapped[str]
+    trained: Mapped[str | None] = mapped_column(default=None)  # "" means training found nothing to change
+    updated_at: Mapped[int]
+
+
 class IncidentRecord(Base):
     __tablename__ = "incident_records"
     id: Mapped[str] = mapped_column(primary_key=True)

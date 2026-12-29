@@ -1,14 +1,15 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { failureMessage, load, post } from "../../lib/workspace-api";
 
 type Version = { md5: string; rows: number; accuracy: number; at: number };
-type Status = { file: string; has_data: boolean; versions: Version[]; detail?: string; proposed?: boolean };
+type Status = { file: string; has_data: boolean; versions: Version[]; detail?: string; proposed?: boolean; proposal_id?: string | null };
 
 /** Versions of the project's data on this computer, and training on the current one. */
-export function DataVersions({ base, project, conversation, onProposed }: {
+export function DataVersions({ base, project, conversation, onProposed, onTrained, autoStart = false, onAutoStarted }: {
   base: string; project: string; conversation: string; onProposed: () => void;
+  onTrained?: (proposal: string) => void; autoStart?: boolean; onAutoStarted?: () => void;
 }) {
   const url = `${base}/projects/${encodeURIComponent(project)}/data`;
   const [status, setStatus] = useState<Status | null>(null);
@@ -23,9 +24,20 @@ export function DataVersions({ base, project, conversation, onProposed }: {
       const next = await post<Status>(`${url}/${path}`, body);
       setStatus(next);
       if (next.proposed) onProposed();
+      if (path === "train") onTrained?.(next.proposal_id ?? "");
     } catch (failure) { setError(failureMessage(failure)); }
     finally { setWorking(""); }
   }
+
+  // Training changes nothing outside this computer, so a new request starts it without another press.
+  const ready = Boolean(autoStart && conversation && status?.has_data);
+  const started = useRef(false);
+  useEffect(() => {
+    if (!ready || started.current) return;
+    started.current = true;
+    onAutoStarted?.();
+    void act("train", { conversation_id: conversation });
+  }, [ready]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!status) return error ? <div className="error" role="alert">{error}</div> : <p className="muted">Looking at your data…</p>;
   const latest = status.versions[0];

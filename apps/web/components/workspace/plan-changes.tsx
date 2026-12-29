@@ -59,10 +59,10 @@ function Diff({ path, diff }: { path: string; diff: string }) {
 }
 
 /** Exact file changes prepared for an approved plan. Opening the pull request is a second, separate approval. */
-export function PlanChanges({ base, conversation, owner, busy, onRenew, panel, onStage, mergeAsk = 0, onMergeAsked, refresh = 0 }: {
+export function PlanChanges({ base, conversation, owner, busy, onRenew, panel, onStage, mergeAsk = 0, onMergeAsked, refresh = 0, runsElsewhere = false }: {
   base: string; conversation: string; owner: boolean; busy: boolean; onRenew: (request: string) => void;
-  panel: HTMLElement | null; onStage: (stage: number | null) => void;
-  refresh?: number; mergeAsk?: number; onMergeAsked?: (answer: string) => void;
+  panel: HTMLElement | null; onStage: (stage: number | null, latest?: string) => void;
+  refresh?: number; runsElsewhere?: boolean; mergeAsk?: number; onMergeAsked?: (answer: string) => void;
 }) {
   const [everyLine, setEveryLine] = useState<Record<string, boolean>>({});
   const [approval, setApproval] = useState<Approval | null>(null);
@@ -192,7 +192,8 @@ export function PlanChanges({ base, conversation, owner, busy, onRenew, panel, o
   const appRunning = Boolean(runningCommit && runningCommit.startsWith(items.at(-1)?.merge_sha ?? ""));
   const stage = !latest ? null : latest === "PROPOSED" ? 1 : latest !== "EXECUTED" ? 2
     : !items.at(-1)?.merged ? 3 : appRunning ? 5 : 4;
-  useEffect(() => { onStage(stage); }, [stage, onStage]);
+  const latestId = items.at(-1)?.id;
+  useEffect(() => { onStage(stage, latestId); }, [stage, latestId, onStage]);
   useEffect(() => () => onStage(null), [onStage]);
 
   const expired = Boolean(approval && ranOut);
@@ -235,9 +236,14 @@ export function PlanChanges({ base, conversation, owner, busy, onRenew, panel, o
           : <p className="muted">{item.review_checked
             ? "A second automatic check found no problems. It can miss things, so read the changed lines."
             : "These changes were not checked automatically. Read the changed lines."}</p>)}
-        {waiting && item.overlaps?.map(other => <p className="banner warn" key={`${other.title}-${other.pull}`}>
-          Another chat also changed {other.files.join(", ")} (“{other.title}”{other.pull ? `, pull request ${other.pull}` : ""}).
-          If that one is not merged yet, the two may clash.</p>)}
+        {/* One line for all of them: a banner each buried the changes themselves. */}
+        {waiting && Boolean(item.overlaps?.length) && <div className="banner warn">
+          <p>Other chats also changed {Array.from(new Set(item.overlaps!.flatMap(other => other.files))).join(", ")}.
+            If one of those is not merged yet, the two may clash.</p>
+          <details><summary>{item.overlaps!.length === 1 ? "See the other change" : `See the ${item.overlaps!.length} other changes`}</summary>
+            <ul>{item.overlaps!.map(other => <li key={`${other.title}-${other.pull}`}>
+              {other.title}{other.pull ? `, pull request ${other.pull}` : ""}</li>)}</ul></details>
+        </div>}
         {item.changes_workflows && <p className="banner warn">This changes GitHub Actions workflows, which run code in your repository.</p>}
         <small className="muted">{item.repository}: <code>{item.target_branch}</code> into <code>{item.base_branch}</code></small>
         {errors[item.id] && <div className="error" role="alert">{errors[item.id]}</div>}
@@ -287,13 +293,14 @@ export function PlanChanges({ base, conversation, owner, busy, onRenew, panel, o
         </details>;
     })}
     {/* Merged: the next approval, running it, follows in the chat without another request. */}
-    {owner && items.at(-1)?.merged && <section className="card stack turn-card" aria-label="Deploy">
+    {owner && items.at(-1)?.merged && !runsElsewhere && <section className="card stack turn-card" aria-label="Deploy">
       <span className="turn-label">{appRunning ? "Your app is running" : "Next: run it"}</span>
       <AppRun key={`chat:${items.at(-1)!.id}`} base={base} project={items.at(-1)!.project_id}
         branch={items.at(-1)!.base_branch} ask />
     </section>}
     {owner && opened && panel && createPortal(<>
       <AppRun key={`${opened.project_id}:false`} base={base} project={opened.project_id} branch={opened.base_branch}
+        quiet={runsElsewhere || items.at(-1)?.merged ? "Use the buttons in the chat below." : ""}
         onState={(state, commit) => setRunningCommit(state === "HEALTHY" ? commit : "")} />
       <details className="put-online"><summary>Put it online</summary>
         <AppRun key={`${opened.project_id}:true`} base={base} project={opened.project_id} branch={opened.base_branch} server />

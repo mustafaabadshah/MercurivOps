@@ -1,6 +1,6 @@
 # Slack alerts, Terraform and DVC: full plan
 
-**Status on 2026-12-29:** Stages 1 to 4 are built; Stage 4 has not passed its three runs. Architecture and security review are
+**Status on 2026-12-29:** Stages 1 to 4 are built; Stage 4 passed three runs with the agent pressing the approvals. Architecture and security review are
 pending. All server tests at commit d5cb29b: 1367 passed, 102 skipped (not run), 0 failed. A real Slack stop and recovery
 arrived. DVC was added after that run and has its own tests.
 It replaces steps 7 and 8 of [the chat plan](CHAT_END_TO_END_PLAN.md) and adds Slack alerts.
@@ -107,8 +107,21 @@ that were asked for.
 
 **Done when** it works three times in a row on `iris-practice`, with every approval pressed by a person.
 
-**Built, not yet passed.** One sentence shows the asked steps in order, each with its own approval. The sentence was typed
-once in the real chat and showed the four steps; no approval was pressed in that run.
+**Built. Three live runs passed on 2026-12-29, with one difference from the rule above:** at the owner's request the agent
+pressed the approvals in all three, so three runs with a person pressing them have not happened. Each run opened and merged a
+pull request after its checks passed, applied a Terraform plan, and was then checked: the app answered, Prometheus showed
+it up and the record said succeeded. No Slack alert was due, so none was sent.
+
+| Run | Data | Accuracy | Pull request | Version running |
+|---|---|---|---|---|
+| 1 | 135 rows | 0.9412 | 8 | `d9a8216` |
+| 2 | 120 rows | 1.0 | 9 | `a053bd8` |
+| 3 | first 150 rows restored (same data version) | 0.9737, as before | 10 | `12936a4` |
+
+Seen during the runs: opening and merging a pull request each took a minute or more; the four steps do not tick off; the
+same Terraform buttons appear in three places in one chat.
+After the runs, the steps were made to tick off and the run buttons to appear once; checked in the real chat with one
+training that had nothing to change.
 
 ## Risks
 

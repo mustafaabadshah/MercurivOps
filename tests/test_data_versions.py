@@ -99,6 +99,9 @@ def test_training_prepares_one_change_in_the_chat_and_needs_data_first(data):
     assert asked.status_code == 409 and "Put your data" in asked.json()["detail"]
     with open(shown["file"], "w", encoding="utf-8") as file:
         file.write(CSV)
+    goal = f"/api/v1/workspaces/{data.wid}/conversations/{CHAT}/goal"
+    assert data.client.get(goal).json() == {"goal": None}
+    assert data.client.put(goal, json={"text": "track my data and train"}).json()["goal"]["trained"] is None
     for _ in range(2):  # the second replaces the first proposal
         asked = data.client.post(url + "/train", json={"conversation_id": CHAT})
         assert asked.status_code == 200, asked.text
@@ -107,6 +110,8 @@ def test_training_prepares_one_change_in_the_chat_and_needs_data_first(data):
         rows = list(db.query(GitHubProposalRecord))
         assert sorted(row.status for row in rows) == ["PROPOSED", "SUPERSEDED"]
     found = data.client.get(f"/api/v1/workspaces/{data.wid}/conversations/{CHAT}/change-proposals").json()
+    # The saved goal notes which change training prepared, without the page doing anything.
+    assert data.client.get(goal).json()["goal"]["trained"] == found["proposals"][0]["id"]
     paths = {item["path"] for item in found["proposals"][0]["files"]}
     assert {"model.json", "metrics.json", "train.py", POINTER} <= paths and "data/data.csv" not in paths
     with data.app.state.database() as db:

@@ -4,9 +4,9 @@ MercurivOps is an agent-native software engineering and DevOps automation platfo
 
 **Core invariant:** the agent proposes and reasons; MercurivOps governance decides what is permitted; scoped workers execute approved actions; independent verification establishes whether the outcome actually succeeded.
 
-## What works today (2026-12-28)
+## What works today (2026-12-29)
 
-You ask in chat. MercurivOps reads the repository, proposes a plan and the exact file changes, and opens a pull request only after you approve. You merge it on GitHub. Then **Run this version** builds and runs that exact commit with Docker on your computer, watches it, and offers **Go back** or **Plan a fix** when it fails.
+You ask in chat. MercurivOps reads the repository, proposes a plan and the exact file changes, and opens a pull request only after you approve. You merge it from MercurivOps with one click. Then **Run this version** builds and runs that exact commit with Docker on your computer, watches it, and offers **Go back** or **Plan a fix** when it fails.
 
 | Step | State | What was actually checked |
 | --- | --- | --- |
@@ -14,6 +14,9 @@ You ask in chat. MercurivOps reads the repository, proposes a plan and the exact
 | Plan, approve, exact changes, approve, pull request | **Works live** | Latest three small changes each needed one request and one plan approval. This is not proof for large changes |
 | Run the merged version, health check, go back | **Works live** | Local Docker, real test repository |
 | Alert on a crash and propose a fix | **Works live** | A deliberate crash was noticed, fixed by a new pull request and run again |
+| Merge the pull request from MercurivOps | **Works live** | Only for the exact commit you were shown |
+| Run the app with Terraform | **Works live** | This computer only; plan first, apply after approval |
+| Track data with DVC, train, record the score | **Works live** | A small practice model, three changes of data |
 | Start, stop, back up and restore your installation | **Works live** | [Local use guide](docs/runbooks/LOCAL_USE.md) |
 
 ## Connected tools
@@ -24,19 +27,22 @@ You ask in chat. MercurivOps reads the repository, proposes a plan and the exact
 | MLflow | Records training runs and model versions | **Works live** with a small example model, run through the same code as the buttons |
 | Prometheus, Grafana | Record whether your app answers, how fast, and its memory use | **Works live** on this computer with one app; charts seen in Grafana. Charts name an app by its short id |
 | AI models | OmniRoute by default, or your own provider key | **Works live** with OmniRoute |
+| Slack alerts | Sends a message when your app stops and when it answers again | **Works live** |
+| DVC | Keeps versions of your data on this computer | **Works live**, only for apps that have a `train()` function |
+| Terraform | Runs your app on this computer from a fixed template | **Works live** |
 | AWS server (one app over SSH) | Same run, watch and go back on a server | Built and simulated. **Not run** on a real AWS account |
-| GitLab, Jenkins, Azure Pipelines, Terraform, Ansible, Kubernetes, Azure, Google Cloud, Mage | Code from earlier phases | Local tests only. **Not proven live** |
-| Slack, PagerDuty, DVC, Evidently, KServe, SageMaker | | **Not built** |
+| GitLab, Jenkins, Azure Pipelines, Ansible, Kubernetes, Azure, Google Cloud, Mage | Code from earlier phases | Local tests only. **Not proven live** |
+| PagerDuty, Evidently, KServe, SageMaker | | **Not built** |
 
 MLflow, Prometheus and Grafana are started from **Connectors → Connected**, each after your approval. They use memory only while running and are published on this computer only. MLflow and Grafana have no sign-in of their own.
 
 ## What comes next
 
-1. A real app with a model served from Docker, recorded in MLflow (the CT scan project is the planned test; it may not fit in this computer's Docker memory).
-2. One real server, which needs an AWS account.
-3. Alerts outside the app (for example Slack), which need an account.
-4. Safe use by other people: real sign-in, managed keys and database, security review.
-5. Launch: usage limits, billing, first invited users.
+1. Ten real changes on a bigger project, with every failure recorded.
+2. MercurivOps carries a whole goal by itself and stops only for your approval.
+3. Show only what is proven, and split the largest files.
+4. One real server, which needs a cloud account.
+5. Safe use by other people: real sign-in, managed keys and database, security review.
 
 Details and history: [Plan to finish](docs/milestones/PLAN_TO_FINISH.md).
 

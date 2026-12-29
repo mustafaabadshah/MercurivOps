@@ -456,10 +456,25 @@ _REPORT_HEADING_RE = re.compile(
 )
 
 
-def _files_named_in(query: str, documents: Any) -> dict[str, str]:
-    """Whole text of up to two indexed files whose path or file name the query names.
+_WHOLE_FILE = 8000
+_END_OF_FILE = 3000
 
-    Excerpts are too short to write an exact edit from. Large files and credential-like text stay excerpts.
+
+def _start_and_end(text: str) -> str:
+    """Exact first and last lines of a long file, so text can still be changed or added there."""
+    if len(text) <= _WHOLE_FILE:
+        return text
+    start = text[:_END_OF_FILE].rsplit("\n", 1)[0]
+    end = text[-_END_OF_FILE:].split("\n", 1)[-1]
+    return (f"{start}\n\n[MercurivOps left out the middle of this long file. The lines above and below are exact; "
+            f"the file ends with the last line shown.]\n\n{end}")
+
+
+def _files_named_in(query: str, documents: Any) -> dict[str, str]:
+    """Text of up to two indexed files whose path or file name the query names.
+
+    Excerpts are too short to write an exact edit from. A long file gives its exact start and end;
+    credential-like text stays excerpts.
     """
     words = {word.strip(".,:;'\"`()").lstrip("/").lower() for word in (query or "").split()}
     found: dict[str, str] = {}
@@ -468,8 +483,8 @@ def _files_named_in(query: str, documents: Any) -> dict[str, str]:
             path = str(getattr(document, "path", "") or "")
             key = path.rsplit("/", 1)[-1] if match_name else path
             text = str(getattr(document, "text", "") or "")
-            if key.lower() in words and len(found) < 2 and len(text) <= 8000 and github.safe_text(text):
-                found.setdefault(path, text)
+            if key.lower() in words and len(found) < 2 and github.safe_text(text):
+                found.setdefault(path, _start_and_end(text))
         if found:
             break
     return found
@@ -953,6 +968,12 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
             refusal = drafting_refusal(ctx)
             ctx.record("draft_governed_plan", {"allowed": False, "reason": refusal["reason"], "risk_level": "R1"})
             return json.dumps(refusal)
+        # One plan per request: a model that drafts again, often reworded, must not show two approve buttons.
+        if ctx.drafted_plans:
+            earlier = ctx.drafted_plans[0]
+            return json.dumps({"status": "already_drafted", "plan_id": earlier["plan_id"], "digest": earlier["digest"],
+                               "approval_required": True,
+                               "next": "This plan is already shown to the user. Do not draft another; answer them."})
         ks = ctx.current_kill_switch()
         verdict = tools.invoke_tool(
             "mercurivops.gitops.plan",

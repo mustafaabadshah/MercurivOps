@@ -17,7 +17,7 @@ from sqlalchemy import select
 from foundation.execution.data_versions import DATA, DataVersions, proposed_files
 from foundation.execution.local_app import AppRunError, LocalApp
 from foundation.execution.model_tracking import ModelTracking
-from foundation.store import GitHubProposalRecord
+from foundation.store import ChatGoalRecord, GitHubProposalRecord
 from foundation.v3.github_engineering import prepare_github_change_proposal
 
 logger = logging.getLogger(__name__)
@@ -133,10 +133,9 @@ def install_data_version_routes(
             GitHubProposalRecord.status.in_(("PROPOSED", "APPROVED", "EXECUTING", "EXECUTED"))))]
         rows = [(row, kept) for row, kept in rows if str(kept.get("plan_id", "")).startswith("data-")]
         # The same files on the same code already went to GitHub: asking again must not make a twin.
-        sent = bool(proposal) and any(
-            row.status in ("EXECUTING", "EXECUTED") and row.base_commit == commit
-            and _contents(kept["files"]) == _contents([item.model_dump() for item in proposal.files])
-            for row, kept in rows)
+        sent = next((row.id for row, kept in rows if proposal
+                     and row.status in ("EXECUTING", "EXECUTED") and row.base_commit == commit
+                     and _contents(kept["files"]) == _contents([item.model_dump() for item in proposal.files])), None)
         if proposal:
             for row, _kept in rows:
                 if row.status == "PROPOSED":
@@ -152,6 +151,11 @@ def install_data_version_routes(
                 created_at=now()))
         record_audit(db, workspace_id, actor_id, "data.train", f"{repo['full_name']}@{commit}", "allowed",
                      f"{DATA}={version['md5']} accuracy={measured['accuracy']}", conversation_id=conversation.id)
+        # A waiting goal notes the result here, so its tick does not depend on the page staying open.
+        goal = db.get(ChatGoalRecord, conversation.id)
+        if goal and goal.project_id == project_id:
+            goal.trained = sent or (proposal.proposal_id if proposal else "")
+            goal.updated_at = now()
         db.commit()
         if sent:
             detail = f"{summary} These exact changes are already in a pull request. Merge that one. {recorded}"
@@ -160,4 +164,5 @@ def install_data_version_routes(
         else:
             detail = f"{summary} GitHub already has exactly this model, so there is nothing to change. {recorded}"
         # ``proposed`` also tells the chat to read its changes again, so a replaced one disappears.
-        return {**view(versions(key)), "proposed": bool(proposal), "detail": detail}
+        return {**view(versions(key)), "proposed": bool(proposal), "detail": detail,
+                "proposal_id": sent or (proposal.proposal_id if proposal else None)}

@@ -1,0 +1,49 @@
+"""The goal a chat is working on, so closing the tab does not lose it.
+
+Only the request is kept here. Whether a step is done is read from the proposal, the app and the alert settings.
+"""
+from collections.abc import Callable
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+
+from foundation.store import ChatGoalRecord
+
+
+class GoalRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=2000)
+
+
+def install_goal_routes(router: APIRouter, *, auth: Callable, get_db: Callable, authorize_owner: Callable,
+                        conversation_of: Callable, now: Callable[[], int]) -> None:
+    base = "/workspaces/{workspace_id}/conversations/{conversation_id}/goal"
+
+    def mine(db, session, workspace_id: str, conversation_id: str):
+        conversation = conversation_of(db, session, workspace_id, conversation_id)
+        if not conversation.project_id:
+            raise HTTPException(409, "This chat has no project.")
+        authorize_owner(db, session, workspace_id, conversation.project_id)
+        return conversation
+
+    def view(row: ChatGoalRecord | None) -> dict[str, Any]:
+        return {"goal": row and {"text": row.text, "trained": row.trained, "project_id": row.project_id}}
+
+    @router.get(base)
+    def goal_read(workspace_id: str, conversation_id: str,
+                  session: Annotated[Any, Depends(auth)], db: Annotated[Any, Depends(get_db)]):
+        conversation = conversation_of(db, session, workspace_id, conversation_id)
+        if not conversation.project_id:
+            return view(None)
+        row = db.get(ChatGoalRecord, mine(db, session, workspace_id, conversation_id).id)
+        return view(row if row and row.project_id == conversation.project_id else None)
+
+    @router.put(base)
+    def goal_save(workspace_id: str, conversation_id: str, body: GoalRequest,
+                  session: Annotated[Any, Depends(auth)], db: Annotated[Any, Depends(get_db)]):
+        conversation = mine(db, session, workspace_id, conversation_id)
+        row = db.merge(ChatGoalRecord(
+            conversation_id=conversation.id, workspace_id=workspace_id, project_id=conversation.project_id,
+            text=body.text, trained=None, updated_at=now()))
+        db.commit()
+        return view(row)

@@ -313,7 +313,21 @@ def test_naming_a_file_returns_its_whole_text_so_an_exact_edit_can_be_written() 
     assert _files_named_in("Read the file app.py.", documents) == {"app.py": script}
     assert _files_named_in("show /demo/app.py", documents) == {"demo/app.py": "other"}
     assert _files_named_in("debug=True", documents) == {}
-    assert _files_named_in("big.py secrets.py", documents) == {}
+    assert _files_named_in("secrets.py", documents) == {}
+
+
+def test_a_long_file_gives_its_exact_start_and_end_so_text_can_be_added() -> None:
+    from types import SimpleNamespace
+
+    from foundation.agent_runtime.tool_adapter import _files_named_in
+
+    readme = "".join(f"line {number}\n" for number in range(2000))
+    shown = _files_named_in("README.md", [SimpleNamespace(path="README.md", text=readme)])["README.md"]
+    assert shown.startswith("line 0\n") and shown.endswith("line 1998\nline 1999\n")
+    assert "left out the middle" in shown and "line 1000\n" not in shown and len(shown) < 8000
+    # Every shown line is a whole line of the file.
+    assert all(not line or line.startswith(("line ", "[MercurivOps")) for line in shown.split("\n"))
+    assert all(int(line.split()[1]) < 2000 for line in shown.split("\n") if line.startswith("line "))
 
 
 def test_a_typed_follow_up_in_auto_mode_can_still_save_the_changes(chat):

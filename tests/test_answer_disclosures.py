@@ -120,3 +120,18 @@ def test_a_plan_of_report_headings_is_rejected_and_real_tasks_keep_their_evidenc
     plan = ctx.drafted_plans[0]
     assert plan["source_references"] == [known] and plan["acceptance_criteria"] == ["GET / returns 200"]
     assert "unknowns" not in plan
+
+
+def test_a_second_draft_in_a_turn_is_not_shown_even_when_reworded():
+    import json
+
+    from foundation.agent_runtime.tool_adapter import build_governed_tools
+    from tests.test_agent_stage_budget_and_resumability import _make_context
+
+    ctx = _make_context()
+    tool = build_governed_tools(ctx)["draft_governed_plan"]
+    asked = {"objective": "Deploy", "steps_summary": "Set debug=False in app.py"}
+    first = json.loads(tool.invoke(asked))
+    again = json.loads(tool.invoke({"objective": "Deploy app", "steps_summary": "Turn debug off in app.py"}))
+    assert again["status"] == "already_drafted" and again["digest"] == first["digest"]
+    assert len(ctx.drafted_plans) == 1

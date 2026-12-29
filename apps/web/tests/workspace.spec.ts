@@ -991,8 +991,15 @@ test("runs the app with Terraform only after its exact plan is approved, and con
   let app = { state: "HEALTHY", detail: "", commit, url: "http://127.0.0.1:50000/", can_go_back: true, terraform: false };
   let terraform: Record<string, unknown> = { state: "", detail: "", version: "1.17.3", manages: false, plan: null };
   let slack: Record<string, unknown> = { state: "NOT_CONNECTED", on: false, waiting: 0, last: null };
+  let saved: { text: string; trained: string | null; project_id: string } | null = null;
   await page.route("**/api/v1/workspaces/work/conversations/tf-chat**", route => {
     const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/goal")) {
+      if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204,
+        headers: { ...headers, "access-control-allow-methods": "PUT", "access-control-allow-headers": "content-type" } });
+      if (route.request().method() === "PUT") saved = { ...route.request().postDataJSON(), trained: null, project_id: "proj-tools" };
+      return route.fulfill({ status: 200, headers, json: { goal: saved } });
+    }
     const json = path.endsWith("/change-proposals") ? { proposals: [], approval: null }
       : path.endsWith("/events") ? { run_id: "r", status: "COMPLETED", next_sequence: 0, events: [], drafted_plans: [] }
       : path.endsWith("/messages") ? { items: [{ role: "user", content: "Hello" }], next_cursor: null }
@@ -1067,7 +1074,8 @@ test("runs the app with Terraform only after its exact plan is approved, and con
     if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers });
     if (route.request().method() === "POST") {
       posts.push({ step: "data", body: route.request().postDataJSON() });
-      data = { ...data, proposed: true, detail: "Review the changes below, then open the pull request.",
+      if (saved) saved = { ...saved, trained: "proposal-1" };
+      data = { ...data, proposed: true, proposal_id: "proposal-1", detail: "Review the changes below, then open the pull request.",
         versions: [{ md5: "a".repeat(32), rows: 150, accuracy: 0.97, at: 1796500000 }] };
     }
     return route.fulfill({ status: 200, headers, json: data });
@@ -1087,6 +1095,20 @@ test("runs the app with Terraform only after its exact plan is approved, and con
   await expect(goal).toContainText("Step 3 of 4: Run it with Terraform");
   await expect(goal).toContainText("Step 4 of 4: Watch it and tell you on Slack");
   await expect(goal.getByText("Step 1 of 4: Track the data and train")).toBeInViewport();
+  // Nothing to run before the merge; after training, the first step is ticked.
+  await expect(goal).toContainText("You can run it here after the merge.");
+  await expect(goal.getByRole("button", { name: "Check for changes" })).toHaveCount(0);
+  // Training starts by itself for a new request: it changes nothing outside this computer.
+  await expect(goal.locator("li").nth(0)).toContainText("Done");
+  await expect(goal.locator("li").nth(3)).toContainText("Done");
+  expect(posts.at(-1)).toEqual({ step: "data", body: { conversation_id: "tf-chat" } });
+
+  // The server keeps the goal, so it is still there with nothing kept in the tab.
+  await page.evaluate(() => window.sessionStorage.clear());
+  const trainings = posts.filter(item => item.step === "data").length;
+  await page.reload();
+  await expect(goal).toContainText("Step 4 of 4: Watch it and tell you on Slack");
+  expect(posts.filter(item => item.step === "data")).toHaveLength(trainings);
 });
 
 test("shows a reply with deep headings and hash words instead of hanging", async ({ page }) => {

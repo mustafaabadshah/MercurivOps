@@ -85,8 +85,8 @@ function ToolLinks({ base, project }: { base: string; project: string }) {
 }
 
 /** Runs the latest merged version here or on the owner's server, after they approve that exact commit. */
-export function AppRun({ base, project, branch, server = false, ask = false, terraform = false, onState }: {
-  base: string; project: string; branch: string; server?: boolean; ask?: boolean; terraform?: boolean; onState?: (state: string, commit: string) => void;
+export function AppRun({ base, project, branch, server = false, ask = false, terraform = false, quiet = "", onState }: {
+  base: string; project: string; branch: string; server?: boolean; ask?: boolean; terraform?: boolean; quiet?: string; onState?: (state: string, commit: string, byTerraform: boolean) => void;
 }) {
   const url = `${base}/projects/${encodeURIComponent(project)}/app-run${server ? "-server" : ""}`;
   const [absent, setAbsent] = useState(false);
@@ -111,10 +111,11 @@ export function AppRun({ base, project, branch, server = false, ask = false, ter
 
   const state = run?.state;
   const commit = run?.commit ?? "";
-  useEffect(() => { if (state) onState?.(state, commit); }, [state, commit]); // eslint-disable-line react-hooks/exhaustive-deps
   const building = run?.state === "BUILDING";
   // One owner per app: what Terraform runs is changed and removed only with Terraform.
   const byTerraform = !server && (terraform || Boolean(run?.terraform));
+  const terraformRuns = Boolean(run?.terraform);
+  useEffect(() => { if (state) onState?.(state, commit, terraformRuns); }, [state, commit, terraformRuns]); // eslint-disable-line react-hooks/exhaustive-deps
   // Followed always: the app may be started from another box, or recover, without this one being told.
   const started = Boolean(run?.commit) || run?.state === "UNAVAILABLE";
   useEffect(() => {
@@ -158,7 +159,7 @@ export function AppRun({ base, project, branch, server = false, ask = false, ter
     {run && <p role="status">{building && <span className="spinner" aria-hidden="true" />}
       {stateText[run.state] ?? run.state}{run.commit ? ` Version ${run.commit.slice(0, 7)}.` : ""}</p>}
     {run?.detail && run.state !== "UNAVAILABLE" && <p className="banner warn">{run.detail}</p>}
-    {offered && !byTerraform && <div className="stack">
+    {offered && !byTerraform && !quiet && <div className="stack">
       <p>Version <code>{offered.commit.slice(0, 7)}</code> of {offered.repository}, branch <code>{offered.branch}</code>.</p>
       {offered.has_dockerfile
         ? <p className="muted">Building runs this repository&apos;s own code in Docker{server ? " on your server, and anyone on the internet can open the app" : ""}. It gets none of your keys.</p>
@@ -169,16 +170,17 @@ export function AppRun({ base, project, branch, server = false, ask = false, ter
     </div>}
     {error && <div className="error" role="alert">{error}</div>}
     <div className="row">
-      {byTerraform ? null : offered?.has_dockerfile
+      {byTerraform || quiet ? null : offered?.has_dockerfile
         ? <button type="button" className="primary" disabled={working || building} onClick={() => void approve()}>{server ? "Approve & put online" : "Approve & run"}</button>
         : <button type="button" className="ghost" disabled={working || building} onClick={() => void look()}>{run?.url ? "Run the latest version" : "Run this version"}</button>}
-      {offered && !byTerraform && <button type="button" className="ghost" disabled={working || building} onClick={() => void check()}>
+      {offered && !byTerraform && !quiet && <button type="button" className="ghost" disabled={working || building} onClick={() => void check()}>
         {scanning ? "Checking…" : "Check for security problems"}</button>}
       {run?.url && <a href={run.url} target="_blank" rel="noreferrer">Open the app</a>}
-      {run?.can_go_back && !byTerraform && <button type="button" className="ghost" disabled={working} onClick={() => void goBack()}>Go back</button>}
-      {run?.url && !building && !byTerraform && <button type="button" className="ghost" disabled={working} onClick={() => void stop()}>Stop</button>}
+      {run?.can_go_back && !byTerraform && !quiet && <button type="button" className="ghost" disabled={working} onClick={() => void goBack()}>Go back</button>}
+      {run?.url && !building && !byTerraform && !quiet && <button type="button" className="ghost" disabled={working} onClick={() => void stop()}>Stop</button>}
     </div>
-    {byTerraform && <TerraformApp url={url} busy={building} onChange={() => { setError(""); return read(); }} />}
+    {quiet && <p className="muted">{quiet}</p>}
+    {byTerraform && !quiet && <TerraformApp url={url} busy={building} onChange={() => { setError(""); return read(); }} />}
     {!server && started && <ToolLinks base={base} project={project} />}
     {settings}
   </div>;

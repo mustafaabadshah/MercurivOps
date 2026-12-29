@@ -75,8 +75,9 @@ SOURCE, FIXED = (BROKEN, BROKEN.replace("greting", "greeting")) if CRASH else (
 # The text the approval button sends (apps/web/components/workspace/chat-view.tsx).
 APPROVED = ("Approved plan {plan} (digest {digest}). Call retrieve_repository_evidence with each file's path to get "
             "its full text, then save the exact edits with propose_plan_changes so I can review them before a pull "
-            "request is opened. If that tool is not available, show the complete file changes here in chat. Do not "
-            "write to GitHub or apply anything to a live system.")
+            "request is opened. Call it even when the plan mentions a pull request: it only saves them here, and I "
+            "open the pull request with a button. If that tool is not available, show the complete file changes here "
+            "in chat. Do not apply anything to a live system.")
 
 
 def _model_settings(monkeypatch):

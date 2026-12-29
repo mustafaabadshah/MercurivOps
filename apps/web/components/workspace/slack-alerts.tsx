@@ -10,7 +10,7 @@ type Status = {
 };
 
 /** Slack messages when an app run from here breaks, slows down or recovers. */
-export function SlackAlerts({ base, project }: { base: string; project: string }) {
+export function SlackAlerts({ base, project, onState }: { base: string; project: string; onState?: (on: boolean) => void }) {
   const url = `${base}/projects/${encodeURIComponent(project)}/slack`;
   const [status, setStatus] = useState<Status | null>(null);
   const [address, setAddress] = useState("");
@@ -20,6 +20,8 @@ export function SlackAlerts({ base, project }: { base: string; project: string }
   const read = useCallback(async () => setStatus(await load<Status>(url)), [url]);
   const connected = Boolean(status && status.state !== "NOT_CONNECTED");
   useEffect(() => { read().catch(failure => setError(failureMessage(failure))); }, [read]);
+  const on = status?.state === "CONNECTED" && status.on;
+  useEffect(() => { onState?.(on); }, [on]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!connected) return;
     const timer = window.setInterval(() => { read().catch(failure => setError(failureMessage(failure))); }, 15000);
