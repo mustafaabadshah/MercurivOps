@@ -19,6 +19,9 @@ NETWORK = "mercurivops-monitoring"
 PROMETHEUS, GRAFANA = "mercurivops-prometheus", "mercurivops-grafana"
 PROMETHEUS_URL, GRAFANA_URL = "http://127.0.0.1:9090", "http://127.0.0.1:3002"
 DASHBOARD = "mercurivops-apps"
+START_SECONDS = 180
+STILL_LOADING = ("Monitoring is started but not answering yet, which happens when this computer is short of "
+                 "memory. Look again in a few minutes, or press Stop.")
 MEASURES = {"up": "mercurivops_app_up", "seconds": "mercurivops_app_response_seconds",
             "memory": "mercurivops_app_memory_bytes"}
 
@@ -63,8 +66,9 @@ def _dashboard() -> str:
 
 class Monitoring:
     def __init__(self, *, run: Callable = _run, fetch: Callable = httpx.request,
-                 wait: Callable[[float], None] = time.sleep, folder: Path | None = None):
-        self._docker, self._fetch, self._wait = run, fetch, wait
+                 wait: Callable[[float], None] = time.sleep, clock: Callable[[], float] = time.monotonic,
+                 folder: Path | None = None):
+        self._docker, self._fetch, self._wait, self._clock = run, fetch, wait, clock
         self._folder = folder or Path.home() / ".mercurivops" / "monitoring"
 
     def _container(self, name: str) -> str:
@@ -119,14 +123,16 @@ class Monitoring:
             "--volume", f"{self._folder / 'grafana'}:/etc/grafana/provisioning:ro",
             *[part for key, value in settings.items() for part in ("--env", f"{key}={value}")],
             "grafana/grafana:latest"])
-        for _ in range(90):
+        deadline = self._clock() + START_SECONDS
+        while True:
             if self._answers(f"{PROMETHEUS_URL}/-/ready") and self._answers(f"{GRAFANA_URL}/api/health"):
                 return
             for name in (PROMETHEUS, GRAFANA):
                 if self._container(name) != "running":
                     raise AppRunError(f"{name} stopped while starting. It may not have had enough memory.")
+            if self._clock() >= deadline:
+                raise AppRunError(STILL_LOADING)
             self._wait(2.0)
-        raise AppRunError("Monitoring is started but does not answer yet. Look again in a minute.")
 
     def stop(self) -> None:
         for name in (GRAFANA, PROMETHEUS):
@@ -156,5 +162,8 @@ class Monitoring:
                     apps.setdefault(key, {})[measure] = float(item["value"][1])
         except (httpx.HTTPError, ValueError, KeyError):
             return {**view, "state": "STARTING"}
+        if not self._answers(f"{GRAFANA_URL}/api/health"):
+            return {**view, "state": "PARTLY", "apps": apps, "prometheus": PROMETHEUS_URL + "/",
+                    "detail": "Prometheus is working. Grafana is not answering yet, so there are no charts."}
         return {**view, "state": "RUNNING", "dashboard": f"{GRAFANA_URL}/d/{DASHBOARD}",
                 "prometheus": PROMETHEUS_URL + "/", "apps": apps}

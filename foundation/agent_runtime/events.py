@@ -35,6 +35,7 @@ class RunControl:
         self.sequence = max(0, int(start_sequence or 0))
         self.persist = None
         self.cancel_check = None
+        self.watched_at = None  # when a live stream last looked at this run
         self.authority_check = None
         self.deadline_check = None
         self.pending_text = ""
@@ -99,7 +100,8 @@ class RunControl:
             self.emit("response_delta", {"text": text if github.is_safe_model_answer(text) else "[Sensitive output withheld]"})
 
 
-def stream_call(call, control, encode, *, heartbeat_seconds: float = 10.0, max_wait_seconds: float = 120.0):
+def stream_call(call, control, encode, *, heartbeat_seconds: float = 10.0, max_wait_seconds: float = 120.0,
+                stop_grace_seconds: float = 3.0):
     """Execute the synchronous graph on one owned thread/context, yield live SSE.
 
     Backpressure is bounded. Emits periodic heartbeat status events so the UI never
@@ -143,9 +145,23 @@ def stream_call(call, control, encode, *, heartbeat_seconds: float = 10.0, max_w
                 ev.set()
 
     threading.Thread(target=work, name="mercurivops-graph", daemon=True).start()
+    stop_seen_at = None
+    last_stop_look = 0.0
     try:
         while not finished.is_set() or not outbound.empty():
-            now_check = time.monotonic()
+            now_check = control.watched_at = time.monotonic()
+            # Stop must end the reply even when the graph is blocked waiting on a model and cannot look.
+            if not finished.is_set():
+                if stop_seen_at is None and now_check - last_stop_look >= .5:
+                    last_stop_look = now_check
+                    saved = getattr(control, "cancel_check", None)
+                    stopping = getattr(control, "cancelled", None)
+                    if (stopping is not None and stopping.is_set()) or (saved and saved()):
+                        stop_seen_at = now_check
+                        _request_cancel()
+                if stop_seen_at is not None and now_check - stop_seen_at >= stop_grace_seconds:
+                    detached.set()
+                    raise RunCancelled("Stopped. The model had not answered yet, so there is no reply.")
             if not finished.is_set() and now_check - started_at >= max_wait_seconds:
                 _request_cancel()
                 detached.set()

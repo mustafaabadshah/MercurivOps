@@ -54,8 +54,9 @@ from foundation.agent_runtime.adaptive_harness import AgentWorkingMemory
 from foundation.agent_runtime.allowance import describe_allowance
 from foundation.agent_runtime.capability_catalog import build_workspace_catalog
 from foundation.agent_runtime.checkpointer import TenantCheckpointError
-from foundation.agent_runtime.events import RunControl, stream_call
+from foundation.agent_runtime.events import RunCancelled, RunControl, stream_call
 from foundation.agent_runtime.persistence import PostgresExecutionStore, RecoveryRequired, ThreadBusy
+from foundation.agent_runtime.runtime import AgentTurnResult
 from foundation.agent_runtime.tool_adapter import ConnectorOffer, ToolRuntimeContext
 from foundation.approval_binding import ApprovalBindingError, validate_plan_approval_binding
 from foundation.authorization import Principal, authorize, connection_visible, current_membership
@@ -2218,6 +2219,10 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 thread.status = row.status = "CANCELLED"
             elif not production_persistence:
                 row.status = "CANCELLED"
+        elif not production_persistence and (live is None or (
+                live[3].watched_at is not None and time.monotonic() - live[3].watched_at > 5)):
+            # A reply whose page was closed or reloaded has no one left to finish it.
+            row.status = "CANCELLED"
         db.commit()
         if live and live[:3] == (workspace_id, session.user_id, conversation_id):
             live[3].request_cancel()
@@ -4512,6 +4517,13 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                         deferred_sse.append(event("runtime", item))
                     else:
                         yield event("runtime", item)
+            except RunCancelled as exc:
+                # Stopped while the model was silent: finish the turn like any other stopped one.
+                agent_res = AgentTurnResult(
+                    answer=str(exc), thread_id=thread_id, runtime_engine="deepagents", run_id=control.run_id,
+                    cancelled=True, verification_status="PARTIAL_COMPLETION",
+                    verification_reasons=["Run cancelled."],
+                )
             except TenantCheckpointError:
                 persist_failure_event("TenantCheckpointError")
                 mark_dev_failed("TenantCheckpointError")
@@ -12070,6 +12082,21 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             "operations": [json.loads(o.receipt_json) for o in ops],
         }
 
+    def overlapping_changes(prop, records, pulls, at):
+        """Files another chat also changed lately, which may clash. Whether it was merged is not known here."""
+        mine = {item["path"] for item in prop["files"]}
+        found = []
+        for other_row, other in records:
+            if (other.get("conversation_id") == prop.get("conversation_id") or other["base_branch"] != prop["base_branch"]
+                    or other["expires_at"] < at - 7 * 86400
+                    or (other_row.status != "EXECUTED" and other["expires_at"] <= at)):
+                continue
+            shared = sorted(mine & {item["path"] for item in other["files"]})
+            if shared:
+                pull = pulls.get(other_row.approval_digest) if other_row.approval_digest else None
+                found.append({"title": other["title"], "files": shared, "pull": pull["number"] if pull else None})
+        return found
+
     @router.get("/workspaces/{workspace_id}/conversations/{conversation_id}/change-proposals")
     def list_chat_change_proposals(workspace_id: str, conversation_id: str, session=Depends(auth), db=Depends(get_db)):
         """The exact changes this chat prepared, with what happened to them. Reads only local records."""
@@ -12093,11 +12120,11 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                     "number": refs["pr_number"], "url": refs.get("html_url") or "",
                     "verified": receipt.get("state") == "SUCCEEDED"}
         shown = []
-        for row in db.scalars(select(GitHubProposalRecord).where(
-                GitHubProposalRecord.workspace_id == workspace_id,
-                GitHubProposalRecord.project_id == conversation.project_id,
-                GitHubProposalRecord.status != "SUPERSEDED").order_by(GitHubProposalRecord.created_at)):
-            prop = json.loads(row.proposal_json)
+        records = [(row, json.loads(row.proposal_json)) for row in db.scalars(select(GitHubProposalRecord).where(
+            GitHubProposalRecord.workspace_id == workspace_id,
+            GitHubProposalRecord.project_id == conversation.project_id,
+            GitHubProposalRecord.status != "SUPERSEDED").order_by(GitHubProposalRecord.created_at))]
+        for row, prop in records:
             if prop.get("conversation_id") != conversation_id:
                 continue
             expired = row.status in {"PROPOSED", "APPROVED"} and now() >= prop["expires_at"]
@@ -12109,6 +12136,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 "outside_plan": prop["outside_plan"], "changes_workflows": bool(prop["workflow_effects"]),
                 "review_checked": prop.get("review_checked", False), "review_problems": prop.get("review_problems", []),
                 "files": [{key: item[key] for key in ("path", "action", "diff")} for item in prop["files"]],
+                "overlaps": overlapping_changes(prop, records, pulls, now()),
                 "pull": pulls.get(row.approval_digest) if row.approval_digest else None,
                 "steps": sorted(steps.get(row.approval_digest, ())) if row.approval_digest else [],
             })

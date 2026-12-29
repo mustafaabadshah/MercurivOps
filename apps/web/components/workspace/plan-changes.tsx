@@ -9,6 +9,7 @@ type ChangeProposal = {
   id: string; project_id: string; status: string; title: string; summary: string;
   repository: string; base_branch: string; target_branch: string; expires_at: number;
   outside_plan: string[]; changes_workflows: boolean; review_checked?: boolean; review_problems?: string[];
+  overlaps?: { title: string; files: string[]; pull: number | null }[];
   files: { path: string; action: "create" | "modify"; diff: string }[];
   pull: { number: number; url: string; verified: boolean } | null;
   steps?: string[];
@@ -198,6 +199,9 @@ export function PlanChanges({ base, conversation, owner, busy, onRenew, panel, o
           : <p className="muted">{item.review_checked
             ? "A second automatic check found no problems. It can miss things, so read the changed lines."
             : "These changes were not checked automatically. Read the changed lines."}</p>)}
+        {waiting && item.overlaps?.map(other => <p className="banner warn" key={`${other.title}-${other.pull}`}>
+          Another chat also changed {other.files.join(", ")} (“{other.title}”{other.pull ? `, pull request ${other.pull}` : ""}).
+          If that one is not merged yet, the two may clash.</p>)}
         {item.changes_workflows && <p className="banner warn">This changes GitHub Actions workflows, which run code in your repository.</p>}
         <small className="muted">{item.repository}: <code>{item.target_branch}</code> into <code>{item.base_branch}</code></small>
         {errors[item.id] && <div className="error" role="alert">{errors[item.id]}</div>}

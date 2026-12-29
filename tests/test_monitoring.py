@@ -3,10 +3,11 @@ import json
 import subprocess
 
 import httpx
+import pytest
 from test_app_run import _commit, _finish, _url, fake  # noqa: F401
 from test_chat_plan_approval import world  # noqa: F401 - pytest fixture
 
-from foundation.execution.local_app import LocalApp
+from foundation.execution.local_app import AppRunError, LocalApp
 from foundation.execution.monitoring import Monitoring
 from foundation.observability import metrics
 
@@ -60,3 +61,21 @@ def test_memory_is_read_from_docker(monkeypatch):
     said = subprocess.CompletedProcess([], 0, "23.5MiB / 512MiB\n", "")
     monkeypatch.setattr(LocalApp, "_docker", lambda self, *args, **more: said)
     assert LocalApp("abc").memory() == 23.5 * 1024 * 1024
+
+
+def test_a_grafana_that_never_answers_ends_with_a_clear_message(tmp_path):
+    def run(arguments, timeout):
+        return subprocess.CompletedProcess(arguments, 0, "true", "")
+
+    def fetch(method, url, **request):
+        if ":3002" in url:
+            raise httpx.ConnectError("still loading")
+        return httpx.Response(200, json={"data": {"result": []}}, request=httpx.Request(method, url))
+
+    moments = iter(range(0, 10_000, 100))
+    monitoring = Monitoring(run=run, fetch=fetch, wait=lambda seconds: None, clock=lambda: next(moments),
+                            folder=tmp_path)
+    with pytest.raises(AppRunError, match="short of memory"):
+        monitoring.start()
+    status = monitoring.status()
+    assert status["state"] == "PARTLY" and status["prometheus"] and not status["dashboard"]

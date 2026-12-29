@@ -471,3 +471,19 @@ def test_chat_reads_the_new_version_after_the_branch_moved(chat, monkeypatch):
     assert _copy_commit(chat) == merged and broker.reads == [merged]
     with chat.app.state.database() as db:
         assert db.query(Project).count() == 1
+
+
+def test_another_chats_change_to_the_same_file_is_pointed_out(chat):
+    chat.digest = _approve(chat).json()["digest"]
+    chat.send()
+    [proposal] = _shown(chat)
+    assert proposal["overlaps"] == []
+    with chat.app.state.database() as db:
+        row = db.get(GitHubProposalRecord, proposal["id"])
+        copy = {column.name: getattr(row, column.name) for column in GitHubProposalRecord.__table__.columns}
+        copy.update(id="other-change", approval_digest=None, proposal_json=json.dumps(
+            {**json.loads(row.proposal_json), "conversation_id": "another-chat", "title": "Add a route"}))
+        db.add(GitHubProposalRecord(**copy))
+        db.commit()
+    [shown] = _shown(chat)
+    assert shown["overlaps"] == [{"title": "Add a route", "files": ["app.py"], "pull": None}]

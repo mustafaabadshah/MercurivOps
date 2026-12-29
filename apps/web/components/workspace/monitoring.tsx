@@ -45,10 +45,8 @@ export function Monitoring({ base, project }: { base: string; project: string })
     actions={<>
       {!running && <button type="button" className="primary" disabled={busy}
         onClick={() => void act("start")}>Approve &amp; start</button>}
-      {running && <>
-        <a href={status.dashboard} target="_blank" rel="noreferrer">Open charts (Grafana)</a>
-        <a href={status.prometheus} target="_blank" rel="noreferrer">Open Prometheus</a>
-      </>}
+      {running && <a href={status.dashboard} target="_blank" rel="noreferrer">Open charts (Grafana)</a>}
+      {status?.prometheus && <a href={status.prometheus} target="_blank" rel="noreferrer">Open Prometheus</a>}
       {(running || status?.state === "PARTLY") && <button type="button" className="ghost" disabled={busy}
         onClick={() => void act("stop")}>Stop</button>}
     </>}>
