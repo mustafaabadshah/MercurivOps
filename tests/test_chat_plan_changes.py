@@ -487,3 +487,12 @@ def test_another_chats_change_to_the_same_file_is_pointed_out(chat):
         db.commit()
     [shown] = _shown(chat)
     assert shown["overlaps"] == [{"title": "Add a route", "files": ["app.py"], "pull": None}]
+
+
+def test_a_newer_version_that_drops_a_file_is_questioned_and_then_shown(chat):
+    chat.digest = _approve(chat).json()["digest"]
+    chat.send([*EDIT, {"path": "docs/notes.md", "new_file_lines": ["Debug is off."]}])
+    asked = chat.send()  # the same request again, without the second file
+    assert asked["status"] == "blocked" and "docs/notes.md" in json.dumps(asked)
+    [kept] = _shown(chat)
+    assert [item["path"] for item in kept["files"]] == ["app.py", "docs/notes.md"]

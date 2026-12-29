@@ -183,7 +183,7 @@ export function activityFromEvent(type: string, payload: Record<string, unknown>
       const toolkit = textOf(payload.toolkit);
       return { kind: "interrupt", text: `Authorization phase: ${phase}${toolkit ? " · " + toolkit : ""}` };
     }
-    case "run_started": return { kind: "status", text: "Agent run started" };
+    case "run_started": return { kind: "status", text: "Waiting for the model to answer" };
     case "run_resumed": return { kind: "status", text: "Agent run resumed" };
     case "run_completed": return { kind: "status", text: "Agent run completed" };
     case "run_failed": return {

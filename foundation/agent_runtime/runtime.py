@@ -37,7 +37,7 @@ from foundation.agent_runtime.reliability import (
     ProviderCooldownError,
     ProviderReliabilityController,
 )
-from foundation.agent_runtime.repository_intent import typed_plan_call
+from foundation.agent_runtime.repository_intent import typed_plan_call, written_plan_call
 from foundation.agent_runtime.specialists import (
     SPECIALIST_CONTRACTS,
     UNTRUSTED_DATA_RULE,
@@ -46,6 +46,7 @@ from foundation.agent_runtime.specialists import (
 from foundation.agent_runtime.tool_adapter import (
     ToolRuntimeContext,
     build_governed_tools,
+    drafting_blocked,
     repository_inventory,
 )
 from foundation.agent_runtime.turn_budget import TurnBudget, TurnBudgetExceeded
@@ -782,6 +783,15 @@ class MercurivOpsAgentRuntime:
                 plan_tool.invoke(typed[0])
                 if ctx.drafted_plans:
                     answer = typed[1]
+        # The model wrote the plan out but never saved it, which leaves the user with nothing to approve.
+        if (not interrupted and not ctx.drafted_plans and not ctx.changes_saved and not drafting_blocked(ctx)
+                and _PLAN_REQUEST.search(ctx.turn_question or "")):
+            written = written_plan_call(answer, ctx.turn_question or "")
+            plan_tool = build_governed_tools(ctx).get("draft_governed_plan") if written else None
+            if plan_tool is not None:
+                plan_tool.invoke(written)
+                if ctx.drafted_plans:
+                    answer += "\n\n_Saved as a draft plan below. Nothing runs until you approve it._"
         # The card shows the exact edits; models repeat whole files however they are asked not to.
         if ctx.changes_saved and not interrupted:
             answer = ("The changes are saved for you to review in the card below. "

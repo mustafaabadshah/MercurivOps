@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { failureMessage, load, post } from "../../lib/workspace-api";
 import { AppRun } from "./app-run";
+import { Modal } from "./modal";
 
 type ChangeProposal = {
   id: string; project_id: string; status: string; title: string; summary: string;
@@ -12,7 +13,7 @@ type ChangeProposal = {
   overlaps?: { title: string; files: string[]; pull: number | null }[];
   files: { path: string; action: "create" | "modify"; diff: string }[];
   pull: { number: number; url: string; verified: boolean } | null;
-  steps?: string[];
+  steps?: string[]; commit?: string | null; merged?: boolean;
 };
 type Check = { verdict: string; reason: string };
 type Approval = { plan_id: string; expires_at: number; expired: boolean };
@@ -58,9 +59,10 @@ function Diff({ path, diff }: { path: string; diff: string }) {
 }
 
 /** Exact file changes prepared for an approved plan. Opening the pull request is a second, separate approval. */
-export function PlanChanges({ base, conversation, owner, busy, onRenew, panel, onStage }: {
+export function PlanChanges({ base, conversation, owner, busy, onRenew, panel, onStage, mergeAsk = 0, onMergeAsked }: {
   base: string; conversation: string; owner: boolean; busy: boolean; onRenew: (request: string) => void;
   panel: HTMLElement | null; onStage: (stage: number | null) => void;
+  mergeAsk?: number; onMergeAsked?: (answer: string) => void;
 }) {
   const [everyLine, setEveryLine] = useState<Record<string, boolean>>({});
   const [approval, setApproval] = useState<Approval | null>(null);
@@ -72,6 +74,8 @@ export function PlanChanges({ base, conversation, owner, busy, onRenew, panel, o
   const [loadError, setLoadError] = useState("");
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [checks, setChecks] = useState<Record<string, Check>>({});
+  const [asking, setAsking] = useState("");
+  const [appRunning, setAppRunning] = useState(false);
   const read = useCallback(async () => {
     const found = await load<{ proposals: ChangeProposal[]; approval?: Approval | null }>(
       `${base}/conversations/${encodeURIComponent(conversation)}/change-proposals`);
@@ -153,9 +157,39 @@ export function PlanChanges({ base, conversation, owner, busy, onRenew, panel, o
     setChecks(all => ({ ...all, [item.id]: result }));
   });
 
+  // The popup shows the checks as they are now; the server checks them again before merging.
+  const askMerge = (item: ChangeProposal) => { setAsking(item.id); void checkCi(item); };
+  const merge = (item: ChangeProposal) => act(item, async url => {
+    await post(`${url}/merge`, { head_sha: item.commit });
+    setAsking("");
+  });
+
+  // A pull request may have been merged on GitHub itself; look once, so it is not offered again.
+  const mergeLooked = useRef(new Set<string>());
+  useEffect(() => {
+    if (!owner) return;
+    for (const item of items) {
+      if (item.status !== "EXECUTED" || item.merged || mergeLooked.current.has(item.id)) continue;
+      mergeLooked.current.add(item.id);
+      post<{ merged: boolean }>(`${base}/projects/${encodeURIComponent(item.project_id)}/github/proposals/${encodeURIComponent(item.id)}/merge-state`, {})
+        .then(found => found.merged ? read().then(setItems) : undefined).catch(() => { /* the merge button still checks */ });
+    }
+  }, [items, owner, base, read]);
+
+  // "merge it" in chat opens the same popup the button does.
+  const mergeAsked = useRef(mergeAsk);
+  useEffect(() => {
+    if (mergeAsk === mergeAsked.current || !items.length) return;
+    mergeAsked.current = mergeAsk;
+    const item = [...items].reverse().find(one => one.status === "EXECUTED" && !one.merged && one.commit);
+    if (item) askMerge(item);
+    onMergeAsked?.(item ? "Check the popup, then press Merge." : "There is nothing in this chat waiting to be merged.");
+  });
+
   // The newest change decides where the progress bar stands.
   const latest = items.at(-1)?.status;
-  const stage = !latest ? null : latest === "PROPOSED" ? 1 : latest === "EXECUTED" ? 3 : 2;
+  const stage = !latest ? null : latest === "PROPOSED" ? 1 : latest !== "EXECUTED" ? 2
+    : items.at(-1)?.merged && appRunning ? 4 : 3;
   useEffect(() => { onStage(stage); }, [stage, onStage]);
   useEffect(() => () => onStage(null), [onStage]);
 
@@ -221,8 +255,26 @@ export function PlanChanges({ base, conversation, owner, busy, onRenew, panel, o
           {notes[item.id] && item.status !== "EXECUTED" && <span role="status">{notes[item.id]}</span>}
           {item.status === "EXECUTED" && <button type="button" className="ghost" disabled={Boolean(working)}
             onClick={() => void checkCi(item)}>{working === item.id ? "Checking…" : "Check test results"}</button>}
+          {item.status === "EXECUTED" && (item.merged
+            ? <strong role="status">✓ Merged into {item.base_branch}</strong>
+            : owner && item.commit && <button type="button" className="primary"
+              data-next-step={item === items.at(-1) ? "Merge the pull request" : undefined}
+              disabled={busy || Boolean(working)} onClick={() => askMerge(item)}>Merge pull request</button>)}
           {checks[item.id] && <span role="status">{checkText[checks[item.id].verdict] ?? checks[item.id].verdict}. {checks[item.id].reason}</span>}
         </div>
+        {asking === item.id && !item.merged && <Modal label="Merge pull request" onClose={() => setAsking("")}>
+          <h3>Merge pull request {item.pull?.number}?</h3>
+          <p><strong>{item.repository}</strong>: commit <code>{item.commit?.slice(0, 7)}</code> into <code>{item.base_branch}</code></p>
+          <ul>{item.files.map(file => <li key={file.path}><code>{file.path}</code></li>)}</ul>
+          <p role="status">{checks[item.id]
+            ? `${checkText[checks[item.id].verdict] ?? checks[item.id].verdict}. ${checks[item.id].reason}` : "Reading the checks…"}</p>
+          {errors[item.id] && <div className="error" role="alert">{errors[item.id]}</div>}
+          <div className="row">
+            <button type="button" className="primary" disabled={Boolean(working)} onClick={() => void merge(item)}>
+              {working === item.id ? "Working…" : "Merge"}</button>
+            <button type="button" className="ghost" onClick={() => setAsking("")}>Cancel</button>
+          </div>
+        </Modal>}
       </article>;
       // Work that was already finished takes one line; what finishes while it is watched stays open.
       if (item.status !== "EXECUTED") unfinishedHere.current.add(item.id);
@@ -232,8 +284,15 @@ export function PlanChanges({ base, conversation, owner, busy, onRenew, panel, o
           {card}
         </details>;
     })}
+    {/* Merged: the next approval, running it, follows in the chat without another request. */}
+    {owner && items.at(-1)?.merged && <section className="card stack turn-card" aria-label="Deploy">
+      <span className="turn-label">{appRunning ? "Your app is running" : "Next: run it"}</span>
+      <AppRun key={`chat:${items.at(-1)!.id}`} base={base} project={items.at(-1)!.project_id}
+        branch={items.at(-1)!.base_branch} ask />
+    </section>}
     {owner && opened && panel && createPortal(<>
-      <AppRun key={`${opened.project_id}:false`} base={base} project={opened.project_id} branch={opened.base_branch} />
+      <AppRun key={`${opened.project_id}:false`} base={base} project={opened.project_id} branch={opened.base_branch}
+        onState={state => setAppRunning(state === "HEALTHY")} />
       <details className="put-online"><summary>Put it online</summary>
         <AppRun key={`${opened.project_id}:true`} base={base} project={opened.project_id} branch={opened.base_branch} server />
       </details>

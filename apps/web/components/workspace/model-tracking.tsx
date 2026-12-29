@@ -47,7 +47,7 @@ export function ModelTracking({ base, project }: { base: string; project: string
       onClick={() => void act("start")}>Approve &amp; start</button>}>
     {details && <>
       {status?.detail && <p className="banner warn">{status.detail}</p>}
-      {running && status.runs.length > 0 && <ul aria-label="Recent runs">{status.runs.map(run => <li key={run.id}>
+      {running && status.runs.length > 0 && <ul aria-label="Recent runs">{status.runs.filter((run, index) => status.runs.findIndex(one => one.name === run.name) === index).map(run => <li key={run.id}>
         <strong>{run.name}</strong> in {run.experiment}: {run.status.toLowerCase()}
         {Object.entries(run.metrics).map(([key, value]) => `, ${key} ${value}`)}</li>)}</ul>}
       {running && status.models.length > 0 && <ul aria-label="Model versions">{status.models.map(model =>

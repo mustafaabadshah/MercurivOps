@@ -10,6 +10,7 @@ Official contract:
 from __future__ import annotations
 
 import os
+import re
 from collections.abc import Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -403,7 +404,9 @@ def openconnector_github_proxy(
     cfg = _require_openconnector(environ)
     cid = _require_connection_id(connection_id)
     verb = method.upper()
-    if verb not in {"GET", "POST", "PATCH"}:
+    # PUT is allowed for one thing only: merging a pull request the owner approved.
+    merging = verb == "PUT" and re.fullmatch(r"/repos/[^/]+/[^/]+/pulls/\d+/merge", endpoint)
+    if verb not in {"GET", "POST", "PATCH"} and not merging:
         raise UnsupportedBrokerCapabilityError(f"HTTP method {verb} is not permitted through the GitHub proxy.")
     request: dict[str, Any] = {"userId": user_id, "method": verb, "endpoint": endpoint}
     if query:

@@ -743,6 +743,29 @@ def typed_plan_call(answer: str) -> tuple[dict[str, str], str] | None:
     return None
 
 
+_STEPS_HEADER_RE = re.compile(r"^[#*\s]*(?:plan\b|(?:plan |execution )?steps\b)", re.IGNORECASE)
+_NUMBERED_RE = re.compile(r"^\s*\d+[.)]\s+(.+)$")
+
+
+def written_plan_call(answer: str, question: str) -> dict[str, str] | None:
+    """The numbered steps of a plan the model only wrote in its reply, as draft arguments, or None."""
+    steps: list[str] = []
+    title, headed = "", False
+    for line in (answer or "").splitlines():
+        found = _NUMBERED_RE.match(line)
+        if headed and found:
+            steps.append(found.group(1).replace("**", "").replace("`", "").strip())
+        elif _STEPS_HEADER_RE.match(line):
+            headed = True
+            title = title or line.strip(" #*").partition(":")[2].strip(" *")
+        elif steps and line.strip() and not line.startswith((" ", "\t", "-")):
+            break
+    if not steps:
+        return None
+    return {"objective": (title or question.strip())[:500], "steps_summary": "\n".join(steps[:8])[:2000],
+            "risk_level": "R2"}
+
+
 def annotate_planning_evidence_status(
     answer: str,
     *,

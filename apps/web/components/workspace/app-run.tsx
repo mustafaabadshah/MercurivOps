@@ -84,8 +84,8 @@ function ToolLinks({ base, project }: { base: string; project: string }) {
 }
 
 /** Runs the latest merged version here or on the owner's server, after they approve that exact commit. */
-export function AppRun({ base, project, branch, server = false }: {
-  base: string; project: string; branch: string; server?: boolean;
+export function AppRun({ base, project, branch, server = false, ask = false, onState }: {
+  base: string; project: string; branch: string; server?: boolean; ask?: boolean; onState?: (state: string) => void;
 }) {
   const url = `${base}/projects/${encodeURIComponent(project)}/app-run${server ? "-server" : ""}`;
   const [absent, setAbsent] = useState(false);
@@ -108,15 +108,16 @@ export function AppRun({ base, project, branch, server = false }: {
     });
   }, [read, server, changes]);
 
+  const state = run?.state;
+  useEffect(() => { if (state) onState?.(state); }, [state]); // eslint-disable-line react-hooks/exhaustive-deps
   const building = run?.state === "BUILDING";
-  // Followed while a version exists here, even when it is down, so a recovery shows without a reload.
+  // Followed always: the app may be started from another box, or recover, without this one being told.
   const started = Boolean(run?.commit) || run?.state === "UNAVAILABLE";
   useEffect(() => {
-    if (!building && !started) return;
     const timer = window.setInterval(() => { read().catch(failure => setError(failureMessage(failure))); },
       building ? 3000 : 15000);
     return () => window.clearInterval(timer);
-  }, [building, started, read]);
+  }, [building, read]);
 
   async function act(action: () => Promise<void>) {
     if (working) return;
@@ -132,6 +133,11 @@ export function AppRun({ base, project, branch, server = false }: {
     try { setScan(await post<Scan>(`${url}/scan`, { commit: preview!.commit })); }
     finally { setScanning(false); }
   });
+  // Asked for in chat: show the version waiting for approval straight away.
+  useEffect(() => {
+    if (!ask) return;
+    load<Preview>(`${url}/preview`).then(setPreview).catch(failure => setError(failureMessage(failure)));
+  }, [ask, url]);
   const approve = () => act(async () => {
     await post(`${url}/run`, { commit: preview!.commit });
     setPreview(null);
@@ -142,7 +148,7 @@ export function AppRun({ base, project, branch, server = false }: {
   if (absent) return <div className="stack" data-testid="app-run-server"><strong>Put it on your server</strong>{settings}</div>;
   return <div className="stack" data-testid={server ? "app-run-server" : "app-run"}>
     <strong>{server ? "Put it on your server" : "Run it on this computer"}</strong>
-    <small className="muted">Merge the pull request on GitHub first. This runs the latest <code>{branch}</code>.</small>
+    <small className="muted">This runs the latest merged code{branch && <> on <code>{branch}</code></>}.</small>
     {run && <p role="status">{building && <span className="spinner" aria-hidden="true" />}
       {stateText[run.state] ?? run.state}{run.commit ? ` Version ${run.commit.slice(0, 7)}.` : ""}</p>}
     {run?.detail && run.state !== "UNAVAILABLE" && <p className="banner warn">{run.detail}</p>}
@@ -159,7 +165,7 @@ export function AppRun({ base, project, branch, server = false }: {
     <div className="row">
       {preview?.has_dockerfile
         ? <button type="button" className="primary" disabled={working || building} onClick={() => void approve()}>{server ? "Approve & put online" : "Approve & run"}</button>
-        : <button type="button" className="ghost" disabled={working || building} onClick={() => void look()}>Run this version</button>}
+        : <button type="button" className="ghost" disabled={working || building} onClick={() => void look()}>{run?.url ? "Run the latest version" : "Run this version"}</button>}
       {preview && <button type="button" className="ghost" disabled={working || building} onClick={() => void check()}>
         {scanning ? "Checking…" : "Check for security problems"}</button>}
       {run?.url && <a href={run.url} target="_blank" rel="noreferrer">Open the app</a>}

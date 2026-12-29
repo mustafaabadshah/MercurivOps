@@ -214,6 +214,28 @@ class OpenConnectorGitHubProvider(LiveGitHubClient):
         self._require_current_base(proposal)
         return super().create_pull(installation_id, repo_id, branch_name, base_branch, title, body, draft)
 
+    # -- merge ---------------------------------------------------------------
+
+    def read_pull(self, installation_id: int, repo_id: int, number: int) -> dict[str, Any]:
+        _, repo_path, _ = self._repo_path(installation_id, repo_id)
+        data = self._request("GET", f"{repo_path}/pulls/{int(number)}", "")
+        if not isinstance(data, dict) or data.get("number") != number:
+            raise RuntimeError("GitHub returned an unrecognised pull request.")
+        return data
+
+    def has_workflows(self, installation_id: int, repo_id: int) -> bool:
+        _, repo_path, _ = self._repo_path(installation_id, repo_id)
+        data = self._request("GET", f"{repo_path}/actions/workflows?per_page=1", "")
+        return bool((data or {}).get("total_count"))
+
+    def merge_pull(self, installation_id: int, repo_id: int, number: int, head_sha: str) -> None:
+        """Merge exactly ``head_sha``; GitHub refuses if the branch has moved since."""
+        if not _FULL_SHA.fullmatch(head_sha or ""):
+            raise ValueError("Merging requires the full 40-character head SHA.")
+        self._forget_checks()
+        _, repo_path, _ = self._repo_path(installation_id, repo_id)
+        self._request("PUT", f"{repo_path}/pulls/{int(number)}/merge", "", {"sha": head_sha, "merge_method": "merge"})
+
     # -- CI ------------------------------------------------------------------
 
     def ci_status(self, installation_id: int, repo_id: int, head_sha: str) -> dict[str, Any]:

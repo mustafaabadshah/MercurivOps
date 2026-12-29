@@ -55,7 +55,7 @@ export function Monitoring({ base, project }: { base: string; project: string })
       {running && (status.apps.length === 0
         ? <p className="muted">No measurements yet. Run your app, then wait half a minute.</p>
         : <ul aria-label="Measurements">{status.apps.map(app => <li key={app.name}>
-          <strong>{app.name}</strong>: {app.up === 1 ? "answering" : "not answering"}
+          <strong>{app.name}</strong>: {app.up === 1 ? "answering" : "not running or not answering"}
           {app.up === 1 && app.seconds !== undefined && `, responds in ${Math.round(app.seconds * 1000)} ms`}
           {app.memory !== undefined && `, uses ${Math.round(app.memory / 1048576)} MB`}</li>)}</ul>)}
       {error && <div className="error" role="alert">{error}</div>}

@@ -324,6 +324,8 @@ def install_app_run_routes(
         db.commit()
         return view(key)
 
+    # What runs for a project, for the chat: it must not guess whether the app is up or where.
+    check_apps.status = lambda workspace_id, project_id: view(key_for(workspace_id, project_id))
     return check_apps
 
 

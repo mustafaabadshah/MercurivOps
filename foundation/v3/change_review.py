@@ -39,10 +39,37 @@ def _parse_error(path: str, text: str) -> str:
     return ""
 
 
+def _workflow_error(path: str, text: str) -> str:
+    """Valid YAML that GitHub still refuses: a step that neither runs a command nor uses an action."""
+    if not path.startswith(".github/workflows/"):
+        return ""
+    try:
+        jobs = yaml.safe_load(text)["jobs"]
+        for job in jobs.values():
+            for step in job.get("steps") or []:
+                if not isinstance(step, dict) or not ("run" in step or "uses" in step):
+                    name = step.get("name") if isinstance(step, dict) else step
+                    return f"'{path}' has a step ({str(name)[:60]}) with neither 'run' nor 'uses'."
+    except (yaml.YAMLError, KeyError, TypeError, AttributeError, RecursionError):
+        return ""
+    return ""
+
+
+def _import_problems(after: dict[str, str]) -> list[str]:
+    """Bare `pytest` cannot import a module beside a tests/ folder unless something sets the path."""
+    if not any(path.startswith("tests/") and path.endswith(".py") for path in after) or any(
+            path.rsplit("/", 1)[-1] in {"conftest.py", "pytest.ini", "pyproject.toml", "setup.cfg"} for path in after):
+        return []
+    return [f"'{path}' runs plain 'pytest', which may not find the project's modules. Use 'python -m pytest'."
+            for path, text in after.items() if path.startswith(".github/workflows/")
+            and re.search(r"(?m)^\s*(?:-\s*)?(?:run:\s*)?pytest\b", text)]
+
+
 def syntax_problems(before: dict[str, str | None], after: dict[str, str]) -> list[str]:
     """Files the change broke. A file that already did not parse is not blamed on the change."""
-    return [problem for path, text in after.items()
-            if (problem := _parse_error(path, text)) and not (before.get(path) and _parse_error(path, before[path]))]
+    broken = [problem for check in (_parse_error, _workflow_error) for path, text in after.items()
+              if (problem := check(path, text)) and not (before.get(path) and check(path, before[path]))]
+    return broken + _import_problems(after)
 
 
 def review_changes(llm, *, request: str, plan: str, files: dict[str, str]) -> list[str] | None:

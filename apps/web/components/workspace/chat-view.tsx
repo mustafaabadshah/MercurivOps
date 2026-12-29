@@ -10,6 +10,7 @@ import { WorkspaceIcon } from "./workspace-icon";
 import { ApprovalReview } from "./approval-review";
 import { PlanApproval } from "./plan-approval";
 import { PlanContent } from "./plan-content";
+import { AppRun } from "./app-run";
 import { AppAlert } from "./app-alert";
 import { PlanChanges } from "./plan-changes";
 import { ActivitySummary } from "./activity-summary";
@@ -74,6 +75,29 @@ function stepText(step: unknown, index: number) {
   const label = textOf(record.summary) || textOf(record.title) || textOf(record.description) || textOf(record.action) || textOf(record.name);
   return label || `Step ${index + 1}`;
 }
+
+type AppAsk = { kind: "run" | "status" | "stop" | "merge"; project: string; conversation: string; text: string };
+
+/** Short requests about the running app or the pull request, answered from real records instead of the model.
+ * Anything that asks to write or change code goes to the model as usual. */
+function appRequest(text: string): AppAsk["kind"] | null {
+  const said = text.trim();
+  if (said.length > 200 || /https?:|\brepo|github/i.test(said)) return null;
+  if (/^(please\s+|ok\s+|yes\s+)?(now\s+)?merge(\s+(it|this|that|the (pull request|pr|changes?)))?(\s+now)?(\s+please)?\s*[.!]?$/i.test(said)) return "merge";
+  if (/\b(plan|dockerfile|workflow|pipeline|add|write|create|fix|change|don'?t)\b/i.test(said)) return null;
+  if (/\b(stop|shut down)\b[^.?!]{0,20}\b(app|it|container)\b/i.test(said) && !/^(how|why|should)\b/i.test(said)) return "stop";
+  if ((/\b(links?|url|address)\b/i.test(said) && /\b(app|it|live|deploy\w*|others?|grafana)\b/i.test(said) && !/^(why|explain)\b/i.test(said))
+    || /^(is|are)\b.{0,40}\b(running|live|up|deployed)\b/i.test(said)) return "status";
+  if (/^(how|why|what|when|should|explain)\b/i.test(said)) return null;
+  return /\b(deploy|go live|make (it|this|the app) live|(run|start) (this|my|the) (app|project))\b/i.test(said) ? "run" : null;
+}
+
+const appAnswer: Record<AppAsk["kind"], string> = {
+  run: "I can run the latest merged code in Docker on this computer. Press Approve & run. The links appear here when it answers.",
+  status: "This is what is running right now. Press Open the app for its link.",
+  stop: "Press Stop below to stop the app.",
+  merge: "",
+};
 
 function WorkflowResultCard({ base, projectId, owner, initial, openExecutions, onUpdated }: {
   base: string; projectId?: string; owner: boolean; initial: Record<string, unknown>;
@@ -461,8 +485,32 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
   const repo = repositories.find(item => item.id === chat.context.repository_id);
   const stale = Boolean(repo && (repo.needs_index || !repo.commit));
 
+  // "Deploy this", "give me the link" and "merge it" are answered with the real controls, not by the model.
+  const [appAsk, setAppAsk] = useState<AppAsk | null>(null);
+  const [mergeAsk, setMergeAsk] = useState(0);
+  const [mergeNote, setMergeNote] = useState("");
+  // Kept across a reload of this tab, so the box does not vanish.
+  useEffect(() => {
+    try { setAppAsk(JSON.parse(window.sessionStorage.getItem("mercurivops.appAsk") ?? "null")); } catch { /* none kept */ }
+  }, []);
+  function keepAppAsk(next: AppAsk | null) {
+    setAppAsk(next);
+    try { window.sessionStorage.setItem("mercurivops.appAsk", JSON.stringify(next)); } catch { /* not essential */ }
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const kind = owner && projectId ? appRequest(question) : null;
+    if (kind && projectId) {
+      keepAppAsk({ kind, project: projectId, conversation: chat.active ?? "", text: question.trim() });
+      if (kind === "merge") {
+        setMergeNote("There is nothing in this chat waiting to be merged.");
+        setMergeAsk(count => count + 1);
+      }
+      setQuestion("");
+      return;
+    }
+    keepAppAsk(null);
     try {
       const current = await post<ModelReadiness>(base + "/model/readiness", {
         question: question.trim(), task_type: task, mode,
@@ -582,6 +630,17 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
       {chat.answer && <article className="chat-message assistant">
         <strong>MercurivOps</strong><MarkdownBody content={chat.answer} reply />
       </article>}
+      {appAsk && appAsk.project === projectId && appAsk.conversation === (chat.active ?? "") && <>
+        <article className="chat-message user"><strong>You</strong><p>{appAsk.text}</p></article>
+        <article className="chat-message assistant" aria-label="Deploy">
+          <strong>MercurivOps</strong>
+          <p>{appAsk.kind === "merge" ? mergeNote || "Ask again to open the merge popup." : appAnswer[appAsk.kind]}</p>
+          {/terraform/i.test(appAsk.text) && <p>I cannot run Terraform yet.</p>}
+          {appAsk.kind !== "merge" && <section className="card stack turn-card">
+            <AppRun key={`${projectId}:${appAsk.kind}`} base={base} project={projectId} branch="" ask={appAsk.kind === "run"} />
+          </section>}
+        </article>
+      </>}
     </div>
     {statusIsImportant && <div className="row chat-execution-status">
       {(chat.modelMode === "local_evidence" || chat.model.startsWith("Local evidence")) && <strong data-testid="chat-local-evidence-badge" title="Deterministic local evidence mode does not call a live reasoning model">Local evidence · deterministic (no live model reasoning)</strong>}
@@ -732,6 +791,7 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
       onFix={request => void chat.send(request, "plan", "coding")} />)}
     {chat.active && chat.context.project_id && <PlanChanges key={chat.active} base={base} conversation={chat.active}
       owner={owner} busy={chat.busy || Boolean(chat.activeRun)} panel={appSlot} onStage={setChangeStage}
+      mergeAsk={mergeAsk} onMergeAsked={setMergeNote}
       onRenew={request => void chat.send(request, "plan", "coding")} />}
     {/* Asked for where it is needed: this project is a GitHub repository MercurivOps cannot yet write to. */}
     {unconnected && chat.messages.some(item => item.role === "user") && <GitHubAppRepositories key={unconnected}

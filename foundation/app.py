@@ -2139,6 +2139,13 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         row = db.get(AgentRun, run_id)
         if row is None or (row.workspace_id, row.user_id, row.conversation_id) != (workspace_id, session.user_id, conversation_id):
             raise HTTPException(404, "Run not found.")
+        # A reply whose page was closed or reloaded may finish with nobody left to save it, and would show
+        # as still working forever. On this computer one process runs every reply, so no live control means
+        # nothing is working on it.
+        if (not production_persistence and row.status == "ACTIVE" and run_id not in active_graph_controls
+                and now() - row.created_at > 15):
+            row.status = "CANCELLED"
+            db.commit()
         events = list(db.scalars(select(GraphRunEvent).where(GraphRunEvent.run_id == run_id,
                           GraphRunEvent.sequence > after).order_by(GraphRunEvent.sequence).limit(100)))
         parsed_result: dict = {}
@@ -3232,6 +3239,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         # Saving a proposal writes nothing to GitHub, so a typed follow-up in Auto mode may do it too.
         if chat_plan_digests and (allow_mutation or may_propose) and project_id and conversation_id and not managed_read_only:
             sent_back = []
+            sent_back_dropped = []
 
             def propose_changes_fn(plan_digest, title, summary, changes, review=None):
                 """Save exact changes for one approved plan. Reads GitHub; writes only the local proposal."""
@@ -3273,6 +3281,19 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                         return {"error": problem + " Tell the user this and show the complete new file in chat."}
                     if broken := syntax_problems(before, files):
                         return {"error": " ".join(broken) + " Correct the edits and call this again."}
+                    # A newer set replaces the older one completely, so a file left out would be lost silently.
+                    with factory() as current:
+                        earlier = {item["path"] for row in current.scalars(select(GitHubProposalRecord).where(
+                            GitHubProposalRecord.workspace_id == workspace_id,
+                            GitHubProposalRecord.project_id == project_id,
+                            GitHubProposalRecord.status == "PROPOSED"))
+                            if (saved := json.loads(row.proposal_json)).get("plan_id") == plan_id
+                            for item in saved["files"]}
+                    dropped = sorted(earlier - set(files))
+                    if dropped and not sent_back_dropped:
+                        sent_back_dropped.append(True)
+                        return {"error": f"The saved changes also had {', '.join(dropped)}. This call replaces them "
+                                         "all, so call again with every file, unless the user asked to remove it."}
                     found = review(plan_text, files) if review else None
                     # The model gets one chance to fix what the check found; what remains is shown to the user.
                     if found and not sent_back:
@@ -3287,7 +3308,9 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                     ).model_copy(update={
                         "plan_id": plan_id, "conversation_id": conversation_id, "title": title, "summary": summary,
                         "outside_plan": outside_plan(files, plan_text),
-                        "review_checked": found is not None, "review_problems": found or [],
+                        "review_checked": found is not None, "review_problems": (found or []) + [
+                            f"{path} was in the earlier version of these changes and is not in this one."
+                            for path in dropped],
                     })
                     with factory() as current:
                         current.scalar(select(Repository.id).where(Repository.id == context_repo_id).with_for_update())
@@ -4373,6 +4396,10 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                             "longer be saved. If the user wants to continue that work, say that the approval expired "
                             "and that they can use \"Make a new plan\" and approve it. Do not say a tool is missing.")
                     turn_preflight_note = "\n\n".join(filter(None, (turn_preflight_note, note)))
+
+            if body.project_id and not sdk_chat:
+                turn_preflight_note = "\n\n".join(filter(None, (
+                    turn_preflight_note, running_app_note(workspace_id, body.project_id))))
 
             def invoke_agent():
                 from foundation.observability.metrics import record_agent_run
@@ -12105,7 +12132,10 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         if not conversation.project_id:
             return {"proposals": [], "approval": None}
         project_in_workspace(db, workspace_id, conversation.project_id)
-        pulls, steps = {}, {}
+        pulls, steps, commits = {}, {}, {}
+        merged = set(db.scalars(select(AuditEvent.target).where(
+            AuditEvent.workspace_id == workspace_id, AuditEvent.action == "github.pull.merge",
+            AuditEvent.decision == "allowed")))
         for operation in db.scalars(select(GitHubOperationRecord).where(
                 GitHubOperationRecord.workspace_id == workspace_id,
                 GitHubOperationRecord.project_id == conversation.project_id)):
@@ -12115,6 +12145,8 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                     "github.pull.create": "pull"}.get(operation.operation_type)
             if kind and receipt.get("approval_digest") and receipt.get("state") == "SUCCEEDED":
                 steps.setdefault(receipt["approval_digest"], set()).add(kind)
+            if kind == "commit" and receipt.get("approval_digest") and refs.get("commit_sha"):
+                commits[receipt["approval_digest"]] = refs["commit_sha"]
             if kind == "pull" and receipt.get("approval_digest") and refs.get("pr_number"):
                 pulls[receipt["approval_digest"]] = {
                     "number": refs["pr_number"], "url": refs.get("html_url") or "",
@@ -12136,11 +12168,146 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 "outside_plan": prop["outside_plan"], "changes_workflows": bool(prop["workflow_effects"]),
                 "review_checked": prop.get("review_checked", False), "review_problems": prop.get("review_problems", []),
                 "files": [{key: item[key] for key in ("path", "action", "diff")} for item in prop["files"]],
-                "overlaps": overlapping_changes(prop, records, pulls, now()),
+                # Work already merged from here cannot clash any more.
+                "overlaps": overlapping_changes(prop, [item for item in records if item[0].id not in merged], pulls,
+                                                now()),
                 "pull": pulls.get(row.approval_digest) if row.approval_digest else None,
+                "commit": commits.get(row.approval_digest) if row.approval_digest else None,
+                "merged": row.id in merged,
                 "steps": sorted(steps.get(row.approval_digest, ())) if row.approval_digest else [],
             })
         return {"proposals": shown, "approval": chat_approval(db, workspace_id, session.user_id, conversation_id)}
+
+    def running_app_note(workspace_id: str, project_id: str) -> str:
+        """What this project's app is doing right now, so chat never guesses a link or says it is not running."""
+        try:
+            found = app.state.check_apps.status(workspace_id, project_id)
+        except Exception as error:  # a chat answer must not depend on Docker answering
+            logging.getLogger(__name__).warning("chat.app_status_unavailable error=%s", type(error).__name__)
+            return ""
+        head = "[This project's app on this computer (authoritative, checked just now)]\n"
+        rules = (" Never give a port such as 8080 as the link. To run or stop it the user types 'deploy this app' or "
+                 "'stop my app'; to merge, 'merge it'. Never say you ran or merged anything.")
+        if found.get("url"):
+            return (f"{head}It is running version {found['commit'][:7]} at {found['url']} (state {found['state']}). "
+                    "Charts and model record links are in the 'Your app' box." + rules)
+        return f"{head}State: {found['state']}. It has no link right now." + rules
+
+    class GitHubMergeBody(BaseModel):
+        head_sha: str = Field(pattern=r"^[0-9a-f]{40}$")  # the commit the popup showed
+
+    @router.post("/workspaces/{workspace_id}/projects/{project_id}/github/proposals/{proposal_id}/merge")
+    def merge_github_proposal_endpoint(
+        workspace_id: str, project_id: str, proposal_id: str, body: GitHubMergeBody,
+        session=Depends(auth), db=Depends(get_db),
+    ):
+        """One owner click merges the pull request this proposal opened, and only the commit it wrote."""
+        membership(db, session, workspace_id)
+        project_in_workspace(db, workspace_id, project_id)
+        verified = _verified_human_or_http(
+            db, session, workspace_id, project_id=project_id,
+            allowed_roles=("owner", "admin"), action="github.pull.merge",
+        )
+        row = db.get(GitHubProposalRecord, proposal_id)
+        if not row or row.workspace_id != workspace_id or row.project_id != project_id:
+            raise HTTPException(404, "GitHub change proposal not found.")
+        if row.status != "EXECUTED" or not row.approval_digest:
+            raise HTTPException(409, "Open the pull request before merging it.")
+        control = workspace_control(db, workspace_id)
+        repo_row = _resolve_project_repo(db, workspace_id, project_id)
+        if control["kill_switch_state"] != "normal" or not repo_row or repo_row.revoked:
+            raise HTTPException(403, "Changes are stopped for this workspace or repository.")
+        prop = GitHubChangeProposal.model_validate_json(row.proposal_json)
+        receipts = {}
+        for operation in db.scalars(select(GitHubOperationRecord).where(
+                GitHubOperationRecord.workspace_id == workspace_id, GitHubOperationRecord.project_id == project_id)):
+            receipt = json.loads(operation.receipt_json)
+            if receipt.get("approval_digest") == row.approval_digest and receipt.get("state") == "SUCCEEDED":
+                receipts[operation.operation_type] = receipt.get("external_refs") or {}
+        number = receipts.get("github.pull.create", {}).get("pr_number")
+        if not number or receipts.get("github.commit.create", {}).get("commit_sha") != body.head_sha:
+            raise HTTPException(409, "These are not the changes that were approved. Reload and review them again.")
+        engine, installation, repo_id, _name, _head = _github_engine_for(
+            repo_row, db=db, workspace_id=workspace_id, project_id=project_id,
+            actor_id=verified.user_id, actor_role=verified.role, operation_id="create_pull_request",
+        )
+        provider = engine.provider
+        if installation != prop.installation_id or repo_id != prop.repository_id or not hasattr(provider, "merge_pull"):
+            raise HTTPException(409, "This repository connection cannot merge. Merge it on GitHub.")
+
+        def refuse(reason: str):
+            record_audit(db, workspace_id, verified.user_id, "github.pull.merge", proposal_id, "denied", reason[:180])
+            db.commit()
+            raise HTTPException(409, reason)
+
+        try:
+            pull = provider.read_pull(installation, repo_id, number)
+            if not pull.get("merged"):
+                if pull.get("state") != "open":
+                    refuse("This pull request is closed.")
+                if pull["head"]["sha"] != body.head_sha or pull["base"]["ref"] != prop.base_branch:
+                    refuse("The pull request changed after you approved it. Review it on GitHub.")
+                checks = provider.ci_status(installation, repo_id, body.head_sha)["state"]
+                # Right after a push GitHub has no checks yet; "none" is only fine without workflows.
+                if checks == "none" and (prop.workflow_effects or provider.has_workflows(installation, repo_id)):
+                    refuse("Its checks have not started yet. Try again in a minute.")
+                if checks in {"failure", "pending"}:
+                    refuse("Its checks failed." if checks == "failure" else "Its checks are still running.")
+                provider.merge_pull(installation, repo_id, number, body.head_sha)
+                pull = provider.read_pull(installation, repo_id, number)
+        except (PermissionError, RuntimeError, TimeoutError, ValueError, KeyError, httpx.HTTPError) as exc:
+            refuse(f"GitHub did not confirm the merge. {str(exc)[:120]}")
+        if not pull.get("merged"):
+            refuse("GitHub does not show this pull request as merged.")
+        record_audit(db, workspace_id, verified.user_id, "github.pull.merge", proposal_id, "allowed",
+                     f"pull={number} head={body.head_sha[:12]} merge={str(pull.get('merge_commit_sha'))[:12]}")
+        db.commit()
+        return {"merged": True, "pull": number, "base_branch": prop.base_branch}
+
+    @router.post("/workspaces/{workspace_id}/projects/{project_id}/github/proposals/{proposal_id}/merge-state")
+    def read_merge_state_endpoint(
+        workspace_id: str, project_id: str, proposal_id: str, session=Depends(auth), db=Depends(get_db),
+    ):
+        """Ask GitHub whether this pull request is already merged. It reads only."""
+        membership(db, session, workspace_id)
+        project_in_workspace(db, workspace_id, project_id)
+        verified = _verified_human_or_http(
+            db, session, workspace_id, project_id=project_id,
+            allowed_roles=("owner", "admin"), action="github.pull.merge",
+        )
+        row = db.get(GitHubProposalRecord, proposal_id)
+        if not row or row.workspace_id != workspace_id or row.project_id != project_id:
+            raise HTTPException(404, "GitHub change proposal not found.")
+        if db.scalar(select(AuditEvent.id).where(
+                AuditEvent.workspace_id == workspace_id, AuditEvent.action == "github.pull.merge",
+                AuditEvent.decision == "allowed", AuditEvent.target == proposal_id).limit(1)):
+            return {"merged": True}
+        number = None
+        for operation in db.scalars(select(GitHubOperationRecord).where(
+                GitHubOperationRecord.workspace_id == workspace_id, GitHubOperationRecord.project_id == project_id,
+                GitHubOperationRecord.operation_type == "github.pull.create")):
+            receipt = json.loads(operation.receipt_json)
+            if row.approval_digest and receipt.get("approval_digest") == row.approval_digest:
+                number = (receipt.get("external_refs") or {}).get("pr_number")
+        repo_row = _resolve_project_repo(db, workspace_id, project_id)
+        if not number or not repo_row:
+            return {"merged": False}
+        engine, installation, repo_id, _name, _head = _github_engine_for(
+            repo_row, db=db, workspace_id=workspace_id, project_id=project_id,
+            actor_id=verified.user_id, actor_role=verified.role, operation_id="create_pull_request",
+        )
+        if not hasattr(engine.provider, "read_pull"):
+            return {"merged": False}
+        try:
+            pull = engine.provider.read_pull(installation, repo_id, number)
+        except (PermissionError, RuntimeError, TimeoutError, ValueError, httpx.HTTPError):
+            return {"merged": False}
+        if not pull.get("merged"):
+            return {"merged": False}
+        record_audit(db, workspace_id, verified.user_id, "github.pull.merge", proposal_id, "allowed",
+                     f"pull={number} seen_on_github merge={str(pull.get('merge_commit_sha'))[:12]}")
+        db.commit()
+        return {"merged": True}
 
     @router.post("/workspaces/{workspace_id}/projects/{project_id}/github/proposals/{proposal_id}/approve")
     def approve_github_proposal_endpoint(

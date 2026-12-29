@@ -21,7 +21,7 @@ function renderInline(text: string): ReactNode[] {
       nodes.push(<em key={idx++}>{token.slice(1, -1)}</em>);
     } else if (token.startsWith("[")) {
       const split = token.indexOf("](");
-      const label = token.slice(1, split);
+      const label = token.slice(1, split).replace(/`/g, "");
       const url = token.slice(split + 2, -1);
       nodes.push(
         <a key={idx++} href={url} target="_blank" rel="noreferrer">
