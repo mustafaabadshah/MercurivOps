@@ -1,7 +1,8 @@
 # Slack alerts, Terraform and DVC: full plan
 
-**Status on 2026-12-29:** Stages 1 and 2 are built. DVC (Stage 3) and the one prompt (Stage 4) are not. Architecture and
-security review are pending. The full server tests of Stage 0 have no result yet: one batch of 14 ran (137 passed, 7 skipped).
+**Status on 2026-12-29:** Stages 1 to 4 are built; Stage 4 has not passed its three runs. Architecture and security review are
+pending. All server tests at commit d5cb29b: 1367 passed, 102 skipped (not run), 0 failed. A real Slack stop and recovery
+arrived. DVC was added after that run and has its own tests.
 It replaces steps 7 and 8 of [the chat plan](CHAT_END_TO_END_PLAN.md) and adds Slack alerts.
 
 ## The goal
@@ -94,12 +95,20 @@ file go into the pull request, and GitHub tests those. Training on GitHub would 
 **Done when** changing the data gives a new data version and a new score in MLflow, and going back restores the old
 data and the old score exactly.
 
+**Built.** With real DVC and Docker, new data gave a new version and score (150 rows 0.9737, then 75 rows 1.0), and going
+back restored the first model exactly. From the chat, "track my data" prepared the change on the practice app; the pull
+request was then opened, merged and run with Terraform, each approved by the owner. Limits: only an app whose `model.py` has `train()` with a tabular classifier; the chat must
+already exist; data lives in the `mercurivops-data` folder next to MercurivOps (or `MERCURIVOPS_DATA_DIR`).
+
 ## Stage 4: one prompt for all of it
 
 "Track my data, train, run it with Terraform, watch it and tell me on Slack if it stops." The progress card shows only the steps
 that were asked for.
 
 **Done when** it works three times in a row on `iris-practice`, with every approval pressed by a person.
+
+**Built, not yet passed.** One sentence shows the asked steps in order, each with its own approval. The sentence was typed
+once in the real chat and showed the four steps; no approval was pressed in that run.
 
 ## Risks
 

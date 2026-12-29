@@ -168,6 +168,25 @@ class ModelTracking:
         return {"name": name, "version": int(version["model_version"]["version"]), "accuracy": accuracy,
                 "already": False}
 
+    def record_training(self, accuracy: float, commit: str, data_version: str) -> str:
+        """One run per training, tied to the code and the data it used. Returns the run's name."""
+        if self._container() != "running":
+            raise AppRunError("Start MLflow first.")
+        experiments = self._read("POST", "experiments/search", json={"max_results": 100}).get("experiments", [])
+        experiment = next((item["experiment_id"] for item in experiments if item["name"] == APPS_EXPERIMENT), None)
+        if experiment is None:
+            experiment = self._read("POST", "experiments/create", json={"name": APPS_EXPERIMENT})["experiment_id"]
+        now, name = int(time.time() * 1000), f"data-{data_version[:8]}-{commit[:7]}"
+        run_id = self._read("POST", "runs/create", json={
+            "experiment_id": experiment, "run_name": name, "start_time": now,
+            "tags": [{"key": "mercurivops.commit", "value": commit}]})["run"]["info"]["run_id"]
+        for key, value in (("commit", commit), ("data_version", data_version)):
+            self._read("POST", "runs/log-parameter", json={"run_id": run_id, "key": key, "value": value})
+        self._read("POST", "runs/log-metric", json={"run_id": run_id, "key": "accuracy", "value": accuracy,
+                                                    "timestamp": now})
+        self._read("POST", "runs/update", json={"run_id": run_id, "status": "FINISHED", "end_time": now})
+        return name
+
     def status(self) -> dict[str, Any]:
         view: dict[str, Any] = {"state": "NOT_RUNNING", "url": "", "detail": "", "runs": [], "models": []}
         try:

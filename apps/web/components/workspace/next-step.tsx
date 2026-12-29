@@ -27,6 +27,8 @@ export function NextStep() {
     {step && <div className="next-step" role="status">
       <span><strong>Next:</strong> {step.label}</span>
       <button type="button" className="primary" onClick={() => {
+        // A button inside a folded section has no place to scroll to until the section is open.
+        for (let part = step.target.closest("details"); part; part = part.parentElement?.closest("details") ?? null) part.open = true;
         step.target.scrollIntoView({ block: "center" });
         step.target.focus({ preventScroll: true });
       }}>Show me</button>

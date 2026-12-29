@@ -433,7 +433,7 @@ def openconnector_github_proxy(
     if resp.status_code in {401, 403, 404, 409, 410}:
         # The broker itself refused; GitHub errors arrive inside a 200 envelope.
         raise PermissionError(f"Open Connector refused the GitHub request (HTTP {resp.status_code}).")
-    if resp.status_code >= 500 or resp.status_code == 408:
+    if resp.status_code >= 500 or resp.status_code in {408, 429}:  # 429: too many requests just now
         raise unknown(f"Open Connector proxy returned HTTP {resp.status_code}.")
     if resp.status_code != 200:
         raise RuntimeError(f"Open Connector proxy returned HTTP {resp.status_code}.")

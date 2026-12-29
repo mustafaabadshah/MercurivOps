@@ -178,7 +178,7 @@ export function AppRun({ base, project, branch, server = false, ask = false, ter
       {run?.can_go_back && !byTerraform && <button type="button" className="ghost" disabled={working} onClick={() => void goBack()}>Go back</button>}
       {run?.url && !building && !byTerraform && <button type="button" className="ghost" disabled={working} onClick={() => void stop()}>Stop</button>}
     </div>
-    {byTerraform && <TerraformApp url={url} busy={building} onChange={read} />}
+    {byTerraform && <TerraformApp url={url} busy={building} onChange={() => { setError(""); return read(); }} />}
     {!server && started && <ToolLinks base={base} project={project} />}
     {settings}
   </div>;

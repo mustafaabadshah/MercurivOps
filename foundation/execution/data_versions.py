@@ -1,0 +1,144 @@
+"""DVC versions of one project's data, and training on a chosen version.
+
+The data stays in a folder next to MercurivOps, never on GitHub. DVC runs here only to store and restore data
+files; training runs inside a limited Docker container with no network. What goes to GitHub is a normal change
+proposal: the version's pointer, the saved model and its score.
+"""
+import json
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import time
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+from foundation.execution.local_app import RUN_LIMITS, AppRunError, LocalApp, write_source
+from foundation.v3.container_engineering import _redact_container_logs
+
+TEMPLATE = Path(__file__).resolve().parents[2] / "deploy" / "dvc-app"
+DATA = "data/data.csv"
+POINTER = DATA + ".dvc"
+MAX_BYTES = 50 * 1024 ** 2
+TRAIN_SECONDS = 600
+_MD5 = re.compile(r"\bmd5:\s*([0-9a-f]{32})\b")
+
+
+def data_root() -> Path:
+    set_to = os.getenv("MERCURIVOPS_DATA_DIR")
+    return Path(set_to) if set_to else TEMPLATE.parents[2] / "mercurivops-data"
+
+
+def program() -> str | None:
+    found = shutil.which("dvc")
+    own = Path.home() / "tools" / "dvc" / ("Scripts/dvc.exe" if os.name == "nt" else "bin/dvc")
+    return found or (str(own) if own.is_file() else None)
+
+
+def _run(command: list[str], cwd: Path) -> subprocess.CompletedProcess:
+    try:
+        return subprocess.run(command, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                              encoding="utf-8", errors="replace", timeout=180, check=False,
+                              env={**{k: v for k, v in os.environ.items() if not k.startswith("MERCURIVOPS")},
+                                   "DVC_NO_ANALYTICS": "1"})
+    except subprocess.TimeoutExpired:
+        raise AppRunError("DVC did not finish within 3 minutes.") from None
+
+
+class DataVersions:
+    def __init__(self, key: str, *, run: Callable = _run, tool: Callable[[], str | None] = program,
+                 root: Path | None = None):
+        self.folder = (root or data_root()) / key
+        self._run, self._tool = run, tool
+        self.data = self.folder / DATA
+
+    def _dvc(self, *args: str) -> None:
+        exe = self._tool()
+        if not exe:
+            raise AppRunError("DVC is not installed on this computer.")
+        done = self._run([exe, *args], self.folder)
+        if done.returncode != 0:
+            said = _redact_container_logs((done.stderr or done.stdout)[-800:])[0].strip()
+            raise AppRunError(f"DVC could not {args[0]}: {said}")
+
+    def history(self) -> list[dict[str, Any]]:
+        try:
+            return json.loads((self.folder / "versions.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return []
+
+    def prepare(self) -> None:
+        """Make the data folder, so the owner has a place to put the file."""
+        self.data.parent.mkdir(parents=True, exist_ok=True)
+
+    def check(self) -> None:
+        if not self.data.is_file():
+            raise AppRunError(f"Put your data in this file first: {self.data}")
+        if self.data.stat().st_size > MAX_BYTES:
+            raise AppRunError("The data file is larger than 50 MB.")
+
+    def track(self) -> dict[str, str]:
+        """Store the current data as a DVC version and return its pointer."""
+        self.check()
+        if not (self.folder / ".dvc").is_dir():
+            self._dvc("init", "--no-scm")
+        self._dvc("add", DATA)
+        pointer = (self.folder / POINTER).read_text(encoding="utf-8")
+        found = _MD5.search(pointer)
+        if not found:
+            raise AppRunError("DVC did not say which version it stored.")
+        return {"pointer": pointer, "md5": found[1]}
+
+    def remember(self, version: dict[str, Any]) -> None:
+        kept = [item for item in self.history() if item["md5"] != version["md5"]]
+        kept.append({**version, "at": int(time.time())})
+        (self.folder / "versions.json").write_text(json.dumps(kept[-20:], indent=2), encoding="utf-8")
+
+    def restore(self, md5: str) -> None:
+        """Put an earlier data version back. The current data is stored first, so it is never lost."""
+        chosen = next((item for item in self.history() if item["md5"] == md5), None)
+        if not chosen:
+            raise AppRunError("That data version is not on this computer.")
+        if self.data.is_file():
+            self.track()
+        (self.folder / POINTER).write_text(chosen["pointer"], encoding="utf-8")
+        self._dvc("checkout", "--force", POINTER)
+
+    def train(self, app: LocalApp, image: str) -> dict[str, Any]:
+        """Train on the current data inside ``image``, which has the project's libraries."""
+        with tempfile.TemporaryDirectory(prefix="mercurivops-train-") as folder:
+            write_source({"train.py": (TEMPLATE / "train.py").read_bytes(), DATA: self.data.read_bytes()}, Path(folder))
+            done = app._docker("run", "--rm", "--network", "none", *RUN_LIMITS, "--volume", f"{folder}:/work:ro",
+                               "--workdir", "/work", image, "python", "train.py", "--print",
+                               check=False, timeout=TRAIN_SECONDS)
+        if done.returncode != 0:
+            said = _redact_container_logs(done.stderr[-800:])[0].strip()
+            raise AppRunError("Training failed. The data needs a header row, number columns and the answer "
+                              f"in the last column. {said}")
+        try:
+            result = json.loads(done.stdout.strip().splitlines()[-1])
+            float(result["metrics"]["accuracy"])
+            result["model"]["coef"]
+        except (ValueError, IndexError, KeyError, TypeError):
+            raise AppRunError("Training did not report a model.") from None
+        return result
+
+
+def proposed_files(files: dict[str, bytes], pointer: str, result: dict[str, Any]) -> dict[str, str]:
+    """The text files the pull request adds or changes; files already as wanted are left out."""
+    model = files.get("model.py", b"").decode("utf-8", errors="replace")
+    if "def train(" not in model:
+        raise AppRunError("This works for an app whose model.py has a train() function. This one does not.")
+    ignored = files.get(".gitignore", b"").decode("utf-8", errors="replace")
+    wanted = {name: (TEMPLATE / name).read_text(encoding="utf-8") for name in ("train.py", "model.py", "dvc.yaml")}
+    wanted |= {
+        POINTER: pointer,
+        "model.json": json.dumps(result["model"], indent=2) + "\n",
+        "metrics.json": json.dumps(result["metrics"], indent=2) + "\n",
+    }
+    if "/data/data.csv" not in ignored.splitlines():
+        wanted[".gitignore"] = ignored + ("\n" if ignored and not ignored.endswith("\n") else "") + "/data/data.csv\n"
+    return {name: text for name, text in wanted.items()
+            if files.get(name, b"").decode("utf-8", errors="replace").replace("\r\n", "\n") != text.replace("\r\n", "\n")}

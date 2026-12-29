@@ -94,6 +94,7 @@ from foundation.persistence import (
 from foundation.project_repository import select_project_repository
 from foundation.routes.app_runs import install_app_run_routes, watch_apps
 from foundation.routes.app_server import install_app_server_routes
+from foundation.routes.data_versions import install_data_version_routes
 from foundation.routes.devices import serialize_enrolled_device
 from foundation.routes.github_verification import install_github_verification_routes
 from foundation.routes.health import install_health_routes
@@ -11985,6 +11986,10 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
     install_model_tracking_routes(
         router, auth=auth, get_db=get_db, authorize_owner=_authorize_app_owner, record_audit=record_audit,
         hosted=production_persistence, tracking=app.state.model_tracking)
+    install_data_version_routes(
+        router, auth=auth, get_db=get_db, authorize_owner=_authorize_app_owner, engine_for=_github_read_engine,
+        conversation_of=owned_conversation, control=workspace_control, record_audit=record_audit,
+        hosted=production_persistence, tracking=lambda: app.state.model_tracking, now=now)
     app.state.monitoring = Monitoring()
     install_monitoring_routes(
         router, auth=auth, get_db=get_db, authorize_owner=_authorize_app_owner, record_audit=record_audit,

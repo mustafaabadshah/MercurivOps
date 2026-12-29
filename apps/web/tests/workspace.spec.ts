@@ -1061,6 +1061,32 @@ test("runs the app with Terraform only after its exact plan is approved, and con
   expect(await page.content()).not.toContain("x".repeat(24));
   // Both requests are answered by MercurivOps itself; no model is asked.
   expect(asked).toHaveLength(0);
+
+  let data: Record<string, unknown> = { file: "E:\\data\\data.csv", has_data: true, versions: [] };
+  await page.route("**/projects/proj-tools/data**", route => {
+    if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+    if (route.request().method() === "POST") {
+      posts.push({ step: "data", body: route.request().postDataJSON() });
+      data = { ...data, proposed: true, detail: "Review the changes below, then open the pull request.",
+        versions: [{ md5: "a".repeat(32), rows: 150, accuracy: 0.97, at: 1796500000 }] };
+    }
+    return route.fulfill({ status: 200, headers, json: data });
+  });
+  await message.fill("track my data");
+  await message.press("Enter");
+  const versions = page.getByTestId("data-versions");
+  await versions.getByRole("button", { name: "Track data and train" }).click();
+  await expect(versions).toContainText("then open the pull request");
+  await expect(versions).toContainText("150 rows, accuracy 0.97");
+  expect(posts.at(-1)).toEqual({ step: "data", body: { conversation_id: "tf-chat" } });
+
+  await message.fill("track my data, train, run it with terraform and tell me on slack if it stops");
+  await message.press("Enter");
+  const goal = page.getByTestId("goal-steps");
+  await expect(goal).toContainText("Step 1 of 4: Track the data and train");
+  await expect(goal).toContainText("Step 3 of 4: Run it with Terraform");
+  await expect(goal).toContainText("Step 4 of 4: Watch it and tell you on Slack");
+  await expect(goal.getByText("Step 1 of 4: Track the data and train")).toBeInViewport();
 });
 
 test("shows a reply with deep headings and hash words instead of hanging", async ({ page }) => {

@@ -17,6 +17,8 @@ import { ActivitySummary } from "./activity-summary";
 import { doneWords, WorkingPanel } from "./working-panel";
 import { AppPanel, TaskCard } from "./chat-layout";
 import { SlackAlerts } from "./slack-alerts";
+import { DataVersions } from "./data-versions";
+import { GoalSteps } from "./goal-steps";
 import { UnifiedApprovalCard } from "./unified-approval-card";
 import { PlanningProgress } from "./planning-progress";
 import { DocumentReview } from "./document-review";
@@ -77,17 +79,31 @@ function stepText(step: unknown, index: number) {
   return label || `Step ${index + 1}`;
 }
 
-type AppAsk = { kind: "run" | "status" | "stop" | "merge" | "unclear" | "slack" | "terraform"; project: string; conversation: string; text: string };
+type AppAsk = { kind: "run" | "status" | "stop" | "merge" | "unclear" | "slack" | "terraform" | "data" | "goal"; project: string; conversation: string; text: string };
 
 /** Short requests about the running app or the pull request, answered from real records instead of the model.
  * Anything that asks to write or change code goes to the model as usual. */
+/** Which of the known jobs one sentence asks for. */
+const goalOf = (said: string) => ({
+  data: /\b(dvc|track (my |the |this )?data|train)\b/i.test(said),
+  terraform: /\bterraform\b/i.test(said),
+  run: /\b(terraform|deploy|go live|run it|run (the|my|this) app)\b/i.test(said),
+  slack: /\bslack\b|\b(tell|alert|notify|warn) me\b.{0,30}\b(stops?|breaks?|down|fails?|crash\w*|slow)\b/i.test(said),
+});
+
 function appRequest(text: string): AppAsk["kind"] | null {
   const said = text.trim();
-  if (said.length > 200 || /https?:|\brepo|github/i.test(said)) return null;
+  if (said.length > 300 || /https?:|\brepo|github/i.test(said)) return null;
+  const goal = goalOf(said);
+  if ([goal.data, goal.run, goal.slack].filter(Boolean).length > 1
+    && !/^(how|why|what|explain)\b/i.test(said) && !/\b(code|write|fix|add|create|don'?t)\b/i.test(said)) return "goal";
+  if (said.length > 200) return null;
   if (/^(please\s+|ok\s+|yes\s+)?(now\s+)?merge(\s+(it|this|that|the (pull request|pr|changes?)))?(\s+now)?(\s+please)?\s*[.!]?$/i.test(said)) return "merge";
   if (!/^(how|why|what|explain)\b/i.test(said) && !/\b(code|file|plan|workflow|pipeline)\b/i.test(said)
     && (/\bslack\b/i.test(said) || /\b(stop|pause|turn (on|off)) (the |my )?alerts?\b/i.test(said)
       || /\b(tell|alert|notify|message|warn) me\b.{0,30}\b(stops?|breaks?|down|fails?|crash\w*|slow)\b/i.test(said))) return "slack";
+  if (/\b(dvc|track (my |the |this )?data|train (it |the model |my model )?again|retrain|which data|(old|previous|earlier) data)\b/i.test(said)
+    && !/^(how|why|what|explain)\b/i.test(said) && !/\b(code|write|fix|don'?t)\b/i.test(said)) return "data";
   if (/\bterraform\b/i.test(said) && !/^(how|why|what|explain)\b/i.test(said) && !/\b(files?|code|write|create|add|fix|don'?t)\b/i.test(said)) return "terraform";
   if (/\b(plan|dockerfile|workflow|pipeline|add|write|create|fix|change|don'?t)\b/i.test(said)) return null;
   if (/\b(stop|shut down)\b[^.?!]{0,20}\b(app|it|container)\b/i.test(said) && !/^(how|why|should)\b/i.test(said)) return "stop";
@@ -104,6 +120,8 @@ const appAnswer: Record<AppAsk["kind"], string> = {
   merge: "",
   slack: "Here are your Slack alerts. I send one message when your app breaks and one when it recovers.",
   terraform: "Terraform can run this app on this computer. First I make a plan, and nothing changes until you approve it.",
+  data: "Your data stays on this computer. I train on it in a limited container, then you review the change as a pull request.",
+  goal: "Here are your steps, in order. Each change waits for your approval.",
   unclear: "I want to get this right. What should I change or check? For example: “fix the error on the /predict page” or “add a test for the model”.",
 };
 
@@ -500,12 +518,18 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
   // "Deploy this", "give me the link" and "merge it" are answered with the real controls, not by the model.
   const [appAsk, setAppAsk] = useState<AppAsk | null>(null);
   const [mergeAsk, setMergeAsk] = useState(0);
+  const [proposed, setProposed] = useState(0);
   const [mergeNote, setMergeNote] = useState("");
   // Kept across a reload of this tab, so the box does not vanish.
   useEffect(() => {
     try { setAppAsk(JSON.parse(window.sessionStorage.getItem("mercurivops.appAsk") ?? "null")); } catch { /* none kept */ }
   }, []);
+  // A card answered here lands below older messages and change cards, so bring it into view when asked.
+  const answered = useRef<HTMLElement>(null);
+  const [asks, setAsks] = useState(0);
+  useEffect(() => { if (asks) answered.current?.scrollIntoView({ block: "start" }); }, [asks]);
   function keepAppAsk(next: AppAsk | null) {
+    if (next) setAsks(count => count + 1);
     setAppAsk(next);
     try { window.sessionStorage.setItem("mercurivops.appAsk", JSON.stringify(next)); } catch { /* not essential */ }
   }
@@ -643,11 +667,15 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
       </article>}
       {appAsk && appAsk.project === projectId && appAsk.conversation === (chat.active ?? "") && <>
         <article className="chat-message user"><strong>You</strong><p>{appAsk.text}</p></article>
-        <article className="chat-message assistant" aria-label="Deploy">
+        <article ref={answered} className="chat-message assistant" aria-label="Deploy">
           <strong>MercurivOps</strong>
           <p>{appAsk.kind === "merge" ? mergeNote || "Ask again to open the merge popup." : appAnswer[appAsk.kind]}</p>
           {appAsk.kind === "slack" && <section className="card stack"><SlackAlerts base={base} project={projectId} /></section>}
-          {!["merge", "unclear", "slack"].includes(appAsk.kind) && <section className="card stack turn-card">
+          {appAsk.kind === "data" && <section className="card stack"><DataVersions base={base} project={projectId}
+            conversation={chat.active ?? ""} onProposed={() => setProposed(count => count + 1)} /></section>}
+          {appAsk.kind === "goal" && <GoalSteps base={base} project={projectId} conversation={chat.active ?? ""}
+            wants={goalOf(appAsk.text)} onProposed={() => setProposed(count => count + 1)} />}
+          {!["merge", "unclear", "slack", "data", "goal"].includes(appAsk.kind) && <section className="card stack turn-card">
             <AppRun key={`${projectId}:${appAsk.kind}`} base={base} project={projectId} branch="" ask={appAsk.kind === "run"} terraform={appAsk.kind === "terraform"} />
           </section>}
         </article>
@@ -802,7 +830,7 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
       onFix={request => void chat.send(request, "plan", "coding")} />)}
     {chat.active && chat.context.project_id && <PlanChanges key={chat.active} base={base} conversation={chat.active}
       owner={owner} busy={chat.busy || Boolean(chat.activeRun)} panel={appSlot} onStage={setChangeStage}
-      mergeAsk={mergeAsk} onMergeAsked={setMergeNote}
+      refresh={proposed} mergeAsk={mergeAsk} onMergeAsked={setMergeNote}
       onRenew={request => void chat.send(request, "plan", "coding")} />}
     {/* Asked for where it is needed: this project is a GitHub repository MercurivOps cannot yet write to. */}
     {unconnected && chat.messages.some(item => item.role === "user") && <GitHubAppRepositories key={unconnected}

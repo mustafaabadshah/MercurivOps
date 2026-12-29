@@ -59,10 +59,10 @@ function Diff({ path, diff }: { path: string; diff: string }) {
 }
 
 /** Exact file changes prepared for an approved plan. Opening the pull request is a second, separate approval. */
-export function PlanChanges({ base, conversation, owner, busy, onRenew, panel, onStage, mergeAsk = 0, onMergeAsked }: {
+export function PlanChanges({ base, conversation, owner, busy, onRenew, panel, onStage, mergeAsk = 0, onMergeAsked, refresh = 0 }: {
   base: string; conversation: string; owner: boolean; busy: boolean; onRenew: (request: string) => void;
   panel: HTMLElement | null; onStage: (stage: number | null) => void;
-  mergeAsk?: number; onMergeAsked?: (answer: string) => void;
+  refresh?: number; mergeAsk?: number; onMergeAsked?: (answer: string) => void;
 }) {
   const [everyLine, setEveryLine] = useState<Record<string, boolean>>({});
   const [approval, setApproval] = useState<Approval | null>(null);
@@ -96,7 +96,7 @@ export function PlanChanges({ base, conversation, owner, busy, onRenew, panel, o
     read().then(found => { if (current) { setItems(found); setLoadError(""); } })
       .catch(failure => { if (current) setLoadError(failureMessage(failure)); });
     return () => { current = false; };
-  }, [busy, read]);
+  }, [busy, read, refresh]);
 
   // A restart or crash can cut the opening off before the result is saved, so ask the server to look on GitHub.
   const reconcile = useCallback(async (item: ChangeProposal) => {
