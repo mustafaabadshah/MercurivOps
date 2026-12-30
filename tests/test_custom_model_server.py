@@ -142,6 +142,9 @@ def test_connects_after_a_real_tool_call_and_the_chat_runs_on_that_server(people
     for path, auth, sent in chats:
         assert path == "/v1/chat/completions" and auth == f"Bearer {KEY}" and sent["model"] == MODEL
         assert set(sent) <= CHAT_FIELDS, set(sent) - CHAT_FIELDS
+        # Without asking, a streamed reply comes with no token count and the cost cannot be told.
+        assert not sent.get("stream") or sent.get("stream_options") == {"include_usage": True}
+    assert any(sent.get("stream") for _path, _auth, sent in chats)
 
 
 def test_a_saved_key_never_goes_to_a_new_address(people, servers):

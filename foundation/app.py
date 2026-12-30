@@ -2272,7 +2272,10 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 deep_runtime.execution_store.reconcile_direct(row.id, workspace_id, session.user_id, conversation_id)
         db.refresh(row)
         if row.status == "COMPLETED" and row.result_json:
-            answer = json.loads(row.result_json)["answer"]
+            answer = json.loads(row.result_json).get("answer")
+            # A finished document review stores its pages, not a chat reply, so there is nothing to restore.
+            if answer is None:
+                return {"status": "COMPLETED", "reply_available": False}
             if not db.scalar(select(ChatMessage.id).where(ChatMessage.run_id == row.id)):
                 db.add(ChatMessage(
                     workspace_id=workspace_id, user_id=session.user_id, conversation_id=conversation_id,

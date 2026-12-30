@@ -17,8 +17,8 @@ function fixRequest(status: AppStatus, incident: Incident) {
 const short = (commit: string) => commit.slice(0, 7);
 
 /** Says so in any chat of the project when the app MercurivOps runs, here or on the owner's server, breaks. */
-export function AppAlert({ base, project, name = "", merged, owner, busy, onFix, server = false }: {
-  base: string; project: string; name?: string; merged: string[]; owner: boolean; busy: boolean;
+export function AppAlert({ base, project, name = "", merged, owner, busy, started, onFix, server = false }: {
+  base: string; project: string; name?: string; merged: string[]; owner: boolean; busy: boolean; started: boolean;
   onFix: (request: string) => void; server?: boolean;
 }) {
   const url = `${base}/projects/${encodeURIComponent(project)}/app-run${server ? "-server" : ""}`;
@@ -70,7 +70,9 @@ export function AppAlert({ base, project, name = "", merged, owner, busy, onFix,
     {!owner ? <p className="muted">A workspace owner can fix it or go back.</p> : status.commit && <>
       <div className="row">
         <button type="button" className={own ? "primary" : "ghost"} disabled={busy || working || asked === incident.id}
-          data-next-step="Your app has a problem: plan a fix" data-next-priority={own ? 2 : 0}
+          // In a chat about something else the notice stays, but it is not that chat's next step.
+          data-next-step={own || !started ? "Your app has a problem: plan a fix" : undefined}
+          data-next-priority={own ? 2 : 0}
           data-next-action="Plan a fix" data-next-press
           onClick={() => { setAsked(incident.id); onFix(fixRequest(status, incident)); }}>
           {asked === incident.id ? "Fix requested" : "Plan a fix"}</button>

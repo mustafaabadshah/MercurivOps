@@ -56,6 +56,54 @@ def _workflow_error(path: str, text: str) -> str:
     return ""
 
 
+_TABLE_DIVIDER = re.compile(r"^\s{0,3}\|\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$")
+_BLOCK_START = re.compile(r"^\s{0,3}(?:#{1,6}(?:\s|$)|>|<|[-*+]\s|\d+[.)]\s|(?:[-*_]\s*){3,}$)")
+
+
+def _table_error(path: str, text: str) -> str:
+    """A plain line straight under a Markdown table is shown as one more row of it."""
+    if not path.lower().endswith((".md", ".markdown")):
+        return ""
+    fenced = in_table = False
+    for number, line in enumerate(text.splitlines(), 1):
+        if line.lstrip().startswith(("```", "~~~")):
+            fenced, in_table = not fenced, False
+        elif fenced:
+            continue
+        elif _TABLE_DIVIDER.match(line):
+            in_table = True
+        elif in_table and (not line.strip() or _BLOCK_START.match(line)):
+            in_table = False
+        elif in_table and "|" not in line:
+            return f"'{path}' line {number} would show as a row of the table above it. Put an empty line between them."
+    return ""
+
+
+def _hang_error(path: str, text: str) -> str:
+    """Clean-ups run last-added first, so a join added after shutdown waits for a server nobody has stopped."""
+    if not path.endswith(".py") or "serve_forever" not in text:
+        return ""
+    try:
+        tree = ast.parse(text)
+    except (SyntaxError, ValueError, RecursionError):
+        return ""
+    for function in ast.walk(tree):
+        if not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        added = sorted((call for call in ast.walk(function) if isinstance(call, ast.Call)
+                        and getattr(call.func, "attr", "") in {"addCleanup", "addClassCleanup", "addfinalizer"}
+                        and call.args and isinstance(call.args[0], ast.Attribute)), key=lambda call: call.lineno)
+        stops = False
+        for call in added:
+            if call.args[0].attr == "shutdown":
+                stops = True
+            # A join with a time limit gives up and lets the shutdown run, so only the endless wait counts.
+            elif call.args[0].attr == "join" and stops and len(call.args) == 1 and not call.keywords:
+                return (f"'{path}' line {call.lineno} waits for the server thread before the server is stopped, so "
+                        "the test never ends. Clean-ups run last-added first: add the join before the shutdown.")
+    return ""
+
+
 def _import_problems(after: dict[str, str]) -> list[str]:
     """Bare `pytest` cannot import a module beside a tests/ folder unless something sets the path."""
     if not any(path.startswith("tests/") and path.endswith(".py") for path in after) or any(
@@ -79,7 +127,8 @@ def _server_problems(after: dict[str, str]) -> list[str]:
 
 def syntax_problems(before: dict[str, str | None], after: dict[str, str]) -> list[str]:
     """Files the change broke. A file that already did not parse is not blamed on the change."""
-    broken = [problem for check in (_parse_error, _workflow_error) for path, text in after.items()
+    broken = [problem for check in (_parse_error, _workflow_error, _table_error, _hang_error)
+              for path, text in after.items()
               if (problem := check(path, text)) and not (before.get(path) and check(path, before[path]))]
     return broken + _import_problems(after) + _server_problems(after)
 

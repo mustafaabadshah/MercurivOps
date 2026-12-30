@@ -592,7 +592,8 @@ def build_chat_model(
         # A named server gets the plain chat API, never a redirect, and time for models that think first.
         import httpx
         client = OwnServerChat
-        options = {"timeout": float(adapter.timeout), "use_responses_api": False,
+        # Replies are streamed, and a named server reports the tokens used only when asked to.
+        options = {"timeout": float(adapter.timeout), "use_responses_api": False, "stream_usage": True,
                    "http_client": httpx.Client(follow_redirects=False),
                    "http_async_client": httpx.AsyncClient(follow_redirects=False)}
     return client(

@@ -912,7 +912,7 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
     </section></PlanFold>}
     {chat.context.project_id && [false, true].map(server => <AppAlert key={`${chat.context.project_id}:${server}`}
       base={base} project={chat.context.project_id!} server={server} owner={owner} busy={chat.busy || Boolean(chat.activeRun)}
-      name={projectName.split("/").at(-1)} merged={mergedHere.split(" ")}
+      name={projectName.split("/").at(-1)} merged={mergedHere.split(" ")} started={chat.messages.length > 0}
       onFix={request => void chat.send(request, "plan", "coding")} />)}
     {chat.active && chat.context.project_id && <PlanChanges key={chat.active} base={base} conversation={chat.active}
       owner={owner} busy={chat.busy || Boolean(chat.activeRun)} panel={appSlot} onStage={followStage} runsElsewhere={showsRun}
