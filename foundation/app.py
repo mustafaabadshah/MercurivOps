@@ -12330,7 +12330,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         found = []
         for other_row, other in records:
             if (other.get("conversation_id") == prop.get("conversation_id") or other["base_branch"] != prop["base_branch"]
-                    or other["expires_at"] < at - 7 * 86400
+                    or other_row.status == "DISMISSED" or other["expires_at"] < at - 7 * 86400
                     or (other_row.status != "EXECUTED" and other["expires_at"] <= at)):
                 continue
             shared = sorted(mine & {item["path"] for item in other["files"]})
@@ -12540,8 +12540,9 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         row = db.get(GitHubProposalRecord, proposal_id, with_for_update=True)
         if not row or row.workspace_id != workspace_id or row.project_id != project_id:
             raise HTTPException(404, "GitHub change proposal not found.")
-        if row.status in {"SUPERSEDED", "EXECUTING", "EXECUTED"}:
-            raise HTTPException(409, "These changes were replaced or already used. Reload and review the latest ones.")
+        if row.status in {"SUPERSEDED", "EXECUTING", "EXECUTED", "DISMISSED"}:
+            raise HTTPException(409, "These changes were replaced, dismissed or already used. "
+                                     "Reload and review the latest ones.")
         prop = GitHubChangeProposal.model_validate_json(row.proposal_json)
         try:
             verify_proposal_integrity(prop)
@@ -12559,6 +12560,35 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         record_audit(db, workspace_id, verified.user_id, "github.proposal.approve", proposal_id, "allowed", env.approval_digest[:16])
         db.commit()
         return env.model_dump(mode="json")
+
+    @router.post("/workspaces/{workspace_id}/projects/{project_id}/github/proposals/{proposal_id}/dismiss")
+    def dismiss_github_proposal_endpoint(
+        workspace_id: str, project_id: str, proposal_id: str,
+        session=Depends(auth), db=Depends(get_db),
+    ):
+        """Close prepared changes the owner does not want. Nothing is sent to GitHub."""
+        membership(db, session, workspace_id)
+        project_in_workspace(db, workspace_id, project_id)
+        verified = _verified_human_or_http(
+            db, session, workspace_id, project_id=project_id,
+            allowed_roles=("owner", "admin"), action="github.proposal.dismiss",
+        )
+        row = db.get(GitHubProposalRecord, proposal_id)
+        if not row or row.workspace_id != workspace_id or row.project_id != project_id:
+            raise HTTPException(404, "GitHub change proposal not found.")
+        # One conditional write, so it cannot cross a pull request that is being opened at the same moment.
+        closed = db.execute(
+            update(GitHubProposalRecord)
+            .where(GitHubProposalRecord.id == proposal_id,
+                   GitHubProposalRecord.status.in_(("PROPOSED", "APPROVED")))
+            .values(status="DISMISSED")
+        )
+        if not closed.rowcount:
+            db.rollback()
+            raise HTTPException(409, "These changes are no longer waiting. Reload and review the latest ones.")
+        record_audit(db, workspace_id, verified.user_id, "github.proposal.dismiss", proposal_id, "allowed", "")
+        db.commit()
+        return {"status": "DISMISSED"}
 
     @router.post("/workspaces/{workspace_id}/projects/{project_id}/github/proposals/{proposal_id}/execute")
     def execute_github_proposal_endpoint(

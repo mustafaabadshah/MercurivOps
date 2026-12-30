@@ -17,6 +17,7 @@ const STATUS_LABELS: Record<string, string> = {
   APPROVED: "Approved", APPROVAL_EXPIRED: "Approval expired", CANCELLED: "Cancelled",
   MERGED: "Merged", PULL_REQUEST_OPEN: "Pull request opened", OPENING_PULL_REQUEST: "Opening the pull request",
   CHANGES_WAITING: "Changes waiting for your approval", CHANGES_EXPIRED: "Changes expired",
+  CHANGES_DISMISSED: "Changes dismissed",
   NOT_CONFIRMED: "Check GitHub", BLOCKED: "Blocked",
   REPLACED: "Replaced by a newer plan", OUT_OF_DATE: "Out of date: the code has changed",
   NOT_OPEN: "No longer open: ask again in its chat", CANNOT_APPROVE: "Cannot be approved: not tied to a code version",

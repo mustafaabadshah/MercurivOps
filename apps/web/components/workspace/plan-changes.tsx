@@ -29,6 +29,7 @@ const statusText: Record<string, string> = {
   BLOCKED: "Blocked. The pull request was not confirmed.",
   RECONCILIATION_REQUIRED: "Not fully confirmed. Check this branch on GitHub before trying again.",
   EXPIRED: "These changes expired. Ask for a new plan to continue.",
+  DISMISSED: "Dismissed. No pull request was opened.",
 };
 const checkText: Record<string, string> = {
   VERIFIED: "Checks passed", FAILED: "Checks failed", PENDING: "Checks still running", NOT_RUN: "No checks have run",
@@ -151,6 +152,7 @@ export function PlanChanges({ base, conversation, owner, busy, onRenew, panel, o
       pr_body: `${item.summary}\n\nPrepared in MercurivOps from an approved plan. The exact changes were approved by a workspace owner.`,
     });
   });
+  const dismiss = (item: ChangeProposal) => act(item, async url => { await post(`${url}/dismiss`, {}); });
   const lookOnGitHub = (item: ChangeProposal) => act(item, () => reconcile(item));
   const checkCi = (item: ChangeProposal) => act(item, async url => {
     const result = await load<Check>(`${url}/verification`);
@@ -198,15 +200,16 @@ export function PlanChanges({ base, conversation, owner, busy, onRenew, panel, o
   const merged = items.flatMap(item => item.merged && item.merge_sha ? [item.merge_sha] : []).join(" ");
   // When this chat's own change is the broken one, the problem card is the one place to act.
   const problem = Boolean(phase && isBroken(phase) && app?.incident && fromChange(app.commit, merged.split(" ")));
-  // The newest change decides where the progress bar stands.
-  const latest = items.at(-1)?.status;
+  // The newest change still in play decides where the progress bar stands; a closed or expired one does not.
+  const current = items.filter(item => item.status !== "DISMISSED" && item.status !== "EXPIRED").at(-1);
+  const latest = current?.status;
   // An older version still answering is not this change running.
-  const appRunning = Boolean(runningCommit && runningCommit.startsWith(items.at(-1)?.merge_sha ?? ""));
+  const appRunning = Boolean(runningCommit && runningCommit.startsWith(current?.merge_sha ?? ""));
   const stage = !latest ? null : latest === "PROPOSED" ? 1 : latest !== "EXECUTED" ? 2
-    : !items.at(-1)?.merged ? 3 : appRunning ? 5 : 4;
-  const latestId = items.at(-1)?.id;
+    : !current?.merged ? 3 : appRunning ? 5 : 4;
+  const latestId = current?.id;
   // Merged and not yet the version answering: running it is this chat's next step.
-  const toRun = Boolean(owner && items.at(-1)?.merged && !appRunning && !problem);
+  const toRun = Boolean(owner && current?.merged && !appRunning && !problem);
   useEffect(() => { onStage(stage, latestId, merged); }, [stage, latestId, merged, onStage]);
   useEffect(() => () => onStage(null), [onStage]);
 
@@ -215,7 +218,9 @@ export function PlanChanges({ base, conversation, owner, busy, onRenew, panel, o
   return <section className="card stack" aria-label="Proposed file changes" data-testid="plan-changes">
     <strong>Proposed file changes</strong>
     {expired && <>
-      <p className="banner warn" role="alert">Your plan approval expired before the changes were ready.</p>
+      <p className="banner warn" role="alert">{items.at(-1)?.status === "EXPIRED"
+        ? "These changes expired before a pull request was opened."
+        : "Your plan approval expired before the changes were ready."}</p>
       {owner && <div className="row"><button type="button" className="primary" disabled={busy}
         onClick={() => onRenew(NEW_PLAN_REQUEST)}>Make a new plan</button></div>}
     </>}
@@ -270,13 +275,15 @@ export function PlanChanges({ base, conversation, owner, busy, onRenew, panel, o
             onClick={() => onRenew(`The checks on pull request ${item.pull?.number} failed: ${checks[item.id].reason} Read the repository again and make a new plan for the same change so the checks pass: ${item.title}. ${item.summary}`)}>
             Ask for a fix</button>}
           {waiting && (owner
-            ? <button type="button" className="primary" data-next-step={item === items.at(-1) ? "Check the changes, then open the pull request" : undefined}
+            ? <button type="button" className="primary" data-next-step={item === current ? "Check the changes, then open the pull request" : undefined}
               data-next-action="Review changes"
               disabled={busy || Boolean(working)} onClick={() => void openPull(item)}>
               {working === item.id ? "Opening…" : item.status === "APPROVED" ? "Open pull request" : "Approve & open pull request"}</button>
             : <span className="muted">A workspace owner must approve these changes.</span>)}
           {waiting && <button type="button" className="ghost" aria-pressed={showAll}
             onClick={() => setEveryLine(all => ({ ...all, [item.id]: !showAll }))}>{showAll ? "Hide lines" : "See every line"}</button>}
+          {(waiting || item.status === "EXPIRED") && owner && <button type="button" className="ghost" disabled={busy || Boolean(working)}
+            onClick={() => void dismiss(item)}>Dismiss</button>}
           {item.pull?.url.startsWith("https://") && <a href={item.pull.url} target="_blank" rel="noreferrer">
             View pull request {item.pull.number}{item.pull.verified ? "" : " (not confirmed)"}</a>}
           {owner && (item.status === "EXECUTING" || item.status === "RECONCILIATION_REQUIRED") && opening !== item.id &&
@@ -288,7 +295,7 @@ export function PlanChanges({ base, conversation, owner, busy, onRenew, panel, o
           {item.status === "EXECUTED" && (item.merged
             ? <strong role="status">✓ Merged into {item.base_branch}</strong>
             : owner && item.commit && <button type="button" className="primary"
-              data-next-step={item === items.at(-1) ? "Merge the pull request" : undefined}
+              data-next-step={item === current ? "Merge the pull request" : undefined}
               data-next-action="Review and merge" data-next-press
               disabled={busy || Boolean(working)} onClick={() => askMerge(item)}>Merge pull request</button>)}
           {item.status === "EXECUTED" && owner && !item.merged && <button type="button" className="ghost"
@@ -309,6 +316,11 @@ export function PlanChanges({ base, conversation, owner, busy, onRenew, panel, o
           </div>
         </Modal>}
       </article>;
+      // Changes the owner closed fold away, and can still be read.
+      if (item.status === "DISMISSED") return <details key={item.id} className="finished-change">
+        <summary>✕ Dismissed: {item.title}</summary>
+        {card}
+      </details>;
       // Work that was already finished takes one line; what finishes while it is watched stays open.
       if (item.status !== "EXECUTED") unfinishedHere.current.add(item.id);
       return unfinishedHere.current.has(item.id) ? card
@@ -319,7 +331,7 @@ export function PlanChanges({ base, conversation, owner, busy, onRenew, panel, o
     })}
     {/* Every action for the running app is in "Your app". While the chat has its own run card open, that one is used. */}
     {owner && opened && panel && createPortal(<>
-      {!runsElsewhere && <AppRun key={`${opened.project_id}:${toRun ? items.at(-1)!.id : ""}`} base={base} project={opened.project_id}
+      {!runsElsewhere && <AppRun key={`${opened.project_id}:${toRun ? current!.id : ""}`} base={base} project={opened.project_id}
         branch={opened.base_branch} ask={toRun} nextStep={toRun ? "Run the merged change" : undefined} />}
       <details className="put-online"><summary>Put it online</summary>
         <AppRun key={`${opened.project_id}:true`} base={base} project={opened.project_id} branch={opened.base_branch} server />

@@ -1161,6 +1161,47 @@ test("folds finished work to one line when the chat is opened again", async ({ p
   await expect(page.locator(".next-step")).toHaveCount(0);
 });
 
+for (const found of ["PROPOSED", "EXPIRED"]) test(`an owner dismisses ${found.toLowerCase()} changes, which fold away with nothing left to approve`, async ({ page }) => {
+  const headers = { "access-control-allow-origin": "http://127.0.0.1:3100", "access-control-allow-credentials": "true",
+    "access-control-allow-headers": "content-type,x-csrf-token", "access-control-allow-methods": "GET,POST" };
+  const posts: string[] = [];
+  let status = found;
+  await page.route("**/api/v1/workspaces/work/conversations/unwanted-chat**", route => {
+    const path = new URL(route.request().url()).pathname;
+    const approval = status === "EXPIRED" ? { plan_id: "p", expires_at: 1, expired: true } : null;
+    const json = path.endsWith("/change-proposals") ? { approval, proposals: [{ id: "ghp_9", project_id: "proj-tools",
+      plan_id: "p", status, title: "List the endpoints", summary: "", repository: "team/app", base_branch: "main",
+      target_branch: "change", expires_at: 4102444800, outside_plan: [], changes_workflows: false, pull: null,
+      files: [{ path: "README.md", action: "modify", diff: "--- a/README.md\n+++ b/README.md\n@@ -1 +1,2 @@\n # App\n+## Endpoints" }] }] }
+      : path.endsWith("/messages") ? { items: [{ role: "user", content: "List them" }], next_cursor: null }
+      : path.endsWith("/unwanted-chat") ? { id: "unwanted-chat", title: "List them", repository_id: null, project_id: "proj-tools", updated_at: 1796500000 }
+      : [];
+    return route.fulfill({ status: 200, headers, json });
+  });
+  await page.route("**/projects/proj-tools/github/proposals/**", route => {
+    if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+    posts.push(new URL(route.request().url()).pathname.split("/").pop()!);
+    status = "DISMISSED";
+    return route.fulfill({ status: 200, headers, json: { status } });
+  });
+  await page.goto("/?conversation=unwanted-chat");
+  const card = page.getByTestId("plan-changes");
+  if (found === "EXPIRED") {
+    await expect(card).toContainText("These changes expired before a pull request was opened.");
+    await expect(page.getByText("Opening the pull request…")).toHaveCount(0);
+  }
+  await card.getByRole("button", { name: "Dismiss" }).click();
+  const line = card.locator(".finished-change > summary");
+  await expect(line).toHaveText("✕ Dismissed: List the endpoints");
+  await expect(card.getByRole("button", { name: /open pull request/i })).toHaveCount(0);
+  await expect(page.locator(".next-step")).toHaveCount(0);
+  await line.click();
+  await expect(card.getByRole("status")).toHaveText("Dismissed. No pull request was opened.");
+  await expect(card.getByRole("button", { name: "Dismiss" })).toHaveCount(0);
+  await expect(card.getByText(/expired before/)).toHaveCount(0);
+  expect(posts).toEqual(["dismiss"]);
+});
+
 test("says when a plan approval has expired and makes a new plan in one click", async ({ page }) => {
   const headers = { "access-control-allow-origin": "http://127.0.0.1:3100", "access-control-allow-credentials": "true",
     "access-control-allow-headers": "content-type,x-csrf-token", "access-control-allow-methods": "GET,POST" };
