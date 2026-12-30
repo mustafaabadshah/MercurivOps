@@ -22,6 +22,7 @@ from foundation.execution import security_scan
 from foundation.execution.local_app import MEMORY_BYTES, AppRunError, LocalApp
 from foundation.execution.slack_alerts import MEMORY_SHARE, SLOW_SECONDS, SlackAlerts
 from foundation.observability.metrics import record_app
+from foundation.routes.kubernetes_app import install_kubernetes_app_routes
 from foundation.routes.terraform_app import install_terraform_app_routes
 from foundation.store import IncidentRecord, Project
 from foundation.v3.container_engineering import audit_dockerfile
@@ -394,6 +395,12 @@ def install_app_run_routes(
             authorize_owner=authorize_owner, record_audit=record_audit, session_factory=session_factory,
             control=control, require_place=require_place, key_for=key_for, head_of=head_of, building=building,
             start=start, app_factory=app_factory, terraform=terraform)
+
+    if not place:
+        install_kubernetes_app_routes(
+            router, base=base, auth=auth, get_db=get_db, authorize_owner=authorize_owner,
+            require_place=require_place, key_for=key_for, head_of=head_of, building=building, start=start,
+            app_factory=app_factory)
 
     # What runs for a project, for the chat: it must not guess whether the app is up or where.
     check_apps.status = lambda workspace_id, project_id: view(key_for(workspace_id, project_id))

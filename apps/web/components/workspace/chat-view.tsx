@@ -19,6 +19,7 @@ import { AppPanel, TaskCard } from "./chat-layout";
 import { SlackAlerts } from "./slack-alerts";
 import { DataVersions } from "./data-versions";
 import { HelmChart } from "./helm-chart";
+import { KubernetesApp } from "./kubernetes-app";
 import { GoalSteps } from "./goal-steps";
 import { UnifiedApprovalCard } from "./unified-approval-card";
 import { PlanningProgress } from "./planning-progress";
@@ -124,7 +125,7 @@ const appAnswer: Record<AppAsk["kind"], string> = {
   slack: "Here are your Slack alerts. I send one message when your app breaks and one when it recovers.",
   terraform: "Terraform can run this app on this computer. First I make a plan, and nothing changes until you approve it.",
   data: "Your data stays on this computer. I train on it in a limited container, then you review the change as a pull request.",
-  helm: "I can prepare a Helm chart and a workflow that publishes your app's image. You review them as a pull request. I cannot deploy to a cluster yet.",
+  helm: "I can prepare a Helm chart and a workflow that publishes your app's image. You review them as a pull request. I can also run the app on a small Kubernetes on this computer, after you approve the plan.",
   goal: "Here are your steps, in order. Each change waits for your approval.",
   unclear: "I want to get this right. What should I change or check? For example: “fix the error on the /predict page” or “add a test for the model”.",
 };
@@ -715,7 +716,8 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
           <p>{appAsk.kind === "merge" ? mergeNote || "Ask again to open the merge popup." : appAnswer[appAsk.kind]}</p>
           {appAsk.kind === "slack" && <section className="card stack"><SlackAlerts base={base} project={projectId} /></section>}
           {appAsk.kind === "helm" && <section className="card stack"><HelmChart base={base} project={projectId}
-            conversation={chat.active ?? ""} onProposed={() => setProposed(count => count + 1)} /></section>}
+            conversation={chat.active ?? ""} onProposed={() => setProposed(count => count + 1)} />
+            <KubernetesApp base={base} project={projectId} /></section>}
           {appAsk.kind === "data" && <section className="card stack"><DataVersions base={base} project={projectId}
             conversation={chat.active ?? ""} onProposed={() => setProposed(count => count + 1)} /></section>}
           {appAsk.kind === "goal" && <GoalSteps key={appAsk.text} base={base} project={projectId} conversation={chat.active ?? ""}
