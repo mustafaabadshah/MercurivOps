@@ -128,6 +128,17 @@ class WorkspaceProviderKey(Base):
     ciphertext: Mapped[str]
 
 
+class WorkspaceCustomServer(Base):
+    """The model server a workspace owner named. Its key is the workspace's "custom" provider key."""
+
+    __tablename__ = "workspace_custom_servers"
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), primary_key=True)
+    base_url: Mapped[str]
+    model: Mapped[str]
+    tools: Mapped[bool]
+    checked_at: Mapped[int]
+
+
 class WorkspaceRoute(Base):
     __tablename__ = "workspace_routes"
     workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), primary_key=True)

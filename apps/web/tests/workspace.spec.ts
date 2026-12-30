@@ -1800,3 +1800,75 @@ test("keeps a long project name from pushing Send off a phone screen", async ({ 
   expect(send!.x + send!.width).toBeLessThanOrEqual(375);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 });
+
+test("connects a server by its address, lists its models and switches between them from the message box", async ({ page }) => {
+  const headers = { "access-control-allow-origin": "http://127.0.0.1:3100", "access-control-allow-credentials": "true",
+    "access-control-allow-headers": "content-type,x-csrf-token", "access-control-allow-methods": "GET,POST,PUT,DELETE" };
+  const address = "https://models.example.test/v1";
+  const models = [
+    { id: "vendor/thinker-20b(high)", tools: true, price: "Rs 30 in, Rs 150 out per 1M tokens", region: "Runs in Pakistan" },
+    { id: "vendor/small", tools: null, price: null, region: null },
+  ];
+  let model = "";
+  const sent: unknown[] = [];
+  const settings = () => ({ provider: model ? "custom" : "local", model, configured: Boolean(model), can_configure: true,
+    providers: [
+      { id: "local", label: "Local evidence", has_key: false, server_key: false, default_model: "" },
+      { id: "custom", label: "Your own server", has_key: Boolean(model), server_key: false, requires_key: true,
+        default_model: "", models: model ? [model] : [] },
+    ],
+    custom_server: model ? { address, model, agent_steps: true, checked_at: 1 } : null });
+  await page.route("**/api/v1/workspaces/work/model**", route => {
+    if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+    const path = new URL(route.request().url()).pathname;
+    const answer = (json: object) => route.fulfill({ status: 200, headers, json });
+    if (path.endsWith("/model/server/models")) {
+      sent.push(["list", route.request().postDataJSON()]);
+      return answer({ address, models, current: model });
+    }
+    if (path.endsWith("/model/server")) {
+      const body = route.request().postDataJSON();
+      sent.push(["connect", body]);
+      model = body.model;
+      return answer(settings());
+    }
+    if (path.endsWith("/model/readiness")) return answer({ state: model ? "READY_TO_ATTEMPT" : "NO_MODEL_CONFIGURED",
+      reason: model ? "" : "Connect a model to start.", ready_to_attempt: Boolean(model), externally_verified: false,
+      effective_provider: model ? "custom" : null, effective_model: model || null, tool_calling: true });
+    return answer(settings());
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Connect a model to start" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Provider").selectOption("custom");
+  await dialog.getByLabel("Server address").fill("models.example.test");
+  await dialog.getByLabel("API key").fill("sk_fixture_key_0123456789");
+  await dialog.getByRole("button", { name: "Show models" }).click();
+  const list = dialog.getByRole("list", { name: "Models on this server" });
+  await expect(list).toContainText("Can use tools · Runs in Pakistan · Rs 30 in, Rs 150 out per 1M tokens");
+  await list.getByRole("button", { name: /vendor\/thinker/ }).click();
+  await dialog.getByRole("button", { name: "Connect", exact: true }).click();
+  await expect(dialog.getByText("Connected. The model used a test tool")).toBeVisible();
+  // The key is not kept on the screen once saved.
+  await expect(dialog.getByLabel("API key")).toHaveValue("");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+
+  const menu = page.locator(".model-menu");
+  await expect(menu.locator("summary")).toHaveText("thinker-20b(high)");
+  await menu.locator("summary").click();
+  await menu.getByRole("button", { name: /vendor\/small/ }).click();
+  await expect(menu.locator("summary")).toHaveText("small");
+  expect(sent).toEqual([
+    ["list", { address: "models.example.test", key: "sk_fixture_key_0123456789" }],
+    ["connect", { address, key: "sk_fixture_key_0123456789", model: "vendor/thinker-20b(high)" }],
+    ["list", {}],
+    ["connect", { model: "vendor/small" }],
+  ]);
+  // On a phone the menu stays on the screen.
+  await page.setViewportSize({ width: 375, height: 812 });
+  await menu.locator("summary").click();
+  const panel = await menu.locator(".conversation-options-panel").boundingBox();
+  expect(panel!.x).toBeGreaterThanOrEqual(0);
+  expect(panel!.x + panel!.width).toBeLessThanOrEqual(375);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+});

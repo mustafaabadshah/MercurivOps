@@ -550,15 +550,26 @@ class LocalEvidenceChatModel(BaseChatModel):
         return ChatResult(generations=[ChatGeneration(message=AIMessage(content=summary))])
 
 
+class OwnServerChat(ChatOpenAI):
+    """A named server may refuse fields it does not know, so the reply limit keeps its plain name."""
+
+    def _get_request_payload(self, input_, *, stop=None, **kwargs):
+        payload = super()._get_request_payload(input_, stop=stop, **kwargs)
+        if "max_completion_tokens" in payload:
+            payload["max_tokens"] = payload.pop("max_completion_tokens")
+        return payload
+
+
 def build_chat_model(
     *,
     provider: str = "local",
     model: str | None = None,
     api_key: str | None = None,
     temperature: float = 0.0,
+    adapter=None,
 ) -> BaseChatModel:
     """Build the requested model, requiring explicit selection of local evidence mode."""
-    resolution = resolve_model(provider, model, api_key=api_key).require(agent=True)
+    resolution = resolve_model(provider, model, api_key=api_key, adapter=adapter).require(agent=True)
     if provider == "local":
         return LocalEvidenceChatModel()
     adapter = resolution.adapter
@@ -575,11 +586,20 @@ def build_chat_model(
     if not effective_key and is_router_gateway:
         import os
         effective_key = os.getenv(adapter.key_env, "").strip() or "omniroute-local"
-    return ChatOpenAI(
+    options = {"timeout": 30.0 if is_router_gateway else 45.0}
+    client = ChatOpenAI
+    if provider == "custom":
+        # A named server gets the plain chat API, never a redirect, and time for models that think first.
+        import httpx
+        client = OwnServerChat
+        options = {"timeout": float(adapter.timeout), "use_responses_api": False,
+                   "http_client": httpx.Client(follow_redirects=False),
+                   "http_async_client": httpx.AsyncClient(follow_redirects=False)}
+    return client(
         model=resolved_model,
         api_key=effective_key,
         base_url=base_url,
         temperature=temperature,
         max_retries=1 if is_router_gateway else 2,
-        timeout=30.0 if is_router_gateway else 45.0,
+        **options,
     )

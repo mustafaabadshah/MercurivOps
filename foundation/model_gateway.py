@@ -10,7 +10,7 @@ import os
 import re
 from dataclasses import dataclass, field
 
-from foundation import models
+from foundation import custom_server, models
 
 
 class ModelConfigurationError(models.ProviderError, ValueError):
@@ -62,21 +62,23 @@ class ModelResolution:
         }
 
 
-def resolve_model(provider, model=None, *, api_key=None, credential_reference=None):
+def resolve_model(provider, model=None, *, api_key=None, credential_reference=None, adapter=None):
     if not provider:
         return ModelResolution(None, None, None, None, None, "NO_MODEL_CONFIGURED", "Connect a model to start, or explicitly choose Local evidence.")
     if provider == "local":
         if model not in {None, "", "mercurivops-local-evidence"}:
             return ModelResolution(provider, model, None, None, "local", "UNSUPPORTED_CONFIGURATION", "Local evidence has no selectable model.")
         return ModelResolution(provider, model or None, provider, "mercurivops-local-evidence", "local", "LOCAL_EVIDENCE", "Evidence only; no model reasoning or paid calls.", True, True)
-    adapter = models.available_providers().get(provider)
+    # A workspace's own server is passed in; every other provider comes from the fixed list.
+    adapter = adapter or models.available_providers().get(provider)
     effective = (model or (os.getenv(adapter.model_env) if adapter else "") or (adapter.default_model if adapter else "") or "").strip()
     base = dict(requested_provider=provider, requested_model=model or None, effective_provider=provider,
                 effective_model=effective or None, protocol=adapter.protocol if adapter else None,
                 credential_reference=credential_reference, adapter=adapter)
     if not adapter or adapter.protocol not in {"openai", "anthropic"}:
         return ModelResolution(**base, state="UNSUPPORTED_CONFIGURATION", reason="The selected provider protocol is unsupported.")
-    if not effective or not re.fullmatch(r"[A-Za-z0-9_./:@+-]{1,200}", effective):
+    known = custom_server.valid_model_id(effective) if provider == "custom" else re.fullmatch(r"[A-Za-z0-9_./:@+-]{1,200}", effective)
+    if not effective or not known:
         return ModelResolution(**base, state="UNSUPPORTED_CONFIGURATION", reason="Enter the exact model ID from your provider.")
     if adapter.requires_key and not (api_key or "").strip():
         return ModelResolution(**base, state="MISSING_CREDENTIALS", reason="Add an authorized workspace API key for the selected model.")

@@ -4,6 +4,7 @@ import json
 import logging
 import math
 import os
+import re
 import secrets
 import sys
 import threading
@@ -28,6 +29,7 @@ from starlette.concurrency import run_in_threadpool
 from foundation import (
     agents,
     cloud,
+    custom_server,
     evals,
     extensions,
     github,
@@ -191,6 +193,7 @@ from foundation.store import (
     Workspace,
     WorkspaceConnectorSetting,
     WorkspaceControl,
+    WorkspaceCustomServer,
     WorkspaceModel,
     WorkspaceProviderKey,
     WorkspaceRoute,
@@ -879,10 +882,34 @@ class ModelKeyInput(BaseModel):
     key: SecretStr | None = Field(default=None, min_length=12, max_length=512)
 
 
+# Only a person's own server may use brackets and spaces in a model name (checked again where it is saved).
+MODEL_NAME = r"^[A-Za-z0-9_./:@+() -]*$"
+
+
 class ModelSettingsInput(ModelKeyInput):
     provider: str = Field(max_length=32)
-    model: str = Field(default="", max_length=200, pattern=r"^[A-Za-z0-9_./:@+-]*$")
+    model: str = Field(default="", max_length=200, pattern=MODEL_NAME)
     remove_key: bool = False
+
+
+class CustomServerInput(ModelKeyInput):
+    address: str = Field(default="", max_length=300)
+
+
+class CustomServerConnectInput(CustomServerInput):
+    model: str = Field(min_length=1, max_length=200, pattern=MODEL_NAME)
+
+
+def check_model_name(provider, model):
+    if provider != "custom" and model and not re.fullmatch(r"[A-Za-z0-9_./:@+-]*", model):
+        raise HTTPException(422, "Enter the exact model ID from your provider.")
+
+
+def own_server(resolution, key="adapter"):
+    """The extra argument a run needs when its model is on the workspace's own server."""
+    if resolution is not None and resolution.effective_provider == "custom" and resolution.adapter is not None:
+        return {key: resolution.adapter}
+    return {}
 
 
 class ModelReadinessInput(BaseModel):
@@ -895,9 +922,9 @@ class ModelReadinessInput(BaseModel):
 class RouteRuleInput(BaseModel):
     task_type: str = Field(pattern=r"^(chat|planning|coding|review)$")
     provider: str = Field(max_length=32)
-    model: str = Field(default="", max_length=200, pattern=r"^[A-Za-z0-9_./:@+-]*$")
+    model: str = Field(default="", max_length=200, pattern=MODEL_NAME)
     fallback_provider: str | None = Field(default=None, max_length=32)
-    fallback_model: str | None = Field(default=None, max_length=200, pattern=r"^[A-Za-z0-9_./:@+-]*$")
+    fallback_model: str | None = Field(default=None, max_length=200, pattern=MODEL_NAME)
 
 
 class RoutesUpdateInput(BaseModel):
@@ -1291,7 +1318,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             raise HTTPException(404, "Repository not found.")
         return repo
 
-    def runtime_model_authority(session, workspace_id, task_type, provider, model, credential, **scope):
+    def runtime_model_authority(session, workspace_id, task_type, provider, model, credential, endpoint=None, **scope):
         principal_allowed = runtime_authority(session, workspace_id, **scope)
         def permitted():
             if not principal_allowed():
@@ -1299,6 +1326,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             with factory() as current:
                 resolved, current_key = workspace_model_resolution(current, workspace_id, task_type, required=False)
                 return (resolved.ready and resolved.effective_provider == provider and resolved.effective_model == model
+                        and (endpoint is None or getattr(resolved.adapter, "endpoint", None) == endpoint)
                         and hmac.compare_digest((current_key or "").encode(), (credential or "").encode()))
         return permitted
 
@@ -1538,7 +1566,19 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         db.commit()
         return {"byok": bool(workspace.model_key)}
 
+    def workspace_providers(db, workspace_id, model=None):
+        """The fixed providers, plus the server this workspace named."""
+        providers = models.available_providers()
+        row = db.get(WorkspaceCustomServer, workspace_id)
+        if row:
+            providers["custom"] = custom_server.adapter(row.base_url, tools=row.tools and model in (None, row.model))
+        return providers
+
     def model_settings(db, workspace_id):
+        server = db.get(WorkspaceCustomServer, workspace_id)
+        providers = workspace_providers(db, workspace_id)
+        if "custom" not in providers:  # listed before it is connected, so it can be chosen
+            providers["custom"] = models.Provider("Your own server", "", "", "", capabilities=("streaming", "custom"))
         workspace = db.get(Workspace, workspace_id)
         selected = db.get(WorkspaceModel, workspace_id)
         keys = set(db.scalars(select(WorkspaceProviderKey.provider).where(
@@ -1565,14 +1605,18 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             "requires_key": adapter.requires_key,
             "protocol": adapter.protocol,
             "default_model": os.getenv(adapter.model_env, adapter.default_model if name != "openai" else ""),
-            "models": list(adapter.supported_models),
+            "models": [server.model] if name == "custom" and server else list(adapter.supported_models),
             "capabilities": list(adapter.capabilities),
-        } for name, adapter in models.available_providers().items())
+            # A server the installation set up keeps its own form beside connecting another one.
+            "preset": name == "custom" and not server and bool(adapter.endpoint),
+        } for name, adapter in providers.items())
         return {
             "provider": selected.provider if selected else "openai",
             "model": selected.model if selected else os.getenv("MERCURIVOPS_OPENAI_MODEL", ""),
             "configured": bool(selected or workspace.model_key),
             "providers": catalog,
+            "custom_server": {"address": server.base_url, "model": server.model, "agent_steps": server.tools,
+                              "checked_at": server.checked_at} if server else None,
         }
 
     def route_settings(db, workspace_id):
@@ -1624,8 +1668,8 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
     @router.put("/workspaces/{workspace_id}/model")
     def update_model_settings(workspace_id: str, body: ModelSettingsInput, session=Depends(auth), db=Depends(get_db)):
         membership(db, session, workspace_id, owner=True)
-        adapters = models.available_providers()
-        adapter = adapters.get(body.provider)
+        adapter = workspace_providers(db, workspace_id).get(body.provider)
+        check_model_name(body.provider, body.model)
         if not adapter and (body.provider != "local" or body.model or body.key or body.remove_key):
             raise HTTPException(422, "Choose an available provider.")
         if body.key and body.remove_key:
@@ -1650,6 +1694,85 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             raise HTTPException(409, "Model settings changed. Reload and retry.") from None
         return model_settings(db, workspace_id)
 
+    def server_and_key(db, workspace_id, body):
+        """The address to use and its key. A saved key is only ever used for the address it was saved for."""
+        row = db.get(WorkspaceCustomServer, workspace_id)
+        try:
+            if body.address.strip():
+                address = custom_server.normalize_address(body.address)
+            elif row:
+                address = custom_server.normalize_address(row.base_url)
+            else:
+                raise custom_server.ServerError("Enter the server address.")
+        except custom_server.ServerError as exc:
+            raise HTTPException(422, str(exc)) from None
+        key = None
+        if body.key:
+            key = body.key.get_secret_value().strip()
+            if len(key) < 12 or any(character.isspace() for character in key):
+                raise HTTPException(422, "Enter a valid API key without spaces.")
+        elif row and row.base_url == address:
+            saved = db.get(WorkspaceProviderKey, (workspace_id, "custom"))
+            key = unseal(saved.ciphertext) if saved else None
+        if not key and not custom_server.local(address):
+            raise HTTPException(422, "Enter the API key for this server.")
+        return row, address, key
+
+    @router.post("/workspaces/{workspace_id}/model/server/models")
+    def custom_server_models(workspace_id: str, body: CustomServerInput, session=Depends(auth), db=Depends(get_db)):
+        membership(db, session, workspace_id, owner=True)
+        row, address, key = server_and_key(db, workspace_id, body)
+        current = row.model if row and row.base_url == address else ""
+        db.rollback()  # nothing is saved, and no transaction waits on the server
+        try:
+            found = custom_server.list_models(address, key)
+        except custom_server.ServerError as exc:
+            raise HTTPException(422, str(exc)) from None
+        return {"address": address, "models": found, "current": current}
+
+    @router.put("/workspaces/{workspace_id}/model/server")
+    def connect_custom_server(workspace_id: str, body: CustomServerConnectInput, session=Depends(auth),
+                              db=Depends(get_db)):
+        membership(db, session, workspace_id, owner=True)
+        _row, address, key = server_and_key(db, workspace_id, body)
+        db.rollback()
+        try:
+            tools = custom_server.check_model(address, key, body.model)
+        except custom_server.ServerError as exc:
+            raise HTTPException(422, str(exc)) from None
+        membership(db, session, workspace_id, owner=True)  # still the owner after waiting for the server
+        row = db.get(WorkspaceCustomServer, workspace_id)
+        if body.key:
+            db.merge(WorkspaceProviderKey(workspace_id=workspace_id, provider="custom", ciphertext=seal(key)))
+        elif not row or row.base_url != address:
+            saved = db.get(WorkspaceProviderKey, (workspace_id, "custom"))
+            if saved:
+                db.delete(saved)
+        db.merge(WorkspaceCustomServer(workspace_id=workspace_id, base_url=address, model=body.model, tools=tools,
+                                       checked_at=int(time.time())))
+        db.merge(WorkspaceModel(workspace_id=workspace_id, provider="custom", model=body.model))
+        try:
+            db.commit()
+        except IntegrityError:
+            raise HTTPException(409, "Model settings changed. Reload and retry.") from None
+        return model_settings(db, workspace_id)
+
+    @router.delete("/workspaces/{workspace_id}/model/server")
+    def remove_custom_server(workspace_id: str, session=Depends(auth), db=Depends(get_db)):
+        membership(db, session, workspace_id, owner=True)
+        db.execute(delete(WorkspaceCustomServer).where(WorkspaceCustomServer.workspace_id == workspace_id))
+        db.execute(delete(WorkspaceProviderKey).where(
+            WorkspaceProviderKey.workspace_id == workspace_id, WorkspaceProviderKey.provider == "custom"))
+        db.execute(delete(WorkspaceModel).where(
+            WorkspaceModel.workspace_id == workspace_id, WorkspaceModel.provider == "custom"))
+        db.execute(delete(WorkspaceRoute).where(
+            WorkspaceRoute.workspace_id == workspace_id, WorkspaceRoute.provider == "custom"))
+        db.execute(update(WorkspaceRoute).where(
+            WorkspaceRoute.workspace_id == workspace_id, WorkspaceRoute.fallback_provider == "custom",
+        ).values(fallback_provider=None, fallback_model=None))
+        db.commit()
+        return model_settings(db, workspace_id)
+
     @router.get("/workspaces/{workspace_id}/routes")
     def get_routes(workspace_id: str, session=Depends(auth), db=Depends(get_db)):
         membership(db, session, workspace_id)
@@ -1658,7 +1781,10 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
     @router.put("/workspaces/{workspace_id}/routes")
     def update_routes(workspace_id: str, body: RoutesUpdateInput, session=Depends(auth), db=Depends(get_db)):
         membership(db, session, workspace_id, owner=True)
-        adapters = models.available_providers()
+        adapters = workspace_providers(db, workspace_id)
+        for item in body.routes:
+            check_model_name(item.provider, item.model)
+            check_model_name(item.fallback_provider, item.fallback_model)
         db.execute(delete(WorkspaceRoute).where(WorkspaceRoute.workspace_id == workspace_id))
         for item in body.routes:
             if not item.provider:
@@ -2445,8 +2571,8 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         return [{"role": row.role, "content": row.text}
                 for row in chat_rows(db, session, workspace_id, repository_id, project_id, conversation_id)]
 
-    def resolve_provider_key(db, workspace_id, provider):
-        adapter = models.available_providers().get(provider)
+    def resolve_provider_key(db, workspace_id, provider, model=None):
+        adapter = workspace_providers(db, workspace_id, model).get(provider)
         if not adapter:
             return None, None
         saved = db.get(WorkspaceProviderKey, (workspace_id, provider))
@@ -2463,12 +2589,12 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         legacy_key = db.get(Workspace, workspace_id).model_key
         provider = route.provider if route else settings.provider if settings else "openai" if legacy_key else None
         requested_model = route.model if route else settings.model if settings else None
-        adapter, key = resolve_provider_key(db, workspace_id, provider)
+        adapter, key = resolve_provider_key(db, workspace_id, provider, requested_model or None)
         if provider and provider != "local" and not requested_model:
             requested_model = os.getenv(adapter.model_env, "") if adapter else ""
             if legacy_key and not settings and not requested_model:
                 requested_model = models.PROVIDERS["openai"].supported_models[0]
-        resolution = resolve_model(provider, requested_model, api_key=key,
+        resolution = resolve_model(provider, requested_model, api_key=key, adapter=adapter,
                                    credential_reference=f"workspace:{workspace_id}:{provider}" if key else None)
         if required:
             try:
@@ -3143,6 +3269,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         execution_profile = "managed_read_only" if managed_read_only else None
         authority_fn = runtime_model_authority(
             session, workspace_id, effective_task, provider, model, credential,
+            endpoint=getattr(resolution.adapter, "endpoint", None),
             project_id=project_id, repository_id=explicit_repository_id, expected_role=actor_role,
         )
 
@@ -3678,14 +3805,16 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         fallback_model = route.fallback_model if route else None
         fallback_key = None
         fallback_resolution = None
+        fb_resolution_used = None
         if fallback_provider:
             try:
-                _fb_adapter, fb_key = resolve_provider_key(db, workspace_id, fallback_provider)
-                fb_resolution = resolve_model(fallback_provider, fallback_model, api_key=fb_key)
+                fb_adapter, fb_key = resolve_provider_key(db, workspace_id, fallback_provider, fallback_model)
+                fb_resolution = resolve_model(fallback_provider, fallback_model, api_key=fb_key, adapter=fb_adapter)
                 if fb_resolution.ready and fb_resolution.tool_calling:
                     fallback_key = fb_key
                     fallback_model = fb_resolution.effective_model
                     fallback_resolution = fb_resolution.public()
+                    fb_resolution_used = fb_resolution
                 else:
                     fallback_provider = None
                     fallback_model = None
@@ -4201,8 +4330,10 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                             saved = current.get(WorkspaceRoute, (workspace_id, effective_task))
                             if saved is None or saved.fallback_provider != fallback_provider:
                                 return False
-                            _adapter, saved_key = resolve_provider_key(current, workspace_id, fallback_provider)
-                            selected = resolve_model(fallback_provider, saved.fallback_model, api_key=saved_key)
+                            fb_now, saved_key = resolve_provider_key(current, workspace_id, fallback_provider,
+                                                                     saved.fallback_model)
+                            selected = resolve_model(fallback_provider, saved.fallback_model, api_key=saved_key,
+                                                     adapter=fb_now)
                             return (
                                 selected.ready
                                 and selected.tool_calling
@@ -4474,6 +4605,8 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                         fallback_provider=fallback_provider,
                         fallback_model=fallback_model,
                         fallback_api_key=fallback_key,
+                        **own_server(resolution),
+                        **(own_server(fb_resolution_used, "fallback_adapter") if fallback_provider else {}),
                         fallback_resolution=fallback_resolution,
                         fallback_authority_fn=fallback_authority,
                     )
@@ -5064,6 +5197,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 provider=provider,
                 model=model,
                 api_key=key,
+                **own_server(resolution),
                 task_type="chat",
                 harness_profile="STRUCTURED",
             )
@@ -5304,6 +5438,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 provider=provider,
                 model=model,
                 api_key=key,
+                **own_server(resolution),
                 harness_profile="STRUCTURED",
             )
         except TenantCheckpointError:
@@ -11462,6 +11597,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 provider=provider,
                 model=model,
                 api_key=key,
+                **own_server(resolution),
                 harness_profile="STRUCTURED",
             )
         except Exception:

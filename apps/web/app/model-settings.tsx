@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
+import { CustomServer } from "../components/workspace/custom-server";
 
 export type ProviderInfo = {
   id: string;
@@ -12,6 +13,7 @@ export type ProviderInfo = {
   default_model: string;
   models?: string[];
   capabilities?: string[];
+  preset?: boolean;
 };
 
 export type ModelSettingsData = {
@@ -20,6 +22,7 @@ export type ModelSettingsData = {
   provider: string;
   model: string;
   providers: ProviderInfo[];
+  custom_server?: { address: string; model: string; agent_steps: boolean; checked_at: number } | null;
 };
 
 export type RouteRule = {
@@ -203,7 +206,17 @@ export default function ModelSettings({ base, owner, blocked, load, save, onActi
           </div>
         )}
 
-        {settings && owner && selectedProvider && (
+        {settings && owner && selectedProvider?.id === "custom" && (
+          <div style={{ maxWidth: 560 }}>
+            <CustomServer base={base} settings={settings} disabled={blocked} changed={updated => {
+              setSettings(updated);
+              setDraft({ provider: "custom", model: updated.custom_server?.model ?? "" });
+              onActive(activeLabel(updated));
+            }} />
+          </div>
+        )}
+
+        {settings && owner && selectedProvider && (selectedProvider.id !== "custom" || selectedProvider.preset) && (
           <form onSubmit={updateProvider} className="stack" style={{ maxWidth: 560 }}>
             {selectedProvider.id !== "local" && (
               <>

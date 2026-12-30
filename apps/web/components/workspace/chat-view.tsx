@@ -32,6 +32,7 @@ import { DocumentReview } from "./document-review";
 import { InlineGitHubConnectCard } from "./inline-github-connect";
 import { GitHubAppRepositories, useOpenConnector } from "./github-app-repositories";
 import { ModelReadiness, ModelSetup } from "./model-setup";
+import { ModelMenu } from "./model-menu";
 import { approveProjectWorkflow, getProjectWorkflow, rejectProjectWorkflow, WorkflowDecisionPayload } from "../../lib/workflow-api";
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -676,11 +677,12 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
       {chat.runtimeEngine && <small>{chat.runtimeEngine}</small>}
     </div>;
   const modelReady = Boolean(readiness?.ready_to_attempt && !readiness.unreachable_at && readiness.state !== "LOCAL_EVIDENCE");
+  const providerName = readiness?.effective_provider === "custom" ? "Your server" : readiness?.effective_provider;
   const modelStatus = (
   <button type="button" className="ghost composer-readiness" onClick={() => setSetup(true)}>
             {readiness?.state === "LOCAL_EVIDENCE" ? "Local evidence · no model reasoning"
-              : readiness?.unreachable_at ? `${readiness.effective_provider} · not running`
-              : readiness?.ready_to_attempt ? `${readiness.effective_provider} · configured locally`
+              : readiness?.unreachable_at ? `${providerName} · not running`
+              : readiness?.ready_to_attempt ? `${providerName} · configured locally`
                 : readinessError ? "Model status unavailable · retry setup" : readiness ? "Connect a model to start" : "Checking model readiness…"}
           </button>
   );
@@ -1112,6 +1114,8 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
           excluded={chat.excluded} setConnectionEnabled={chat.setConnectionEnabled} groups={groups} />
         <span className="composer-status" aria-hidden="true" />
         {!modelReady && modelStatus}
+        {owner && readiness?.effective_provider === "custom" && readiness.effective_model &&
+          <ModelMenu base={base} model={readiness.effective_model} busy={chat.busy} changed={refreshReadiness} />}
       <details className="conversation-options" data-menu>
         <summary aria-label="Response options">{{ auto: "Auto", ask: "Ask", plan: "Plan", execute: "Execute", autopilot: "Autopilot" }[mode]}</summary>
         <div className="conversation-options-panel stack">

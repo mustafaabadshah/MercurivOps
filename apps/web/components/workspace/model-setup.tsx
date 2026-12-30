@@ -3,6 +3,7 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { ModelSettingsData } from "../../app/model-settings";
 import { failureMessage, load, put } from "../../lib/workspace-api";
+import { CustomServer } from "./custom-server";
 
 export type ModelReadiness = {
   state: string; reason: string; ready_to_attempt: boolean; externally_verified: boolean;
@@ -65,16 +66,21 @@ export function ModelSetup({ base, close, configured, advanced, reason }: {
       <p>Your question stays in this conversation. Setup does not call the provider.</p>
       {reason && <p role="status">{reason}</p>}
       {error && <p role="alert" className="banner error">{error}</p>}
-      {!settings ? <p role="status">Loading available configurations…</p> : <form className="stack" onSubmit={submit}>
-        {settings.can_configure === false && <p>Only the workspace owner can change model configuration.</p>}
-        <label htmlFor="model-setup-provider">Provider</label>
+      {settings?.can_configure === false && <p>Only the workspace owner can change model configuration.</p>}
+      {settings && <><label htmlFor="model-setup-provider">Provider</label>
         <select id="model-setup-provider" value={provider} disabled={busy} onChange={event => {
           userPicked.current = true;
           const nextId = event.target.value;
           const next = settings.providers.find(item => item.id === nextId);
           setProvider(nextId);
           setModel(nextId === "local" ? "" : (next?.default_model || next?.models?.[0] || ""));
-        }}>{settings.providers.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select>
+        }}>{settings.providers.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></>}
+      {!settings && <p role="status">Loading available configurations…</p>}
+      {/* Its own form: the models come from the server, after the address and key. */}
+      {settings && provider === "custom" && <CustomServer base={base} settings={settings}
+        disabled={settings.can_configure === false}
+        changed={async updated => { setSettings(updated); await configured(); }} />}
+      {settings && (provider !== "custom" || selected?.preset) && <form className="stack" onSubmit={submit}>
         {provider !== "local" ? <>
           <label>Model ID<input value={model} onChange={event => setModel(event.target.value)} maxLength={200}
             list="model-setup-suggestions" required autoComplete="off" disabled={busy} /></label>

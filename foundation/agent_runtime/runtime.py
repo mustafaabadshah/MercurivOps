@@ -606,18 +606,22 @@ class MercurivOpsAgentRuntime:
         fallback_provider: str | None = None,
         fallback_model: str | None = None,
         fallback_api_key: str | None = None,
+        adapter=None,
+        fallback_adapter=None,
         fallback_resolution: dict[str, Any] | None = None,
         fallback_authority_fn=None,
     ):
         if not DEEPAGENTS_AVAILABLE or create_deep_agent is None:
             raise RuntimeError("deepagents SDK is not installed in the active Python environment.")
 
-        llm = chat_model or build_chat_model(provider=provider, model=model, api_key=api_key)
+        llm = chat_model or build_chat_model(provider=provider, model=model, api_key=api_key,
+                                             **({"adapter": adapter} if adapter else {}))
         fallback_llm = None
         fallback_identity = None
         if fallback_provider and chat_model is None:
             fallback_llm = build_chat_model(
                 provider=fallback_provider, model=fallback_model, api_key=fallback_api_key,
+                **({"adapter": fallback_adapter} if fallback_adapter else {}),
             )
             if isinstance(fallback_resolution, dict):
                 fallback_identity = {
@@ -954,6 +958,8 @@ class MercurivOpsAgentRuntime:
         fallback_provider: str | None = None,
         fallback_model: str | None = None,
         fallback_api_key: str | None = None,
+        adapter=None,
+        fallback_adapter=None,
         fallback_resolution: dict[str, Any] | None = None,
         fallback_authority_fn=None,
     ) -> AgentTurnResult:
@@ -1009,6 +1015,8 @@ class MercurivOpsAgentRuntime:
             fallback_provider=fallback_provider,
             fallback_model=fallback_model,
             fallback_api_key=fallback_api_key,
+            adapter=adapter,
+            fallback_adapter=fallback_adapter,
             fallback_resolution=fallback_resolution,
             fallback_authority_fn=fallback_authority_fn,
         )
@@ -1052,8 +1060,8 @@ class MercurivOpsAgentRuntime:
                 err_class = classify_provider_error(exc) if not isinstance(exc, ProviderCooldownError) else "TRANSIENT_RATE_LIMIT"
                 is_timeout = err_class == "NETWORK_FAILURE"
                 if is_timeout:
-                    adapter = models.available_providers().get(provider)
-                    address = models.unreachable_local_address(adapter.endpoint if adapter else "")
+                    used = adapter or models.available_providers().get(provider)
+                    address = models.unreachable_local_address(used.endpoint if used else "")
                     return AgentTurnResult(
                         answer=(
                             f"Paused: nothing is answering at {address}, where the `{provider}` model app should be. "
@@ -1142,6 +1150,8 @@ class MercurivOpsAgentRuntime:
         fallback_provider: str | None = None,
         fallback_model: str | None = None,
         fallback_api_key: str | None = None,
+        adapter=None,
+        fallback_adapter=None,
         fallback_resolution: dict[str, Any] | None = None,
         fallback_authority_fn=None,
     ) -> AgentTurnResult:
@@ -1186,6 +1196,8 @@ class MercurivOpsAgentRuntime:
             fallback_provider=fallback_provider,
             fallback_model=fallback_model,
             fallback_api_key=fallback_api_key,
+            adapter=adapter,
+            fallback_adapter=fallback_adapter,
             fallback_resolution=fallback_resolution,
             fallback_authority_fn=fallback_authority_fn,
         )

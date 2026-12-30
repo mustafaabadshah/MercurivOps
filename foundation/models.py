@@ -26,6 +26,7 @@ class Provider:
     default_model: str = ""
     capabilities: tuple[str, ...] = ("streaming", "chat")
     supported_models: tuple[str, ...] = ()
+    timeout: int = 30
 
 
 def _omniroute_endpoint():
@@ -264,6 +265,12 @@ def _check_http_status(response, label):
             status_code=response.status_code,
             error_code="auth_rejected",
         )
+    if response.status_code == 402:
+        raise ProviderError(
+            f"{label} has no credit left. Add credit with your provider.",
+            status_code=402,
+            error_code="no_credit",
+        )
     if response.status_code == 429:
         suffix = f" Retry after {retry_after}s." if retry_after else ""
         raise ProviderError(
@@ -286,7 +293,7 @@ def _stream_openai_compatible(adapter, model, api_key, messages):
     with httpx.stream(
         "POST",
         adapter.endpoint,
-        timeout=30,
+        timeout=adapter.timeout,
         headers=headers,
         json={"model": model, "messages": messages, "stream": True, adapter.token_field: 4096},
     ) as response:

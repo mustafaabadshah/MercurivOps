@@ -29,6 +29,7 @@ from foundation.store import (
     LocalDirectoryGrant,
     ProjectSourceRecord,
     Workspace,
+    WorkspaceCustomServer,
     WorkspaceProviderKey,
 )
 from foundation.v3.validation_contract import (
@@ -179,6 +180,9 @@ def build_workspace_credential_resolver(
     """Server-side workspace BYOK resolver; never logs or returns credential material publicly."""
 
     def resolver(db, workspace_id: str, provider: str) -> str | None:
+        # The key saved for a workspace's own server goes to that address only, never to a server setting's.
+        if provider == "custom" and db.get(WorkspaceCustomServer, workspace_id) is not None:
+            return None
         row = db.get(WorkspaceProviderKey, (workspace_id, provider))
         ciphertext = row.ciphertext if row is not None else None
         if ciphertext is None and provider == "openai":
