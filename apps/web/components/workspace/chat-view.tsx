@@ -104,7 +104,9 @@ function appRequest(text: string): AppAsk["kind"] | null {
   if (!/^(how|why|what|explain)\b/i.test(said) && !/\b(code|file|plan|workflow|pipeline)\b/i.test(said)
     && (/\bslack\b/i.test(said) || /\b(stop|pause|turn (on|off)) (the |my )?alerts?\b/i.test(said)
       || /\b(tell|alert|notify|message|warn) me\b.{0,30}\b(stops?|breaks?|down|fails?|crash\w*|slow)\b/i.test(said))) return "slack";
-  if (/\b(helm|kubernetes|k8s)\b/i.test(said) && !/^(how|why|what|explain)\b/i.test(said) && !/\b(fix|plan|don'?t)\b/i.test(said)) return "helm";
+  // Work on a cluster the person already has (restart, scale, pods) is the agent's, with its own approval.
+  if (/\b(helm|kubernetes|k8s)\b/i.test(said) && !/^(how|why|what|explain)\b/i.test(said) && !/\b(fix|plan|don'?t)\b/i.test(said)
+    && !/\b(restart\w*|roll\w*|scale|pods?|namespaces?|deployments?|cluster|logs?)\b/i.test(said)) return "helm";
   if (/\b(data drift|has (my |the )?data changed)\b/i.test(said)) return "data";
   if (/\b(dvc|track (my |the |this )?data|train (it |the model |my model )?again|retrain|which data|(old|previous|earlier) data)\b/i.test(said)
     && !/^(how|why|what|explain)\b/i.test(said) && !/\b(code|write|fix|don'?t)\b/i.test(said)) return "data";

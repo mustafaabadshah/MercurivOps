@@ -1448,3 +1448,18 @@ test("does not say there are no accounts while GitHub is still being read", asyn
   await expect(accounts).toContainText("GitHub");
   await expect(accounts).not.toContainText("No accounts connected yet.");
 });
+
+test("leaves work on an existing cluster to the agent instead of showing the Helm chart card", async ({ page }) => {
+  const asked: unknown[] = [];
+  await page.route("**/api/v1/workspaces/work/chat", route => {
+    if (route.request().method() === "POST") asked.push(route.request().postDataJSON().question);
+    return route.fallback();
+  });
+  await page.goto("/");
+  await selectChatContext(page, "project:proj-tools");
+  const message = page.getByRole("textbox", { name: "Message" });
+  await message.fill("Prepare a rolling restart of my Kubernetes Deployment");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect.poll(() => asked.length).toBe(1);
+  await expect(page.getByRole("article", { name: "Deploy" })).toHaveCount(0);
+});
