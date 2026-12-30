@@ -18,6 +18,7 @@ import { doneWords, WorkingPanel } from "./working-panel";
 import { AppPanel, TaskCard } from "./chat-layout";
 import { SlackAlerts } from "./slack-alerts";
 import { DataVersions } from "./data-versions";
+import { HelmChart } from "./helm-chart";
 import { GoalSteps } from "./goal-steps";
 import { UnifiedApprovalCard } from "./unified-approval-card";
 import { PlanningProgress } from "./planning-progress";
@@ -79,7 +80,7 @@ function stepText(step: unknown, index: number) {
   return label || `Step ${index + 1}`;
 }
 
-type AppAsk = { kind: "run" | "status" | "stop" | "merge" | "unclear" | "slack" | "terraform" | "data" | "goal"; project: string; conversation: string; text: string; trained?: string };
+type AppAsk = { kind: "run" | "status" | "stop" | "merge" | "unclear" | "slack" | "terraform" | "data" | "goal" | "helm"; project: string; conversation: string; text: string; trained?: string };
 
 /** Short requests about the running app or the pull request, answered from real records instead of the model.
  * Anything that asks to write or change code goes to the model as usual. */
@@ -102,6 +103,8 @@ function appRequest(text: string): AppAsk["kind"] | null {
   if (!/^(how|why|what|explain)\b/i.test(said) && !/\b(code|file|plan|workflow|pipeline)\b/i.test(said)
     && (/\bslack\b/i.test(said) || /\b(stop|pause|turn (on|off)) (the |my )?alerts?\b/i.test(said)
       || /\b(tell|alert|notify|message|warn) me\b.{0,30}\b(stops?|breaks?|down|fails?|crash\w*|slow)\b/i.test(said))) return "slack";
+  if (/\b(helm|kubernetes|k8s)\b/i.test(said) && !/^(how|why|what|explain)\b/i.test(said) && !/\b(fix|plan|don'?t)\b/i.test(said)) return "helm";
+  if (/\b(data drift|has (my |the )?data changed)\b/i.test(said)) return "data";
   if (/\b(dvc|track (my |the |this )?data|train (it |the model |my model )?again|retrain|which data|(old|previous|earlier) data)\b/i.test(said)
     && !/^(how|why|what|explain)\b/i.test(said) && !/\b(code|write|fix|don'?t)\b/i.test(said)) return "data";
   if (/\bterraform\b/i.test(said) && !/^(how|why|what|explain)\b/i.test(said) && !/\b(files?|code|write|create|add|fix|don'?t)\b/i.test(said)) return "terraform";
@@ -121,6 +124,7 @@ const appAnswer: Record<AppAsk["kind"], string> = {
   slack: "Here are your Slack alerts. I send one message when your app breaks and one when it recovers.",
   terraform: "Terraform can run this app on this computer. First I make a plan, and nothing changes until you approve it.",
   data: "Your data stays on this computer. I train on it in a limited container, then you review the change as a pull request.",
+  helm: "I can prepare a Helm chart and a workflow that publishes your app's image. You review them as a pull request. I cannot deploy to a cluster yet.",
   goal: "Here are your steps, in order. Each change waits for your approval.",
   unclear: "I want to get this right. What should I change or check? For example: “fix the error on the /predict page” or “add a test for the model”.",
 };
@@ -710,13 +714,15 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
           <strong>MercurivOps</strong>
           <p>{appAsk.kind === "merge" ? mergeNote || "Ask again to open the merge popup." : appAnswer[appAsk.kind]}</p>
           {appAsk.kind === "slack" && <section className="card stack"><SlackAlerts base={base} project={projectId} /></section>}
+          {appAsk.kind === "helm" && <section className="card stack"><HelmChart base={base} project={projectId}
+            conversation={chat.active ?? ""} onProposed={() => setProposed(count => count + 1)} /></section>}
           {appAsk.kind === "data" && <section className="card stack"><DataVersions base={base} project={projectId}
             conversation={chat.active ?? ""} onProposed={() => setProposed(count => count + 1)} /></section>}
           {appAsk.kind === "goal" && <GoalSteps key={appAsk.text} base={base} project={projectId} conversation={chat.active ?? ""}
             wants={goalOf(appAsk.text)} trained={appAsk.trained} change={latestChange} stage={changeStage}
             autoStart={freshGoal} onAutoStarted={() => setFreshGoal(false)}
             onTrained={proposal => noteTrained(proposal)} onProposed={() => setProposed(count => count + 1)} />}
-          {!["merge", "unclear", "slack", "data", "goal"].includes(appAsk.kind) && <section className="card stack turn-card">
+          {!["merge", "unclear", "slack", "data", "goal", "helm"].includes(appAsk.kind) && <section className="card stack turn-card">
             <AppRun key={`${projectId}:${appAsk.kind}`} base={base} project={projectId} branch="" ask={appAsk.kind === "run"} terraform={appAsk.kind === "terraform"} />
           </section>}
         </article>

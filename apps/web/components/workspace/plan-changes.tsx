@@ -251,6 +251,13 @@ export function PlanChanges({ base, conversation, owner, busy, onRenew, panel, o
         <small className="muted">{item.repository}: <code>{item.target_branch}</code> into <code>{item.base_branch}</code></small>
         {errors[item.id] && <div className="error" role="alert">{errors[item.id]}</div>}
         <div className="row">
+          {/* The two dead ends of an open pull request lead back into the chat, where a new plan is approved. */}
+          {owner && errors[item.id]?.startsWith("Both changed the same lines") && <button type="button" className="primary" disabled={busy}
+            onClick={() => onRenew(`${item.base_branch} has changed. Read the repository again and make a new plan for this change on the latest code: ${item.title}. ${item.summary}`)}>
+            Make this change again</button>}
+          {owner && !item.merged && checks[item.id]?.verdict === "FAILED" && <button type="button" className="primary" disabled={busy}
+            onClick={() => onRenew(`The checks on pull request ${item.pull?.number} failed: ${checks[item.id].reason} Read the repository again and make a new plan for the same change so the checks pass: ${item.title}. ${item.summary}`)}>
+            Ask for a fix</button>}
           {waiting && (owner
             ? <button type="button" className="primary" data-next-step={item === items.at(-1) ? "Check the changes, then open the pull request" : undefined}
               disabled={busy || Boolean(working)} onClick={() => void openPull(item)}>

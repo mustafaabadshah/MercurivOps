@@ -4,10 +4,13 @@ The data stays in a folder next to MercurivOps, never on GitHub. DVC runs here o
 files; training runs inside a limited Docker container with no network. What goes to GitHub is a normal change
 proposal: the version's pointer, the saved model and its score.
 """
+import csv
 import json
+import math
 import os
 import re
 import shutil
+import statistics
 import subprocess
 import tempfile
 import time
@@ -29,6 +32,30 @@ _MD5 = re.compile(r"\bmd5:\s*([0-9a-f]{32})\b")
 def data_root() -> Path:
     set_to = os.getenv("MERCURIVOPS_DATA_DIR")
     return Path(set_to) if set_to else TEMPLATE.parents[2] / "mercurivops-data"
+
+
+def column_stats(text: str) -> dict[str, list[float]]:
+    """Mean and spread of each number column; the last column is the answer and is left out."""
+    rows = [row for row in csv.reader(text.splitlines()) if row]
+    found = {}
+    for index, name in enumerate(rows[0][:-1] if rows else []):
+        try:
+            values = [float(row[index]) for row in rows[1:]]
+        except (ValueError, IndexError):
+            continue
+        if values and all(math.isfinite(value) for value in values):
+            found[name] = [statistics.fmean(values), statistics.pstdev(values)]
+    return found
+
+
+def drifted(then: dict[str, list[float]], now: dict[str, list[float]]) -> list[str]:
+    """Columns whose average moved by more than half of their old spread, or that are new or gone."""
+    notes = [f"{name}: gone from the data" for name in then if name not in now]
+    notes += [f"{name}: a new column" for name in now if name not in then]
+    for name, (mean, spread) in then.items():
+        if name in now and abs(now[name][0] - mean) > max(spread / 2, abs(mean) * 1e-6, 1e-9):
+            notes.append(f"{name}: average was {mean:.4g}, now {now[name][0]:.4g}")
+    return notes
 
 
 def program() -> str | None:
@@ -68,6 +95,11 @@ class DataVersions:
             return json.loads((self.folder / "versions.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return []
+
+    def stats(self) -> dict[str, list[float]]:
+        if not self.data.is_file() or self.data.stat().st_size > MAX_BYTES:
+            return {}
+        return column_stats(self.data.read_text(encoding="utf-8", errors="replace"))
 
     def prepare(self) -> None:
         """Make the data folder, so the owner has a place to put the file."""

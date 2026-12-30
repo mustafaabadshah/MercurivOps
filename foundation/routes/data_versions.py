@@ -14,7 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
-from foundation.execution.data_versions import DATA, DataVersions, proposed_files
+from foundation.execution.data_versions import DATA, DataVersions, drifted, proposed_files
 from foundation.execution.local_app import AppRunError, LocalApp
 from foundation.execution.model_tracking import ModelTracking
 from foundation.store import ChatGoalRecord, GitHubProposalRecord
@@ -52,9 +52,13 @@ def install_data_version_routes(
 
     def view(store: DataVersions) -> dict[str, Any]:
         store.prepare()
+        history = store.history()
+        # Compared with the data of the last training; a version trained before this check has nothing to compare.
+        before = history[-1].get("columns") if history else None
         return {"file": str(store.data), "has_data": store.data.is_file(),
+                "drift": drifted(before, store.stats()) if before and store.data.is_file() else None,
                 "versions": [{k: item.get(k) for k in ("md5", "rows", "accuracy", "at")}
-                             for item in reversed(store.history())]}
+                             for item in reversed(history)]}
 
     @router.get(base)
     def data_status(workspace_id: str, project_id: str,
@@ -104,7 +108,8 @@ def install_data_version_routes(
             image = f"{app.name}:{commit}" if app.has(commit) else app.build(files, commit)
             result = store.train(app, image)
             measured = result["metrics"]
-            store.remember({**version, "rows": measured["rows"], "accuracy": measured["accuracy"]})
+            store.remember({**version, "rows": measured["rows"], "accuracy": measured["accuracy"],
+                            "columns": store.stats()})
             changed = proposed_files(files, version["pointer"], result)
             proposal = prepare_github_change_proposal(
                 workspace_id=workspace_id, project_id=project_id, repository_id=repository_id,

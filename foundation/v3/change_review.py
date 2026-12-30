@@ -29,7 +29,8 @@ _PARSERS = {
 
 def _parse_error(path: str, text: str) -> str:
     parser = next((parse for suffix, parse in _PARSERS.items() if path.lower().endswith(suffix)), None)
-    if parser is None:
+    # A Helm template is filled in before it is YAML.
+    if parser is None or ("/templates/" in path and "{{" in text):
         return ""
     try:
         parser(text)

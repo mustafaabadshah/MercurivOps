@@ -100,6 +100,7 @@ from foundation.routes.devices import serialize_enrolled_device
 from foundation.routes.github_verification import install_github_verification_routes
 from foundation.routes.goals import install_goal_routes
 from foundation.routes.health import install_health_routes
+from foundation.routes.kubernetes_files import install_kubernetes_file_routes
 from foundation.routes.local_grants import (
     build_local_dir_preflight_payload,
     filter_grant_capabilities,
@@ -11957,6 +11958,12 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
     install_change_update_routes(
         router, auth=auth, get_db=get_db, authorize_owner=_authorize_project_owner,
         engine_for=_github_read_engine, record_audit=record_audit,
+        stopped=lambda db, workspace_id: workspace_control(db, workspace_id)["kill_switch_state"] != "normal",
+    )
+
+    install_kubernetes_file_routes(
+        router, auth=auth, get_db=get_db, authorize_owner=_authorize_project_owner,
+        engine_for=_github_read_engine, conversation_of=owned_conversation, record_audit=record_audit,
         stopped=lambda db, workspace_id: workspace_control(db, workspace_id)["kill_switch_state"] != "normal",
     )
 

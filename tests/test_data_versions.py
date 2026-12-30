@@ -121,3 +121,12 @@ def test_training_prepares_one_change_in_the_chat_and_needs_data_first(data):
     assert "already in a pull request" in asked.json()["detail"]
     with data.app.state.database() as db:
         assert sorted(row.status for row in db.query(GitHubProposalRecord)) == ["EXECUTED", "SUPERSEDED"]
+
+
+def test_data_that_moved_since_training_is_noticed():
+    from foundation.execution.data_versions import column_stats, drifted
+
+    then = column_stats("a,b,answer\n1,10,x\n2,10,y\n3,10,x\n")
+    assert drifted(then, column_stats("a,b,answer\n2,10,x\n1,10,y\n3,10,x\n")) == []
+    [note] = drifted(then, column_stats("a,b,answer\n11,10,x\n12,10,y\n13,10,x\n"))
+    assert note.startswith("a: average was 2")

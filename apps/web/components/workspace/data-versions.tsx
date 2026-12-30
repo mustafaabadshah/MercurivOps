@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { failureMessage, load, post } from "../../lib/workspace-api";
 
 type Version = { md5: string; rows: number; accuracy: number; at: number };
-type Status = { file: string; has_data: boolean; versions: Version[]; detail?: string; proposed?: boolean; proposal_id?: string | null };
+type Status = { file: string; has_data: boolean; versions: Version[]; detail?: string; drift?: string[] | null; proposed?: boolean; proposal_id?: string | null };
 
 /** Versions of the project's data on this computer, and training on the current one. */
 export function DataVersions({ base, project, conversation, onProposed, onTrained, autoStart = false, onAutoStarted }: {
@@ -44,6 +44,10 @@ export function DataVersions({ base, project, conversation, onProposed, onTraine
   return <div className="stack" data-testid="data-versions">
     <p>{status.has_data ? "Your data file is here:" : "Put your data (a CSV file, answer in the last column) here:"} <code>{status.file}</code></p>
     {latest && <p className="muted">Last trained: data {latest.md5.slice(0, 8)}, {latest.rows} rows, accuracy {latest.accuracy}.</p>}
+    {status.drift && !working && (status.drift.length
+      ? <div className="banner warn"><p>The data now looks different from the data you last trained on. Train again to check the score.</p>
+        <ul>{status.drift.map(note => <li key={note}>{note}</li>)}</ul></div>
+      : <p className="muted">The data looks like the data you last trained on.</p>)}
     {working === "train" && <p role="status"><span className="spinner" aria-hidden="true" />Saving the data version and training. This can take a few minutes.</p>}
     {status.detail && !working && <p role="status">{status.detail}</p>}
     {error && <div className="error" role="alert">{error}</div>}
