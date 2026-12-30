@@ -157,6 +157,9 @@ export function PlanChanges({ base, conversation, owner, busy, onRenew, panel, o
     setChecks(all => ({ ...all, [item.id]: result }));
   });
 
+  // Redone on the newest code when other work was merged first. It comes back as changes to approve.
+  const updateBase = (item: ChangeProposal) => act(item, async url => { await post(`${url}/update`, {}); });
+
   // The popup shows the checks as they are now; the server checks them again before merging.
   const askMerge = (item: ChangeProposal) => { setAsking(item.id); void checkCi(item); };
   const merge = (item: ChangeProposal) => act(item, async url => {
@@ -268,6 +271,8 @@ export function PlanChanges({ base, conversation, owner, busy, onRenew, panel, o
             : owner && item.commit && <button type="button" className="primary"
               data-next-step={item === items.at(-1) ? "Merge the pull request" : undefined}
               disabled={busy || Boolean(working)} onClick={() => askMerge(item)}>Merge pull request</button>)}
+          {item.status === "EXECUTED" && owner && !item.merged && <button type="button" className="ghost"
+            disabled={busy || Boolean(working)} onClick={() => void updateBase(item)}>Update with latest {item.base_branch}</button>}
           {checks[item.id] && <span role="status">{checkText[checks[item.id].verdict] ?? checks[item.id].verdict}. {checks[item.id].reason}</span>}
         </div>
         {asking === item.id && !item.merged && <Modal label="Merge pull request" onClose={() => setAsking("")}>

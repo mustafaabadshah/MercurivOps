@@ -11,10 +11,10 @@ No pull request was merged.
 | 3 | "Run with Docker" in the README | **Fail**: only scraps of the long README reached the model | Pass, pull request 8 |
 | 4 | Port from `PORT` | Pass, pull request 9 | |
 | 5 | `/health` test | Pass, pull request 10 | |
-| 6 | `requirements-dev.txt` | **Fail**: "do not write to GitHub" made the model refuse to save | Pass, pull request 11 |
-| 7 | "Endpoints" in the README | Pass, pull request 12 | |
-| 8 | `/ready` page with a test | Pass, pull request 13 | |
-| 9 | `/version` from `APP_VERSION` | Pass, pull request 14 | |
+| 6 | `requirements-dev.txt` | **Fail**: "do not write to GitHub" made the model refuse to save | Pass, pull request 12 |
+| 7 | "Endpoints" in the README | Pass, pull request 11 | |
+| 8 | `/ready` page with a test | Pass, pull request 14 | |
+| 9 | `/version` from `APP_VERSION` | Pass, pull request 13 | |
 | 10 | `.dockerignore` | Pass, pull request 15 | |
 
 **7 of 10 passed on the first try. 9 of 10 after fixes.** The target was 9 of 10 without repeating, so it is not met.
@@ -29,7 +29,11 @@ The fixes have one passing retry each, which does not show they always work.
 
 ## Still open
 
-- The repository has no GitHub Actions, so **none of the added tests has been run**.
+- GitHub checks were added afterwards (pull request 16, merged). With `main` added, the checks of pull requests
+  7 to 15 passed on 2026-12-30. Then 7 to 15 were merged one at a time, each tested with the
+  ones before it, and `main` passed. Pull requests 9 and 14 clashed in `app.py` and were fixed by hand with git,
+  outside MercurivOps.
+- **MercurivOps cannot yet fix a clash or update a pull request.** It only warned that one was possible.
 - The model is slow: about 4 minutes for a plan and 4 for the changes. Two chats at once worked.
 - The overlap warning still counts pull requests that were merged outside that chat (seen with pull request 4).
 - An old "your app broke" hint outranks "read the plan".

@@ -94,6 +94,7 @@ from foundation.persistence import (
 from foundation.project_repository import select_project_repository
 from foundation.routes.app_runs import install_app_run_routes, watch_apps
 from foundation.routes.app_server import install_app_server_routes
+from foundation.routes.change_updates import install_change_update_routes
 from foundation.routes.data_versions import install_data_version_routes
 from foundation.routes.devices import serialize_enrolled_device
 from foundation.routes.github_verification import install_github_verification_routes
@@ -11951,6 +11952,12 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         router, auth=auth, get_db=get_db,
         authorize_read=_authorize_project_read, engine_for=_github_read_engine,
         authorize_owner=_authorize_project_owner, record_audit=record_audit,
+    )
+
+    install_change_update_routes(
+        router, auth=auth, get_db=get_db, authorize_owner=_authorize_project_owner,
+        engine_for=_github_read_engine, record_audit=record_audit,
+        stopped=lambda db, workspace_id: workspace_control(db, workspace_id)["kill_switch_state"] != "normal",
     )
 
     def _authorize_app_owner(db, session, workspace_id, project_id):
