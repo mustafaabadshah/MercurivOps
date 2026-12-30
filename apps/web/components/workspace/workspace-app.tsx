@@ -18,6 +18,7 @@ import { LocalDeploymentOperations } from "./local-deployment-operations";
 import { WorkloadRestartOperations } from "./workload-restart-operations";
 import { CloudStopOperations } from "./cloud-stop-operations";
 import { ProjectsView } from "./projects-view";
+import { ProjectView } from "./project-view";
 import { PatchOperations } from "./patch-operations";
 import { CommandEvidence } from "./command-evidence";
 import { ConnectorReceipts } from "./connector-receipts";
@@ -153,12 +154,14 @@ function WorkspaceExperience({ user, workspaces, workspace, choose, signOut, cre
       <button type="button" className="ghost" disabled={refreshing} onClick={() => void retryRefresh()}>
         {refreshing ? "Retrying…" : "Retry workspace lists"}
       </button></div>}
+    {view === "project" && <ProjectView base={base} projects={projects} projectId={projectId}
+      choose={setInspectedProject} openConnections={() => navigate("connectors")} />}
     {view === "history" && <ConversationHistory base={base} busy={chat.busy} projects={projects} repositories={repositories}
       plans={activity.plans} renamed={chat.renamed} newChat={() => { chat.reset(); navigate("chat"); }}
       open={item => { chat.open(item); navigate("chat"); }} />}
     {view === "chat" && <ChatView key={chat.navigationVersion}
       base={base} chat={chat} refresh={refresh} waiting={activity.plans.filter(plan => plan.waits)} repositories={repositories} projects={projects} openModels={() => navigate("settings")}
-      openConnections={() => navigate("connectors")} owner={owner}
+      openConnections={() => navigate("connectors")} openStatus={() => navigate("project")} owner={owner}
       operationPanel={chat.context.project_id
         ? <>
           {chat.active && <PatchOperations key={chat.active + String(chat.messages.length)} base={base} conversation={chat.active} />}

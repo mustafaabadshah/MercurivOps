@@ -14,7 +14,7 @@ type ChangeProposal = {
   overlaps?: { title: string; files: string[]; pull: number | null }[];
   files: { path: string; action: "create" | "modify"; diff: string }[];
   pull: { number: number; url: string; verified: boolean } | null;
-  steps?: string[]; commit?: string | null; merged?: boolean; merge_sha?: string | null;
+  steps?: string[]; commit?: string | null; merged?: boolean; merge_sha?: string | null; created_at?: number;
 };
 type Check = { verdict: string; reason: string };
 type Approval = { plan_id: string; expires_at: number; expired: boolean };
@@ -63,7 +63,7 @@ function Diff({ path, diff }: { path: string; diff: string }) {
 /** Exact file changes prepared for an approved plan. Opening the pull request is a second, separate approval. */
 export function PlanChanges({ base, conversation, owner, busy, onRenew, panel, onStage, mergeAsk = 0, onMergeAsked, refresh = 0, runsElsewhere = false }: {
   base: string; conversation: string; owner: boolean; busy: boolean; onRenew: (request: string) => void;
-  panel: HTMLElement | null; onStage: (stage: number | null, latest?: string, merged?: string) => void;
+  panel: HTMLElement | null; onStage: (stage: number | null, latest?: string, merged?: string, madeAt?: number, mergeSha?: string) => void;
   refresh?: number; runsElsewhere?: boolean; mergeAsk?: number; onMergeAsked?: (answer: string) => void;
 }) {
   const [everyLine, setEveryLine] = useState<Record<string, boolean>>({});
@@ -77,6 +77,7 @@ export function PlanChanges({ base, conversation, owner, busy, onRenew, panel, o
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [checks, setChecks] = useState<Record<string, Check>>({});
   const [asking, setAsking] = useState("");
+  const [merging, setMerging] = useState(false); // reading the checks must not look like merging
   const read = useCallback(async () => {
     const found = await load<{ proposals: ChangeProposal[]; approval?: Approval | null }>(
       `${base}/conversations/${encodeURIComponent(conversation)}/change-proposals`);
@@ -164,10 +165,10 @@ export function PlanChanges({ base, conversation, owner, busy, onRenew, panel, o
 
   // The popup shows the checks as they are now; the server checks them again before merging.
   const askMerge = (item: ChangeProposal) => { setAsking(item.id); void checkCi(item); };
-  const merge = (item: ChangeProposal) => act(item, async url => {
+  const merge = (item: ChangeProposal) => { setMerging(true); return act(item, async url => {
     await post(`${url}/merge`, { head_sha: item.commit });
     setAsking("");
-  });
+  }).finally(() => setMerging(false)); };
 
   // A pull request may have been merged on GitHub itself; look once, so it is not offered again.
   const mergeLooked = useRef(new Set<string>());
@@ -208,9 +209,11 @@ export function PlanChanges({ base, conversation, owner, busy, onRenew, panel, o
   const stage = !latest ? null : latest === "PROPOSED" ? 1 : latest !== "EXECUTED" ? 2
     : !current?.merged ? 3 : appRunning ? 5 : 4;
   const latestId = current?.id;
+  const madeAt = current?.created_at ?? 0;
+  const mergeSha = current?.merge_sha ?? "";
   // Merged and not yet the version answering: running it is this chat's next step.
   const toRun = Boolean(owner && current?.merged && !appRunning && !problem);
-  useEffect(() => { onStage(stage, latestId, merged); }, [stage, latestId, merged, onStage]);
+  useEffect(() => { onStage(stage, latestId, merged, madeAt, mergeSha); }, [stage, latestId, merged, madeAt, mergeSha, onStage]);
   useEffect(() => () => onStage(null), [onStage]);
 
   const expired = Boolean(approval && ranOut);
@@ -311,7 +314,7 @@ export function PlanChanges({ base, conversation, owner, busy, onRenew, panel, o
           {errors[item.id] && <div className="error" role="alert">{errors[item.id]}</div>}
           <div className="row">
             <button type="button" className="primary" disabled={Boolean(working)} onClick={() => void merge(item)}>
-              {working === item.id ? "Working…" : "Merge"}</button>
+              {merging ? "Merging…" : "Merge"}</button>
             <button type="button" className="ghost" onClick={() => setAsking("")}>Cancel</button>
           </div>
         </Modal>}
@@ -322,7 +325,8 @@ export function PlanChanges({ base, conversation, owner, busy, onRenew, panel, o
         {card}
       </details>;
       // Work that was already finished takes one line; what finishes while it is watched stays open.
-      if (item.status !== "EXECUTED") unfinishedHere.current.add(item.id);
+      // A pull request still waiting for your merge is not finished.
+      if (item.status !== "EXECUTED" || (item.merged === false && item.pull)) unfinishedHere.current.add(item.id);
       return unfinishedHere.current.has(item.id) ? card
         : <details key={item.id} className="finished-change">
           <summary>✓ {item.title}{item.pull ? ` · pull request ${item.pull.number}` : ""}</summary>

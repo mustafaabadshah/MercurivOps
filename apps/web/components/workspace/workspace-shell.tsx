@@ -13,9 +13,10 @@ export const views = [
   { id: "plans", title: "Activity", icon: "activity" }, { id: "knowledge", title: "Knowledge", icon: "knowledge" },
   { id: "operations", title: "Automations", icon: "automation" }, { id: "settings", title: "Settings", icon: "settings" },
   { id: "connectors", title: "Connectors", icon: "connectors" },
+  { id: "project", title: "Status", icon: "apps" },
 ] satisfies readonly { id: View; title: string; icon: string }[];
 /** The same places, in the same order, on every page. */
-const SIDEBAR: View[] = ["history", "repositories", "plans", "operations", "integrations", "knowledge"];
+const SIDEBAR: View[] = ["history", "repositories", "project", "plans", "operations", "integrations", "knowledge"];
 
 const viewDescriptions: Partial<Record<View, string>> = {
   repositories: "Choose a repository to work on, or add another one.",
@@ -26,6 +27,7 @@ const viewDescriptions: Partial<Record<View, string>> = {
   plans: "Review plans and recent workspace activity.",
   operations: "Review workspace automation activity.",
   settings: "Manage workspace preferences and model settings.",
+  project: "What is running, which tools work, and what happened in one project.",
 };
 
 type Props = {

@@ -4,16 +4,22 @@ import { useCallback, useEffect, useState } from "react";
 import { failureMessage, load, post } from "../../lib/workspace-api";
 
 type Plan = { digest: string; commit: string; upgrade: boolean; resources: string[] };
-type Status = { state: string; detail: string; url: string; can_go_back: boolean; missing: string; plan: Plan | null };
+type Status = { state: string; detail: string; url: string; can_go_back: boolean; missing: string; plan: Plan | null; commit?: string };
 
 /** Plan, approve and run the app on a small Kubernetes on this computer. */
-export function KubernetesApp({ base, project }: { base: string; project: string }) {
+export function KubernetesApp({ base, project, onState }: {
+  base: string; project: string; onState?: (state: string, commit: string) => void;
+}) {
   const url = `${base}/projects/${encodeURIComponent(project)}/app-run`;
   const [status, setStatus] = useState<Status | null>(null);
   const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
   const read = useCallback(async () => setStatus(await load<Status>(`${url}/kubernetes`)), [url]);
   const going = status?.state === "WORKING";
+  // "Healthy" only while there is a link: the cluster was checked just now.
+  const state = status?.url ? "HEALTHY" : status?.state ?? "";
+  const commit = status?.commit ?? "";
+  useEffect(() => { onState?.(state, commit); }, [state, commit]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { read().catch(failure => setError(failureMessage(failure))); }, [read]);
   useEffect(() => {
     if (!going) return;

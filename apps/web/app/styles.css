@@ -432,6 +432,10 @@ a.rail-link:hover, .rail-history a:hover { background: var(--surface-hover); }
 .tool-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .6rem; font-size: var(--font-sm); }
 .tool-body { grid-column: 2 / -1; display: grid; gap: .5rem; min-width: 0; font-size: var(--font-sm); overflow-wrap: anywhere; }
 .tool-body ul { margin: 0; padding-inline-start: 1.1rem; }
+.timeline { list-style: none; margin: 0; padding: 0; display: grid; }
+.timeline li { padding: .75rem 1rem; }
+.timeline li + li { border-top: 1px solid var(--border); }
+.timeline p { margin: .25rem 0 0; font-size: var(--font-sm); overflow-wrap: anywhere; }
 .connection-settings > summary { cursor: pointer; color: var(--text-muted); font-size: var(--font-sm); }
 .connection-settings > section { margin-top: .6rem; }
 @media (max-width: 640px) {

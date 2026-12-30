@@ -58,10 +58,29 @@ Steps 1 to 3 give most of what a demo needs.
 
 ## Rules that stay
 
-- MercurivOps never merges or deploys without your click. There is no auto-merge.
+- MercurivOps never merges without your click. There is no auto-merge.
+- It runs a merged version without a second click only while you have Auto-approve on (see below).
 - A popup names the exact repository, commit and action. An old approval is not reused.
 - A step counts as done only after a separate check of the real result.
 - It runs on this computer only. No cloud.
+
+## Auto-approve (added 2026-12-31; architecture and security review pending)
+
+The owner asked for it, and chose that it stops at Merge. It is off until turned on for one chat.
+
+- It approves plans, opens pull requests, asks for a fix after a failed check (at most 3 times), and after your merge runs the app and turns on alerts.
+- It leaves workflow changes and files outside the plan to you.
+- Each approval it gives is recorded with "(auto-approve)". The browser says so, so this labels honest use; it is not a control.
+- It works only while the chat is open, with the signed-in person's own session.
+- To read a failed check it runs the project's Python tests in a container with no network, because Open Connector cannot download GitHub job logs. That is code nobody has read yet, on this computer.
+
+## Status page (added 2026-12-31; architecture and security review pending)
+
+One page per project, in the sidebar and from the chat: what is running, which tools work, and what happened.
+
+- Each tool is checked when the page opens or on "Check again", and shows the time of that check. The AI model says "Ready", because its check reads settings and does not call the model.
+- "What happened" is read from the audit records (`GET .../projects/{id}/timeline`, owners only). It stores nothing.
+- Records do not name their project, so they are matched by project, chat, change, plan or repository name. Go-back and Kubernetes approvals recorded before this date do not carry one, and are left out.
 
 ## Decisions and unknowns
 

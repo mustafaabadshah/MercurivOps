@@ -119,7 +119,7 @@ test("governs a Mage pipeline run: connect, agent prepare, approve, worker, rece
   expect(executions.operations).toHaveLength(0);
 
   // Trusted owner approval + durable enqueue through the actual Chat controls.
-  await page.getByRole("button", { name: "Approve" }).click();
+  await page.getByRole("button", { name: "Approve", exact: true }).click();
   await expect(page.getByText("Owner approval recorded.")).toBeVisible({ timeout: 15_000 });
   await page.getByLabel("Mage trigger token").fill("fixture-trigger-token");
   const [enqueueResp] = await Promise.all([

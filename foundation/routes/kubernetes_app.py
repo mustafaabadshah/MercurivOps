@@ -14,6 +14,13 @@ _plans: dict[str, dict[str, Any]] = {}  # one waiting plan per app; a restart dr
 _last: dict[str, dict[str, str]] = {}
 
 
+def current(last: dict[str, str], url: str) -> dict[str, str]:
+    """A saved "runs and answers" must not be repeated once the app has stopped answering."""
+    if last["state"] != "HEALTHY" or url:
+        return last
+    return {"state": "STOPPED", "detail": "The app on Kubernetes is not answering now. Make a new plan to run it again."}
+
+
 class PlanRequest(BaseModel):
     commit: str = Field(pattern=r"^[0-9a-f]{40}$")
 
@@ -48,14 +55,14 @@ def install_kubernetes_app_routes(router: APIRouter, *, base: str, auth: Callabl
     def status(workspace_id: str, project_id: str,
                session: Annotated[Any, Depends(auth)], db: Annotated[Any, Depends(get_db)]):
         _actor, key = allow(db, session, workspace_id, project_id)
-        if building(key):
+        if building(key, "app.kubernetes"):
             return {"state": "WORKING", "detail": "", "plan": None, "url": "", "can_go_back": False, "missing": ""}
         try:
             found = kubernetes(app_factory(key)).status()
         except AppRunError as error:
             return {"state": "UNAVAILABLE", "detail": str(error), "plan": None, "url": "", "can_go_back": False,
                     "missing": ""}
-        return {**found, **_last.get(key, {"state": "", "detail": ""}), "plan": _plans.get(key)}
+        return {**found, **current(_last.get(key, {"state": "", "detail": ""}), found["url"]), "plan": _plans.get(key)}
 
     @router.post(base + "/kubernetes/plan", status_code=202)
     def plan(workspace_id: str, project_id: str, body: PlanRequest,
@@ -94,7 +101,8 @@ def install_kubernetes_app_routes(router: APIRouter, *, base: str, auth: Callabl
         waiting = _plans.get(key)
         if not waiting or waiting["digest"] != body.digest:
             raise HTTPException(409, "This plan is no longer the current one. Make a new plan.")
-        started = change(db, workspace_id, actor, key, body.digest, "app.kubernetes.approve",
+        label = f"{waiting['repository']}@{waiting['commit']}"
+        started = change(db, workspace_id, actor, key, label, "app.kubernetes.approve",
                          lambda tool: tool.apply(waiting))
         _plans.pop(key, None)  # one approval, one use
         return started

@@ -44,7 +44,8 @@ class KubernetesApp:
         return ""
 
     def _start_cluster(self) -> None:
-        if not self.cluster_running():
+        # A cluster stopped by a restart of this computer is started again, which keeps its versions.
+        if not self.cluster_running() and self._docker("start", CLUSTER, check=False).returncode != 0:
             self._docker("rm", "--force", CLUSTER, check=False)
             self._docker("run", "--detach", "--privileged", "--name", CLUSTER, "--memory", "1500m",
                          "--publish", f"127.0.0.1:{HOST_PORT}:{NODE_PORT}", K3S, "server",
@@ -105,14 +106,16 @@ class KubernetesApp:
             shown = self._helm(folder, "template", RELEASE, "/work/chart", "--values", "/work/values.yaml").stdout
         kinds = [line.split(":", 1)[1].strip() for line in shown.splitlines() if line.startswith("kind:")]
         history = self.revisions()
+        # A stopped cluster cannot say what is installed, so that is recorded as unknown, not as nothing.
+        revision = (history[-1]["revision"] if history else 0) if self.cluster_running() else None
         return {"commit": commit, "repository": repository, "port": port, "resources": kinds,
-                "upgrade": bool(history), "revision": history[-1]["revision"] if history else 0,
+                "upgrade": bool(history), "revision": revision,
                 "digest": hashlib.sha256(f"{commit}\n{values}\n{shown}".encode()).hexdigest()}
 
     def apply(self, plan: dict[str, Any]) -> dict[str, str]:
         self._start_cluster()
         history = self.revisions()
-        if (history[-1]["revision"] if history else 0) != plan["revision"]:
+        if plan["revision"] is not None and (history[-1]["revision"] if history else 0) != plan["revision"]:
             raise AppRunError("The cluster changed after the plan was made. Make a new plan.")
         with tempfile.TemporaryDirectory(prefix="mercurivops-helm-") as name:
             folder = Path(name)
@@ -147,7 +150,7 @@ class KubernetesApp:
             folder = Path(name)
             self._connect(folder)
             self._helm(folder, "rollback", RELEASE, "--wait", "--timeout", "7m", timeout=600)
-        return {"state": "HEALTHY", "detail": "Helm put the earlier version back."}
+        return self._checked(self.running_commit())
 
     def remove(self) -> dict[str, str]:
         """Remove the cluster and everything in it, which also frees its memory."""
@@ -156,10 +159,18 @@ class KubernetesApp:
         self._docker("rm", "--force", "--volumes", CLUSTER, timeout=120)
         return {"state": "REMOVED", "detail": "Kubernetes and the app on it are removed."}
 
+    def running_commit(self) -> str:
+        """The version in the cluster, read from the image its deployment uses."""
+        found = self._inside("kubectl", "get", "deployments", "--output",
+                             "jsonpath={.items[0].spec.template.spec.containers[0].image}", check=False)
+        tag = found.stdout.strip().rpartition(":")[2] if found.returncode == 0 else ""
+        return tag if len(tag) == 40 else ""
+
     def status(self) -> dict[str, Any]:
         running = self.cluster_running()
         history = self.revisions() if running else []
         live = bool(history) and self.app.healthy(HOST_PORT)
         return {"cluster": running, "revision": history[-1]["revision"] if history else 0,
+                "commit": self.running_commit() if live else "",
                 "url": self.app.address(HOST_PORT) if live else "", "can_go_back": len(history) > 1,
                 "missing": self.missing()}

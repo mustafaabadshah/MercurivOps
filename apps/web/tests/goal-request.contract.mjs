@@ -1,0 +1,36 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import path from "node:path";
+import ts from "typescript";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const transpiled = ts.transpileModule(readFileSync(path.join(root, "lib/goal-request.ts"), "utf8"),
+  { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
+const { changeGoal, goalOf } = await import(`data:text/javascript;base64,${Buffer.from(transpiled).toString("base64")}`);
+
+const whole = changeGoal("Make /version return 2, then merge, run it and tell me on Slack if it stops.");
+assert.equal(whole.head, "Make /version return 2");
+assert.deepEqual(whole.wants, { code: true, data: false, terraform: false, kubernetes: false, slack: true, run: true });
+
+const cluster = changeGoal("Add a /ready page and deploy it on Kubernetes");
+assert.equal(cluster.head, "Add a /ready page");
+assert.ok(cluster.wants.run && cluster.wants.kubernetes && !cluster.wants.slack);
+
+assert.equal(changeGoal("Fix the typo and then merge it").wants.run, false);
+
+// Plain code changes, questions and requests about what already runs keep their old handling.
+for (const said of [
+  "Add a health check",
+  "Add a Dockerfile and deploy workflow",
+  "Make it live and tell me on Slack if it stops",
+  "Deploy it and alert me if it breaks",
+  "How do I add a page and deploy it?",
+  "Add a page but don't merge and deploy it",
+  "Track my data and train, then deploy it",
+  "Restart the pods and then tell me",
+]) assert.equal(changeGoal(said), null, said);
+
+assert.equal(goalOf("Put it on Kubernetes and tell me if it stops").run, true);
+assert.equal(goalOf("Scale the deployment on Kubernetes and tell me on Slack").run, false);
+console.log("goal request: ok");

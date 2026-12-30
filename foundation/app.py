@@ -10,6 +10,7 @@ import sys
 import threading
 import time
 from contextlib import asynccontextmanager
+from contextvars import ContextVar
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Literal
@@ -112,6 +113,7 @@ from foundation.routes.local_grants import (
 )
 from foundation.routes.model_tracking import install_model_tracking_routes
 from foundation.routes.monitoring import install_monitoring_routes
+from foundation.routes.project_overview import install_project_overview_routes
 from foundation.routes.slack_alerts import install_slack_routes
 from foundation.store import (
     AgentRun,
@@ -588,6 +590,9 @@ configure_http_log_protection()
 COOKIE = "mercurivops_session"
 _ORIG_STREAM_MODEL = models.stream_model
 OAUTH_COOKIE = "mercurivops_oauth"
+# Set for one request when Auto-approve, not a person, pressed the button.
+auto_approved: ContextVar[bool] = ContextVar("auto_approved", default=False)
+
 ORIGIN = os.getenv("MERCURIVOPS_WEB_ORIGIN", "http://127.0.0.1:3000")
 SECURE_COOKIE = ORIGIN.startswith("https://")
 DAY = 86400
@@ -1244,6 +1249,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
 
     @app.middleware("http")
     async def request_boundary(request, call_next):
+        auto_approved.set(request.query_params.get("auto") == "1")
         path = request.url.path.removeprefix("/api/v1")
         origin = request.headers.get("origin")
         native_entry = path in {"/auth/native-session", "/auth/native-session/register"} and request.method == "POST"
@@ -2609,6 +2615,9 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
     audit_chain_lock = threading.RLock()
 
     def record_audit(db, workspace_id, actor_id, action, target, decision, detail, *, receipt_json=None, conversation_id=None):
+        # What Auto-approve pressed is never recorded as if a person had pressed it.
+        if auto_approved.get() and (action.endswith((".approve", ".execute", ".plan")) or action.startswith("slack.")):
+            detail = f"{detail} (auto-approve)"
         with audit_chain_lock:
             ts = now()
             last = db.scalar(select(AuditEvent).where(
@@ -12189,7 +12198,9 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         conversation_of=owned_conversation, control=workspace_control, record_audit=record_audit,
         hosted=production_persistence, tracking=lambda: app.state.model_tracking, now=now)
     install_goal_routes(router, auth=auth, get_db=get_db, authorize_owner=_authorize_app_owner,
-                        conversation_of=owned_conversation, now=now)
+                        conversation_of=owned_conversation, now=now, record_audit=record_audit)
+    install_project_overview_routes(router, auth=auth, get_db=get_db, authorize_owner=_authorize_app_owner,
+                                    repo_of=_resolve_project_repo)
     app.state.monitoring = Monitoring()
     install_monitoring_routes(
         router, auth=auth, get_db=get_db, authorize_owner=_authorize_app_owner, record_audit=record_audit,
@@ -12382,6 +12393,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 "plan_id": prop["plan_id"], "title": prop["title"], "summary": prop["summary"],
                 "repository": prop["repository_name"], "base_branch": prop["base_branch"],
                 "target_branch": prop["target_branch"], "expires_at": prop["expires_at"],
+                "created_at": row.created_at,
                 "outside_plan": prop["outside_plan"], "changes_workflows": bool(prop["workflow_effects"]),
                 "review_checked": prop.get("review_checked", False), "review_problems": prop.get("review_problems", []),
                 "files": [{key: item[key] for key in ("path", "action", "diff")} for item in prop["files"]],
@@ -12797,7 +12809,8 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             operation_ids=(f"{body.operation_id}:branch", f"{body.operation_id}:commit", f"{body.operation_id}:pull"),
         )
         row.status = "EXECUTED" if pr.verified else "RECONCILIATION_REQUIRED"
-        record_audit(db, workspace_id, verified.user_id, "github.proposal.execute", f"pr#{pr.pr_number}", "allowed", pr.head_sha[:12])
+        record_audit(db, workspace_id, verified.user_id, "github.proposal.execute", f"pr#{pr.pr_number}", "allowed",
+                     pr.head_sha[:12], conversation_id=prop.conversation_id)
         db.commit()
         return {"branch": br.model_dump(mode="json"), "commit": cm.model_dump(mode="json"), "pull": pr.model_dump(mode="json")}
 

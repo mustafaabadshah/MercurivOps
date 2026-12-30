@@ -11,6 +11,7 @@ import { ApprovalReview } from "./approval-review";
 import { PlanApproval } from "./plan-approval";
 import { PlanContent } from "./plan-content";
 import { AppRun } from "./app-run";
+import { AutoApprove } from "./auto-approve";
 import { AppAlert } from "./app-alert";
 import { appPhase, fromChange, isBroken, useAppStatus } from "../../lib/app-status";
 import { planOutOfDate } from "../../lib/activity";
@@ -26,6 +27,7 @@ import { DataVersions } from "./data-versions";
 import { HelmChart } from "./helm-chart";
 import { KubernetesApp } from "./kubernetes-app";
 import { GoalSteps } from "./goal-steps";
+import { changeGoal, goalOf } from "../../lib/goal-request";
 import { UnifiedApprovalCard } from "./unified-approval-card";
 import { PlanningProgress } from "./planning-progress";
 import { DocumentReview } from "./document-review";
@@ -76,8 +78,9 @@ function resumeStateLabel(phase: string, status: string) {
 
 // The approval button sends instructions for the agent; people only need to see what they did.
 function shownText({ role, content }: { role: string; content: string }) {
-  return role === "user" && /^Approved plan \S+ \(digest [0-9a-f]+\)\./.test(content)
-    ? "I approved the plan. Prepare the exact changes for me to review." : content;
+  const approved = role === "user" && /^Approved plan \S+ \(digest [0-9a-f]+\)( by Auto-approve)?\./.exec(content);
+  if (!approved) return content;
+  return approved[1] ? "Auto-approve approved the plan. Prepare the exact changes." : "I approved the plan. Prepare the exact changes for me to review.";
 }
 
 function stepText(step: unknown, index: number) {
@@ -87,18 +90,12 @@ function stepText(step: unknown, index: number) {
   return label || `Step ${index + 1}`;
 }
 
-type AppAsk = { kind: "run" | "status" | "stop" | "merge" | "unclear" | "slack" | "terraform" | "data" | "goal" | "helm"; project: string; conversation: string; text: string; trained?: string };
+type AppAsk = { kind: "run" | "status" | "stop" | "merge" | "unclear" | "slack" | "terraform" | "data" | "goal" | "helm" | "change"; project: string; conversation: string; text: string; trained?: string;
+  /** For a "change": when it was asked, and the part of the sentence that went to the model. */
+  at?: number; sent?: string };
 
 /** Short requests about the running app or the pull request, answered from real records instead of the model.
  * Anything that asks to write or change code goes to the model as usual. */
-/** Which of the known jobs one sentence asks for. */
-const goalOf = (said: string) => ({
-  data: /\b(dvc|track (my |the |this )?data|train)\b/i.test(said),
-  terraform: /\bterraform\b/i.test(said),
-  run: /\b(terraform|deploy|go live|run it|run (the|my|this) app)\b/i.test(said),
-  slack: /\bslack\b|\b(tell|alert|notify|warn) me\b.{0,30}\b(stops?|breaks?|down|fails?|crash\w*|slow)\b/i.test(said),
-});
-
 function appRequest(text: string): AppAsk["kind"] | null {
   const said = text.trim();
   if (said.length > 300 || /https?:|\brepo|github/i.test(said)) return null;
@@ -133,6 +130,7 @@ const appAnswer: Record<AppAsk["kind"], string> = {
   slack: "Here are your Slack alerts. I send one message when your app breaks and one when it recovers.",
   terraform: "Terraform can run this app on this computer. First I make a plan, and nothing changes until you approve it.",
   data: "Your data stays on this computer. I train on it in a limited container, then you review the change as a pull request.",
+  change: "Here are your steps. Each change waits for your approval, and only you merge.",
   helm: "I can prepare a Helm chart and a workflow that publishes your app's image. You review them as a pull request. I can also run the app on a small Kubernetes on this computer, after you approve the plan.",
   goal: "Here are your steps, in order. Each change waits for your approval.",
   unclear: "I want to get this right. What should I change or check? For example: “fix the error on the /predict page” or “add a test for the model”.",
@@ -394,10 +392,10 @@ export function ContextPicker({ value, choose, repositories, projects, accountRe
   </label>;
 }
 
-export function ChatView({ base, chat, repositories, projects, openExecutions, openModels, openConnections, operationPanel, refresh, owner = false, waiting = [] }: {
+export function ChatView({ base, chat, repositories, projects, openExecutions, openModels, openConnections, openStatus, operationPanel, refresh, owner = false, waiting = [] }: {
   base: string;
   chat: ReturnType<typeof useConversation>; repositories: Repository[]; projects: Project[];
-  openExecutions: () => void; openModels: () => void; openConnections: () => void;
+  openExecutions: () => void; openModels: () => void; openConnections: () => void; openStatus: () => void;
   operationPanel?: ReactNode; owner?: boolean; refresh: () => Promise<void>; waiting?: ActivityPlan[];
 }) {
   const question = chat.draft;
@@ -549,8 +547,9 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
   const answered = useRef<HTMLElement>(null);
   const [asks, setAsks] = useState(0);
   useEffect(() => { if (asks) { release(); answered.current?.scrollIntoView({ block: "start" }); } }, [asks, release]);
+  // A card beside a model reply does not pull the view away from the answer being written.
   function keepAppAsk(next: AppAsk | null) {
-    if (next) setAsks(count => count + 1);
+    if (next && next.kind !== "change" && !next.sent) setAsks(count => count + 1);
     setAppAsk(next);
     try { window.sessionStorage.setItem("mercurivops.appAsk", JSON.stringify(next)); } catch { /* not essential */ }
   }
@@ -564,7 +563,8 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
   }
   // While the chat shows its own run buttons, the other run boxes must not repeat them.
   const showsRun = Boolean(appAsk && appAsk.project === projectId && appAsk.conversation === (chat.active ?? "")
-    && (["run", "status", "stop", "terraform"].includes(appAsk.kind) || (appAsk.kind === "goal" && goalOf(appAsk.text).run)));
+    && (["run", "status", "stop", "terraform"].includes(appAsk.kind) || (appAsk.kind === "goal" && goalOf(appAsk.text).run)
+      || (appAsk.kind === "change" && Boolean(changeGoal(appAsk.text)?.wants.run))));
 
   // The server keeps the goal, so a closed tab or another window finds it again.
   const [freshGoal, setFreshGoal] = useState(false);
@@ -573,19 +573,43 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
     const conversation = chat.active;
     if (!conversation || !owner || !projectId) return;
     let current = true;
-    load<{ goal: { text: string; trained: string | null; project_id: string } | null }>(goalUrl(conversation))
+    load<{ goal: { text: string; trained: string | null; project_id: string; asked_at?: number } | null }>(goalUrl(conversation))
       .then(({ goal }) => {
-        if (current && goal?.project_id === projectId) setAppAsk(shown =>
-          shown?.conversation === conversation && shown.kind !== "goal" ? shown
-            : { kind: "goal", project: projectId, conversation, text: goal.text, trained: goal.trained ?? undefined });
+        if (!current || goal?.project_id !== projectId) return;
+        const change = changeGoal(goal.text);
+        setAppAsk(shown => shown?.conversation === conversation && !["goal", "change"].includes(shown.kind) ? shown
+          : { kind: change ? "change" : "goal", project: projectId, conversation, text: goal.text,
+            trained: goal.trained ?? undefined, at: goal.asked_at, sent: change?.head });
       }).catch(() => { /* the chat still works without it */ });
     return () => { current = false; };
   }, [chat.active, owner, projectId, base]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // A new chat gets its id after the first reply; the steps are tied to it then, and saved.
+  useEffect(() => {
+    if (!appAsk?.sent || appAsk.conversation || !chat.active
+      || !chat.messages.some(item => item.role === "user" && item.content === appAsk.sent)) return;
+    keepAppAsk({ ...appAsk, conversation: chat.active });
+    if (appAsk.kind === "change") void put(goalUrl(chat.active), { text: appAsk.text, asked_at: appAsk.at }).catch(() => { /* kept in this tab */ });
+  }, [chat.active, chat.messages, appAsk]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  function startPlan(planId: string, digest: string, by = "") {
+    setApprovedPlans(ids => [...ids, planId]);
+    return chat.send(
+      `Approved plan ${planId} (digest ${digest})${by}. Call retrieve_repository_evidence with each file's path to get its full text, then save the exact edits with propose_plan_changes so I can review them before a pull request is opened. Call it even when the plan mentions a pull request: it only saves them here, and I open the pull request with a button. If that tool is not available, show the complete file changes here in chat. Do not apply anything to a live system.`,
+      "execute", "coding");
+  }
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const kind = !owner || !projectId ? null
+    const change = owner && projectId ? changeGoal(question) : null;
+    const here = appAsk?.kind === "change" && appAsk.conversation === (chat.active ?? "");
+    const kind = !owner || !projectId || change ? null
       : !chat.messages.length && isVague(question) ? "unclear" as const : appRequest(question);
+    // "merge it" while the steps are showing opens the popup and leaves the steps where they are.
+    if (kind === "merge" && here) {
+      setMergeAsk(count => count + 1);
+      setQuestion("");
+      return;
+    }
     if (kind && projectId) {
       keepAppAsk({ kind, project: projectId, conversation: chat.active ?? "", text: question.trim() });
       if (kind === "goal" && chat.active) {
@@ -602,10 +626,13 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
       setQuestion("");
       return;
     }
-    keepAppAsk(null);
+    // A card that asked for a first question stays while that question makes the chat.
+    const carried = !change && !chat.active && appAsk && !appAsk.conversation && ["helm", "data"].includes(appAsk.kind);
+    if (carried) keepAppAsk({ ...appAsk, sent: question.trim() });
+    else if (!here) keepAppAsk(null);
     try {
       const current = await post<ModelReadiness>(base + "/model/readiness", {
-        question: question.trim(), task_type: task, mode,
+        question: change?.head ?? question.trim(), task_type: task, mode,
         agent: Boolean(projectId || repositoryId || accountResourceId || ["plan", "execute", "autopilot"].includes(mode)),
       });
       setReadiness(current);
@@ -614,13 +641,24 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
     if (stale) return;
     const text = question;
     setQuestion("");
-    if (!await chat.send(text.trim(), mode, task)) setQuestion(current => current || text);
+    if (change && projectId) {
+      const next: AppAsk = { kind: "change", project: projectId, conversation: chat.active ?? "", text: text.trim(),
+        at: Math.floor(Date.now() / 1000), sent: change.head };
+      keepAppAsk(next);
+      if (chat.active) await put(goalUrl(chat.active), { text: next.text, asked_at: next.at }).catch(() => undefined);
+    }
+    if (!await chat.send(change?.head ?? text.trim(), mode, task)) {
+      setQuestion(current => current || text);
+      if (change && !chat.active) keepAppAsk(null);  // no chat was made to tie the steps to
+    }
   }
 
   const [changeStage, setChangeStage] = useState<number | null>(null);
   const [latestChange, setLatestChange] = useState("");
   const [mergedHere, setMergedHere] = useState("");
-  const followStage = useCallback((stage: number | null, latest?: string, merged?: string) => {
+  const [changeMade, setChangeMade] = useState({ at: 0, sha: "" });
+  const followStage = useCallback((stage: number | null, latest?: string, merged?: string, at = 0, sha = "") => {
+    setChangeMade(shown => shown.at === at && shown.sha === sha ? shown : { at, sha });
     setMergedHere(merged ?? "");
     setChangeStage(stage);
     setLatestChange(latest ?? "");
@@ -638,6 +676,16 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
   useEffect(() => { if (outdatedPlans) void refresh().catch(() => undefined); }, [outdatedPlans, refresh]);
   const planWaiting = chat.plans.some(plan => plan.status !== "APPROVED" && !outdated(plan)
     && !approvedPlans.includes(plan.plan_id ?? ""));
+  // The plan Auto-approve would press next: the same one the card asks you about.
+  const nextPlan = chat.plans.find(plan => !plan.workflow_id && !outdated(plan) && !approvedPlans.includes(plan.plan_id ?? "")
+    && !["APPROVED", "APPROVAL_EXPIRED", "CANCELLED", "OUT_OF_DATE"].includes(plan.status ?? ""));
+  async function approveNextPlan() {
+    if (!nextPlan?.plan_id || !nextPlan.digest || !chat.active) return;
+    const result = await post<{ digest: string }>(`${base}/conversations/${encodeURIComponent(chat.active)}/runs/`
+      + `${encodeURIComponent(chat.recoveredRunId)}/plans/${encodeURIComponent(nextPlan.plan_id)}/approve?auto=1`, { digest: nextPlan.digest });
+    await startPlan(nextPlan.plan_id, result.digest, " by Auto-approve");
+  }
+
   const needsAttention = ["VERIFIED_FAILURE", "INSUFFICIENT_EVIDENCE"].includes(chat.verification?.status ?? "");
   const statusIsImportant = chat.modelMode === "local_evidence" || chat.model.startsWith("Local evidence") || chat.reGroundingApplied;
   const steps = chat.activity.flatMap(item => {
@@ -744,10 +792,17 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
         <strong>MercurivOps</strong><MarkdownBody content={chat.answer} reply />
       </article>}
       {appAsk && appAsk.project === projectId && appAsk.conversation === (chat.active ?? "") && <>
-        <article className="chat-message user"><strong>You</strong><p>{appAsk.text}</p></article>
+        {appAsk.kind !== "change" && <article className="chat-message user"><strong>You</strong><p>{appAsk.text}</p></article>}
         <article ref={answered} className="chat-message assistant" aria-label="Deploy">
           <strong>MercurivOps</strong>
           <p>{appAsk.kind === "merge" ? mergeNote || "Ask again to open the merge popup." : appAnswer[appAsk.kind]}</p>
+          {appAsk.kind === "change" && <>
+            <p className="muted">You asked: {appAsk.text}</p>
+            <GoalSteps key={appAsk.text} base={base} project={projectId} conversation={chat.active ?? ""}
+              wants={changeGoal(appAsk.text)!.wants} askedAt={appAsk.at} madeAt={changeMade.at} mergeSha={changeMade.sha}
+              change={latestChange} stage={changeStage} autoStart={false} onAutoStarted={() => undefined}
+              onTrained={() => undefined} onProposed={() => setProposed(count => count + 1)} />
+          </>}
           {appAsk.kind === "slack" && <section className="card stack"><SlackAlerts base={base} project={projectId} /></section>}
           {appAsk.kind === "helm" && <section className="card stack"><HelmChart base={base} project={projectId}
             conversation={chat.active ?? ""} onProposed={() => setProposed(count => count + 1)} />
@@ -755,10 +810,10 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
           {appAsk.kind === "data" && <section className="card stack"><DataVersions base={base} project={projectId}
             conversation={chat.active ?? ""} onProposed={() => setProposed(count => count + 1)} /></section>}
           {appAsk.kind === "goal" && <GoalSteps key={appAsk.text} base={base} project={projectId} conversation={chat.active ?? ""}
-            wants={goalOf(appAsk.text)} trained={appAsk.trained} change={latestChange} stage={changeStage}
+            wants={goalOf(appAsk.text)} trained={appAsk.trained} change={latestChange} stage={changeStage} mergeSha={changeMade.sha}
             autoStart={freshGoal} onAutoStarted={() => setFreshGoal(false)}
             onTrained={proposal => noteTrained(proposal)} onProposed={() => setProposed(count => count + 1)} />}
-          {!["merge", "unclear", "slack", "data", "goal", "helm"].includes(appAsk.kind) && <section className="card stack turn-card">
+          {!["merge", "unclear", "slack", "data", "goal", "helm", "change"].includes(appAsk.kind) && <section className="card stack turn-card">
             <AppRun key={`${projectId}:${appAsk.kind}`} base={base} project={projectId} branch="" ask={appAsk.kind === "run"} terraform={appAsk.kind === "terraform"} />
           </section>}
         </article>
@@ -898,11 +953,7 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
             plan={approvedPlans.includes(plan.plan_id ?? "") ? { ...plan, status: "APPROVED" }
               : outdated(plan) ? { ...plan, status: "OUT_OF_DATE" } : plan}
             owner={owner} busy={chat.busy || Boolean(chat.activeRun)}
-            onApproved={digest => { setApprovedPlans(ids => [...ids, plan.plan_id ?? ""]); void chat.send(
-              `Approved plan ${plan.plan_id} (digest ${digest}). Call retrieve_repository_evidence with each file's path to get its full text, then save the exact edits with propose_plan_changes so I can review them before a pull request is opened. Call it even when the plan mentions a pull request: it only saves them here, and I open the pull request with a button. If that tool is not available, show the complete file changes here in chat. Do not apply anything to a live system.`,
-              "execute",
-              "coding",
-            ); }} />}
+            onApproved={digest => void startPlan(plan.plan_id ?? "", digest)} />}
           <details className="plan-more"><summary>More</summary>
             {plan.digest && <button type="button" className="ghost" onClick={() => { void navigator.clipboard?.writeText(plan.digest!); }}>Copy digest</button>}
             <button type="button" className="ghost" onClick={openExecutions}>Executions</button>
@@ -1052,6 +1103,13 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
     <form className="conversation-composer" onSubmit={submit}>
       {latest.away && <button type="button" className="jump-latest" onClick={latest.jump}>↓ Jump to latest</button>}
       <NextStep />
+      {owner && projectId && <AutoApprove base={base} project={projectId} conversation={chat.active ?? ""}
+        busy={chat.busy || Boolean(chat.activeRun)}
+        kubernetes={Boolean(appAsk && appAsk.conversation === (chat.active ?? "") && goalOf(appAsk.text).kubernetes
+          && (appAsk.kind === "change" || appAsk.kind === "goal"))}
+        plan={nextPlan ? { id: nextPlan.plan_id ?? "", ready: Boolean(chat.active && chat.recoveredRunId && nextPlan.plan_id && nextPlan.digest) } : null}
+        approvePlan={approveNextPlan} ask={request => chat.send(request, "plan", "coding")}
+        onChanged={() => setProposed(count => count + 1)} />}
       <label className="sr-only" htmlFor="workspace-question">Message</label>
       <textarea ref={composer} id="workspace-question" rows={1} maxLength={3000} required
         placeholder={projectName ? "For example: turn off debug mode and open a pull request" : "Ask anything"}
@@ -1063,6 +1121,8 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
           }
         }} />
       <div className="composer-actions">
+        {owner && projectId && <button type="button" className="ghost" onClick={openStatus}
+          title="What is running, which tools work, and what happened">Status</button>}
         <details className="conversation-options context-menu" ref={contextMenu} data-menu>
           <summary className="composer-project" title={projectName || "Choose what this chat works on"}
             aria-label={`Project context: ${contextName || "Choose a project"}`}>

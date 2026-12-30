@@ -23,9 +23,11 @@ from foundation.execution.local_app import MEMORY_BYTES, AppRunError, LocalApp
 from foundation.execution.slack_alerts import MEMORY_SHARE, SLOW_SECONDS, SlackAlerts
 from foundation.observability.metrics import record_app
 from foundation.routes.kubernetes_app import install_kubernetes_app_routes
+from foundation.routes.project_tests import install_project_test_routes
 from foundation.routes.terraform_app import install_terraform_app_routes
 from foundation.store import IncidentRecord, Project
 from foundation.v3.container_engineering import audit_dockerfile
+from foundation.v3.github_engineering import redact_ci_logs
 
 logger = logging.getLogger(__name__)
 _building = threading.Lock()  # one build at a time: this computer has little memory
@@ -73,8 +75,10 @@ def install_app_run_routes(
         if reason := unavailable():
             raise HTTPException(409, reason)
 
-    def building(key: str) -> bool:
-        return _jobs.get(key, {}).get("state") == "BUILDING"
+    def building(key: str, tool: str = "") -> bool:
+        """Whether work is running for this app; ``tool`` narrows it to one tool's own work."""
+        job = _jobs.get(key, {})
+        return job.get("state") == "BUILDING" and job.get("kind", "").startswith(tool)
 
     def open_incident(db, workspace_id: str, key: str) -> IncidentRecord | None:
         return db.scalar(select(IncidentRecord).where(
@@ -207,6 +211,9 @@ def install_app_run_routes(
 
     def view(key: str, db=None, workspace_id: str = "") -> dict[str, Any]:
         job = _jobs.get(key, {})
+        # Tests and the cluster do not change this app, so their work never reads as it starting.
+        if job.get("state") == "BUILDING" and job.get("kind", "").startswith(("app.tests", "app.kubernetes")):
+            job = {}
         app = app_factory(key)
         try:
             found = app.current()
@@ -244,7 +251,10 @@ def install_app_run_routes(
             result = {"state": "FAILED", "detail": "The run stopped unexpectedly. See the server log."}
         try:
             with session_factory() as db:
-                record_audit(db, workspace_id, actor_id, "app.run.result", label, "allowed", result["state"])
+                # A failure keeps its reason, so it can still be read after a restart.
+                said = result["state"] if result["state"] != "FAILED" \
+                    else f"FAILED: {redact_ci_logs(result.get('detail', ''))[0][-500:]}"
+                record_audit(db, workspace_id, actor_id, "app.run.result", label, "allowed", said)
                 db.commit()
         except Exception:
             logger.exception("app_run.audit_failed key=%s", key)
@@ -263,7 +273,7 @@ def install_app_run_routes(
         try:
             record_audit(db, workspace_id, actor_id, audit_action, label, "allowed", "owner_approved")
             db.commit()
-            _jobs[key] = {"state": "BUILDING", "detail": ""}
+            _jobs[key] = {"state": "BUILDING", "detail": "", "kind": audit_action}
             threading.Thread(target=work, args=(key, workspace_id, actor_id, action, label), daemon=True).start()
         except Exception:
             _building.release()
@@ -370,7 +380,7 @@ def install_app_run_routes(
             raise HTTPException(409, str(error)) from None
         if not found or found["commit"] != body.commit or not re.fullmatch(r"[\w.:-]+", found["previous"] or ""):
             raise HTTPException(409, "There is no earlier version to go back to.")
-        return start(db, workspace_id, actor_id, key, found["previous"],
+        return start(db, workspace_id, actor_id, key, f"{project_id}@{found['previous']}",
                      lambda app: app.deploy(found["previous"]), "app.run.go_back")
 
     @router.post(base + "/stop")
@@ -399,6 +409,9 @@ def install_app_run_routes(
             start=start, app_factory=app_factory, terraform=terraform)
 
     if not place:
+        install_project_test_routes(
+            router, base=base, auth=auth, get_db=get_db, authorize_owner=authorize_owner,
+            require_place=require_place, key_for=key_for, head_of=head_of, start=start, app_factory=app_factory)
         install_kubernetes_app_routes(
             router, base=base, auth=auth, get_db=get_db, authorize_owner=authorize_owner,
             require_place=require_place, key_for=key_for, head_of=head_of, building=building, start=start,

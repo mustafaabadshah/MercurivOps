@@ -114,7 +114,7 @@ def install_terraform_app_routes(
             return {"state": "UNAVAILABLE", "detail": str(error), "version": "", "manages": False, "plan": None}
         last = _last.get(key, {})
         row = open_plan(db, workspace_id, project_id)
-        state = "WORKING" if building(key) else last.get("state", "")
+        state = "WORKING" if building(key, "app.terraform") else last.get("state", "")
         plan = None
         if row and state != "WORKING":
             if row.status == "PROPOSED":
