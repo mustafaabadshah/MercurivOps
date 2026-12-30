@@ -18,6 +18,9 @@ import { PlanChanges } from "./plan-changes";
 import { ActivitySummary } from "./activity-summary";
 import { doneWords, WorkingPanel } from "./working-panel";
 import { AppPanel, TaskCard } from "./chat-layout";
+import { useLatest } from "./use-latest";
+import { HomeLists } from "./home-lists";
+import type { ActivityPlan } from "../../lib/activity";
 import { SlackAlerts } from "./slack-alerts";
 import { DataVersions } from "./data-versions";
 import { HelmChart } from "./helm-chart";
@@ -360,6 +363,9 @@ export function ContextPicker({ value, choose, repositories, projects, accountRe
   value: Context; choose: (context: Context) => void; repositories: Repository[]; projects: Project[];
   accountResources?: AccountResource[]; disabled?: boolean; label?: string;
 }) {
+  // A repository that has a project is listed once, as that project; a chat already on it keeps its entry.
+  const named = new Set(projects.map(project => project.name.toLowerCase()));
+  const alone = repositories.filter(repo => repo.id === value.repository_id || !named.has(repo.name.toLowerCase()));
   return <label className="context-picker"><span className="sr-only">{label}</span>
     <select disabled={disabled} value={value.account_resource_id ? "acct:" + value.account_resource_id
       : value.repository_id ? "repo:" + value.repository_id
@@ -380,18 +386,18 @@ export function ContextPicker({ value, choose, repositories, projects, accountRe
       {projects.length > 0 && <optgroup label="Projects">
         {projects.map(project => <option key={project.id} value={"project:" + project.id}>{project.name}</option>)}
       </optgroup>}
-      {repositories.length > 0 && <optgroup label="Repositories">
-        {repositories.map(repo => <option key={repo.id} value={"repo:" + repo.id}>{repo.name}</option>)}
+      {alone.length > 0 && <optgroup label="Repositories">
+        {alone.map(repo => <option key={repo.id} value={"repo:" + repo.id}>{repo.name}</option>)}
       </optgroup>}
     </select>
   </label>;
 }
 
-export function ChatView({ base, chat, repositories, projects, openExecutions, openModels, openConnections, operationPanel, refresh, owner = false }: {
+export function ChatView({ base, chat, repositories, projects, openExecutions, openModels, openConnections, operationPanel, refresh, owner = false, waiting = [] }: {
   base: string;
   chat: ReturnType<typeof useConversation>; repositories: Repository[]; projects: Project[];
   openExecutions: () => void; openModels: () => void; openConnections: () => void;
-  operationPanel?: ReactNode; owner?: boolean; refresh: () => Promise<void>;
+  operationPanel?: ReactNode; owner?: boolean; refresh: () => Promise<void>; waiting?: ActivityPlan[];
 }) {
   const question = chat.draft;
   const setQuestion = chat.setDraft;
@@ -405,6 +411,9 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
     catch (error) { setReadiness(undefined); setReadinessError(failureMessage(error)); }
   }
   const composer = useRef<HTMLTextAreaElement>(null);
+  const section = useRef<HTMLElement>(null);
+  const latest = useLatest(section, chat.active, chat.busy);
+  const { release } = latest;
   const contextMenu = useRef<HTMLDetailsElement>(null);
   const sourceDetails = useRef<HTMLDetailsElement>(null);
   const runDetails = useRef<HTMLDetailsElement>(null);
@@ -482,6 +491,8 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
     !repositories.some(item => item.name.toLowerCase() === projectName.toLowerCase()) ? projectName : "";
   const repositoryId = chat.context.repository_id;
   const accountResourceId = chat.context.account_resource_id ?? null;
+  const contextName = shortProject || (repositories.find(item => item.id === repositoryId)?.name
+    ?? accountResources.find(item => item.context_key === accountResourceId)?.repository_name ?? "").split("/").pop() || "";
 
   useEffect(() => {
     let current = true;
@@ -536,7 +547,7 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
   // A card answered here lands below older messages and change cards, so bring it into view when asked.
   const answered = useRef<HTMLElement>(null);
   const [asks, setAsks] = useState(0);
-  useEffect(() => { if (asks) answered.current?.scrollIntoView({ block: "start" }); }, [asks]);
+  useEffect(() => { if (asks) { release(); answered.current?.scrollIntoView({ block: "start" }); } }, [asks, release]);
   function keepAppAsk(next: AppAsk | null) {
     if (next) setAsks(count => count + 1);
     setAppAsk(next);
@@ -679,7 +690,7 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
     setQuestion(current => current.trim() ? current : prompt);
     composer.current?.focus();
   }
-  return <section className="conversation" data-empty={empty} aria-label="Conversation">
+  return <section className="conversation" ref={section} data-empty={empty} aria-label="Conversation">
     {setup && <ModelSetup base={base} reason={readiness && !readiness.ready_to_attempt ? readiness.reason : undefined}
       close={() => { setSetup(false); composer.current?.focus(); }}
       configured={refreshReadiness} advanced={() => { setSetup(false); openModels(); }} />}
@@ -696,6 +707,10 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
         <p>Explore a project, develop an idea, or pick up where you left off.</p>
       </>}
     </div>}
+    {(changeStage !== null || chat.plans.length > 0 || (chat.busy && approvedPlans.length > 0)) &&
+      <TaskCard stage={planWaiting ? 0 : changeStage ?? 1} app={appStep}
+        working={planWaiting || (changeStage ?? 1) !== 1 ? "" : chat.busy ? "Preparing the changes…"
+          : changeStage === null ? "Ask me to prepare the changes." : ""} />}
     {chat.context.project_id && <AppPanel slot={setAppSlot} />}
     <div className="messages" role="log" aria-live="polite">
       {chat.hasEarlier && <button type="button" className="ghost" onClick={() => void chat.loadEarlier()}
@@ -866,7 +881,7 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
       </div>
     </section>}
     {chat.plans.length > 0 && <PlanFold done={changeStage !== null && !planWaiting}>
-    <section className={planWaiting ? "card stack turn-card" : "card stack"} role="region" aria-label="Execution plan" data-testid="chat-plan-card">
+    <section className={planWaiting ? "card stack turn-card" : "card stack"} role="region" aria-label="Execution plan" data-testid="chat-plan-card" data-next-review tabIndex={-1}>
       {planWaiting && <span className="turn-label">Your turn: read the plan</span>}
       <strong>Execution plan</strong>
       {chat.plans.map((plan, planIndex) => <div key={plan.plan_id || plan.workflow_id || plan.digest || planIndex} className="stack" data-plan-digest={plan.digest || ""}>
@@ -1032,11 +1047,8 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
       </div>
     </details>}
     {stale && <p role="status">Refresh this repository’s index in Projects before sending.</p>}
-    {(changeStage !== null || chat.plans.length > 0 || (chat.busy && approvedPlans.length > 0)) &&
-      <TaskCard stage={planWaiting ? 0 : changeStage ?? 1} app={appStep}
-        working={planWaiting || (changeStage ?? 1) !== 1 ? "" : chat.busy ? "Preparing the changes…"
-          : changeStage === null ? "Ask me to prepare the changes." : ""} />}
     <form className="conversation-composer" onSubmit={submit}>
+      {latest.away && <button type="button" className="jump-latest" onClick={latest.jump}>↓ Jump to latest</button>}
       <NextStep />
       <label className="sr-only" htmlFor="workspace-question">Message</label>
       <textarea ref={composer} id="workspace-question" rows={1} maxLength={3000} required
@@ -1049,10 +1061,10 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
           }
         }} />
       <div className="composer-actions">
-        {projectName && <span className="composer-project" title={projectName}>
-          <WorkspaceIcon name="projects" /><span className="sr-only">Working in </span><span>{shortProject}</span></span>}
         <details className="conversation-options context-menu" ref={contextMenu} data-menu>
-          <summary title="Project context" aria-label="Project context"><WorkspaceIcon name="plus" /></summary>
+          <summary className="composer-project" title={projectName || "Choose what this chat works on"}
+            aria-label={`Project context: ${contextName || "Choose a project"}`}>
+            <WorkspaceIcon name="projects" /><span>{contextName || "Choose a project"}</span></summary>
           <div className="conversation-options-panel stack">
             <strong>Chat context</strong>
             <ContextPicker value={chat.context} choose={context => { void chat.updateContext(context); if (contextMenu.current) contextMenu.current.open = false; }}
@@ -1146,6 +1158,13 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
     {readiness && !readiness.ready_to_attempt && <p className="chat-hint" role="status">{readiness.reason} Your question will be preserved.</p>}
     {readiness?.unreachable_at && <p className="chat-hint" role="status">Nothing is answering at {readiness.unreachable_at}. Open your model app, or choose another model.</p>}
     {readinessError && <p role="alert">{readinessError}</p>}
+    {empty && owner && !projects.length && !repositories.length && <ol className="setup-guide" aria-label="Getting started">
+      <li><button type="button" className="primary" onClick={openConnections}>Connect GitHub</button></li>
+      <li>Choose a project</li>
+      <li>Describe a change</li>
+    </ol>}
+    {empty && <HomeLists base={base} recent={chat.recent} projects={projects} waiting={waiting} open={chat.open}
+      choose={project => void chat.updateContext({ ...generalContext, project_id: project })} />}
     {empty && <div className="chat-starters" aria-label="Conversation starters">
       {(projectName ? [
         { icon: "activity", title: "Fix a problem", description: "Describe a bug and get a fix to review.", prompt: "Fix this problem and prepare a pull request: " },

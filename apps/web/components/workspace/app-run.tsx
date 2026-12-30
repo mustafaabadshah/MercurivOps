@@ -127,7 +127,7 @@ export function AppRun({ base, project, branch, server = false, ask = false, ter
   const stop = () => act(async () => { await post(`${url}/stop`, {}); });
 
   if (absent) return <div className="stack" data-testid="app-run-server"><strong>Put it on your server</strong>{settings}</div>;
-  return <div className="stack" data-testid={server ? "app-run-server" : "app-run"}>
+  return <div className="stack" data-testid={server ? "app-run-server" : "app-run"} data-next-review tabIndex={-1}>
     <strong>{server ? "Put it on your server" : byTerraform ? "Run it with Terraform" : "Run it on this computer"}</strong>
     <small className="muted">This runs the latest merged code{branch && <> on <code>{branch}</code></>}.</small>
     {run && <p role="status">{building && <span className="spinner" aria-hidden="true" />}
@@ -145,8 +145,8 @@ export function AppRun({ base, project, branch, server = false, ask = false, ter
     {(error || (Boolean(failure) && !absent)) && <div className="error" role="alert">{error || failureMessage(failure)}</div>}
     <div className="row">
       {byTerraform || quiet ? null : offered?.has_dockerfile
-        ? <button type="button" className="primary" data-next-step={nextStep} disabled={working || building} onClick={() => void approve()}>{server ? "Approve & put online" : "Approve & run"}</button>
-        : <button type="button" className="ghost" data-next-step={nextStep} disabled={working || building} onClick={() => void look()}>{run?.url ? "Run the latest version" : "Run this version"}</button>}
+        ? <button type="button" className="primary" data-next-step={nextStep} data-next-action="Review and run" disabled={working || building} onClick={() => void approve()}>{server ? "Approve & put online" : "Approve & run"}</button>
+        : <button type="button" className="ghost" data-next-step={nextStep} data-next-action="Review and run" data-next-press disabled={working || building} onClick={() => void look()}>{run?.url ? "Run the latest version" : "Run this version"}</button>}
       {offered && !byTerraform && !quiet && <button type="button" className="ghost" disabled={working || building} onClick={() => void check()}>
         {scanning ? "Checking…" : "Check for security problems"}</button>}
       {run?.url && <a href={run.url} target="_blank" rel="noreferrer">Open the app</a>}

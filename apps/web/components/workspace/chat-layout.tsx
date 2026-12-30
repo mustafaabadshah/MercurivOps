@@ -3,7 +3,7 @@
 import { useEffect, useRef } from "react";
 import type { Phase } from "../../lib/app-status";
 
-const STAGES = ["Plan", "Check changes", "Pull request", "Merge", "Run"];
+const STAGES = ["Plan", "Review", "Pull request", "Merge", "Run"];
 const NOW = ["Your turn: read and approve the plan", "Your turn: check the changes", "Opening the pull request…",
   "Your turn: merge the pull request", "Your turn: run the app", "All done. Your app is running."];
 
@@ -20,14 +20,13 @@ const APP_NOW: Partial<Record<Phase, string>> = {
 
 /** The task list for a change, from plan to running app. It ticks only what the records show. */
 export function TaskCard({ stage, working, app }: { stage: number; working: string; app?: Phase | null }) {
-  return <details className="task-card" open>
-    <summary><strong>Progress</strong><span>{Math.min(stage, STAGES.length)} of {STAGES.length} done</span></summary>
+  return <div className="task-card">
     <ol aria-label="Progress of this change">
       {STAGES.map((label, index) => <li key={label} aria-current={index === stage ? "step" : undefined}
         data-done={index < stage || undefined}>{index < stage ? "✓ " : ""}{label}</li>)}
     </ol>
     <p role="status">{working || (stage === 4 && app && APP_NOW[app]) || NOW[stage]}</p>
-  </details>;
+  </div>;
 }
 
 /** The running app, apart from the conversation: a side column on wide screens, a fold on narrow ones.

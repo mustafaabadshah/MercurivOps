@@ -60,6 +60,7 @@ from foundation.agent_runtime.runtime import AgentTurnResult
 from foundation.agent_runtime.tool_adapter import ConnectorOffer, ToolRuntimeContext
 from foundation.approval_binding import ApprovalBindingError, validate_plan_approval_binding
 from foundation.authorization import Principal, authorize, connection_visible, current_membership
+from foundation.chat_titles import short_title
 from foundation.document_review import DocumentReviewInput, advance_review, public_review, start_review
 from foundation.env_loader import load_local_env
 from foundation.execution.app_server import AppServer, server_app, server_problem
@@ -1848,10 +1849,34 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             raise HTTPException(404, "Conversation not found.")
         return row
 
-    def describe_conversation(row):
-        return {"id": row.id, "title": row.title, "repository_id": row.repository_id,
-                "project_id": row.project_id, "account_resource_id": row.account_resource_id,
-                "updated_at": row.updated_at}
+    def describe_conversations(db, rows):
+        rows = list(rows)  # read twice below
+        # A name still made of the first question is shown shortened; a name someone chose is shown as written.
+        firsts = dict(db.execute(select(ChatMessage.conversation_id, ChatMessage.text).where(ChatMessage.id.in_(
+            select(func.min(ChatMessage.id)).where(ChatMessage.role == "user",
+                ChatMessage.conversation_id.in_([row.id for row in rows])).group_by(ChatMessage.conversation_id)))).all())
+        return [{"id": row.id, "repository_id": row.repository_id, "project_id": row.project_id,
+                 "account_resource_id": row.account_resource_id, "updated_at": row.updated_at,
+                 "title": short_title(firsts[row.id])
+                 if " ".join(firsts.get(row.id, "").split())[:100] == row.title else row.title} for row in rows]
+
+    def describe_conversation(db, row):
+        return describe_conversations(db, [row])[0]
+
+    class ConversationTitleBody(BaseModel):
+        title: str = Field(min_length=1, max_length=80)
+
+    @router.put("/workspaces/{workspace_id}/conversations/{conversation_id}/title")
+    def rename_conversation(workspace_id: str, conversation_id: str, body: ConversationTitleBody,
+                            session=Depends(auth), db=Depends(get_db)):
+        membership(db, session, workspace_id)
+        row = owned_conversation(db, session, workspace_id, conversation_id)
+        title = " ".join(body.title.split())
+        if not title:
+            raise HTTPException(422, "Type a name for the chat.")
+        row.title = title
+        db.commit()
+        return describe_conversation(db, row)
 
     class ConversationContextBody(BaseModel):
         repository_id: str | None = Field(default=None, max_length=32)
@@ -1879,12 +1904,12 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         row.account_resource_id = body.account_resource_id
         row.updated_at = now()
         db.commit()
-        return describe_conversation(row)
+        return describe_conversation(db, row)
 
     @router.get("/workspaces/{workspace_id}/conversations/{conversation_id}")
     def get_conversation(workspace_id: str, conversation_id: str, session=Depends(auth), db=Depends(get_db)):
         membership(db, session, workspace_id)
-        return describe_conversation(owned_conversation(db, session, workspace_id, conversation_id))
+        return describe_conversation(db, owned_conversation(db, session, workspace_id, conversation_id))
 
     @router.get("/workspaces/{workspace_id}/conversations")
     def list_conversations(workspace_id: str, session=Depends(auth), db=Depends(get_db)):
@@ -1892,7 +1917,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         rows = db.scalars(select(Conversation).where(
             Conversation.workspace_id == workspace_id, Conversation.user_id == session.user_id,
         ).order_by(Conversation.updated_at.desc(), Conversation.id.desc()).limit(30))
-        return [describe_conversation(row) for row in rows]
+        return describe_conversations(db, rows)
 
     def recorded_plan_summaries(events, saved_plans):
         # Start with the saved snapshot, then apply recorded events in sequence.
@@ -2283,8 +2308,19 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                              limit: int = Query(default=30, ge=1, le=100), session=Depends(auth), db=Depends(get_db)):
         membership(db, session, workspace_id)
         query = select(Conversation).where(Conversation.workspace_id == workspace_id, Conversation.user_id == session.user_id)
-        if q.strip():
-            query = query.where(Conversation.title.icontains(q.strip(), autoescape=True))
+        term = q.strip()
+        # The words may be in the chat's name, in what was said, or in the name of its project or repository.
+        said = select(ChatMessage).where(ChatMessage.workspace_id == workspace_id, ChatMessage.user_id == session.user_id,
+                                         ChatMessage.text.icontains(term, autoescape=True))
+        if term:
+            query = query.where(or_(
+                Conversation.title.icontains(term, autoescape=True),
+                Conversation.id.in_(said.with_only_columns(ChatMessage.conversation_id)),
+                Conversation.project_id.in_(select(Project.id).where(
+                    Project.workspace_id == workspace_id, Project.name.icontains(term, autoescape=True))),
+                Conversation.repository_id.in_(select(Repository.id).where(
+                    Repository.workspace_id == workspace_id, Repository.name.icontains(term, autoescape=True))),
+            ))
         if cursor:
             stamp, last_id = cursor.split(".", 1)
             query = query.where(or_(
@@ -2293,7 +2329,15 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             ))
         rows = db.scalars(query.order_by(Conversation.updated_at.desc(), Conversation.id.desc()).limit(limit + 1)).all()
         page = rows[:limit]
-        return {"items": [describe_conversation(row) for row in page],
+        items = describe_conversations(db, page)
+        if term:
+            for item in items:
+                found = db.scalar(said.where(ChatMessage.conversation_id == item["id"]).order_by(ChatMessage.id).limit(1))
+                if found:
+                    text = " ".join(found.text.split())
+                    start = max(0, text.lower().find(term.lower()) - 50)
+                    item["match"] = ("…" if start else "") + text[start:start + 140] + ("…" if len(text) > start + 140 else "")
+        return {"items": items,
                 "next_cursor": f"{page[-1].updated_at}.{page[-1].id}" if len(rows) > limit else None}
 
     def chat_message_query(session, workspace_id, repo_id, project_id, conversation_id):

@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 
 export async function openSummary(page: Page, name: string | null, selector?: string) {
-  const summary = page.locator(selector ?? `summary[aria-label="${name}"]`);
+  const summary = page.locator(selector ?? `summary[aria-label^="${name}"]`);
   await summary.waitFor({ state: "visible" });
   if (!(await summary.evaluate(element => element.closest("details")?.open))) await summary.click();
 }

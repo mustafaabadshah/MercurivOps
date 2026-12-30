@@ -205,6 +205,8 @@ export function PlanChanges({ base, conversation, owner, busy, onRenew, panel, o
   const stage = !latest ? null : latest === "PROPOSED" ? 1 : latest !== "EXECUTED" ? 2
     : !items.at(-1)?.merged ? 3 : appRunning ? 5 : 4;
   const latestId = items.at(-1)?.id;
+  // Merged and not yet the version answering: running it is this chat's next step.
+  const toRun = Boolean(owner && items.at(-1)?.merged && !appRunning && !problem);
   useEffect(() => { onStage(stage, latestId, merged); }, [stage, latestId, merged, onStage]);
   useEffect(() => () => onStage(null), [onStage]);
 
@@ -221,7 +223,8 @@ export function PlanChanges({ base, conversation, owner, busy, onRenew, panel, o
     {items.map(item => {
       const waiting = item.status === "PROPOSED" || item.status === "APPROVED";
       const showAll = everyLine[item.id] ?? Boolean(item.review_problems?.length);
-      const card = <article key={item.id} className={waiting ? "stack turn-card" : "stack"} aria-label={item.title}>
+      const card = <article key={item.id} className={waiting ? "stack turn-card" : "stack"} aria-label={item.title}
+        data-next-review={waiting || undefined} tabIndex={waiting ? -1 : undefined}>
         {waiting && <span className="turn-label">Your turn: check the changes</span>}
         <h3>{item.title}</h3>
         {item.summary && <p>{item.summary}</p>}
@@ -233,7 +236,7 @@ export function PlanChanges({ base, conversation, owner, busy, onRenew, panel, o
             const changed = file.diff.split("\n").slice(2);
             const added = changed.filter(line => line.startsWith("+")).length;
             const removed = changed.filter(line => line.startsWith("-")).length;
-            return <details key={`${file.path}:${showAll}`} open={showAll || undefined}>
+            return <details key={`${file.path}:${showAll}`} open={showAll || undefined} data-review>
               <summary>{file.action === "create" ? "New file" : "Edit"} <code>{file.path}</code>
                 {item.outside_plan.includes(file.path) && <span className="pill warn">Not named in the plan</span>}
                 <small className="line-counts"><span className="count-plus">+{added}</span> <span className="count-minus">−{removed}</span></small></summary>
@@ -268,6 +271,7 @@ export function PlanChanges({ base, conversation, owner, busy, onRenew, panel, o
             Ask for a fix</button>}
           {waiting && (owner
             ? <button type="button" className="primary" data-next-step={item === items.at(-1) ? "Check the changes, then open the pull request" : undefined}
+              data-next-action="Review changes"
               disabled={busy || Boolean(working)} onClick={() => void openPull(item)}>
               {working === item.id ? "Opening…" : item.status === "APPROVED" ? "Open pull request" : "Approve & open pull request"}</button>
             : <span className="muted">A workspace owner must approve these changes.</span>)}
@@ -285,6 +289,7 @@ export function PlanChanges({ base, conversation, owner, busy, onRenew, panel, o
             ? <strong role="status">✓ Merged into {item.base_branch}</strong>
             : owner && item.commit && <button type="button" className="primary"
               data-next-step={item === items.at(-1) ? "Merge the pull request" : undefined}
+              data-next-action="Review and merge" data-next-press
               disabled={busy || Boolean(working)} onClick={() => askMerge(item)}>Merge pull request</button>)}
           {item.status === "EXECUTED" && owner && !item.merged && <button type="button" className="ghost"
             disabled={busy || Boolean(working)} onClick={() => void updateBase(item)}>Update with latest {item.base_branch}</button>}
@@ -312,16 +317,10 @@ export function PlanChanges({ base, conversation, owner, busy, onRenew, panel, o
           {card}
         </details>;
     })}
-    {/* Merged: the next approval, running it, follows in the chat without another request. */}
-    {owner && items.at(-1)?.merged && !runsElsewhere && !problem && <section className="card stack turn-card" aria-label="Deploy">
-      <span className="turn-label">{appRunning ? "Your app is running" : phase === "starting" ? "Your app is starting" : "Next: run it"}</span>
-      <AppRun key={`chat:${items.at(-1)!.id}`} base={base} project={items.at(-1)!.project_id}
-        branch={items.at(-1)!.base_branch} ask nextStep={appRunning ? undefined : "Run the merged change"} />
-    </section>}
+    {/* Every action for the running app is in "Your app". While the chat has its own run card open, that one is used. */}
     {owner && opened && panel && createPortal(<>
-      <AppRun key={`${opened.project_id}:false`} base={base} project={opened.project_id} branch={opened.base_branch}
-        quiet={problem ? app?.terraform ? "" : "Use the problem card in the chat."
-          : runsElsewhere || items.at(-1)?.merged ? "Use the buttons in the chat below." : ""} />
+      {!runsElsewhere && <AppRun key={`${opened.project_id}:${toRun ? items.at(-1)!.id : ""}`} base={base} project={opened.project_id}
+        branch={opened.base_branch} ask={toRun} nextStep={toRun ? "Run the merged change" : undefined} />}
       <details className="put-online"><summary>Put it online</summary>
         <AppRun key={`${opened.project_id}:true`} base={base} project={opened.project_id} branch={opened.base_branch} server />
       </details>

@@ -22,11 +22,12 @@ const STATUS_LABELS: Record<string, string> = {
   NOT_OPEN: "No longer open: ask again in its chat", CANNOT_APPROVE: "Cannot be approved: not tied to a code version",
 };
 
+export const statusLabel = (code: string | undefined) => code ? STATUS_LABELS[code]
+  ?? code.charAt(0) + code.slice(1).toLowerCase().replaceAll("_", " ") : "";
+
 /** Shared read-only representation of the plan fields supplied by the workspace. */
 export function PlanContent({ plan }: { plan: PlanSummary }) {
-  const code = plan.status || "";
-  const status = STATUS_LABELS[code]
-    ?? (code ? code.charAt(0) + code.slice(1).toLowerCase().replaceAll("_", " ") : "Status unavailable");
+  const status = statusLabel(plan.status) || "Status unavailable";
   const missing = [
     !plan.objective && "objective", !Array.isArray(plan.dependencies) && "dependencies",
     !Array.isArray(plan.acceptance_criteria) && "acceptance criteria",
@@ -39,7 +40,7 @@ export function PlanContent({ plan }: { plan: PlanSummary }) {
     </div>
     {plan.objective && plan.objective !== plan.summary && <p><strong>Objective</strong> · {plan.objective}</p>}
     {!!plan.steps?.length && <ol>{plan.steps.map((step, index) => <li key={index}>{stepLabel(step, index)}</li>)}</ol>}
-    <details>
+    <details data-review>
       <summary className="muted">Plan details</summary>
       <small className="muted">Plan {plan.plan_id || "—"} · revision {plan.revision ?? "—"} · digest {plan.digest ? plan.digest.slice(0, 16) : "—"}</small>
       {missing.length > 0 && <small className="muted"> · Not recorded: {missing.join(", ")}</small>}

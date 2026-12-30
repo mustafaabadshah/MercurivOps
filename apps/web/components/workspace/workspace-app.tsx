@@ -153,10 +153,11 @@ function WorkspaceExperience({ user, workspaces, workspace, choose, signOut, cre
       <button type="button" className="ghost" disabled={refreshing} onClick={() => void retryRefresh()}>
         {refreshing ? "Retrying…" : "Retry workspace lists"}
       </button></div>}
-    {view === "history" && <ConversationHistory base={base} busy={chat.busy}
+    {view === "history" && <ConversationHistory base={base} busy={chat.busy} projects={projects} repositories={repositories}
+      plans={activity.plans} renamed={chat.renamed} newChat={() => { chat.reset(); navigate("chat"); }}
       open={item => { chat.open(item); navigate("chat"); }} />}
     {view === "chat" && <ChatView key={chat.navigationVersion}
-      base={base} chat={chat} refresh={refresh} repositories={repositories} projects={projects} openModels={() => navigate("settings")}
+      base={base} chat={chat} refresh={refresh} waiting={activity.plans.filter(plan => plan.waits)} repositories={repositories} projects={projects} openModels={() => navigate("settings")}
       openConnections={() => navigate("connectors")} owner={owner}
       operationPanel={chat.context.project_id
         ? <>

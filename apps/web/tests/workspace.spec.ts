@@ -102,6 +102,8 @@ test.beforeEach(async ({ page }) => {
         needs_index: false, partial: false, index_epoch: 1 }],
       "/workspaces/work/chat": [],
       "/workspaces/work/conversations": [],
+      // The home page reads each project's app once, to list the ones that need attention.
+      "/workspaces/work/projects/proj-tools/app-run": { state: "NOT_RUNNING", detail: "", commit: "", url: "", can_go_back: false },
       "/workspaces/work/conversation-history": { items: [{
         id: "older-thread", title: "Release notes review", project_id: null, repository_id: null, updated_at: 1796500000,
       }], next_cursor: null },
@@ -318,12 +320,12 @@ test("keeps an active prompt and progress in the transcript and drafts a follow-
 test("opens a saved chat outside the sidebar recents from searchable history", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("link", { name: "Search", exact: true }).click();
-  const search = page.getByRole("searchbox", { name: "Search by title" });
+  const search = page.getByRole("searchbox", { name: "Search chats" });
   await Promise.all([
     page.waitForRequest(request => new URL(request.url()).searchParams.get("q") === "Release"),
     search.fill("Release"),
   ]);
-  await page.getByRole("button", { name: "Release notes review" }).click();
+  await page.getByRole("button", { name: "Release notes review", exact: true }).click();
   await expect(page.getByText("Review the old release")).toBeVisible();
   await expect(page).toHaveURL(/conversation=older-thread/);
 });
@@ -841,16 +843,18 @@ test("opens a pull request only after the exact file changes are approved", asyn
   const card = page.getByTestId("plan-changes");
   await expect(card).toContainText("Nothing has been written to GitHub.");
   await expect(page.getByTestId("app-run")).toHaveCount(0);
-  await expect(page.getByRole("list", { name: "Progress of this change" }).locator("[aria-current]")).toHaveText("Check changes");
+  await expect(page.getByRole("list", { name: "Progress of this change" }).locator("[aria-current]")).toHaveText("Review");
   await expect(card.locator(".removed")).toHaveText(["-app.run(debug=True)", "--- a/kept visible"]);
   await expect(card.locator(".added").first()).toHaveText("+app.run(debug=False)");
   await expect(card.getByText("Not named in the plan")).toHaveCount(1);
   expect(calls).toHaveLength(0);
-  // The waiting step stays above the message box; its button goes to the approval and presses nothing.
+  // The waiting step stays above the message box; its button opens the review and presses nothing.
   const next = page.locator(".next-step");
   await expect(next).toContainText("Check the changes, then open the pull request");
-  await next.getByRole("button", { name: "Show me" }).click();
-  await expect(card.getByRole("button", { name: "Approve & open pull request" })).toBeFocused();
+  await next.getByRole("button", { name: "Review changes" }).click();
+  await expect(card.getByRole("article")).toBeFocused();
+  await expect(card.locator(".change-files details").first()).toHaveAttribute("open", "");
+  await expect(card.getByRole("button", { name: "Approve & open pull request" })).toBeInViewport();
   expect(calls).toHaveLength(0);
   await card.getByRole("button", { name: "Approve & open pull request" }).click();
   await expect(card.getByRole("alert")).toContainText("GitHub is unavailable.");
@@ -1478,7 +1482,7 @@ test("menus close with Escape and outside clicks, one at a time, and return focu
   await page.mouse.click(700, 400);
   await expect(switcher).not.toHaveAttribute("open", "");
 
-  await page.locator('summary[aria-label="Project context"]').click();
+  await page.locator('summary[aria-label^="Project context"]').click();
   await page.getByRole("button", { name: /^Tools/ }).click();
   await expect(page.locator(".context-menu")).not.toHaveAttribute("open", "");
   await expect(page.getByRole("region", { name: "Connected tools" })).toBeVisible();
@@ -1674,4 +1678,125 @@ test("does not offer to approve a plan written for code that has since changed",
   await expect(card).toContainText("Out of date: the code has changed");
   await expect(card.getByTestId("chat-plan-approve")).toHaveCount(0);
   await expect(card).not.toContainText("Your turn: read the plan");
+});
+
+test("opens a long chat at its newest message, offers a way back to it, and never hides it behind the message box", async ({ page }) => {
+  const headers = { "access-control-allow-origin": "http://127.0.0.1:3100", "access-control-allow-credentials": "true" };
+  const lines = Array.from({ length: 40 }, (_, index) => ({ role: index % 2 ? "assistant" : "user", content: `Line number ${index}` }));
+  await page.route("**/api/v1/workspaces/work/conversations/long-chat**", route => {
+    const path = new URL(route.request().url()).pathname;
+    return route.fulfill({ status: 200, headers, json: path.endsWith("/messages") ? { items: lines, next_cursor: null }
+      : path.endsWith("/long-chat") ? { id: "long-chat", title: "A long one", repository_id: null, project_id: null, updated_at: 1796500000 }
+      : path.endsWith("/change-proposals") ? { approval: null, proposals: [] } : [] });
+  });
+  await page.goto("/?conversation=long-chat");
+  const newest = page.getByText("Line number 39", { exact: true });
+  await expect(newest).toBeInViewport();
+  const jump = page.getByRole("button", { name: "Jump to latest" });
+  await expect(jump).toHaveCount(0);
+  // A card that loads late moves the end away, and the scroll it causes is not the person reading upwards.
+  await page.evaluate(() => {
+    const card = document.createElement("div");
+    card.style.height = "900px";
+    card.id = "late-card";
+    document.querySelector(".messages")!.appendChild(card);
+    window.dispatchEvent(new Event("scroll"));
+  });
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollHeight - scrollY - innerHeight)).toBeLessThan(80);
+  // Wait until the page has drawn without the card, so the next move is the only change.
+  await page.evaluate(() => {
+    document.getElementById("late-card")!.remove();
+    return new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+  });
+  // Moving up with the scroll bar sends no wheel or key, and is still the person reading upwards.
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+  await expect(jump).toBeVisible();
+  await page.evaluate(() => {
+    const card = document.createElement("div");
+    card.style.height = "900px";
+    card.id = "late-card";
+    document.querySelector(".messages")!.appendChild(card);
+    return new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+  });
+  expect(await page.evaluate(() => scrollY)).toBeLessThan(80);
+  await page.evaluate(() => document.getElementById("late-card")!.remove());
+  await jump.click();
+  await page.mouse.move(600, 300);
+  await page.mouse.wheel(0, -4000);
+  await expect(newest).not.toBeInViewport();
+  await jump.click();
+  await expect(newest).toBeInViewport();
+  await expect(jump).toHaveCount(0);
+  // The newest message ends above the message box.
+  const [message, box] = await Promise.all([newest.boundingBox(), page.locator(".conversation-composer").boundingBox()]);
+  expect(message!.y + message!.height).toBeLessThanOrEqual(box!.y);
+});
+
+test("finds chats by what was said, marks the words, renames, and says when nothing matches", async ({ page }) => {
+  const headers = { "access-control-allow-origin": "http://127.0.0.1:3100", "access-control-allow-credentials": "true",
+    "access-control-allow-headers": "content-type,x-csrf-token", "access-control-allow-methods": "GET,PUT" };
+  const chat = { id: "ci-chat", title: "Add GitHub checks", repository_id: null, project_id: "proj-tools", updated_at: 1796500000 };
+  await page.route("**/api/v1/workspaces/work/conversation-history**", route => {
+    const term = new URL(route.request().url()).searchParams.get("q") ?? "";
+    return route.fulfill({ status: 200, headers, json: { next_cursor: null,
+      items: term === "zebra" ? [] : [{ ...chat, ...(term ? { match: "I added a smoke test for the health page." } : {}) }] } });
+  });
+  const renamed: unknown[] = [];
+  await page.route("**/api/v1/workspaces/work/conversations/ci-chat/title", route => {
+    if (route.request().method() !== "PUT") return route.fulfill({ status: 204, headers });
+    renamed.push(route.request().postDataJSON());
+    return route.fulfill({ status: 200, headers, json: { ...chat, title: "CI checks" } });
+  });
+  await page.goto("/?view=search");
+  const search = page.getByRole("searchbox", { name: "Search chats" });
+  await expect(search).toBeFocused();
+  await search.fill("smoke");
+  const history = page.getByRole("region", { name: "Saved conversations" });
+  await expect(history.locator("mark")).toHaveText("smoke");
+  await expect(history.getByRole("listitem")).toContainText("Tools project");
+  await history.getByRole("button", { name: "Rename Add GitHub checks" }).click();
+  await history.getByLabel("Chat name").fill("CI checks");
+  await history.getByRole("button", { name: "Save" }).click();
+  await expect(history.getByRole("button", { name: "CI checks", exact: true })).toBeVisible();
+  expect(renamed).toEqual([{ title: "CI checks" }]);
+  await search.fill("zebra");
+  await expect(history.getByRole("status")).toHaveText("No chats match “zebra”.");
+  await expect(history.getByRole("button", { name: "New chat" })).toBeVisible();
+  await history.getByRole("button", { name: "Clear search" }).click();
+  await expect(search).toHaveValue("");
+  await expect(history.getByRole("button", { name: "Add GitHub checks", exact: true })).toBeVisible();
+});
+
+test("shows on the home page what needs attention and where the person left off", async ({ page }) => {
+  const headers = { "access-control-allow-origin": "http://127.0.0.1:3100", "access-control-allow-credentials": "true" };
+  await page.route("**/api/v1/workspaces/work/conversations", route => route.fulfill({ status: 200, headers,
+    json: [{ id: "ci-chat", title: "Add GitHub checks", repository_id: null, project_id: "proj-tools", updated_at: 1796500000 }] }));
+  await page.route("**/api/v1/workspaces/work/runs?limit=20", route => route.fulfill({ status: 200, headers, json: [
+    { id: "run-1", conversation_id: "ci-chat", status: "COMPLETED", summary: "", created_at: 1, cancel_requested: false,
+      drafted_plans: [{ plan_id: "p1", summary: "Plan the checks", status: "PENDING_APPROVAL", base_commit: commit, evidence_revision: "e" }] }] }));
+  await page.route("**/api/v1/workspaces/work/conversations/ci-chat/change-proposals", route =>
+    route.fulfill({ status: 200, headers, json: { approval: null, proposals: [] } }));
+  await page.route("**/api/v1/workspaces/work/conversations/ci-chat/runs", route =>
+    route.fulfill({ status: 200, headers, json: [{ id: "run-1" }] }));
+  await page.route("**/projects/proj-tools/app-run", route => route.fulfill({ status: 200, headers,
+    json: { state: "STOPPED", detail: "", commit: "a".repeat(40), url: "", can_go_back: false,
+      incident: { id: "inc", reason: "The app stopped (exit code 137).", since: 1796500000, logs: "" } } }));
+  await page.goto("/");
+  const attention = page.getByRole("region", { name: "Needs your attention" });
+  await expect(attention).toContainText("Approval waiting Add GitHub checks");
+  await expect(attention).toContainText("Tools project the app stopped unexpectedly");
+  await expect(page.getByRole("region", { name: "Continue where you left off" })).toContainText("Add GitHub checks");
+  await expect(page.locator(".context-menu summary")).toHaveText("Choose a project");
+});
+
+test("keeps a long project name from pushing Send off a phone screen", async ({ page }) => {
+  const headers = { "access-control-allow-origin": "http://127.0.0.1:3100", "access-control-allow-credentials": "true" };
+  await page.route("**/api/v1/workspaces/work/projects", route => route.fulfill({ status: 200, headers,
+    json: [{ id: "proj-tools", name: "example-owner/Chest-CT-Scan-Classification-MLOps-production" }] }));
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto("/");
+  await selectChatContext(page, "project:proj-tools");
+  const send = await page.getByRole("button", { name: "Send", exact: true }).boundingBox();
+  expect(send!.x + send!.width).toBeLessThanOrEqual(375);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 });

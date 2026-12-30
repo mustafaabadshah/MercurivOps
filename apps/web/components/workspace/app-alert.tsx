@@ -71,6 +71,7 @@ export function AppAlert({ base, project, name = "", merged, owner, busy, onFix,
       <div className="row">
         <button type="button" className={own ? "primary" : "ghost"} disabled={busy || working || asked === incident.id}
           data-next-step="Your app has a problem: plan a fix" data-next-priority={own ? 2 : 0}
+          data-next-action="Plan a fix" data-next-press
           onClick={() => { setAsked(incident.id); onFix(fixRequest(status, incident)); }}>
           {asked === incident.id ? "Fix requested" : "Plan a fix"}</button>
         {actable && !next && <button type="button" className="ghost" disabled={working}

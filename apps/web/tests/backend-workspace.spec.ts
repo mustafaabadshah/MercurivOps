@@ -353,7 +353,7 @@ test("registers and persists streamed chat against FastAPI", async ({ page }) =>
     .toBe("Review the selected project");
   await page.getByRole("link", { name: "Search", exact: true }).click();
   const history = page.getByRole("region", { name: "Saved conversations" });
-  await history.getByRole("searchbox", { name: "Search by title" }).fill("Hello from");
+  await history.getByRole("searchbox", { name: "Search chats" }).fill("Hello from");
   await expect(history.getByRole("button", { name: "Review the selected project", exact: true })).toHaveCount(0);
   await history.getByRole("button", { name: "Hello from the browser", exact: true }).click();
   await expect(page.getByRole("log").getByText("Backend-integrated fixture reply.")).toBeVisible();

@@ -183,7 +183,11 @@ a.rail-link:hover, .rail-history a:hover { background: var(--surface-hover); }
 .conversation-options { position: relative; }
 .conversation-options summary { display: flex; align-items: center; gap: .3rem; padding: .35rem .55rem; color: var(--text-secondary); font-size: .87rem; border-radius: 20px; }
 .conversation-options summary:hover { background: var(--surface-hover); }
-.context-menu summary { min-width: 34px; min-height: 34px; background: var(--surface); justify-content: center; padding: 0; }
+.context-menu summary { min-height: 34px; max-width: min(46vw, 260px); }
+.context-menu summary > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A long project name gives way, so Send never leaves a narrow screen. */
+.composer-actions > .context-menu { flex: 0 1 auto; min-width: 0; }
+.context-menu summary { min-width: 0; }
 .conversation-options-panel { position: absolute; bottom: calc(100% + .45rem); inset-inline-end: 0; z-index: 8; max-height: min(55vh, 420px); overflow-y: auto; box-shadow: 0 8px 26px #00000022; padding: .75rem; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-elevated); width: min(68vw, 228px); }
 .context-menu .conversation-options-panel { inset-inline: 0 auto; }
 .messages { display: grid; gap: 1rem; align-content: start; min-width: 0; }
@@ -266,7 +270,14 @@ a.rail-link:hover, .rail-history a:hover { background: var(--surface-hover); }
 .icon { display: inline-flex; align-items: center; justify-content: center; width: 1.15em; height: 1.15em; flex: none; color: var(--accent); }
 .status-band { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
 .evidence-bar { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); }
-.rail-history { max-height: min(34vh, 22rem); overflow-y: auto; }
+/* Recent chats take the height that is left over. */
+.rail-content:has(.rail-history) { flex: 1; min-height: 0; }
+.rail-history { flex: 1 1 0; min-height: 6rem; overflow-y: auto; align-content: start; }
+.rail-all { flex-shrink: 0; padding-inline: .7rem; font-size: .8rem; color: var(--text-muted); }
+.chat-result { display: flex; align-items: center; gap: .4rem; border-block-end: 1px solid var(--border); }
+.chat-history li .chat-result-open { display: grid; gap: .1rem; flex: 1; min-width: 0; text-align: left; justify-items: start; overflow-wrap: anywhere; }
+.chat-result > button:last-child { width: auto; flex-shrink: 0; font-size: .82rem; }
+.chat-history mark { background: var(--accent-soft); color: inherit; border-radius: 3px; }
 [aria-current="page"], [aria-selected="true"], [aria-pressed="true"] { font-weight: 650; box-shadow: inset 3px 0 0 var(--accent); }
 .mage-execution-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-3); }
 .mage-execution-card { display: grid; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-elevated); }
@@ -439,10 +450,12 @@ a.rail-link:hover, .rail-history a:hover { background: var(--surface-hover); }
 .app-mark.logo, .tool-mark.logo { background: var(--bg); border: 1px solid var(--border); }
 
 /* Chat: where the change stands, what waits for you, and the running app kept apart. */
-.task-card { border: 1px solid var(--border); border-radius: 14px; background: var(--surface-elevated); padding: .7rem 1rem; }
-.task-card > summary { display: flex; justify-content: space-between; gap: 1rem; cursor: pointer; list-style: none; }
-.task-card > summary span { color: var(--text-muted); font-size: .85rem; }
-.task-card ol { list-style: none; margin: .5rem 0; padding: 0; display: grid; gap: .2rem; color: var(--text-muted); }
+/* The progress of a change stays in sight at the top; it is small so it covers little. */
+.task-card { position: sticky; top: 0; z-index: 7; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-elevated); padding: .4rem .8rem; box-shadow: 0 .5rem .8rem -.6rem #00000030; }
+
+
+.task-card ol { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: .1rem .4rem; color: var(--text-muted); font-size: .82rem; }
+.task-card li:not(:last-child)::after { content: "›"; margin-inline-start: .4rem; color: var(--text-muted); font-weight: 400; }
 .task-card li:not([data-done])::before { content: "○ "; }
 .task-card li[data-done] { color: var(--emerald); }
 .task-card li[aria-current] { color: var(--text-primary); font-weight: 600; }
@@ -471,3 +484,16 @@ article.turn-card { padding: .9rem 1rem; }
 .working-technical ol { margin: .4rem 0 0; font-size: .8rem; color: var(--text-muted); max-height: 12rem; overflow-y: auto; }
 .spinner { display: inline-block; width: 12px; height: 12px; margin-inline-end: .45rem; border: 2px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: working-spin .8s linear infinite; }
 @media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
+
+/* Nothing is scrolled to a place behind the progress bar or the message box. */
+html:has(.conversation:not([data-empty="true"])) { scroll-padding-top: 5rem; scroll-padding-bottom: calc(var(--composer-height, 8rem) + 1.5rem); }
+.conversation [data-next-review], .conversation .chat-message { scroll-margin-top: 5rem; }
+.conversation [data-next-review]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.jump-latest { position: absolute; inset: auto .75rem calc(100% + .5rem) auto; border: 1px solid var(--border-strong); background: var(--surface-elevated); border-radius: 20px; font-size: .82rem; box-shadow: 0 4px 14px #00000026; }
+
+.home-lists { display: grid; gap: .8rem; }
+.home-lists h3 { font-size: .8rem; color: var(--text-muted); margin-bottom: .25rem; }
+.home-lists ul { list-style: none; margin: 0; padding: 0; display: grid; gap: .25rem; }
+.home-lists li :is(button, a) { display: flex; justify-content: space-between; align-items: baseline; gap: .6rem; width: 100%; text-align: left; padding: .45rem .7rem; border: 1px solid var(--border); border-radius: 10px; color: inherit; text-decoration: none; overflow-wrap: anywhere; }
+.home-lists li :is(button, a):has(> strong) { justify-content: flex-start; }
+.setup-guide { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: .6rem 1.4rem; margin: 0; padding-inline-start: 1.2rem; color: var(--text-secondary); }

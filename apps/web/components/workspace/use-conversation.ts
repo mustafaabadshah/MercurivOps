@@ -958,6 +958,20 @@ export function useConversation(base: string, onProject: (project: Project) => v
     }
   }
 
+  function renamed(saved: Conversation) {
+    if (saved.id === active) activeTitle.current = saved.title;
+    setRecent(items => items.map(item => item.id === saved.id ? { ...item, title: saved.title } : item));
+  }
+
+  // A new chat's name is its first question; the server shortens it, so it is read again once the reply is in.
+  useEffect(() => {
+    if (!hydrated || busy || !active) return;
+    let current = true;
+    load<Conversation>(base + "/conversations/" + encodeURIComponent(active))
+      .then(saved => { if (current && saved?.title) renamed(saved); }).catch(() => { /* the name stays as it was */ });
+    return () => { current = false; };
+  }, [hydrated, busy, active, base]); // eslint-disable-line react-hooks/exhaustive-deps
+
   async function stop() {
     if (!activeRun || !runConversation.current || cancelRequested) return;
     try {
@@ -1091,7 +1105,7 @@ export function useConversation(base: string, onProject: (project: Project) => v
   }
 
   return {
-    recent, active, navigationVersion, title: activeTitle.current, context, messages, pendingQuestion, answer, evidence, activity, model, error, ready, busy, open, send, draft, setDraft,
+    recent, renamed, active, navigationVersion, title: activeTitle.current, context, messages, pendingQuestion, answer, evidence, activity, model, error, ready, busy, open, send, draft, setDraft,
     activeRun, cancelRequested, stop, verification, workflowResults, provenance, modelResolution, modelMode,
     runtimeEngine, delegations, reGroundingApplied, localDirectoryGrantRequired, resumePhase, structuredError, recoveredRunId, wasRecovered, plans,
     savedRunStatus, progressRefresh, refreshSavedProgress,

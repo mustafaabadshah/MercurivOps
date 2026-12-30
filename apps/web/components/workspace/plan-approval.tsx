@@ -33,7 +33,7 @@ export function PlanApproval({ base, conversation, run, plan, owner, busy, onApp
     : plan.status === "OUT_OF_DATE" ? "The code has changed since this plan was written." : "This approval expired."} Ask for a new plan to continue.</p>;
   return <>
     <button type="button" className="primary" data-testid="chat-plan-approve"
-      data-next-step={approved ? undefined : "Read the plan, then approve it"}
+      data-next-step={approved ? undefined : "Read the plan, then approve it"} data-next-action="Review plan"
       disabled={busy || saving || !ready} onClick={() => void approve()}>
       {saving ? "Approving…" : busy ? "Working…" : approved ? "Start work" : "Approve & start"}
     </button>

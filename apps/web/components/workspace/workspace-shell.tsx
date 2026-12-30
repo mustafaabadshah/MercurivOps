@@ -100,11 +100,13 @@ export function WorkspaceShell(props: Props) {
         <nav aria-label="Workspace" className="rail-nav">{SIDEBAR.map(navItem)}</nav>
         {props.recent.length > 0 && <section aria-labelledby="recent-chats-title" className="rail-history">
           <h2 id="recent-chats-title">Recent chats</h2>
-          {props.recent.slice(0, 10).map(item => <a key={item.id} title={item.title} aria-disabled={props.busy || undefined}
+          {props.recent.map(item => <a key={item.id} title={item.title} aria-disabled={props.busy || undefined}
             href={`/?conversation=${encodeURIComponent(item.id)}`}
             aria-current={props.view === "chat" && !props.missing && props.active === item.id ? "page" : undefined}
             onClick={event => follow(event, () => { if (!props.busy) props.openConversation(item); })}>{item.title}</a>)}
         </section>}
+        {props.recent.length > 0 && <a className="rail-all" href="/?view=search"
+          onClick={event => follow(event, () => props.navigate("history"))}>View all</a>}
         <div className="rail-footer">
           <details className="rail-account" data-menu>
             <summary aria-label="Account" title={props.user.name}><span className="account-avatar" aria-hidden="true">{initials}</span><strong>Account</strong></summary>
