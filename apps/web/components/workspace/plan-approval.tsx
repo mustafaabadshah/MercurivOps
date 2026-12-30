@@ -12,7 +12,7 @@ export function PlanApproval({ base, conversation, run, plan, owner, busy, onApp
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const approved = plan.status === "APPROVED";
-  const closed = plan.status === "APPROVAL_EXPIRED" || plan.status === "CANCELLED";
+  const closed = ["APPROVAL_EXPIRED", "CANCELLED", "OUT_OF_DATE"].includes(plan.status ?? "");
   const ready = Boolean(conversation && run && plan.plan_id && plan.digest);
 
   async function approve() {
@@ -29,7 +29,8 @@ export function PlanApproval({ base, conversation, run, plan, owner, busy, onApp
   }
 
   if (!owner) return <p className="muted">A workspace owner must approve this plan.</p>;
-  if (closed) return <p className="muted">{plan.status === "CANCELLED" ? "This plan was cancelled." : "This approval expired."} Ask for a new plan to continue.</p>;
+  if (closed) return <p className="muted">{plan.status === "CANCELLED" ? "This plan was cancelled."
+    : plan.status === "OUT_OF_DATE" ? "The code has changed since this plan was written." : "This approval expired."} Ask for a new plan to continue.</p>;
   return <>
     <button type="button" className="primary" data-testid="chat-plan-approve"
       data-next-step={approved ? undefined : "Read the plan, then approve it"}

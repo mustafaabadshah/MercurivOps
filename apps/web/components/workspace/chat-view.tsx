@@ -12,6 +12,8 @@ import { PlanApproval } from "./plan-approval";
 import { PlanContent } from "./plan-content";
 import { AppRun } from "./app-run";
 import { AppAlert } from "./app-alert";
+import { appPhase, fromChange, isBroken, useAppStatus } from "../../lib/app-status";
+import { planOutOfDate } from "../../lib/activity";
 import { PlanChanges } from "./plan-changes";
 import { ActivitySummary } from "./activity-summary";
 import { doneWords, WorkingPanel } from "./working-panel";
@@ -122,7 +124,7 @@ function appRequest(text: string): AppAsk["kind"] | null {
 const appAnswer: Record<AppAsk["kind"], string> = {
   run: "I can run the latest merged code in Docker on this computer. Press Approve & run. The links appear here when it answers.",
   status: "This is what is running right now. Press Open the app for its link.",
-  stop: "Press Stop below to stop the app.",
+  stop: "Here is your app. If it is running, press Stop below.",
   merge: "",
   slack: "Here are your Slack alerts. I send one message when your app breaks and one when it recovers.",
   terraform: "Terraform can run this app on this computer. First I make a plan, and nothing changes until you approve it.",
@@ -605,12 +607,25 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
 
   const [changeStage, setChangeStage] = useState<number | null>(null);
   const [latestChange, setLatestChange] = useState("");
-  const followStage = useCallback((stage: number | null, latest?: string) => {
+  const [mergedHere, setMergedHere] = useState("");
+  const followStage = useCallback((stage: number | null, latest?: string, merged?: string) => {
+    setMergedHere(merged ?? "");
     setChangeStage(stage);
     setLatestChange(latest ?? "");
   }, []);
   const [appSlot, setAppSlot] = useState<HTMLDivElement | null>(null);
-  const planWaiting = chat.plans.some(plan => plan.status !== "APPROVED" && !approvedPlans.includes(plan.plan_id ?? ""));
+  const { status: appNow } = useAppStatus(owner && projectId && changeStage === 4
+    ? `${base}/projects/${encodeURIComponent(projectId)}/app-run` : null);
+  // The progress list speaks of a broken app only when this chat's change is the broken one.
+  const appStep = appNow && (!isBroken(appPhase(appNow)) || fromChange(appNow.commit, mergedHere.split(" ")))
+    ? appPhase(appNow) : null;
+  const commits = repositories.flatMap(item => item.commit ? [item.commit] : []);
+  const outdated = (plan: (typeof chat.plans)[number]) => !approvedPlans.includes(plan.plan_id ?? "") && planOutOfDate(plan, commits);
+  // The list of code versions may be older than the plan, so it is read again before the plan is called old.
+  const outdatedPlans = chat.plans.filter(outdated).map(plan => plan.plan_id).join();
+  useEffect(() => { if (outdatedPlans) void refresh().catch(() => undefined); }, [outdatedPlans, refresh]);
+  const planWaiting = chat.plans.some(plan => plan.status !== "APPROVED" && !outdated(plan)
+    && !approvedPlans.includes(plan.plan_id ?? ""));
   const needsAttention = ["VERIFIED_FAILURE", "INSUFFICIENT_EVIDENCE"].includes(chat.verification?.status ?? "");
   const statusIsImportant = chat.modelMode === "local_evidence" || chat.model.startsWith("Local evidence") || chat.reGroundingApplied;
   const steps = chat.activity.flatMap(item => {
@@ -855,14 +870,16 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
       {planWaiting && <span className="turn-label">Your turn: read the plan</span>}
       <strong>Execution plan</strong>
       {chat.plans.map((plan, planIndex) => <div key={plan.plan_id || plan.workflow_id || plan.digest || planIndex} className="stack" data-plan-digest={plan.digest || ""}>
-        <PlanContent plan={approvedPlans.includes(plan.plan_id ?? "") ? { ...plan, status: "APPROVED" } : plan} />
+        <PlanContent plan={approvedPlans.includes(plan.plan_id ?? "") ? { ...plan, status: "APPROVED" }
+          : outdated(plan) ? { ...plan, status: "OUT_OF_DATE" } : plan} />
         {chat.active && chat.recoveredRunId && plan.plan_id && !chat.busy && !chat.activeRun &&
           <DocumentReview key={`${chat.recoveredRunId}:${plan.plan_id}`} base={base} conversation={chat.active}
             run={chat.recoveredRunId} plan={plan.plan_id} />}
         <div className="row">
           {/* Workflow plans are decided in their own workflow card. */}
           {!plan.workflow_id && <PlanApproval base={base} conversation={chat.active} run={chat.recoveredRunId}
-            plan={approvedPlans.includes(plan.plan_id ?? "") ? { ...plan, status: "APPROVED" } : plan}
+            plan={approvedPlans.includes(plan.plan_id ?? "") ? { ...plan, status: "APPROVED" }
+              : outdated(plan) ? { ...plan, status: "OUT_OF_DATE" } : plan}
             owner={owner} busy={chat.busy || Boolean(chat.activeRun)}
             onApproved={digest => { setApprovedPlans(ids => [...ids, plan.plan_id ?? ""]); void chat.send(
               `Approved plan ${plan.plan_id} (digest ${digest}). Call retrieve_repository_evidence with each file's path to get its full text, then save the exact edits with propose_plan_changes so I can review them before a pull request is opened. Call it even when the plan mentions a pull request: it only saves them here, and I open the pull request with a button. If that tool is not available, show the complete file changes here in chat. Do not apply anything to a live system.`,
@@ -878,6 +895,7 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
     </section></PlanFold>}
     {chat.context.project_id && [false, true].map(server => <AppAlert key={`${chat.context.project_id}:${server}`}
       base={base} project={chat.context.project_id!} server={server} owner={owner} busy={chat.busy || Boolean(chat.activeRun)}
+      name={projectName.split("/").at(-1)} merged={mergedHere.split(" ")}
       onFix={request => void chat.send(request, "plan", "coding")} />)}
     {chat.active && chat.context.project_id && <PlanChanges key={chat.active} base={base} conversation={chat.active}
       owner={owner} busy={chat.busy || Boolean(chat.activeRun)} panel={appSlot} onStage={followStage} runsElsewhere={showsRun}
@@ -1015,7 +1033,7 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
     </details>}
     {stale && <p role="status">Refresh this repository’s index in Projects before sending.</p>}
     {(changeStage !== null || chat.plans.length > 0 || (chat.busy && approvedPlans.length > 0)) &&
-      <TaskCard stage={planWaiting ? 0 : changeStage ?? 1}
+      <TaskCard stage={planWaiting ? 0 : changeStage ?? 1} app={appStep}
         working={planWaiting || (changeStage ?? 1) !== 1 ? "" : chat.busy ? "Preparing the changes…"
           : changeStage === null ? "Ask me to prepare the changes." : ""} />}
     <form className="conversation-composer" onSubmit={submit}>
@@ -1033,7 +1051,7 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
       <div className="composer-actions">
         {projectName && <span className="composer-project" title={projectName}>
           <WorkspaceIcon name="projects" /><span className="sr-only">Working in </span><span>{shortProject}</span></span>}
-        <details className="conversation-options context-menu" ref={contextMenu}>
+        <details className="conversation-options context-menu" ref={contextMenu} data-menu>
           <summary title="Project context" aria-label="Project context"><WorkspaceIcon name="plus" /></summary>
           <div className="conversation-options-panel stack">
             <strong>Chat context</strong>
@@ -1045,7 +1063,7 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
               return <div className="stack">
                 <input type="text" placeholder="Optional new project name" value={newProjectName}
                   disabled={associating} onChange={e => setNewProjectName(e.target.value)} />
-                <button type="button" className="ghost" disabled={associating || !newProjectName.trim()} onClick={async () => {
+                <button type="button" className="ghost" data-keep-open disabled={associating || !newProjectName.trim()} onClick={async () => {
                   setAssociating(true);
                   const trimmedName = newProjectName.trim();
                   const fingerprint = `${trimmedName}::${selectedRes.connection_id}::${selectedRes.resource_id}`;
@@ -1082,7 +1100,7 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
           excluded={chat.excluded} setConnectionEnabled={chat.setConnectionEnabled} groups={groups} />
         <span className="composer-status" aria-hidden="true" />
         {!modelReady && modelStatus}
-      <details className="conversation-options">
+      <details className="conversation-options" data-menu>
         <summary aria-label="Response options">{{ auto: "Auto", ask: "Ask", plan: "Plan", execute: "Execute", autopilot: "Autopilot" }[mode]}</summary>
         <div className="conversation-options-panel stack">
       {[

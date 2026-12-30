@@ -181,7 +181,7 @@ async function openProjectEngineering(page: Page, workspaceId: string, projectId
   await selectWorkspace(page, workspaceId);
   await openChat(page);
   await page.getByRole("navigation", { name: "Workspace" })
-    .getByRole("button", { name: "Projects", exact: true }).click();
+    .getByRole("link", { name: "Projects", exact: true }).click();
   await page.getByText("Advanced engineering", { exact: true }).click();
   const projectSelect = page.getByLabel("Project for engineering");
   await expect(projectSelect.locator(`option[value="${projectId}"]`)).toHaveCount(1, { timeout: 20_000 });
@@ -312,6 +312,8 @@ test("validates the authenticated P7.1 engineering workflow in the browser again
     const banner = workflow.getByTestId("workflow-write-disabled-banner");
     await expect(banner).toBeVisible();
     await expect(banner).toContainText(DISABLED_WRITE_BANNER);
+    await expect(workflow.getByTestId("workflow-runs-unavailable")).toContainText(
+      "unavailable in the current evidence mode (MANAGED_EVIDENCE_MODE_REQUIRED)");
     const gapPanel = workflow.getByTestId("workflow-capability-gap");
     await expect(gapPanel).toBeVisible();
     await expect(gapPanel).toContainText("Capability gap: CAPABILITY_GAP_CI_JOB_LOGS");
@@ -864,7 +866,8 @@ test("validates the authenticated P7.1 engineering workflow in the browser again
     // Page-level failed HTTP responses must come only from explicitly accounted sources:
     // the initial unauthenticated session probe (401 GET /api/v1/me), the missing
     // optional favicon on this app (404 /favicon.ico), and the controlled resume-failure
-    // start (409 POST .../workflows). All other negative API controls use APIRequestContext
+    // start (409 POST .../workflows), and the panel's list of failed CI runs, which the server refuses outside
+    // managed evidence mode (409 GET .../workflows/runs; the panel says so, asserted above). All other negative API controls use APIRequestContext
     // or a separate member context and never touch the owner page.
     const allowedPageResponse = (item: { status: number; method: string; url: string }) => {
       let path = "";
@@ -876,11 +879,12 @@ test("validates the authenticated P7.1 engineering workflow in the browser again
       if (item.status === 401 && item.method === "GET" && path === "/api/v1/me") return true;
       if (item.status === 404 && item.method === "GET" && path === "/favicon.ico") return true;
       if (item.status === 409 && item.method === "POST" && /\/workflows$/.test(path)) return true;
+      if (item.status === 409 && item.method === "GET" && /\/workflows\/runs$/.test(path)) return true;
       return false;
     };
     const unexpectedPageResponses = mainResponses.filter(item => !allowedPageResponse(item));
     expect(unexpectedPageResponses, JSON.stringify(mainResponses)).toEqual([]);
-    expect(mainResponses.filter(item => item.status === 409)).toHaveLength(1);
+    expect(mainResponses.filter(item => item.status === 409 && item.method === "POST")).toHaveLength(1);
     const unexpectedErrors = mainErrors.filter(entry => {
       if (/Failed to load resource: the server responded with a status of 404 \(Not Found\)/.test(entry)
         && entry.includes(`${origin}/favicon.ico`)) return false;

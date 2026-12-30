@@ -71,6 +71,9 @@ export function planFromPayload(payload: Record<string, unknown>): PlanSummary {
     acceptance_criteria: Array.isArray(payload.acceptance_criteria) ? payload.acceptance_criteria : undefined,
     source_references: Array.isArray(payload.source_references) ? payload.source_references : undefined,
     unknowns: Array.isArray(payload.unknowns) ? payload.unknowns : undefined,
+    // Which code the plan was written for; approval is refused once that has changed.
+    base_commit: typeof payload.base_commit === "string" ? payload.base_commit : undefined,
+    evidence_revision: typeof payload.evidence_revision === "string" ? payload.evidence_revision : undefined,
   };
 }
 

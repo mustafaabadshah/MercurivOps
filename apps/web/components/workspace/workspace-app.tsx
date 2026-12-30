@@ -24,7 +24,9 @@ import { ConnectorReceipts } from "./connector-receipts";
 import { EngineeringExplorer } from "./engineering-explorer";
 import { SignIn } from "./sign-in";
 import { useConversation } from "./use-conversation";
-import { View, views, WorkspaceShell } from "./workspace-shell";
+import { WorkspaceShell } from "./workspace-shell";
+import { useActivity } from "../../lib/activity";
+import { readView, View, viewAddress } from "../../lib/routes";
 import { AutomationsView, ConnectionsView, ExecutionsView, SettingsView, Theme } from "./workspace-views";
 import { Modal } from "./modal";
 
@@ -35,11 +37,15 @@ const PROVIDER_SETUP: Record<string, string> = {
 
 function useView() {
   const [view, setView] = useState<View>("chat");
+  const [missing, setMissing] = useState(false);
   useEffect(() => {
     const sync = () => {
-      const requested = new URLSearchParams(window.location.search).get("view");
-      const older = ["infrastructure", "readiness", "ecosystem"].includes(requested || "") ? "settings" : requested;
-      setView(views.find(item => item.id === older)?.id ?? "chat");
+      const found = readView(window.location.search);
+      setMissing(found === null);
+      setView(found ?? "chat");
+      // An old name is swapped for the current one, keeping the rest of the address.
+      const address = found && viewAddress(found, window.location.search);
+      if (address && address !== `/${window.location.search}`) window.history.replaceState(null, "", address + window.location.hash);
     };
     sync();
     window.addEventListener("popstate", sync);
@@ -47,14 +53,12 @@ function useView() {
   }, []);
 
   const navigate = useCallback((next: View) => {
-    if (next === view) return;
-    const url = new URL(window.location.href);
-    if (next === "chat") url.searchParams.delete("view");
-    else url.searchParams.set("view", next);
-    window.history.pushState(null, "", url);
+    if (next === view && !missing) return;
+    window.history.pushState(null, "", viewAddress(next, window.location.search));
     setView(next);
-  }, [view]);
-  return { view, navigate };
+    setMissing(false);
+  }, [view, missing]);
+  return { view, missing, navigate };
 }
 
 type AppProps = {
@@ -66,7 +70,7 @@ type AppProps = {
 function WorkspaceExperience({ user, workspaces, workspace, choose, signOut, create, theme, setTheme }: AppProps) {
   const base = "/workspaces/" + workspace.id;
   const owner = workspace.role === "owner";
-  const { view, navigate } = useView();
+  const { view, missing, navigate } = useView();
   const changeAppTab = useCallback((tab: "discover" | "connected") =>
     navigate(tab === "discover" ? "integrations" : "connectors"), [navigate]);
   const [repositories, setRepositories] = useState<Repository[]>([]);
@@ -79,6 +83,9 @@ function WorkspaceExperience({ user, workspaces, workspace, choose, signOut, cre
   const recordProject = (project: Project) => setProjects(items => items.some(item => item.id === project.id)
     ? items : [project, ...items]);
   const chat = useConversation(base, recordProject, user.id);
+  // Read again after a page change or a finished answer, so the badge does not lag behind what was just approved.
+  const activity = useActivity(base, `${view}:${chat.busy}`, repositories.flatMap(item => item.commit ? [item.commit] : []),
+    chat.plans.length ? { conversationId: chat.active, runId: chat.recoveredRunId, plans: chat.plans } : undefined);
   const projectId = inspectedProject;
   useEffect(() => { setInspectedProject(chat.context.project_id || ""); }, [chat.context.project_id]);
   const projectPicker = (label: string) => <label className="standalone-field">{label}
@@ -137,7 +144,7 @@ function WorkspaceExperience({ user, workspaces, workspace, choose, signOut, cre
         </section>}
   </>;
 
-  return <WorkspaceShell user={user} workspaces={workspaces} selected={workspace.id} view={view}
+  return <WorkspaceShell user={user} workspaces={workspaces} selected={workspace.id} view={view} missing={missing} waiting={activity.waiting}
     busy={chat.busy} recent={chat.recent} active={chat.active} activeTitle={chat.title} navigate={navigate}
     changeWorkspace={choose} signOut={signOut}
     newConversation={() => { chat.reset(); navigate("chat"); }}
@@ -198,8 +205,7 @@ function WorkspaceExperience({ user, workspaces, workspace, choose, signOut, cre
         <CommandEvidence key={chat.active + "-commands"} base={base} conversation={chat.active} />
         <ConnectorReceipts key={chat.active + "-receipts"} base={base} conversation={chat.active} />
       </details>}
-      <ExecutionsView base={base} repositories={repositories} owner={owner}
-        currentPlans={chat.plans} currentConversation={chat.active}
+      <ExecutionsView base={base} activity={activity} repositories={repositories} owner={owner}
         projects={projects} projectId={projectId} setProjectId={setInspectedProject}
         repoId={planRepo} choose={setPlanRepo} objective={chat.messages.filter(item => item.role === "user").at(-1)?.content} />
     </>}

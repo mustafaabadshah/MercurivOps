@@ -1,20 +1,32 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import type { Phase } from "../../lib/app-status";
 
 const STAGES = ["Plan", "Check changes", "Pull request", "Merge", "Run"];
 const NOW = ["Your turn: read and approve the plan", "Your turn: check the changes", "Opening the pull request…",
   "Your turn: merge the pull request", "Your turn: run the app", "All done. Your app is running."];
 
+/** What the last step says once the change is merged: the app's own state, never "run it" over a broken app. */
+const APP_NOW: Partial<Record<Phase, string>> = {
+  starting: "The app is starting…",
+  running: "An older version is running. Your turn: run the latest one.",
+  stopped: "You stopped the app. Run it again when you are ready.",
+  crashed: "The app stopped unexpectedly. Plan a fix or run it again.",
+  not_responding: "The app is not responding. Plan a fix or go back.",
+  failed: "The app did not start. “Your app” says why.",
+  unavailable: "Docker is not available, so the app cannot be run yet.",
+};
+
 /** The task list for a change, from plan to running app. It ticks only what the records show. */
-export function TaskCard({ stage, working }: { stage: number; working: string }) {
+export function TaskCard({ stage, working, app }: { stage: number; working: string; app?: Phase | null }) {
   return <details className="task-card" open>
     <summary><strong>Progress</strong><span>{Math.min(stage, STAGES.length)} of {STAGES.length} done</span></summary>
     <ol aria-label="Progress of this change">
       {STAGES.map((label, index) => <li key={label} aria-current={index === stage ? "step" : undefined}
         data-done={index < stage || undefined}>{index < stage ? "✓ " : ""}{label}</li>)}
     </ol>
-    <p role="status">{working || NOW[stage]}</p>
+    <p role="status">{working || (stage === 4 && app && APP_NOW[app]) || NOW[stage]}</p>
   </details>;
 }
 

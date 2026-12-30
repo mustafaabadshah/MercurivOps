@@ -5,6 +5,8 @@ const paths = {
   connectors: "M8 3v5m8-5v5M6 8h12v3a6 6 0 0 1-6 6 6 6 0 0 1-6-6zm6 9v4",
   history: "M15.5 15.5l5 5 M10.8 17.6a6.8 6.8 0 1 1 0-13.6 6.8 6.8 0 0 1 0 13.6Z",
   activity: "M3 12h4l3-6 4 12 3-6h4",
+  automation: "M13 3 5 14h6l-1 7 9-12h-6z",
+  signout: "M14 4H5v16h9 M10 12h11 M17 8l4 4-4 4",
   knowledge: "M4 5h6a2 2 0 0 1 2 2v13a4 4 0 0 0-4-3H4z M20 5h-6a2 2 0 0 0-2 2v13a4 4 0 0 1 4-3h4z",
   plus: "M12 5v14 M5 12h14",
   rail: "M3 5h18v14H3z M9 5v14",

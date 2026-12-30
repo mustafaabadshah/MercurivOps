@@ -11,15 +11,18 @@ export function NextStep() {
     const root = anchor?.closest<HTMLElement>(".conversation");
     if (!root) return;
     const find = () => {
-      // The latest card is the current step.
-      const target = [...root.querySelectorAll<HTMLButtonElement>("button[data-next-step]:not(:disabled)")].at(-1);
+      // The highest priority wins: a crash of this chat's own change (2), this chat's step (1), another app
+      // problem (0). Among equals the latest card is the current one.
+      const rank = (button: HTMLButtonElement) => Number(button.dataset.nextPriority ?? 1);
+      const target = [...root.querySelectorAll<HTMLButtonElement>("button[data-next-step]:not(:disabled)")]
+        .reduce<HTMLButtonElement | undefined>((best, button) => !best || rank(button) >= rank(best) ? button : best, undefined);
       const label = target?.dataset.nextStep ?? "";
       setStep(previous => !target ? null
         : previous?.target === target && previous.label === label ? previous : { label, target });
     };
     find();
     const watch = new MutationObserver(find);
-    watch.observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ["disabled", "data-next-step"] });
+    watch.observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ["disabled", "data-next-step", "data-next-priority"] });
     return () => watch.disconnect();
   }, [anchor]);
 

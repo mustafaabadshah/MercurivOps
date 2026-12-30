@@ -21,6 +21,8 @@ export type PlanSummary = {
   acceptance_criteria?: unknown[];
   source_references?: unknown[];
   unknowns?: unknown[];
+  base_commit?: string | null;
+  evidence_revision?: string | null;
 };
 
 export type BudgetStageSummary = {

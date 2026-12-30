@@ -16,7 +16,7 @@ test("selects and revokes GitHub repository reads through actual account routes"
   const base = api + "/workspaces/" + (await workspace.json()).id;
   await page.goto("/");
   await selectWorkspace(page, base.split("/").at(-1)!);
-  await page.getByRole("button", { name: "Connectors", exact: true }).click();
+  await page.getByRole("link", { name: "Connectors", exact: true }).click();
   await expect(page.getByRole("button", { name: "Connect Slack", exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "Connect GitHub", exact: true }).click();
   await page.getByRole("button", { name: "Continue to GitHub", exact: true }).click();
@@ -74,7 +74,7 @@ test("connects a GitLab account through the callback, uses it in Chat, and disco
   })).status()).toBe(200);
   await page.goto("/");
   await selectWorkspace(page, workspaceId);
-  await page.getByRole("button", { name: "Connectors", exact: true }).click();
+  await page.getByRole("link", { name: "Connectors", exact: true }).click();
   await page.getByRole("button", { name: "Connect GitLab", exact: true }).click();
   await page.getByRole("button", { name: "Continue to GitLab", exact: true }).click();
   const authorization = new URL((await page.getByRole("link", { name: "Open GitLab sign-in" }).getAttribute("href"))!);
@@ -101,7 +101,7 @@ test("connects a GitLab account through the callback, uses it in Chat, and disco
   await page.getByRole("textbox", { name: "Message" }).fill("List my connected GitLab projects");
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(page.getByRole("log").getByText("GitLab projects: delivery/example-api")).toBeVisible();
-  await page.getByRole("button", { name: "Connectors", exact: true }).click();
+  await page.getByRole("link", { name: "Connectors", exact: true }).click();
   await page.getByRole("button", { name: "Connected", exact: true }).click();
   await accounts.getByRole("button", { name: "Disconnect", exact: true }).click();
   await expect(accounts.getByText("Revoked", { exact: true })).toBeVisible();
@@ -121,7 +121,7 @@ test("uses connected GitHub repository context in Chat, shares, creates optional
   })).status()).toBe(200);
   await page.goto("/");
   await selectWorkspace(page, workspaceId);
-  await page.getByRole("button", { name: "Connectors", exact: true }).click();
+  await page.getByRole("link", { name: "Connectors", exact: true }).click();
   await page.getByRole("button", { name: "Connect GitHub", exact: true }).click();
   await page.getByRole("button", { name: "Continue to GitHub", exact: true }).click();
   const authorization = new URL((await page.getByRole("link", { name: "Open GitHub sign-in" }).getAttribute("href"))!);
@@ -159,7 +159,7 @@ test("uses connected GitHub repository context in Chat, shares, creates optional
   await page.waitForTimeout(300);
   await page.reload();
   await selectWorkspace(page, workspaceId);
-  await page.getByRole("button", { name: "Projects", exact: true }).click();
+  await page.getByRole("link", { name: "Projects", exact: true }).click();
   await expect(page.getByRole("heading", { name: "P3 Context Project" })).toBeVisible();
 
   if (process.env.MERCURIVOPS_UI_EVIDENCE) {
@@ -209,8 +209,7 @@ test("triggers in-chat AUTH_REQUIRED interrupt for unconnected GitHub CI and res
   await expect(authCard).toBeHidden();
 
   // Executions view shows recent Chat runs without requiring an indexed repository
-  await openSummary(page, "Workspace tools");
-  await page.getByRole("button", { name: "Executions" }).click();
+  await page.getByRole("link", { name: /^Activity/ }).click();
   await expect(page.getByRole("heading", { name: "Recent Chat & agent executions" })).toBeVisible();
   await expect(page.getByText(/Investigate why my latest GitHub CI run failed/)).toBeVisible();
 });

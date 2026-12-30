@@ -97,12 +97,12 @@ test("model errors and returning project context preserve honest state", async (
   const base = api + "/workspaces/" + workspace.id;
   expect((await page.request.put(base + "/model", { headers, data: { provider: "local" } })).ok()).toBe(true);
   await page.locator('summary[aria-label="Account"]').click();
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
   await page.getByLabel("New workspace name", { exact: true }).fill("Named after onboarding");
   await page.getByRole("button", { name: "Rename workspace", exact: true }).click();
   await expect(page.getByText("Workspace renamed.", { exact: true })).toBeVisible();
   expect((await (await page.request.get(api + "/workspaces")).json())[0].name).toBe("Named after onboarding");
-  await page.getByRole("button", { name: "Projects", exact: true }).click();
+  await page.getByRole("link", { name: "Projects", exact: true }).click();
   await page.getByLabel("Project name", { exact: true }).fill("Context without URL");
   await page.getByRole("button", { name: "Create project", exact: true }).click();
   await expect(page.getByText("Project created. Add context when you need it.")).toBeVisible();

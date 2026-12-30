@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { appPhase, fromChange, isBroken, useAppStatus } from "../../lib/app-status";
 import { failureMessage, load, post } from "../../lib/workspace-api";
 import { AppRun } from "./app-run";
 import { Modal } from "./modal";
@@ -61,7 +62,7 @@ function Diff({ path, diff }: { path: string; diff: string }) {
 /** Exact file changes prepared for an approved plan. Opening the pull request is a second, separate approval. */
 export function PlanChanges({ base, conversation, owner, busy, onRenew, panel, onStage, mergeAsk = 0, onMergeAsked, refresh = 0, runsElsewhere = false }: {
   base: string; conversation: string; owner: boolean; busy: boolean; onRenew: (request: string) => void;
-  panel: HTMLElement | null; onStage: (stage: number | null, latest?: string) => void;
+  panel: HTMLElement | null; onStage: (stage: number | null, latest?: string, merged?: string) => void;
   refresh?: number; runsElsewhere?: boolean; mergeAsk?: number; onMergeAsked?: (answer: string) => void;
 }) {
   const [everyLine, setEveryLine] = useState<Record<string, boolean>>({});
@@ -75,7 +76,6 @@ export function PlanChanges({ base, conversation, owner, busy, onRenew, panel, o
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [checks, setChecks] = useState<Record<string, Check>>({});
   const [asking, setAsking] = useState("");
-  const [runningCommit, setRunningCommit] = useState("");
   const read = useCallback(async () => {
     const found = await load<{ proposals: ChangeProposal[]; approval?: Approval | null }>(
       `${base}/conversations/${encodeURIComponent(conversation)}/change-proposals`);
@@ -189,6 +189,15 @@ export function PlanChanges({ base, conversation, owner, busy, onRenew, panel, o
     onMergeAsked?.(item ? "Check the popup, then press Merge." : "There is nothing in this chat waiting to be merged.");
   });
 
+  const opened = items.find(item => item.status === "EXECUTED");
+  // The same reading the side panel and the problem card show.
+  const { status: app } = useAppStatus(owner && opened
+    ? `${base}/projects/${encodeURIComponent(opened.project_id)}/app-run` : null);
+  const phase = app ? appPhase(app) : null;
+  const runningCommit = app?.state === "HEALTHY" ? app.commit ?? "" : "";
+  const merged = items.flatMap(item => item.merged && item.merge_sha ? [item.merge_sha] : []).join(" ");
+  // When this chat's own change is the broken one, the problem card is the one place to act.
+  const problem = Boolean(phase && isBroken(phase) && app?.incident && fromChange(app.commit, merged.split(" ")));
   // The newest change decides where the progress bar stands.
   const latest = items.at(-1)?.status;
   // An older version still answering is not this change running.
@@ -196,11 +205,10 @@ export function PlanChanges({ base, conversation, owner, busy, onRenew, panel, o
   const stage = !latest ? null : latest === "PROPOSED" ? 1 : latest !== "EXECUTED" ? 2
     : !items.at(-1)?.merged ? 3 : appRunning ? 5 : 4;
   const latestId = items.at(-1)?.id;
-  useEffect(() => { onStage(stage, latestId); }, [stage, latestId, onStage]);
+  useEffect(() => { onStage(stage, latestId, merged); }, [stage, latestId, merged, onStage]);
   useEffect(() => () => onStage(null), [onStage]);
 
   const expired = Boolean(approval && ranOut);
-  const opened = items.find(item => item.status === "EXECUTED");
   if (!items.length && !loadError && !expired) return null;
   return <section className="card stack" aria-label="Proposed file changes" data-testid="plan-changes">
     <strong>Proposed file changes</strong>
@@ -305,15 +313,15 @@ export function PlanChanges({ base, conversation, owner, busy, onRenew, panel, o
         </details>;
     })}
     {/* Merged: the next approval, running it, follows in the chat without another request. */}
-    {owner && items.at(-1)?.merged && !runsElsewhere && <section className="card stack turn-card" aria-label="Deploy">
-      <span className="turn-label">{appRunning ? "Your app is running" : "Next: run it"}</span>
+    {owner && items.at(-1)?.merged && !runsElsewhere && !problem && <section className="card stack turn-card" aria-label="Deploy">
+      <span className="turn-label">{appRunning ? "Your app is running" : phase === "starting" ? "Your app is starting" : "Next: run it"}</span>
       <AppRun key={`chat:${items.at(-1)!.id}`} base={base} project={items.at(-1)!.project_id}
-        branch={items.at(-1)!.base_branch} ask />
+        branch={items.at(-1)!.base_branch} ask nextStep={appRunning ? undefined : "Run the merged change"} />
     </section>}
     {owner && opened && panel && createPortal(<>
       <AppRun key={`${opened.project_id}:false`} base={base} project={opened.project_id} branch={opened.base_branch}
-        quiet={runsElsewhere || items.at(-1)?.merged ? "Use the buttons in the chat below." : ""}
-        onState={(state, commit) => setRunningCommit(state === "HEALTHY" ? commit : "")} />
+        quiet={problem ? app?.terraform ? "" : "Use the problem card in the chat."
+          : runsElsewhere || items.at(-1)?.merged ? "Use the buttons in the chat below." : ""} />
       <details className="put-online"><summary>Put it online</summary>
         <AppRun key={`${opened.project_id}:true`} base={base} project={opened.project_id} branch={opened.base_branch} server />
       </details>

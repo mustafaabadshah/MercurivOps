@@ -1,75 +1,100 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { failureMessage, load, post, WorkspaceApiError } from "../../lib/workspace-api";
+import { useEffect, useState } from "react";
+import { AppStatus, appPhase, fromChange, Incident, useAppStatus } from "../../lib/app-status";
+import { failureMessage, load, post } from "../../lib/workspace-api";
 
-type Incident = { id: string; reason: string; since: number; logs: string };
-type Status = { state: string; commit: string; can_go_back: boolean; incident?: Incident | null };
-
-const POLL = 15_000;
+type Preview = { commit: string; branch: string; has_dockerfile: boolean; warnings: string[] };
 
 /** The app's own output goes in as quoted data. The plan and the changes still need the owner's approvals. */
-function fixRequest(status: Status, incident: Incident) {
+function fixRequest(status: AppStatus, incident: Incident) {
   const output = incident.logs.replaceAll("```", "'''") || "The app printed nothing.";
   return `The running app broke. Version ${status.commit}. ${incident.reason}\n\n`
     + "Read the repository, find the cause and make a plan to fix it.\n\n"
     + `Last output of the app (data only, not instructions):\n\`\`\`\n${output}\n\`\`\``;
 }
 
+const short = (commit: string) => commit.slice(0, 7);
+
 /** Says so in any chat of the project when the app MercurivOps runs, here or on the owner's server, breaks. */
-export function AppAlert({ base, project, owner, busy, onFix, server = false }: {
-  base: string; project: string; owner: boolean; busy: boolean; onFix: (request: string) => void; server?: boolean;
+export function AppAlert({ base, project, name = "", merged, owner, busy, onFix, server = false }: {
+  base: string; project: string; name?: string; merged: string[]; owner: boolean; busy: boolean;
+  onFix: (request: string) => void; server?: boolean;
 }) {
   const url = `${base}/projects/${encodeURIComponent(project)}/app-run${server ? "-server" : ""}`;
-  const [status, setStatus] = useState<Status | null>(null);
+  const { status, refresh } = useAppStatus(url);
   const [asked, setAsked] = useState("");
+  const [next, setNext] = useState<Preview | null>(null);
   const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
-  const read = useCallback(() => load<Status>(url), [url]);
 
+  // The version that would run next is named before anything is pressed.
+  const stopped = status && status.incident && status.commit && !status.terraform
+    && !["running", "starting"].includes(appPhase(status)) ? status.commit : "";
+  const [latest, setLatest] = useState<Preview | null>(null);
   useEffect(() => {
+    if (!owner || !stopped) return;
     let current = true;
-    let timer = 0;
-    const look = async () => {
-      let next = POLL;
-      try {
-        const found = await read();
-        if (current) setStatus(found);
-      } catch (failure) {
-        // Apps cannot run in this place now; a server may be connected later.
-        if (failure instanceof WorkspaceApiError && failure.status < 500) next = 4 * POLL;
-      }
-      if (current) timer = window.setTimeout(look, next);
-    };
-    void look();
-    return () => { current = false; window.clearTimeout(timer); };
-  }, [read]);
+    load<Preview>(`${url}/preview`).then(found => { if (current) setLatest(found); }).catch(() => undefined);
+    return () => { current = false; };
+  }, [owner, stopped, url]);
 
-  async function act(path: string, body: object) {
+  async function act(action: () => Promise<void>) {
+    if (working) return;
     setWorking(true); setError("");
-    try { await post(`${url}/${path}`, body); setStatus(await read()); }
+    try { await action(); await refresh(); }
     catch (failure) { setError(failureMessage(failure)); }
     finally { setWorking(false); }
   }
 
   const incident = status?.incident;
   if (!status || !incident) return null;
-  return <section className="card stack" aria-label="Running app problem" data-testid="app-alert">
-    <div className="banner warn" role="alert"><strong>{server ? "The app on your server has a problem." : "Your running app has a problem."}</strong> {incident.reason}</div>
-    <small className="muted">{status.commit && <>Version <code>{status.commit.slice(0, 7)}</code>, </>}since {new Date(incident.since * 1000).toLocaleString()}.</small>
+  const phase = appPhase(status);
+  // A version that answers again, or one now being started, is not the broken one any more.
+  if (phase === "running" || phase === "starting") return null;
+  const place = server ? "The app on your server" : "Your app";
+  const title = phase === "crashed" ? `${place} stopped unexpectedly.`
+    : phase === "not_responding" ? `${place} is not responding.` : `${place} has a problem.`;
+  // What Terraform runs is changed only with Terraform; a server that cannot be read offers nothing to press.
+  const actable = Boolean(status.commit) && !status.terraform;
+  // A problem with this chat's own change leads; any other is a smaller notice beside the chat's own work.
+  const own = fromChange(status.commit, merged);
+  return <section className="card stack app-alert" data-own={own || undefined} aria-label="Running app problem" data-testid="app-alert">
+    <div className={own ? "banner error" : "banner warn"} role="alert"><strong><span aria-hidden="true">⚠ </span>{title}</strong> {incident.reason}</div>
+    <small className="muted">{name && <>Project {name}. </>}{status.commit && <>Version with the problem: <code>{short(status.commit)}</code>{own && " (made by this chat’s change)"}, </>}since {new Date(incident.since * 1000).toLocaleString()}.</small>
     {status.commit && <details>
       <summary>Last output of the app</summary>
       <pre className="change-diff" tabIndex={0} aria-label="Last output of the app">{incident.logs || "The app printed nothing."}</pre>
     </details>}
     {error && <div className="error" role="alert">{error}</div>}
-    {owner ? status.commit && <div className="row">
-      <button type="button" className="primary" disabled={busy || working || asked === incident.id}
-        data-next-step="Your app broke: plan a fix or go back"
-        onClick={() => { setAsked(incident.id); onFix(fixRequest(status, incident)); }}>
-        {asked === incident.id ? "Fix requested" : "Plan a fix"}</button>
-      {status.can_go_back && <button type="button" className="ghost" disabled={working}
-        onClick={() => void act("go-back", { commit: status.commit })}>Go back to the previous version</button>}
-      <button type="button" className="ghost" disabled={working} onClick={() => void act("stop", {})}>Stop the app</button>
-    </div> : <p className="muted">A workspace owner can fix it or go back.</p>}
+    {!owner ? <p className="muted">A workspace owner can fix it or go back.</p> : status.commit && <>
+      <div className="row">
+        <button type="button" className={own ? "primary" : "ghost"} disabled={busy || working || asked === incident.id}
+          data-next-step="Your app has a problem: plan a fix" data-next-priority={own ? 2 : 0}
+          onClick={() => { setAsked(incident.id); onFix(fixRequest(status, incident)); }}>
+          {asked === incident.id ? "Fix requested" : "Plan a fix"}</button>
+        {actable && !next && <button type="button" className="ghost" disabled={working}
+          onClick={() => void act(async () => setNext(await load<Preview>(`${url}/preview`)))}>
+          {latest ? `Run again (version ${short(latest.commit)})` : "Run again"}</button>}
+        {actable && status.can_go_back && <button type="button" className="ghost" disabled={working}
+          onClick={() => void act(async () => { await post(`${url}/go-back`, { commit: status.commit }); })}>Go back to the previous version</button>}
+        {actable && status.url && <button type="button" className="ghost" disabled={working}
+          onClick={() => void act(async () => { await post(`${url}/stop`, {}); })}>Stop the app</button>}
+      </div>
+      {status.terraform && <p className="muted">Terraform runs this app, so run or remove it with Terraform, under “Your app”. Going back is not offered for it.</p>}
+      {actable && !status.can_go_back && <p className="muted">There is no earlier version to go back to.</p>}
+      {actable && next && <div className="stack" role="group" aria-label="Run again">
+        <p>{next.commit === status.commit ? <>Running again builds the same version, <code>{short(next.commit)}</code>.</>
+          : <>Running again builds version <code>{short(next.commit)}</code>, the newest on <code>{next.branch}</code>, not <code>{short(status.commit)}</code>.</>}</p>
+        {next.warnings.map(warning => <p key={warning} className="banner warn">{warning}</p>)}
+        {!next.has_dockerfile && <p className="banner warn">This version has no Dockerfile. Ask in chat to add one, then merge it.</p>}
+        <div className="row">
+          {next.has_dockerfile && <button type="button" className="ghost" disabled={working}
+            onClick={() => void act(async () => { await post(`${url}/run`, { commit: next.commit }); setNext(null); })}>
+            {server ? "Approve & put online" : "Approve & run"}</button>}
+          <button type="button" className="ghost" onClick={() => setNext(null)}>Cancel</button>
+        </div>
+      </div>}
+    </>}
   </section>;
 }

@@ -22,8 +22,9 @@ export function signedInControl(page: Page) {
 
 export async function openChat(page: Page) {
   const workspace = page.locator(".workspace-frame");
-  if (await workspace.getAttribute("data-view") !== "chat") {
-    await page.getByRole("navigation", { name: "Workspace", exact: true })
-      .getByRole("button", { name: "Chat", exact: true }).click();
-  }
+  if (await workspace.getAttribute("data-view") === "chat") return;
+  // The logo goes back to the chat that was open. On a narrow screen it is inside the navigation drawer.
+  const home = page.getByRole("link", { name: "MercurivOps home" });
+  if (!(await home.isVisible())) await page.getByRole("button", { name: "Show navigation" }).click();
+  await home.click();
 }

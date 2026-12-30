@@ -59,7 +59,7 @@ test("governs a Mage pipeline run: connect, agent prepare, approve, worker, rece
   await selectWorkspace(page, (await workspace.json()).id);
 
   // Connections: configure, verify, discover, grant read + execution.
-  await page.getByRole("button", { name: "Connectors", exact: true }).click();
+  await page.getByRole("link", { name: "Connectors", exact: true }).click();
   await page.getByText("Advanced provider setup", { exact: true }).click();
   await page.getByLabel("Project for Mage connections").selectOption(projectId);
   await page.getByText("Mage connections", { exact: true }).click();
@@ -148,15 +148,14 @@ test("governs a Mage pipeline run: connect, agent prepare, approve, worker, rece
   expect(executions.operations[0].provider_run_id).toBeTruthy();
 
   // Dedicated Executions surface shows the same operation.
-  await openSummary(page, "Workspace tools");
-  await page.getByRole("navigation", { name: "Workspace tools" }).getByRole("button", { name: "Executions", exact: true }).click();
+  await page.getByRole("navigation", { name: "Workspace", exact: true }).getByRole("link", { name: /^Activity/ }).click();
   await page.getByLabel("Project for Mage operations").selectOption(projectId);
   await expect(page.getByText(/verified/)).toBeVisible({ timeout: 20_000 });
   await expect(page.getByText(operationId, { exact: false })).toBeVisible({ timeout: 20_000 });
   await captureParity(page, "executions");
 
   // Projects shows the agent-persisted engineering records and artifact identity.
-  await page.getByRole("navigation", { name: "Workspace" }).getByRole("button", { name: "Projects", exact: true }).click();
+  await page.getByRole("navigation", { name: "Workspace" }).getByRole("link", { name: "Projects", exact: true }).click();
   await page.getByText("Advanced engineering", { exact: true }).click();
   await page.getByLabel("Project for engineering").selectOption(projectId);
   await expect(page.getByRole("region", { name: "Comparative architecture explorer" }).first()).toBeVisible({ timeout: 25_000 });
@@ -166,16 +165,15 @@ test("governs a Mage pipeline run: connect, agent prepare, approve, worker, rece
 
   if (parityDir) {
     await openSummary(page, "Account");
-    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    await page.getByRole("link", { name: "Settings", exact: true }).click();
     for (const theme of ["light", "dark", "system"]) {
       await page.getByLabel("Appearance").selectOption(theme);
       await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
       await captureParity(page, "settings-" + theme);
     }
-    await page.getByRole("button", { name: "Knowledge", exact: true }).press("Enter");
+    await page.getByRole("link", { name: "Knowledge", exact: true }).press("Enter");
     await expect(page.getByRole("heading", { name: "Knowledge", exact: true }).first()).toBeVisible();
-    await openSummary(page, "Workspace tools");
-    await page.getByRole("button", { name: "Automations", exact: true }).press("Enter");
+    await page.getByRole("link", { name: "Automations", exact: true }).press("Enter");
     await expect(page.getByRole("heading", { name: "Automations", exact: true }).first()).toBeVisible();
     await page.getByRole("button", { name: "New chat", exact: true }).click();
     await page.setViewportSize({ width: 640, height: 550 });
@@ -188,8 +186,7 @@ test("governs a Mage pipeline run: connect, agent prepare, approve, worker, rece
 
   // Conversation reload preserves authoritative operation identity cross-surface.
   await page.reload();
-  await openSummary(page, "Workspace tools");
-  await page.getByRole("navigation", { name: "Workspace tools" }).getByRole("button", { name: "Executions", exact: true }).click();
+  await page.getByRole("navigation", { name: "Workspace", exact: true }).getByRole("link", { name: /^Activity/ }).click();
   await page.getByLabel("Project for Mage operations").selectOption(projectId);
   await expect(page.getByText(operationId, { exact: false })).toBeVisible({ timeout: 25_000 });
 

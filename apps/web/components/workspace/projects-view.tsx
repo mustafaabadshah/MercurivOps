@@ -85,16 +85,18 @@ export function ProjectsView({ base, user, owner, repositories, projects, active
           <button type="button" className="ghost" onClick={openApps}>View connectors</button>
         </div>}
         {repositories.map(repo => <div className="data-row" key={repo.id}>
+          {/* A repository connected through Open Connector is never indexed, so there is no index state to report. */}
           <div><strong>{repo.name}</strong><div className="muted">
-            {repo.commit ? `Commit ${repo.commit.slice(0, 8)}` : "Awaiting index"}
-            {repo.needs_index && repo.commit && " · Refresh required"}{repo.partial && " · Partial snapshot"}
+            {viaOpenConnector ? "Ready" : !repo.commit ? "Awaiting index"
+              : `${repo.needs_index ? "Update available" : "Ready"} · Commit ${repo.commit.slice(0, 8)}`}
+            {!viaOpenConnector && repo.partial && " · Partial snapshot"}
           </div></div>
           <div className="row">
-            <button disabled={busy} onClick={() => void run(async () => {
+            {!viaOpenConnector && <button disabled={busy} onClick={() => void run(async () => {
               await post(`${base}/repositories/${repo.id}/index`);
               await refresh();
-            })}>{repo.commit ? "Refresh index" : "Index repository"}</button>
-            {repo.commit && !repo.needs_index && <button disabled={busy} onClick={() => void run(async () => {
+            })}>{!repo.commit ? "Index repository" : repo.needs_index ? "Update" : "Read again"}</button>}
+            {!viaOpenConnector && repo.commit && !repo.needs_index && <button disabled={busy} onClick={() => void run(async () => {
               setInspection(await load(`${base}/repositories/${repo.id}/intelligence`));
             })}>Inspect index</button>}
             <button onClick={() => openPlans(repo.id)}>Plans</button>

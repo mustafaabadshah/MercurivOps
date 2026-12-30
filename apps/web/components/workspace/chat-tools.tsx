@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
+import { closeMenus, MENU_OPENED } from "./use-menus";
 
 export type AccountChoice = {
   connection_id: string;
@@ -164,10 +165,17 @@ export function ChatTools({
     const dismiss = (event: MouseEvent) => {
       if (container.current && !container.current.contains(event.target as Node)) setOpen(false);
     };
-    const escape = (event: KeyboardEvent) => { if (event.key === "Escape") setOpen(false); };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      setOpen(false);
+      container.current?.querySelector<HTMLButtonElement>(":scope > button")?.focus();
+    };
+    const another = () => setOpen(false);
     document.addEventListener("mousedown", dismiss);
     document.addEventListener("keydown", escape);
+    window.addEventListener(MENU_OPENED, another);
     return () => {
+      window.removeEventListener(MENU_OPENED, another);
       document.removeEventListener("mousedown", dismiss);
       document.removeEventListener("keydown", escape);
     };
@@ -180,7 +188,7 @@ export function ChatTools({
   return <div className="chat-tools" ref={container}>
     <button type="button" className="ghost" aria-expanded={open} aria-controls={panelId}
       title="Connected tools"
-      onClick={() => setOpen(value => !value)}>
+      onClick={() => { if (!open) closeMenus(); setOpen(value => !value); }}>
       Tools{enabledCount > 0 ? <span className="pill"> {enabledCount}</span> : null}
     </button>
     {open && <div className="chat-tools-panel" id={panelId} role="region" aria-label="Connected tools">

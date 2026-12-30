@@ -209,7 +209,7 @@ async function openProjectEngineering(page: Page, workspaceId: string, projectId
   await selectWorkspace(page, workspaceId);
   await openChat(page);
   await page.getByRole("navigation", { name: "Workspace" })
-    .getByRole("button", { name: "Projects", exact: true }).click();
+    .getByRole("link", { name: "Projects", exact: true }).click();
   await page.getByText("Advanced engineering", { exact: true }).click();
   const projectSelect = page.getByLabel("Project for engineering");
   await expect(projectSelect.locator(`option[value="${projectId}"]`)).toHaveCount(1, { timeout: 20_000 });

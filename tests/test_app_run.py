@@ -423,9 +423,10 @@ def test_real_docker_server_place_runs_and_goes_back(monkeypatch):
     host = "npipe:////./pipe/docker_engine" if os.name == "nt" else "unix:///var/run/docker.sock"
     app = ServerApp("stage3test", docker_host=host, url=f"http://127.0.0.1:{ServerApp.PORT}", health_seconds=30)
     try:
-        images = [app.build({"Dockerfile": DOCKERFILE.encode(), "app.py": SERVER.format(
-            status=status, body=f"v{number}").encode()}, f"{number:040x}") for number, status in ((1, 200), (2, 500), (3, 200))]
-        states = [app.deploy(image)["state"] for image in images]
+        # Each version is built just before it is deployed, as a real run does: a deploy removes unused old images.
+        states = [app.deploy(app.build({"Dockerfile": DOCKERFILE.encode(), "app.py": SERVER.format(
+            status=status, body=f"v{number}").encode()}, f"{number:040x}"))["state"]
+            for number, status in ((1, 200), (2, 500), (3, 200))]
         assert states == ["HEALTHY", "ROLLED_BACK", "HEALTHY"]
         assert httpx.get(app.url, trust_env=False).text == "v3"
         assert app.deploy(app.current()["previous"])["state"] == "HEALTHY"
@@ -480,3 +481,13 @@ def test_validation_sees_a_same_size_fix_made_within_the_same_second(tmp_path):
 
 def test_the_older_command_runner_also_writes_no_bytecode():
     assert terminal_exec._scrubbed_subprocess_env()["PYTHONDONTWRITEBYTECODE"] == "1"
+
+
+def test_an_app_the_owner_stopped_is_not_reported_like_one_never_started(world, fake):  # noqa: F811
+    assert world.client.get(_url(world)).json()["stopped_by_owner"] is False
+    commit = _commit(world, 1)
+    _run(world, commit)
+    assert world.client.post(_url(world, "/stop"), json={}).json()["stopped_by_owner"] is True
+    again = world.client.get(_url(world)).json()
+    assert (again["state"], again["stopped_by_owner"]) == ("NOT_RUNNING", True)
+    assert _run(world, commit)["stopped_by_owner"] is False

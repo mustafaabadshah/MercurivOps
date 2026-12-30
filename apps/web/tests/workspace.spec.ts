@@ -160,7 +160,7 @@ test("shows connector directory loading failure and recovers on retry", async ({
     json: fail ? { detail: "Directory unavailable" } : { providers: directProviders },
   }));
   await page.goto("/");
-  await page.getByRole("button", { name: "Connectors", exact: true }).click();
+  await page.getByRole("link", { name: "Connectors", exact: true }).click();
   const directory = page.getByRole("region", { name: "Discover connectors" });
   await expect(directory.getByText(/Connector directory could not be refreshed/)).toBeVisible();
   fail = false;
@@ -177,7 +177,7 @@ test("retries unavailable knowledge queue status", async ({ page }) => {
       json: attempts === 1 ? { detail: "Queue unavailable" } : { refresh_sources: [], queue_status: {} } });
   });
   await page.goto("/");
-  await page.getByRole("button", { name: "Knowledge", exact: true }).click();
+  await page.getByRole("link", { name: "Knowledge", exact: true }).click();
   await page.getByText("Shared ingestion queue").click();
   await expect(page.getByRole("button", { name: "Retry queue status" })).toBeVisible();
   await page.getByRole("button", { name: "Retry queue status" }).click();
@@ -196,21 +196,21 @@ test("keeps available workspace lists and retries a failed list", async ({ page 
   await expect(page.getByText(/Some workspace lists could not be loaded/)).toBeVisible();
   await page.getByRole("button", { name: "Retry workspace lists" }).click();
   await expect(page.getByText(/Some workspace lists could not be loaded/)).toHaveCount(0);
-  await page.getByRole("button", { name: "Projects", exact: true }).click();
+  await page.getByRole("link", { name: "Projects", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Tools project" })).toBeVisible();
 });
 
 test("recovers execution history after a failed request", async ({ page }) => {
-  let attempts = 0;
+  // The sidebar reads it too, so it fails until the person presses Retry.
+  let down = true;
   await page.route("**/api/v1/workspaces/work/runs?limit=20", route => {
-    attempts += 1;
-    return route.fulfill({ status: attempts === 1 ? 503 : 200, json: attempts === 1 ? { detail: "History unavailable" } : [] });
+    return route.fulfill({ status: down ? 503 : 200, json: down ? { detail: "History unavailable" } : [] });
   });
   await page.goto("/");
-  await page.getByTitle("Workspace tools").click();
-  await page.getByRole("navigation", { name: "Workspace tools" }).getByRole("button", { name: "Executions" }).click();
+  await page.getByRole("navigation", { name: "Workspace", exact: true }).getByRole("link", { name: /^Activity/ }).click();
   await expect(page.getByText(/Execution history could not be refreshed/)).toBeVisible();
   await expect(page.getByText("No Chat or agent runs recorded yet.")).toHaveCount(0);
+  down = false;
   await page.getByRole("button", { name: "Retry" }).click();
   await expect(page.getByText("No Chat or agent runs recorded yet.")).toBeVisible();
 });
@@ -221,7 +221,7 @@ test("shows available project details when one details request fails", async ({ 
   await page.route("**/api/v1/workspaces/work/projects/proj-tools", route =>
     route.fulfill({ status: 200, json: { active_source_id: null, sources: [{ id: "source", label: "Saved source", provider: "Local", commit_sha: null, stale: false, selectable: false }] } }));
   await page.goto("/");
-  await page.getByRole("button", { name: "Projects", exact: true }).click();
+  await page.getByRole("link", { name: "Projects", exact: true }).click();
   await page.getByRole("article").filter({ hasText: "Tools project" }).getByRole("button", { name: "Details" }).click();
   const details = page.getByRole("region", { name: "Selected project details" });
   await expect(details.getByText("Some project details could not be loaded. Please retry.")).toBeVisible();
@@ -240,9 +240,9 @@ test("renders the reference chat layout and one searchable Connectors destinatio
   await expect(composer).toHaveValue("Help me draft a step-by-step work plan for ");
   await expect(composer).toBeFocused();
   await composer.fill("");
-  await expect(page.getByRole("button", { name: "Search chats" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Search", exact: true })).toBeVisible();
   const connectors = page.getByRole("navigation", { name: "Workspace", exact: true })
-    .getByRole("button", { name: "Connectors", exact: true });
+    .getByRole("link", { name: "Connectors", exact: true });
   await expect(connectors).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Workspace", exact: true }).getByRole("button", { name: "Apps", exact: true })).toHaveCount(0);
   await expect(page.getByLabel("Mode")).toBeHidden();
@@ -252,7 +252,7 @@ test("renders the reference chat layout and one searchable Connectors destinatio
     await mkdir(evidence, { recursive: true });
     await page.screenshot({ path: resolve(evidence, "chat-desktop.png"), animations: "disabled" });
   }
-  await page.getByRole("button", { name: "Connectors", exact: true }).click();
+  await page.getByRole("link", { name: "Connectors", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Connectors", exact: true })).toBeVisible();
   await expect(page.getByRole("article", { name: "GitHub", exact: true })).toBeVisible();
   if (evidence) await page.screenshot({ path: resolve(evidence, "connectors-discover.png"), animations: "disabled" });
@@ -317,7 +317,7 @@ test("keeps an active prompt and progress in the transcript and drafts a follow-
 
 test("opens a saved chat outside the sidebar recents from searchable history", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Search chats", exact: true }).click();
+  await page.getByRole("link", { name: "Search", exact: true }).click();
   const search = page.getByRole("searchbox", { name: "Search by title" });
   await Promise.all([
     page.waitForRequest(request => new URL(request.url()).searchParams.get("q") === "Release"),
@@ -334,7 +334,7 @@ test("streams chat and reads authorized inventory through the connections tab", 
   await page.locator("textarea").fill("Review the CI workflow");
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(page.getByText("CI review fixture reply.")).toBeVisible();
-  await page.getByRole("button", { name: "Connectors", exact: true }).click();
+  await page.getByRole("link", { name: "Connectors", exact: true }).click();
   await page.getByText("Advanced settings", { exact: true }).click();
   await page.getByLabel("Repository", { exact: true }).selectOption("repo");
   await expect(page.getByText("Inventory connector inactive")).toBeVisible();
@@ -370,7 +370,7 @@ test("starts MLflow only after approval and shows its records", async ({ page })
       : { state: "NOT_RUNNING", url: "", detail: "", runs: [], models: [] } });
   });
   await page.goto("/");
-  await page.getByRole("button", { name: "Connectors", exact: true }).click();
+  await page.getByRole("link", { name: "Connectors", exact: true }).click();
   await page.getByRole("button", { name: "Connected", exact: true }).click();
   const card = page.getByTestId("model-tracking");
   await expect(card).toContainText("Not running");
@@ -400,7 +400,7 @@ test("starts monitoring only after approval and shows what it measures", async (
       : { state: "NOT_RUNNING", detail: "", dashboard: "", prometheus: "", apps: [] } });
   });
   await page.goto("/");
-  await page.getByRole("button", { name: "Connectors", exact: true }).click();
+  await page.getByRole("link", { name: "Connectors", exact: true }).click();
   await page.getByRole("button", { name: "Connected", exact: true }).click();
   const card = page.getByTestId("monitoring");
   await expect(card).toContainText("Not running");
@@ -415,7 +415,7 @@ test("keeps settings keyboard-reachable and restores dark theme on a phone viewp
   await page.goto("/");
   await page.getByRole("button", { name: "Show navigation" }).click();
   await openSummary(page, "Account");
-  await page.getByRole("button", { name: "Settings", exact: true }).press("Enter");
+  await page.getByRole("link", { name: "Settings", exact: true }).press("Enter");
   await page.getByLabel("Appearance").selectOption("dark");
   await expect(page.locator("html")).toHaveCSS("color-scheme", "dark");
   await page.reload();
@@ -543,7 +543,7 @@ test("sends provider-derived auth strategies and provider-appropriate fields fro
   page.on("pageerror", error => errors.push(error.message));
   page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
   await page.goto("/");
-  await page.getByRole("button", { name: "Connectors", exact: true }).click();
+  await page.getByRole("link", { name: "Connectors", exact: true }).click();
   await page.getByText("Advanced settings", { exact: true }).click();
   const region = page.getByRole("region", { name: "Self-service provider connections" });
   const providerSelect = region.getByLabel("Provider");
@@ -600,7 +600,7 @@ test("sends metadata-derived strategy and fields from the focused account dialog
   page.on("pageerror", error => errors.push(error.message));
   page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
   await page.goto("/");
-  await page.getByRole("button", { name: "Connectors", exact: true }).click();
+  await page.getByRole("link", { name: "Connectors", exact: true }).click();
   await page.getByRole("button", { name: "Connect Azure DevOps", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Configure Azure DevOps" });
   await expect(dialog).toBeVisible();
@@ -639,7 +639,7 @@ test("routes MCP and Local agent to dedicated onboarding and surfaces retry on p
   });
 
   await page.goto("/");
-  await page.getByRole("button", { name: "Connectors", exact: true }).click();
+  await page.getByRole("link", { name: "Connectors", exact: true }).click();
   await expect(page.getByRole("region", { name: "Discover connectors" }).getByText("Provider metadata unavailable.")).toBeVisible();
   failProviders = false;
   await page.getByRole("button", { name: "Retry", exact: true }).click();
@@ -659,13 +659,12 @@ test("retains the inspected project across workspace pages", async ({ page }) =>
   await page.route("**/api/v1/workspaces/work/projects/proj-tools", route => route.fulfill({ status: 200,
     json: { active_source_id: null, sources: [] } }));
   await page.goto("/");
-  await page.getByRole("button", { name: "Projects", exact: true }).click();
+  await page.getByRole("link", { name: "Projects", exact: true }).click();
   await page.getByTestId("project-proj-tools").getByRole("button", { name: "Details" }).click();
   await expect(page.getByText("3 indexed files · 2 symbols")).toBeVisible();
-  await openSummary(page, "Workspace tools");
-  await page.getByRole("navigation", { name: "Workspace tools" }).getByRole("button", { name: "Executions" }).click();
+  await page.getByRole("navigation", { name: "Workspace", exact: true }).getByRole("link", { name: /^Activity/ }).click();
   await expect(page.getByLabel("Project for Mage operations")).toHaveValue("proj-tools");
-  await page.getByRole("button", { name: "Projects", exact: true }).click();
+  await page.getByRole("link", { name: "Projects", exact: true }).click();
   await expect(page.getByRole("region", { name: "Selected project details" })).toContainText("Tools project");
 });
 
@@ -673,7 +672,7 @@ test("shows the same recorded plan details in Chat and Executions", async ({ pag
   const plan = { plan_id: "plan-fixture", revision: 2, digest: "abc123", summary: "Team outline",
     status: "PENDING_APPROVAL", steps: ["Write outline", { title: "Review outline" }],
     objective: "Create an onboarding guide", dependencies: ["Team notes"], acceptance_criteria: ["Include a FAQ"],
-    source_references: ["guide-notes.md"], unknowns: ["Who owns updates?"] };
+    source_references: ["guide-notes.md"], unknowns: ["Who owns updates?"], base_commit: commit, evidence_revision: "e".repeat(8) };
   const headers = { "access-control-allow-origin": "http://127.0.0.1:3100", "access-control-allow-credentials": "true" };
   await page.route("**/api/v1/workspaces/work/chat", async route => {
     if (route.request().method() !== "POST") return route.fallback();
@@ -692,8 +691,7 @@ test("shows the same recorded plan details in Chat and Executions", async ({ pag
   await expect(chatPlan).toContainText("Review outline");
   await expect(chatPlan).toContainText("Include a FAQ");
   await expect(chatPlan).toContainText("guide-notes.md");
-  await openSummary(page, "Workspace tools");
-  await page.getByRole("navigation", { name: "Workspace tools" }).getByRole("button", { name: "Executions", exact: true }).click();
+  await page.getByRole("navigation", { name: "Workspace", exact: true }).getByRole("link", { name: /^Activity/ }).click();
   const executions = page.getByTestId("executions-drafted-plans");
   await expect(executions).toContainText("Team outline");
   await expect(executions).toContainText("Waiting for your approval");
@@ -881,7 +879,7 @@ test("opens a pull request only after the exact file changes are approved", asyn
   await card.getByRole("button", { name: "Check test results" }).click();
   await expect(card).toContainText("Checks failed. 1 workflow run(s) did not succeed.");
   const run = page.getByTestId("app-run");
-  await expect(run).toContainText("Not running here yet.");
+  await expect(run).toContainText("Not started here yet.");
   await run.getByRole("button", { name: "Run this version" }).click();
   await expect(run).toContainText("Runs as root.");
   expect(approvedRuns).toHaveLength(0);
@@ -899,7 +897,7 @@ test("opens a pull request only after the exact file changes are approved", asyn
   await expect(run.getByRole("link", { name: "Model records (MLflow)" })).toHaveCount(0);
   // An app that goes down and comes back is followed without a reload, even while it has no address.
   app = { ...app, state: "UNHEALTHY", url: "" };
-  await expect(run).toContainText("not answering", { timeout: 20_000 });
+  await expect(run).toContainText("does not answer its health check", { timeout: 20_000 });
   app = { ...app, state: "HEALTHY", url: "http://127.0.0.1:50000/" };
   await expect(run).toContainText("Running and answering its health check.", { timeout: 20_000 });
   // Docker stopping and starting again is followed too, although no version is reported while it is stopped.
@@ -965,7 +963,7 @@ test("tells any chat of the project that its running app broke and asks for a fi
     route.fulfill({ status: 409, headers, json: { detail: "No server is connected yet." } }));
   await page.goto("/?conversation=watch-chat");
   const alert = page.getByTestId("app-alert");
-  await expect(alert.getByRole("alert")).toContainText("Your running app has a problem. The app stopped (exit code 3).");
+  await expect(alert.getByRole("alert")).toContainText("Your app is not responding. The app stopped (exit code 3).");
   await alert.getByText("Last output of the app", { exact: true }).click();
   await expect(alert.locator("pre")).toContainText("the total was never set");
   expect(sent).toHaveLength(0);
@@ -1249,7 +1247,7 @@ test("shows the repository list at once on a return visit while GitHub is read a
   const card = page.getByTestId("github-app-repositories");
   await expect(card).toContainText("Ready");
   await card.getByRole("button", { name: "Ask for a change" }).click();
-  await page.getByRole("button", { name: "Projects", exact: true }).click();
+  await page.getByRole("link", { name: "Projects", exact: true }).click();
   await expect(card).toContainText("team");
   await expect(card.getByRole("status")).toContainText("Checking GitHub for changes…");
   await expect(card.getByRole("button", { name: "Ask for a change" })).toBeEnabled();
@@ -1449,6 +1447,169 @@ test("does not say there are no accounts while GitHub is still being read", asyn
   await expect(accounts).not.toContainText("No accounts connected yet.");
 });
 
+test("menus close with Escape and outside clicks, one at a time, and return focus", async ({ page }) => {
+  await page.goto("/");
+  const account = page.locator('summary[aria-label="Account"]');
+  const accountMenu = page.locator(".rail-account");
+  const switcher = page.locator(".workspace-switcher");
+  const rail = page.locator(".workspace-rail");
+  await account.click();
+  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  // It opens above its button and does not make the sidebar scroll.
+  const [button, signOut] = await Promise.all([account.boundingBox(), page.getByRole("button", { name: "Sign out" }).boundingBox()]);
+  expect(signOut!.y + signOut!.height).toBeLessThanOrEqual(button!.y);
+  // "Sign out" lines up with "Settings".
+  const [settingsText, signOutText] = await Promise.all(["Settings", "Sign out"].map(text =>
+    accountMenu.getByText(text, { exact: true }).boundingBox()));
+  expect(Math.abs(settingsText!.x - signOutText!.x)).toBeLessThan(2);
+  expect(await rail.evaluate(element => element.scrollHeight <= element.clientHeight)).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(accountMenu).not.toHaveAttribute("open", "");
+  await expect(account).toBeFocused();
+
+  await account.click();
+  await page.locator(".workspace-switcher > summary").click();
+  await expect(accountMenu).not.toHaveAttribute("open", "");
+  await expect(switcher).toHaveAttribute("open", "");
+  await page.keyboard.press("ArrowDown");
+  await expect(switcher.getByRole("button", { name: "Test workspace" })).toBeFocused();
+  await page.keyboard.press("End");
+  await expect(switcher.getByRole("button", { name: "Workspace settings" })).toBeFocused();
+  await page.mouse.click(700, 400);
+  await expect(switcher).not.toHaveAttribute("open", "");
+
+  await page.locator('summary[aria-label="Project context"]').click();
+  await page.getByRole("button", { name: /^Tools/ }).click();
+  await expect(page.locator(".context-menu")).not.toHaveAttribute("open", "");
+  await expect(page.getByRole("region", { name: "Connected tools" })).toBeVisible();
+  await page.locator('summary[aria-label="Response options"]').click();
+  await expect(page.getByRole("region", { name: "Connected tools" })).toHaveCount(0);
+});
+
+test("keeps the same sidebar everywhere, with real links, page titles and readable addresses", async ({ page }) => {
+  await page.goto("/");
+  const nav = page.getByRole("navigation", { name: "Workspace", exact: true });
+  const names = ["Search", "Projects", "Activity", "Automations", "Connectors", "Knowledge"];
+  await expect(nav.getByRole("link")).toHaveText(names);
+  await expect(page).toHaveTitle("New chat · MercurivOps");
+  for (const [name, address] of [["Search", "search"], ["Projects", "projects"], ["Activity", "activity"],
+    ["Automations", "automations"], ["Connectors", "connectors&tab=browse"], ["Knowledge", "knowledge"]]) {
+    const link = nav.getByRole("link", { name: new RegExp(`^${name}`) });
+    await expect(link).toHaveAttribute("href", `/?view=${address}`);
+    await link.click();
+    await expect(page).toHaveTitle(`${name} · MercurivOps`);
+    await expect(nav.getByRole("link")).toHaveText(names);
+    await expect(link).toHaveAttribute("aria-current", "page");
+  }
+  await page.goBack();
+  await expect(page).toHaveTitle("Connectors · MercurivOps");
+  // Old addresses still open the same page, under its current name.
+  for (const [old, now] of [["history", "search"], ["repositories", "projects"], ["plans", "activity"],
+    ["operations", "automations"], ["integrations", "connectors&tab=browse"]]) {
+    await page.goto(`/?view=${old}`);
+    await expect(page).toHaveURL(new RegExp(`\\?view=${now}$`));
+  }
+  await page.goto("/?view=nothing-here");
+  await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible();
+  await page.getByRole("link", { name: "Go to the home page" }).click();
+  await expect(page).toHaveTitle("New chat · MercurivOps");
+});
+
+test("says what really happened to a plan, and the badge counts exactly the plans that can be approved", async ({ page }) => {
+  const headers = { "access-control-allow-origin": "http://127.0.0.1:3100", "access-control-allow-credentials": "true" };
+  const plan = (id: string, status: string, base = commit) => ({ plan_id: id, summary: `Plan ${id}`, status, steps: ["Do it"],
+    base_commit: base, evidence_revision: "e".repeat(8) });
+  const run = (id: string, chat: string, plans: object[], at: number) => ({ id, conversation_id: chat, status: "COMPLETED",
+    summary: id === "run-merged" ? "> **Status:** nothing has been written to GitHub. See [the log](http://x)" : "",
+    created_at: at, cancel_requested: false, drafted_plans: plans });
+  await page.route("**/api/v1/workspaces/work/runs?limit=20", route => route.fulfill({ status: 200, headers, json: [
+    run("run-merged", "merged-chat", [plan("merged", "APPROVAL_EXPIRED")], 5),
+    // Two drafts in one answer: the first was replaced by the second.
+    run("run-waiting", "waiting-chat", [plan("first-draft", "PENDING_APPROVAL"), plan("second-draft", "PENDING_APPROVAL")], 4),
+    run("run-old-code", "old-code-chat", [plan("old-code", "PENDING_APPROVAL", "0".repeat(40))], 3),
+    run("run-moved-on", "moved-chat", [plan("moved-on", "PENDING_APPROVAL")], 2),
+  ] }));
+  await page.route("**/api/v1/workspaces/work/conversations/*/change-proposals", route => route.fulfill({ status: 200, headers,
+    json: { approval: null, proposals: route.request().url().includes("merged-chat")
+      ? [{ plan_id: "merged", status: "EXECUTED", merged: true }] : [] } }));
+  await page.route("**/api/v1/workspaces/work/conversations/*/runs", route => {
+    const url = route.request().url();
+    return route.fulfill({ status: 200, headers, json: [{ id: url.includes("moved-chat") ? "run-later"
+      : url.includes("waiting-chat") ? "run-waiting" : "run-old-code" }] });
+  });
+  await page.goto("/");
+  const activity = page.getByRole("navigation", { name: "Workspace", exact: true }).getByRole("link", { name: /^Activity/ });
+  await expect(activity).toHaveAccessibleName("Activity, 1 waiting for your approval");
+  await activity.click();
+  const list = page.getByTestId("executions-drafted-plans");
+  const row = (name: string) => list.getByRole("listitem").filter({ hasText: `Plan ${name}` });
+  await expect(row("merged")).toContainText("Merged");
+  await expect(row("second-draft")).toContainText("Waiting for your approval");
+  await expect(row("first-draft")).toContainText("Replaced by a newer plan");
+  await expect(row("old-code")).toContainText("Out of date: the code has changed");
+  await expect(row("moved-on")).toContainText("No longer open: ask again in its chat");
+  // What the badge counts is what offers an approval.
+  await expect(list.getByRole("link", { name: "Review and approve" })).toHaveCount(1);
+  await expect(row("second-draft").getByRole("link", { name: "Review and approve" })).toHaveAttribute("href", "/?conversation=waiting-chat");
+  // Old replies are shown as history, without their Markdown marks.
+  const history = page.getByRole("region", { name: "Recent Chat executions" });
+  await expect(history).toContainText("At the time: Status: nothing has been written to GitHub. See the log");
+  await expect(history).not.toContainText("**");
+});
+
+test("a stopped-by-itself app reads the same in every place and offers only what can be done", async ({ page }) => {
+  const headers = { "access-control-allow-origin": "http://127.0.0.1:3100", "access-control-allow-credentials": "true",
+    "access-control-allow-headers": "content-type,x-csrf-token", "access-control-allow-methods": "GET,POST" };
+  const crashed = "a".repeat(40);
+  const newest = "f".repeat(40);
+  const approved: unknown[] = [];
+  let app: Record<string, unknown> = { state: "STOPPED", detail: "", commit: crashed, url: "", can_go_back: false,
+    incident: { id: "inc_2", reason: "The app stopped (exit code 137).", since: 1796500000, logs: "" } };
+  await page.route("**/api/v1/workspaces/work/conversations/crash-chat**", route => {
+    const path = new URL(route.request().url()).pathname;
+    const json = path.endsWith("/change-proposals") ? { approval: null, proposals: [{ id: "ghp_1", project_id: "proj-tools",
+      plan_id: "p", status: "EXECUTED", merged: true, merge_sha: crashed, commit: crashed, title: "Show accuracy",
+      summary: "", repository: "team/app", base_branch: "main", target_branch: "change", expires_at: 1796500000,
+      outside_plan: [], changes_workflows: false, files: [], pull: { number: 4, url: "https://example.com/pull/4", verified: true } }] }
+      : path.endsWith("/messages") ? { items: [{ role: "user", content: "Hello" }], next_cursor: null }
+      : path.endsWith("/crash-chat") ? { id: "crash-chat", title: "Hello", repository_id: null, project_id: "proj-tools", updated_at: 1796500000 }
+      : [];
+    return route.fulfill({ status: 200, headers, json });
+  });
+  await page.route("**/projects/proj-tools/app-run**", route => {
+    if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/preview")) return route.fulfill({ status: 200, headers,
+      json: { commit: newest, branch: "main", repository: "team/app", has_dockerfile: true, warnings: [] } });
+    if (path.endsWith("/run")) {
+      approved.push(route.request().postDataJSON());
+      app = { state: "BUILDING", detail: "", commit: crashed, url: "", can_go_back: false, incident: null };
+    }
+    return route.fulfill({ status: 200, headers, json: app });
+  });
+  await page.route("**/projects/proj-tools/app-run-server", route =>
+    route.fulfill({ status: 409, headers, json: { detail: "No server is connected yet." } }));
+  await page.goto("/?conversation=crash-chat");
+  const alert = page.getByTestId("app-alert");
+  await expect(alert.getByRole("alert")).toContainText("Your app stopped unexpectedly.");
+  // This chat's own change is the version that stopped, so it leads.
+  await expect(alert).toContainText("(made by this chat’s change)");
+  await expect(alert).toContainText("There is no earlier version to go back to.");
+  await expect(alert.getByRole("button", { name: /^Go back/ })).toHaveCount(0);
+  await expect(page.getByLabel("Progress of this change").locator("..")).toContainText("The app stopped unexpectedly. Plan a fix or run it again.");
+  await expect(page.locator(".next-step")).toContainText("Your app has a problem: plan a fix");
+  await expect(page.getByText("Next: run it", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Stop( the app)?$/ })).toHaveCount(0);
+  await alert.getByRole("button", { name: "Run again (version fffffff)" }).click();
+  await expect(alert).toContainText("Running again builds version fffffff, the newest on main, not aaaaaaa.");
+  expect(approved).toEqual([]);
+  await alert.getByRole("button", { name: "Approve & run" }).click();
+  // Once it is starting again, the problem card goes and every place says so.
+  await expect(alert).toHaveCount(0);
+  await expect(page.getByLabel("Progress of this change").locator("..")).toContainText("The app is starting…");
+  expect(approved).toEqual([{ commit: newest }]);
+});
+
 test("leaves work on an existing cluster to the agent instead of showing the Helm chart card", async ({ page }) => {
   const asked: unknown[] = [];
   await page.route("**/api/v1/workspaces/work/chat", route => {
@@ -1462,4 +1623,55 @@ test("leaves work on an existing cluster to the agent instead of showing the Hel
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect.poll(() => asked.length).toBe(1);
   await expect(page.getByRole("article", { name: "Deploy" })).toHaveCount(0);
+});
+
+for (const merged of [false, true]) {
+  test(`puts this chat's own next step ${merged ? "(running the merged change)" : "(merging)"} before another version's crash`, async ({ page }) => {
+    const headers = { "access-control-allow-origin": "http://127.0.0.1:3100", "access-control-allow-credentials": "true",
+      "access-control-allow-headers": "content-type,x-csrf-token", "access-control-allow-methods": "GET,POST" };
+    const crashed = "a".repeat(40);
+    await page.route("**/api/v1/workspaces/work/conversations/step-chat**", route => {
+      const path = new URL(route.request().url()).pathname;
+      const json = path.endsWith("/change-proposals") ? { approval: null, proposals: [{ id: "ghp_2", project_id: "proj-tools",
+        plan_id: "p", status: "EXECUTED", merged, merge_sha: merged ? "c".repeat(12) : null, commit: "d".repeat(40), title: "Ignore tests",
+        summary: "", repository: "team/app", base_branch: "main", target_branch: "change", expires_at: 1796500000,
+        outside_plan: [], changes_workflows: false, files: [], pull: { number: 4, url: "https://example.com/pull/4", verified: true } }] }
+        : path.endsWith("/messages") ? { items: [{ role: "user", content: "Hello" }], next_cursor: null }
+        : path.endsWith("/step-chat") ? { id: "step-chat", title: "Hello", repository_id: null, project_id: "proj-tools", updated_at: 1796500000 }
+        : [];
+      return route.fulfill({ status: 200, headers, json });
+    });
+    await page.route("**/projects/proj-tools/app-run**", route => route.fulfill({ status: 200, headers,
+      json: route.request().url().endsWith("/preview")
+        ? { commit: "f".repeat(40), branch: "main", repository: "team/app", has_dockerfile: true, warnings: [] }
+        : { state: "STOPPED", detail: "", commit: crashed, url: "", can_go_back: false,
+          incident: { id: "inc_3", reason: "The app stopped (exit code 137).", since: 1796500000, logs: "" } } }));
+    await page.route("**/projects/proj-tools/app-run-server", route =>
+      route.fulfill({ status: 409, headers, json: { detail: "No server is connected yet." } }));
+    await page.goto("/?conversation=step-chat");
+    const alert = page.getByTestId("app-alert");
+    await expect(alert).toContainText("Your app stopped unexpectedly.");
+    await expect(alert).not.toContainText("made by this chat");
+    await expect(alert.getByRole("button", { name: "Plan a fix" })).not.toHaveClass(/primary/);
+    await expect(page.locator(".next-step")).toContainText(merged ? "Run the merged change" : "Merge the pull request");
+    if (merged) await expect(page.getByLabel("Progress of this change").locator("..")).toContainText("Your turn: run the app");
+  });
+}
+
+test("does not offer to approve a plan written for code that has since changed", async ({ page }) => {
+  const headers = { "access-control-allow-origin": "http://127.0.0.1:3100", "access-control-allow-credentials": "true" };
+  const plan = { plan_id: "old-plan", digest: "a1", summary: "Old outline", status: "PENDING_APPROVAL", steps: ["Write"],
+    base_commit: "0".repeat(40), evidence_revision: "e".repeat(8) };
+  await page.route("**/api/v1/workspaces/work/chat", async route => {
+    if (route.request().method() !== "POST") return route.fallback();
+    await route.fulfill({ status: 200, contentType: "text/event-stream", headers,
+      body: `event: plan\ndata: ${JSON.stringify(plan)}\n\nevent: delta\ndata: "Here."\n\nevent: done\ndata: {}\n\n` });
+  });
+  await page.goto("/");
+  await page.getByRole("textbox", { name: "Message" }).fill("Draft an outline");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  const card = page.getByTestId("chat-plan-card");
+  await expect(card).toContainText("Out of date: the code has changed");
+  await expect(card.getByTestId("chat-plan-approve")).toHaveCount(0);
+  await expect(card).not.toContainText("Your turn: read the plan");
 });

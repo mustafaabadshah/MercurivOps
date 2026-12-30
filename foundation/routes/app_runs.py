@@ -230,6 +230,8 @@ def install_app_run_routes(
             "url": app.address(found["port"]) + "/" if running else "",
             "can_go_back": bool(found and found["previous"]) and state != "BUILDING",
             "terraform": bool(found and found.get("managed_by") == "terraform"),
+            # Stopping removes the container, which otherwise reads like an app that was never started.
+            "stopped_by_owner": found is None and bool(job.get("stopped")),
         }
 
     def work(key: str, workspace_id: str, actor_id: str, action: Callable[[Any], dict[str, Any]], label: str) -> None:
@@ -384,7 +386,7 @@ def install_app_run_routes(
             app_factory(key).stop()
         except AppRunError as error:
             raise HTTPException(409, str(error)) from None
-        _jobs.pop(key, None)
+        _jobs[key] = {"stopped": True}
         record_audit(db, workspace_id, actor_id, "app.run.stop", project_id, "allowed", "owner_stopped")
         db.commit()
         return view(key)

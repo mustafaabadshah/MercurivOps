@@ -32,7 +32,7 @@ async function capture(page: Page, name: string) {
 }
 
 async function openAdvancedEngineering(page: Page, projectId: string) {
-  await page.getByRole("navigation", { name: "Workspace" }).getByRole("button", { name: "Projects", exact: true }).click();
+  await page.getByRole("navigation", { name: "Workspace" }).getByRole("link", { name: "Projects", exact: true }).click();
   await page.getByText("Advanced engineering", { exact: true }).click();
   await page.getByLabel("Project for engineering").selectOption(projectId);
 }
@@ -65,7 +65,7 @@ test("provisions reviewed stdio MCP and reopens authorized read evidence", async
   const projectId = (await project.json()).project_id;
   await page.reload();
   await selectWorkspace(page, (await workspace.json()).id);
-  await page.getByRole("button", { name: "Connectors", exact: true }).click();
+  await page.getByRole("link", { name: "Connectors", exact: true }).click();
   await expandDetails(page, "Advanced settings");
   await page.getByLabel("Connector definition").selectOption("mcp-reviewed-manifest");
   await page.getByLabel("Approved project").selectOption(projectId);
@@ -97,7 +97,7 @@ test("provisions reviewed stdio MCP and reopens authorized read evidence", async
   await expandDetails(page, "View MCP receipt");
   await expect(evidence.getByText(receipts[0].operation_id)).toBeVisible();
   await capture(page, "mcp-saved-receipt");
-  await page.getByRole("button", { name: "Connectors", exact: true }).click();
+  await page.getByRole("link", { name: "Connectors", exact: true }).click();
   await expandDetails(page, "Advanced settings");
   await page.getByRole("button", { name: "Revoke access", exact: true }).click();
   await expect(page.getByRole("region", { name: "Project connectors" }).getByText("Revoked", { exact: true })).toBeVisible();
@@ -159,7 +159,7 @@ test("reviews and approves a project chat patch and reopens verified evidence", 
   const grantId = (await grant.json()).grant_id;
   await page.reload();
   await selectWorkspace(page, workspace);
-  await page.getByRole("button", { name: "Projects", exact: true }).click();
+  await page.getByRole("link", { name: "Projects", exact: true }).click();
   await page.getByRole("button", { name: "Details", exact: true }).first().click();
   await page.getByLabel("Approved directory").selectOption(grantId);
   await page.getByRole("button", { name: "Prepare disposable copy", exact: true }).click();
@@ -183,7 +183,7 @@ test("reviews and approves a project chat patch and reopens verified evidence", 
   await indexedSource.getByRole("button", { name: "Activate source" }).click();
   await expect(indexedSource).toContainText("Active");
 
-  await page.getByRole("button", { name: "Connectors", exact: true }).click();
+  await page.getByRole("link", { name: "Connectors", exact: true }).click();
   await expandDetails(page, "Advanced settings");
   await page.getByLabel("Connector definition").selectOption("project-manifest");
   await page.getByLabel("Approved project").selectOption(projectId);
@@ -222,6 +222,8 @@ test("reviews and approves a project chat patch and reopens verified evidence", 
       await page.emulateMedia({ colorScheme });
       // The message box stays one row tall with its menu open, and the menu floats above it.
       const boxes = await page.evaluate(() => {
+        // Menus close on an outside click, so it is opened again here.
+        document.querySelector<HTMLDetailsElement>("details.conversation-options:not(.context-menu)")!.open = true;
         const rect = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
         const composer = rect(".conversation-composer");
         const menu = rect(".conversation-options[open] .conversation-options-panel");
@@ -333,7 +335,7 @@ test("registers and persists streamed chat against FastAPI", async ({ page }) =>
   await page.unroute(base + "/conversations");
   await capture(page, "saved-conversation");
   const generalId = new URL(page.url()).searchParams.get("conversation");
-  await page.getByRole("button", { name: "Projects", exact: true }).click();
+  await page.getByRole("link", { name: "Projects", exact: true }).click();
   await page.getByTestId(`project-${projectId}`).getByRole("button", { name: "Details" }).click();
   await expect(page.getByText("0 indexed files · 0 symbols")).toBeVisible();
   await capture(page, "projects");
@@ -349,19 +351,19 @@ test("registers and persists streamed chat against FastAPI", async ({ page }) =>
     .toBe("Hello from the browser");
   expect((await (await page.request.get(base + "/chat", { params: { conversation_id: projectConversation! } })).json())[0].content)
     .toBe("Review the selected project");
-  await page.getByRole("button", { name: "Search chats", exact: true }).click();
+  await page.getByRole("link", { name: "Search", exact: true }).click();
   const history = page.getByRole("region", { name: "Saved conversations" });
   await history.getByRole("searchbox", { name: "Search by title" }).fill("Hello from");
   await expect(history.getByRole("button", { name: "Review the selected project", exact: true })).toHaveCount(0);
   await history.getByRole("button", { name: "Hello from the browser", exact: true }).click();
   await expect(page.getByRole("log").getByText("Backend-integrated fixture reply.")).toBeVisible();
   expect(new URL(page.url()).searchParams.get("conversation")).toBe(generalId);
-  await page.getByRole("button", { name: "Knowledge", exact: true }).click();
+  await page.getByRole("link", { name: "Knowledge", exact: true }).click();
   await page.getByLabel("Search stored technology evidence").fill("Kubernetes");
   await page.getByRole("button", { name: "Search", exact: true }).click();
   await expect(page.getByText("Fixture evidence for Kubernetes deployments.")).toBeVisible();
   await capture(page, "knowledge");
-  await page.getByRole("button", { name: "Connectors", exact: true }).click();
+  await page.getByRole("link", { name: "Connectors", exact: true }).click();
   await expandDetails(page, "Advanced settings");
   await page.getByRole("button", { name: "Revoke knowledge search" }).click();
   await expect(page.getByText("Knowledge search access revoked")).toBeVisible();
@@ -406,7 +408,7 @@ test("registers and persists streamed chat against FastAPI", async ({ page }) =>
   await proof.getByRole("button", { name: "Revoke credential" }).click();
   await expect(proof.getByText("Revoked", { exact: true })).toBeVisible();
   await openSummary(page, "Account");
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
   await page.getByLabel("Appearance").selectOption("dark");
   await expect(page.locator("html")).toHaveCSS("color-scheme", "dark");
   await capture(page, "settings-dark");
@@ -435,8 +437,7 @@ test("uses real connector state and denies inventory after revocation", async ({
 
   await page.goto("/");
   await selectWorkspace(page, (await workspace.json()).id);
-  await openSummary(page, "Workspace tools");
-  await page.getByRole("navigation", { name: "Workspace tools" }).getByRole("button", { name: "Executions", exact: true }).click();
+  await page.getByRole("navigation", { name: "Workspace", exact: true }).getByRole("link", { name: /^Activity/ }).click();
   await page.getByLabel("Repository for plans").selectOption(id);
   await page.getByLabel("Objective").fill("Review the indexed CI workflow");
   await page.getByRole("button", { name: "Draft governed plan" }).click();
@@ -479,7 +480,7 @@ test("uses real connector state and denies inventory after revocation", async ({
     }, null, 2));
   }
 
-  await page.getByRole("button", { name: "Connectors", exact: true }).click();
+  await page.getByRole("link", { name: "Connectors", exact: true }).click();
   await expandDetails(page, "Advanced settings");
   await page.getByLabel("Repository", { exact: true }).selectOption(id);
   await page.getByRole("button", { name: "Enable inventory" }).click();
@@ -511,7 +512,7 @@ test("uses real connector state and denies inventory after revocation", async ({
     expect.objectContaining({ action: "knowledge.evidence.search", decision: "allow" }),
   ]));
 
-  await page.getByRole("button", { name: "Connectors", exact: true }).click();
+  await page.getByRole("link", { name: "Connectors", exact: true }).click();
   await expandDetails(page, "Advanced settings");
   await page.getByLabel("Repository", { exact: true }).selectOption(id);
   await page.getByRole("button", { name: "Revoke inventory access" }).click();
@@ -556,7 +557,7 @@ test("verifies administrative refresh, rules and workspace settings against Fast
   const base = api + "/workspaces/" + ws.id;
   await page.reload();
   await selectWorkspace(page, ws.id);
-  await page.getByRole("button", { name: "Knowledge", exact: true }).click();
+  await page.getByRole("link", { name: "Knowledge", exact: true }).click();
   await page.getByText("Shared ingestion queue").click();
   await expect(page.getByText("kubernetes · unverified · Awaiting first refresh")).toBeVisible();
   const refreshResponse = page.waitForResponse(response => response.url() === base + "/knowledge/refresh");
@@ -569,8 +570,7 @@ test("verifies administrative refresh, rules and workspace settings against Fast
   await page.getByRole("button", { name: "Refresh stored evidence" }).click();
   await expect(page.getByText(/No eligible job claimed/)).toBeVisible();
 
-  await openSummary(page, "Workspace tools");
-  await page.getByRole("navigation", { name: "Workspace tools" }).getByRole("button", { name: "Automations", exact: true }).click();
+  await page.getByRole("navigation", { name: "Workspace", exact: true }).getByRole("link", { name: "Automations", exact: true }).click();
   await page.getByLabel("Automation name").fill("Review failed builds");
   await page.getByLabel("Automation trigger").selectOption("workflow_failed");
   await page.getByLabel("Automation action").selectOption("ci_review");
@@ -584,7 +584,7 @@ test("verifies administrative refresh, rules and workspace settings against Fast
   await capture(page, "automations");
 
   await openSummary(page, "Account");
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
   await page.getByLabel("Appearance").selectOption("dark");
   await expandDetails(page, "Administration");
   await page.getByRole("button", { name: "Governance and audit" }).click();
@@ -1436,7 +1436,7 @@ test("provisions self-service connection and quarantined custom MCP in Connectio
 
   await page.reload();
   await selectWorkspace(page, wsId);
-  await page.getByRole("button", { name: "Connectors", exact: true }).click();
+  await page.getByRole("link", { name: "Connectors", exact: true }).click();
   await expandDetails(page, "Advanced settings");
 
   const ssRegion = page.getByRole("region", { name: "Self-service provider connections" });
@@ -1479,7 +1479,7 @@ test("M52 GitLab CI/CD and Azure Pipelines self-service connections and governed
 
   await page.reload();
   await selectWorkspace(page, wsId);
-  await page.getByRole("button", { name: "Connectors", exact: true }).click();
+  await page.getByRole("link", { name: "Connectors", exact: true }).click();
   await expandDetails(page, "Advanced settings");
 
   const ssRegion = page.getByRole("region", { name: "Self-service provider connections" });
@@ -1523,7 +1523,7 @@ test("M53 Docker and Podman container build, digest verification and registry co
 
   await page.reload();
   await selectWorkspace(page, wsId);
-  await page.getByRole("button", { name: "Connectors", exact: true }).click();
+  await page.getByRole("link", { name: "Connectors", exact: true }).click();
   await expandDetails(page, "Advanced settings");
   const ssRegion = page.getByRole("region", { name: "Self-service provider connections" });
   await ssRegion.getByLabel("Provider").selectOption("container_registry");
@@ -1694,7 +1694,7 @@ test("M57 verifies AWS scope and approves a graceful stop from chat", async ({ p
   await expect(page.getByLabel("Message")).toBeInViewport();
   await expect(page.getByText("AWS role and resource inspection", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("region", { name: "Comparative architecture explorer" })).toHaveCount(0);
-  await page.getByRole("navigation", { name: "Workspace" }).getByRole("button", { name: "Connectors", exact: true }).click();
+  await page.getByRole("navigation", { name: "Workspace" }).getByRole("link", { name: "Connectors", exact: true }).click();
   await expandDetails(page, "Advanced provider setup");
   await page.getByText("AWS role and resource inspection", { exact: true }).click();
   await page.getByLabel("Connection name", { exact: true }).fill("Fixture AWS role");
@@ -1776,7 +1776,7 @@ test("M57 verifies AWS scope and approves a graceful stop from chat", async ({ p
   await page.reload();
   await expect(cloud.getByText("Stopped state observed")).toBeVisible();
   await capture(page, "m57-graceful-stop");
-  await page.getByRole("navigation", { name: "Workspace" }).getByRole("button", { name: "Connectors", exact: true }).click();
+  await page.getByRole("navigation", { name: "Workspace" }).getByRole("link", { name: "Connectors", exact: true }).click();
   await expandDetails(page, "Advanced provider setup");
   await page.getByText("AWS role and resource inspection", { exact: true }).click();
   await page.getByRole("combobox", { name: "AWS connection", exact: true }).selectOption({ label: "Fixture AWS role" });
@@ -1809,7 +1809,7 @@ test("M58 verifies exact Azure read grants and governs VM deallocation from chat
   const projectId = (await project.json()).project_id;
   await page.reload();
   await selectWorkspace(page, id);
-  await page.getByRole("navigation", { name: "Workspace" }).getByRole("button", { name: "Connectors", exact: true }).click();
+  await page.getByRole("navigation", { name: "Workspace" }).getByRole("link", { name: "Connectors", exact: true }).click();
   await expandDetails(page, "Advanced provider setup");
   const azure = page.getByRole("region", { name: "Azure Cloud", exact: true });
   await azure.getByRole("combobox", { name: "Project for Azure connections", exact: true }).selectOption(projectId);
@@ -1867,7 +1867,7 @@ test("M58 verifies exact Azure read grants and governs VM deallocation from chat
   await openSummary(page, "Response options");
   await expect(page.getByRole("combobox", { name: "Azure connection", exact: true })).toHaveValue(connection);
   await expect(card.getByText("Deallocated state observed")).toBeVisible({ timeout: 20_000 });
-  await page.getByRole("navigation", { name: "Workspace" }).getByRole("button", { name: "Connectors", exact: true }).click();
+  await page.getByRole("navigation", { name: "Workspace" }).getByRole("link", { name: "Connectors", exact: true }).click();
   await expandDetails(page, "Advanced provider setup");
   await azure.getByText("Azure Cloud connections", { exact: true }).click();
   await azure.getByRole("combobox", { name: "Azure Cloud connection", exact: true }).selectOption(connection);
@@ -1894,7 +1894,7 @@ test("M59 verifies exact GCP reads and governs instance stop from chat", async (
   const projectId = (await project.json()).project_id;
   await page.reload();
   await selectWorkspace(page, id);
-  await page.getByRole("navigation", { name: "Workspace" }).getByRole("button", { name: "Connectors", exact: true }).click();
+  await page.getByRole("navigation", { name: "Workspace" }).getByRole("link", { name: "Connectors", exact: true }).click();
   await expandDetails(page, "Advanced provider setup");
   const gcp = page.getByRole("region", { name: "Google Cloud", exact: true });
   await gcp.getByRole("combobox", { name: "Project for GCP connections", exact: true }).selectOption(projectId);
@@ -1951,7 +1951,7 @@ test("M59 verifies exact GCP reads and governs instance stop from chat", async (
   await openSummary(page, "Response options");
   await expect(page.getByRole("combobox", { name: "GCP connection", exact: true })).toHaveValue(connection);
   await expect(card.getByText("Stopped state observed")).toBeVisible({ timeout: 20_000 });
-  await page.getByRole("navigation", { name: "Workspace" }).getByRole("button", { name: "Connectors", exact: true }).click();
+  await page.getByRole("navigation", { name: "Workspace" }).getByRole("link", { name: "Connectors", exact: true }).click();
   await expandDetails(page, "Advanced provider setup");
   await gcp.getByText("Google Cloud connections", { exact: true }).click();
   await gcp.getByRole("combobox", { name: "Google Cloud connection", exact: true }).selectOption(connection);
@@ -1978,7 +1978,7 @@ test("M60 governs a Kubernetes Deployment rolling restart from chat", async ({ p
   const projectId = (await project.json()).project_id;
   await page.reload();
   await selectWorkspace(page, id);
-  await page.getByRole("navigation", { name: "Workspace" }).getByRole("button", { name: "Connectors", exact: true }).click();
+  await page.getByRole("navigation", { name: "Workspace" }).getByRole("link", { name: "Connectors", exact: true }).click();
   await expandDetails(page, "Advanced provider setup");
   const kube = page.getByRole("region", { name: "Kubernetes", exact: true });
   await kube.getByRole("combobox", { name: "Project for Kubernetes connections", exact: true }).selectOption(projectId);
@@ -2044,7 +2044,7 @@ test("M60 Helm chart generation and release plan render accurately", async ({ pa
   const projectId = (await project.json()).project_id;
   await page.reload();
   await selectWorkspace(page, id);
-  await page.getByRole("navigation", { name: "Workspace" }).getByRole("button", { name: "Projects", exact: true }).click();
+  await page.getByRole("navigation", { name: "Workspace" }).getByRole("link", { name: "Projects", exact: true }).click();
   await page.getByText("Advanced engineering", { exact: true }).click();
   await page.getByRole("combobox", { name: "Project for engineering" }).selectOption(projectId);
   await page.getByText("Helm engineering", { exact: true }).click();
@@ -2071,7 +2071,7 @@ test("M60 GitOps drift comparison classifies material drift", async ({ page }) =
   const projectId = (await project.json()).project_id;
   await page.reload();
   await selectWorkspace(page, id);
-  await page.getByRole("navigation", { name: "Workspace" }).getByRole("button", { name: "Projects", exact: true }).click();
+  await page.getByRole("navigation", { name: "Workspace" }).getByRole("link", { name: "Projects", exact: true }).click();
   await page.getByText("Advanced engineering", { exact: true }).click();
   await page.getByRole("combobox", { name: "Project for engineering" }).selectOption(projectId);
   await page.getByText("GitOps drift intelligence", { exact: true }).click();
@@ -2110,7 +2110,7 @@ test("M61 repository-to-deployment workflow verifies real application health and
   const projectId = (await project.json()).project_id;
   await page.reload();
   await selectWorkspace(page, id);
-  await page.getByRole("navigation", { name: "Workspace" }).getByRole("button", { name: "Projects", exact: true }).click();
+  await page.getByRole("navigation", { name: "Workspace" }).getByRole("link", { name: "Projects", exact: true }).click();
   await page.getByText("Advanced engineering", { exact: true }).click();
   await page.getByRole("combobox", { name: "Project for engineering" }).selectOption(projectId);
   const local = page.getByText("Local deployment", { exact: true });
