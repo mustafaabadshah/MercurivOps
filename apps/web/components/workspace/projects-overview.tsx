@@ -35,7 +35,7 @@ export function ProjectsOverview({ base, projects, choose }: { base: string; pro
     return <li key={project.id} className="card">
       <button type="button" className="overview-open" onClick={() => choose(project.id)}><strong>{project.name.split("/").at(-1)}</strong></button>
       <span className={`pill ${tone}`}>{word}</span>
-      <small className="muted">{found?.app?.commit ? <>Version <code>{found.app.commit.slice(0, 7)}</code></> : "No version runs"}
+      <small className="muted">{found?.app?.commit ? <>Version <code>{found.app.commit.slice(0, 7)}</code></> : found && "No version runs"}
         {found?.app?.incident && `. ${found.app.incident.reason}`}
         {found?.app?.url && last && !last.problem && `. ${last.serious ? `${last.serious} serious security holes have a fix` : "No serious security holes"}`}</small>
       {found?.app?.url && <a href={found.app.url} target="_blank" rel="noreferrer">Open the app</a>}

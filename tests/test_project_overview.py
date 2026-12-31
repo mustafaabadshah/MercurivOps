@@ -57,10 +57,13 @@ def test_the_timeline_holds_this_projects_steps_and_says_who_pressed_them(world,
 
 
 def test_a_chat_without_a_project_knows_what_runs_in_each():
-    said = projects_note([("me/shop", {"state": "HEALTHY", "url": "http://127.0.0.2:5/", "commit": "a" * 40, "incident": None}),
-                          ("me/ct", {"state": "STOPPED", "url": "", "commit": "b" * 40, "incident": {"reason": "It stopped (exit code 137)."}}), ("me/x", None)])
-    assert "me/shop: running at http://127.0.0.2:5/, version aaaaaaa" in said and "me/ct: stopped by itself. Open problem: It stopped" in said
+    said = projects_note([("me/shop", {"state": "HEALTHY", "url": "http://127.0.0.2:5/", "commit": "a" * 40, "incident": None}, "last 7 days: 2"),
+                          ("me/ct", {"state": "STOPPED", "url": "", "commit": "b" * 40, "incident": {"reason": "It stopped (exit code 137)."}}, "last 7 days: 1"), ("me/x", None, "")])
+    assert "me/shop: running at http://127.0.0.2:5/, version aaaaaaa; last 7 days: 2" in said and "me/ct: stopped by itself. Open problem: It stopped" in said
     assert "me/x: not known, Docker did not answer" in said and projects_note([]) == ""
+    app = {"state": "HEALTHY", "url": "http://127.0.0.2:5/", "commit": "a" * 40, "can_go_back": True, "back_to": "b" * 40, "memory": 110 * 1024 ** 2}
+    assert "uses 110 MB" in running_app_note(app, {}) and "returns to version bbbbbbb" in running_app_note(app, {})
+    assert "the same code on the base system" in running_app_note({**app, "back_to": "a" * 40}, {})
     assert "GB free" in space_note() and "Never advise deleting backups" in space_note()
 
 

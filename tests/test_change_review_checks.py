@@ -70,7 +70,8 @@ def test_the_second_check_asks_again_for_an_unreadable_answer_but_not_for_one_th
         def __init__(self, *answers):
             self.answers, self.limits = list(answers), []
 
-        def invoke(self, _messages, max_tokens, reasoning_effort=None):
+        def invoke(self, _messages, max_tokens, config, reasoning_effort=None):
+            assert config == {"tags": ["nostream"]}  # seen live: {"problems": []} stood in the answer on the screen
             self.limits.append(max_tokens)
             self.last = reasoning_effort
             text, ended = self.answers.pop(0)
@@ -146,7 +147,7 @@ def test_the_second_look_can_compare_facts_with_the_unchanged_files():
     from types import SimpleNamespace as Doc
 
     asked = []
-    model = Doc(invoke=lambda messages, max_tokens: asked.append(messages[0].content) or AIMessage(content='{"problems": []}'))
+    model = Doc(invoke=lambda messages, max_tokens, config: asked.append(messages[0].content) or AIMessage(content='{"problems": []}'))
     review_changes(model, request="x", plan="y", files={"README.md": "Accuracy 0.9778"}, project=[
         Doc(path="metrics.json", text='{"accuracy": 0.9737}'), Doc(path="README.md", text="old text"),
         Doc(path="big.csv", text="1,2\n" * 9000)])

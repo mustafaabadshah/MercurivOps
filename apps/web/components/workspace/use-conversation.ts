@@ -919,7 +919,12 @@ export function useConversation(base: string, onProject: (project: Project) => v
     loadEarlier, loadingEarlier, hasEarlier: messageCursor !== null,
     updateContext, workflowHistory, recordWorkflowUpdate, managedInterrupt,
     budgetInterrupt, resumeInterrupted,
-    reset: (next = generalContext) => clear(next, null, false),
+    reset: (next = generalContext) => {
+      try {  // a card of a chat that was never saved belongs to the old page, not to the new chat
+        if (!JSON.parse(window.sessionStorage.getItem("mercurivops.appAsk") ?? "null")?.conversation) window.sessionStorage.removeItem("mercurivops.appAsk");
+      } catch { /* none kept */ }
+      clear(next, null, false);
+    },
     showEarlier: () => clear(context, null, true),
   };
 }

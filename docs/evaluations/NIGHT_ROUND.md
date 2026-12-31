@@ -25,6 +25,19 @@ Not added: Loki, Jaeger, Argo CD, Vault. Together they need more memory than thi
 Automation rules were saved and never run. "Rollback" and "Diagnostics" changed only a word in the record. The page now lists the five jobs that do run, each
 with the time of its last look. The API addresses are kept for other callers.
 
+## Live results on the practice projects
+
+- **Security:** the chatbot had 101 known holes with a fix, 14 of them serious, all in its two-month-old base image. After one "Run again" there were 6 and
+  none serious. The new version was live in about two minutes, and "Go back" stayed possible.
+- **Questions:** the eight weak ones were asked again and then ten new ones. All were read one by one. Corrected after reading: Jenkins and GitLab were called
+  "available", "your app is safe" said too much, the version behind "Go back" was wrong, the app's own memory was unknown, and projects could not be compared.
+- **The daily check by itself:** ten minutes after the start it checked iris-practice without a click and found 2 serious holes, both in Python's own tools.
+- **One sentence to a live version:** "when an answer fails, the question I typed is lost. Put it back in the box" with Auto-approve: right plan in 35 seconds, a
+  one-line change, tests, pull request 9, green checks, merge popup, new version live. 6.5 minutes in all, 65 seconds of it waiting for GitHub to open the pull
+  request. Then tried on the page with a forced failure: the question came back and was sent again.
+- **Page bugs found by using it:** a new chat showed the box of an older request, "Rollback" did nothing, the phone layout squeezed the message
+  box, and `{"problems": []}` from the second check flashed in the answer.
+
 ## Pending
 
 Security review of the log route and the daily check (owner only, no new port, the image is read and never started) is pending.

@@ -88,7 +88,9 @@ def scan_image(app: Any, image: str) -> dict[str, Any]:
         for item in result.get("Vulnerabilities") or []:
             hole = {"name": str(item.get("PkgName"))[:80], "have": str(item.get("InstalledVersion"))[:40], "fix": str(item.get("FixedVersion"))[:60],
                     "severity": item.get("Severity") if item.get("Severity") in SEVERITY else "UNKNOWN", "id": str(item.get("VulnerabilityID"))[:40]}
-            (own if result.get("Class") == "lang-pkgs" and hole["name"].lower() not in _BASE_TOOLS else base).append(hole)
+            # setuptools carries packages of its own inside; no line in requirements.txt changes those.
+            mine = result.get("Class") == "lang-pkgs" and hole["name"].lower() not in _BASE_TOOLS and "/_vendor/" not in str(item.get("PkgPath"))
+            (own if mine else base).append(hole)
     own.sort(key=lambda hole: (SEVERITY[hole["severity"]], hole["name"]))
     packages: dict[str, dict[str, Any]] = {}  # one line for each package, with its worst hole and every version that fixes one
     for hole in own:

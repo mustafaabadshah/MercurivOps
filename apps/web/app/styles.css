@@ -529,3 +529,4 @@ html:has(.conversation:not([data-empty="true"])) { scroll-padding-top: 5rem; scr
   .composer-actions { flex-wrap: wrap; } .composer-actions > .context-menu { flex: 1 1 100%; order: -1; }
   .home-lists li :is(button, a):has(> strong) { display: block; }
 }
+.status-band:not(:has(*)) { display: none; } .workspace-sections ul.stack { list-style: none; padding-inline-start: 0; }

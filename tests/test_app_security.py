@@ -29,9 +29,10 @@ def _app(report):
 def test_the_base_system_and_the_projects_packages_are_told_apart():
     app = _app({"Results": [
         {"Class": "os-pkgs", "Vulnerabilities": [_hole("libc", "HIGH", 1), _hole("libc", "LOW", 2)]},
-        {"Class": "lang-pkgs", "Vulnerabilities": [_hole("pip", "MEDIUM", 3), _hole("fastapi", "LOW", 4, "1.5"), _hole("fastapi", "CRITICAL", 5)]}]})
+        {"Class": "lang-pkgs", "Vulnerabilities": [_hole("pip", "MEDIUM", 3), _hole("fastapi", "LOW", 4, "1.5"), _hole("fastapi", "CRITICAL", 5),
+                                                     {**_hole("jaraco.context", "LOW", 6), "PkgPath": "lib/setuptools/_vendor/jaraco.context-5.3.0.dist-info/METADATA"}]}]})
     found = scan_image(app, "app:1")
-    assert (found["total"], found["serious"], found["base"], found["base_serious"]) == (5, 2, 3, 1)
+    assert (found["total"], found["serious"], found["base"], found["base_serious"]) == (6, 2, 4, 1)
     assert [(item["name"], item["severity"], item["fix"]) for item in found["packages"]] == [("fastapi", "CRITICAL", "2.0 and 1.5")]
     assert found["holes"] == ["fastapi (CVE-5)", "libc (CVE-1)"]
     assert app.calls[0][0] == "save" and "--pull" in app.calls[1] and not any("docker.sock" in part for part in app.calls[1])

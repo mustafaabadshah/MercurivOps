@@ -136,6 +136,7 @@ from foundation.routes.project_overview import (
     running_app_note,
     services_note,
     space_note,
+    week_note,
 )
 from foundation.routes.project_tests import change_result, remember_change
 from foundation.routes.slack_alerts import install_slack_routes
@@ -4307,10 +4308,12 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 with factory() as current:
                     mine = current.execute(select(Project.id, Project.name).where(
                         Project.workspace_id == workspace_id).order_by(Project.name).limit(12)).all()
+                    repos = [_resolve_project_repo(current, workspace_id, row.id) for row in mine]
+                    weeks = [week_note(current, workspace_id, row.id, repo.name if repo else "") for row, repo in zip(mine, repos, strict=True)]
                 with ThreadPoolExecutor(4) as pool:
                     states = list(pool.map(lambda row: app_state_now(workspace_id, row.id), mine))
                 turn_preflight_note = "\n\n".join(filter(None, (
-                    turn_preflight_note, projects_note([(row.name, state) for row, state in zip(mine, states, strict=True)]), space_note())))
+                    turn_preflight_note, projects_note([(row.name, state, week) for row, state, week in zip(mine, states, weeks, strict=True)]), space_note())))
 
             def invoke_agent():
                 from foundation.observability.metrics import record_agent_run

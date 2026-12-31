@@ -116,7 +116,14 @@ def space_note() -> str:
             "Bin, Downloads, unused programs, and Docker images of other work, which only the user can judge. You cannot see what fills the disk.")
 
 
-def projects_note(found: list[tuple[str, dict[str, Any] | None]]) -> str:
+def week_note(db, workspace_id: str, project_id: str, name: str) -> str:
+    """One project's last seven days in a line, to compare projects."""
+    found = delivery_numbers(_rows(db, workspace_id, project_id, name, 2000), 7)
+    return (f"last 7 days: {found['live']} versions put live, failed starts: {found['failed']}, stopped or failed {found['stops']} times"
+            + (f", {_long(found['down_seconds'])} down" if found["stops"] else "") + (", down now" if found["down_now"] else ""))
+
+
+def projects_note(found: list[tuple[str, dict[str, Any] | None, str]]) -> str:
     """For a chat without a project: what runs in each one, so the answer is not 'I cannot see that'."""
     if not found:
         return ""
@@ -124,7 +131,7 @@ def projects_note(found: list[tuple[str, dict[str, Any] | None]]) -> str:
              "NOT_RUNNING": "not running", "BUILDING": "starting", "FAILED": "did not start"}
     lines = [f"- {name}: " + ("not known, Docker did not answer" if state is None else words.get(state["state"], "not known")
                               + (f" at {state['url']}, version {state['commit'][:7]}" if state.get("url") else "")
-                              + (f". Open problem: {state['incident']['reason']}" if state.get("incident") else "")) for name, state in found]
+                              + (f". Open problem: {state['incident']['reason']}" if state.get("incident") else "")) + f"; {week}" for name, state, week in found]
     return ("[The user's projects and what runs on this computer (authoritative, checked just now)]\n" + "\n".join(lines)
             + "\nThese projects are connected. No project is chosen in this chat: to work on one, the user presses 'Choose a project' in the message box.")
 
@@ -301,7 +308,10 @@ def running_app_note(found: dict[str, Any] | None, tools: dict[str, dict[str, An
     how = ("Terraform, so a new version also goes live with Terraform: type run it with Terraform" if found.get("terraform")
            else "Docker by the Run button")
     return (f"{head}It is running version {found['commit'][:7]} at {found['url']} (state {found['state']}), started with {how}. "
-            "That link opens only on this computer; 'Share with teammates' makes one for someone elsewhere. "
+            + (f"It uses {found['memory'] / 1024 ** 2:.0f} MB of memory. " if found.get("memory") else "")
+            + (("'Go back' returns to the same code on the base system from before. " if found["back_to"] == found["commit"] else
+                f"'Go back' returns to version {found['back_to'][:7]}. ") if found.get("can_go_back") and found.get("back_to") else "")
+            + "That link opens only on this computer; 'Share with teammates' makes one for someone elsewhere. "
             "If the app itself uses an AI key, such as a chatbot, those people use the user's key: only for trusted people, not customers."
             f"{rules}{helpers}")
 

@@ -2289,6 +2289,15 @@ test("the Status page shows what runs, which tools work and who did what", async
   await expect(page.getByTestId("app-logs")).not.toContainText("started");
   await page.getByTestId("app-security").getByRole("button", { name: "Ask for the fix" }).click();
   await expect(page.getByRole("textbox", { name: "Message" })).toHaveValue(/fastapi \(now 0\.1, fixed in 0\.2\)/);
+  // A card belongs to its chat: the next new chat about the same project starts empty.
+  await page.getByRole("textbox", { name: "Message" }).fill("show me the logs");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(page.getByTestId("app-logs")).toContainText("ERROR no space");
+  await page.goto("/?view=status");
+  await listed.getByRole("button").click();
+  await page.getByTestId("app-security").getByRole("button", { name: "Ask for the fix" }).click();
+  await expect(page.getByRole("textbox", { name: "Message" })).toHaveValue(/fastapi/);
+  await expect(page.getByTestId("app-logs")).toHaveCount(0);
   await page.goto("/");
   await expect(page.getByRole("region", { name: "Needs your attention" })).toContainText("Drive C: has only 3.1 GB free.");
 });

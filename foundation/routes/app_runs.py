@@ -136,6 +136,7 @@ def install_app_run_routes(
         """An incident belongs to one container: another version, or the same one started again, begins clean."""
         return bool(found) and incident.id.split("_")[2] == found["id"]
 
+    app_memory: dict[str, float] = {}  # from the watcher's last look, because asking Docker takes seconds
     slow: dict[str, int] = {}
     misses: dict[str, int] = {}
     seen: dict[str, tuple[str, str]] = {}  # apps that were on the server, by key
@@ -180,6 +181,7 @@ def install_app_run_routes(
             values["seconds"] = round(seconds, 4)
         if found["running"] and (used := app.memory()) is not None:
             values["memory"] = used
+            app_memory[key] = used
         record_app(key, place or "this computer", values)
         return values
 
@@ -288,6 +290,8 @@ def install_app_run_routes(
             "state": state, "detail": job.get("detail", ""), "commit": found["commit"] if found else "",
             "url": app.address(found["port"]) + "/" if running else "",
             "can_go_back": bool(found and found["previous"]) and state != "BUILDING",
+            "back_to": found["previous"].rpartition(":")[2][:40] if found else "",
+            "memory": app_memory.get(key) if running else None,
             "terraform": bool(found and found.get("managed_by") == "terraform"),
             # Stopping removes the container, which otherwise reads like an app that was never started.
             "stopped_by_owner": found is None and bool(job.get("stopped")),

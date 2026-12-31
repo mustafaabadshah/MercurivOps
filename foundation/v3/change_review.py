@@ -13,6 +13,7 @@ from collections.abc import Iterable
 
 import yaml
 from langchain_core.messages import HumanMessage
+from langgraph.constants import TAG_NOSTREAM
 
 from foundation import github
 
@@ -237,7 +238,8 @@ def review_changes(llm, *, request: str, plan: str, files: dict[str, str], proje
         problems, options = None, {}
         # Seen live: the answer was not JSON, and the change went on without a second look. It is asked once more.
         for reminder in ("", "\n\nDo not explain. Your whole answer is one line that starts with {\"problems\":"):
-            answer = llm.invoke([HumanMessage(content=question + reminder)], max_tokens=REVIEW_ANSWER_TOKENS, **options)
+            answer = llm.invoke([HumanMessage(content=question + reminder)], max_tokens=REVIEW_ANSWER_TOKENS,
+                                config={"tags": [TAG_NOSTREAM]}, **options)  # or its JSON shows up in the answer on the screen
             problems = _problems_in(answer.text)
             if problems is not None:
                 break

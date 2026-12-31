@@ -49,7 +49,7 @@ def security_note(found: dict[str, Any] | None, running: str) -> str:
             + ("The user presses 'Run the latest version' in the app's box, and MercurivOps builds with the newest base." if found["base_serious"] and found.get("again")
                else "The next new version takes the newest base by itself; running the same version again does not.")
             + (f" In the project's own packages: {own}. For these the user asks here for the newer version in requirements.txt." if own
-               else " None are in the project's own packages.") + f" Holes without a fix are not counted. {where}")
+               else " None are in the project's own packages.") + f" Holes without a fix are not counted. This is only about known holes: never say that the app is safe or secure as a whole. {where}")
 
 
 def install_app_security_routes(router: APIRouter, *, auth: Callable, get_db: Callable, authorize_owner: Callable, record_audit: Callable,

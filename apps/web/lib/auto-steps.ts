@@ -74,7 +74,7 @@ export function nextAuto(seen: AutoSeen, memory: AutoMemory): AutoStep {
       : { do: "you", say: "The tests still fail. Read the changes before opening." };
     // Asked for once only: a change that keeps the behaviour has no test that could fail without it.
     if (change.tests.weak && memory.tries === 0) return fix(change, `${change.tests.weak} Make the test fail without the change.`);
-    return { do: "open", say: "Opening the pull request." };
+    return { do: "open", say: "Opening the pull request. This can take a minute." };
   }
   if (change.status === "EXECUTING") return { do: "wait", say: "Opening the pull request…" };
   if (change.status !== "EXECUTED") return { do: "stop", say: "These changes cannot be opened. Read the note on them." };
