@@ -23,6 +23,7 @@ TOOLS = {
     "app.tests.": "pytest in a Docker container without network (the project's own tests)",
     "app.scan": "Gitleaks and Trivy (secrets and known security holes)",
     "app.setting.": "Settings and keys (stored encrypted, given to the app only when it starts)",
+    "app.services.": "Postgres and Redis in Docker on this computer, made for this app alone",
     "app.terraform.": "Terraform",
     "app.kubernetes.": "Kubernetes with Helm, on this computer",
     "app.chatbot.": "one real question to the running chatbot",
@@ -58,6 +59,11 @@ STEPS = {
     "app.chatbot.tests": "The chatbot's test questions were asked",
     "app.setting.save": "Setting or key saved",
     "app.setting.remove": "Setting or key removed",
+    "app.services.create": "Database made for the app",
+    "app.services.backup": "Backup of the database",
+    "app.services.start": "Database and app started again",
+    "app.services.restore": "Restoring a backup",
+    "app.services.delete": "Database deleted",
     "app.scan": "Security check",
     "app.terraform.plan": "Terraform plan started",
     "app.terraform.approve": "Terraform plan approved",
@@ -161,6 +167,7 @@ GUIDE = """[What the user can do in MercurivOps, and where. These work today; na
 - 'Share with teammates', in the same box: a temporary web link. The user types the email addresses and sends the link to those people; MercurivOps does not send it. Each opens it and signs in with a code that comes by email. It works while this computer is on and ends after the chosen hours, when the user closes it, or when the app is updated or restarted; then they share again and the address is new. It is for testing with trusted people, not for customers.
 - Chatbots: 'Documents and tests' in the same box adds text or PDF files and test questions as a pull request. The chatbot knows them only after the user merges it and the new version runs. It does not change facts.md or instructions.md: for those the user asks for the change here in chat. A new version that fails its test questions is replaced by the version before. The chatbot's own AI model, address and key are in 'Settings and keys' in its box, not on the 'Settings' page.
 - Data: 'show my data' opens the data card: replace the file, train again, go back to an older data version, compare new data with the training data.
+- Databases: an app that runs with the Run button can have its own Postgres, its own Redis and a background worker, free, in Docker on this computer. The user asks here for the change ("save the chats in Postgres"), merges it and presses 'Create and run'. Nobody types a password or starts a container by hand. 'show my database' opens its box: 'Back up now', 'Restore', 'Delete'. Postgres is backed up once a day while MercurivOps runs and before each new version, and the newest 7 backups are kept; Redis has no backups. Not yet for an app that runs with Terraform, on Kubernetes or on an online server. MySQL and MongoDB: not yet.
 - 'Connectors' page: start and stop Grafana with Prometheus (charts) and MLflow (model records), and connect GitHub and Slack.
 - 'Status' page: what runs, which tools work and what happened in one project. 'Settings': the AI model and its key, for MercurivOps itself and this chat.
 - 'Auto-approve' in a chat approves plans and changes for the user, runs the tests, opens the pull request and, after the user merges, runs the new version. It never merges, and leaves workflow files to the user. It runs code the user has not read, and works only while that chat is open.
@@ -169,6 +176,22 @@ GUIDE = """[What the user can do in MercurivOps, and where. These work today; na
 - AWS, Azure or Google Cloud: never used with a real account yet. When asked for it, say that first, then name what works here for free."""
 
 TOOL_LABELS = {"Charts (Prometheus and Grafana)": ("Grafana", "Prometheus"), "Model records (MLflow)": ("MLflow",)}
+
+
+def services_note(beside: dict[str, Any] | None) -> str:
+    """The app's Postgres, Redis and worker, for the chat. ``beside`` is what the owner's screen shows, or None when Docker did not say."""
+    if beside is None:
+        return ""
+    if not beside["services"]:
+        return ("[This app's database (authoritative)]\nThe app has no Postgres, no Redis and no background worker made by MercurivOps."
+                + (f" Backups of an earlier Postgres are kept in {beside['folder']}." if beside["backups"] else ""))
+    parts = [f"{item['name']}: {'running' if item['running'] else 'stopped'}"
+             + (f", uses {item['memory'] / 1024 ** 2:.0f} MB of memory" if item["running"] and item["memory"] else "") for item in beside["services"]]
+    saved = beside["backups"]
+    backups = "" if all(item["id"] != "db" for item in beside["services"]) else (
+        f" Newest backup of Postgres: {_time(saved[0]['at'])}. {len(saved)} kept in {beside['folder']}, on this computer." if saved else " Postgres has no backup yet.")
+    return ("[This app's database (authoritative, checked just now)]\n" + "; ".join(parts) + "." + backups
+            + " Only this app can reach them. You cannot read what is in them, and the password is never shown.")
 
 
 def running_app_note(found: dict[str, Any] | None, tools: dict[str, dict[str, Any]]) -> str:
@@ -241,7 +264,8 @@ def project_facts(db, workspace_id: str, project_id: str, name: str, actor_id: s
                          "tests' in the app's box in chat adds them, and also updates an older chatbot. No code has to be written for that. "
                          "It gets all of facts.md with every question, and from the documents only the few pieces that fit the question. Both count as facts, neither wins over the other. "
                          "It answers at most 200 questions in 24 hours, for all visitors together, unless DAILY_LIMIT is set in its settings. "
-                         "It saves every visitor's chat in the file /data/chats.sqlite3 in the app's Docker volume on this computer. You cannot read that file.")
+                         "Where it saves every visitor's chat is in app.py: in Postgres when that code uses DATABASE_URL and the app has that database, "
+                         "otherwise in the file /data/chats.sqlite3 in the app's Docker volume on this computer. You cannot read that file or that database.")
         workflows = sorted(path for path in files if path.startswith(".github/workflows/"))
         parts.append(f"Files you can read here ({len(files)}{', the first ones of a larger project' if len(files) >= PROJECT_FILES else ''}; "
                      f"pictures, models, very large and secret-looking files are left out): {', '.join(sorted(files))}. A file or folder that is not "
@@ -373,6 +397,9 @@ def _event(row: AuditEvent, actor_id: str, repository: str) -> dict[str, Any]:
         what, note, failed, who = RESULTS.get(state, state), reason, state in BAD, "MercurivOps"
     elif row.action.startswith("app.watch."):
         who = "MercurivOps"
+    elif row.action.startswith("app.services."):
+        failed, note = detail.startswith("FAILED"), detail.removeprefix("FAILED: ")
+        who = "MercurivOps" if row.actor_id == "app-watch" else who
     elif row.action == "data.drift":
         note, who = detail, "MercurivOps" if row.actor_id == "data-watch" else who
     elif row.action == "chat.auto_approve":

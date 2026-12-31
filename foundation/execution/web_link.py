@@ -94,6 +94,7 @@ class WebLinks:
             if built.returncode != 0:
                 raise _failed("The link's program could not be prepared", built)
         self._remove(app.name)
+        # The link shares the app's network, so its program can also reach the app's own database. Only the password stops it.
         done = self._docker([
             "run", "--detach", "--rm", "--name", self._name(app.name), "--network", f"container:{app.name}",
             "--memory", "128m", "--cpus", "0.5", "--pids-limit", "64", "--cap-drop", "ALL", "--read-only",

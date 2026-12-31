@@ -174,7 +174,7 @@ export function AutoApprove(props: Props) {
             notes.planned = step.commit;
           }
         } else {
-          await post(`${root}/app-run/run?auto=1`, { commit: next.commit });
+          await post(`${root}/app-run/run?auto=1`, { commit: next.commit, create: true }); // with the database it asks for
           started();
         }
       } else if (step.do === "alerts") {

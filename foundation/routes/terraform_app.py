@@ -155,6 +155,8 @@ def install_terraform_app_routes(
                 except (ValueError, PermissionError) as error:
                     raise AppRunError(str(error)) from None
                 app.build(files, body.commit)
+            if not body.remove:
+                app.refuse_worker(body.commit, "Terraform")
             plan = tool.plan(body.commit, remove=body.remove)
             found = _proposal(plan, version, workspace_id, project_id)
             at = int(time.time())

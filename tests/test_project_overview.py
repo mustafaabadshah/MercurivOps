@@ -15,6 +15,7 @@ from foundation.routes.project_overview import (
     correct_from_records,
     project_facts,
     running_app_note,
+    services_note,
 )
 from foundation.store import AuditEvent
 from tests.test_app_run import (  # noqa: F401
@@ -168,7 +169,9 @@ def test_the_chat_is_given_what_every_old_question_needs(world, fake, tmp_path):
             "150 rows with the columns petal, flower (the last one is the answer). The file is on this computer: data.csv")
     app = {"url": "http://127.0.0.2:5000/", "commit": commit, "state": "HEALTHY", "terraform": True}
     tools = dict(zip(TOOL_LABELS, ({"state": "NOT_RUNNING"}, {"state": "RUNNING", "link": "http://127.0.0.1:5000"}), strict=True))
-    given = "\n".join((SUPERVISOR_CORE_RULES, GUIDE, running_app_note(app, tools), facts))
+    beside = {"services": [{"id": "db", "name": "Postgres", "running": True, "memory": 5e7}, {"id": "cache", "name": "Redis", "running": True, "memory": None}],
+              "backups": [{"name": "x", "at": 1.0, "size": 5}] * 7, "folder": "E:/backups"}
+    given = "\n".join((SUPERVISOR_CORE_RULES, GUIDE, running_app_note(app, tools), services_note(beside), facts))
     questions = json.loads((ROOT / "docs/evaluations/chat_questions.json").read_text(encoding="utf-8"))
     assert len({item["id"] for item in questions}) == len(questions) >= 64
     assert re.search(r"Opening hours: merged \d\d \w{3} \d\d:\d\d by You, running now", given)

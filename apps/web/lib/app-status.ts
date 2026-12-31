@@ -7,6 +7,8 @@ export type Incident = { id: string; reason: string; since: number; logs: string
 export type AppStatus = {
   state: string; detail: string; commit?: string; url?: string; can_go_back?: boolean; terraform?: boolean;
   stopped_by_owner?: boolean; failed_commit?: string; incident?: Incident | null;
+  /** What is wrong with the database or worker of an app that itself answers. */
+  beside?: string;
 };
 
 /** The one answer to "what is the app doing?", read by the side panel, problem card, progress list and next step. */

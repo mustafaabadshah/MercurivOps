@@ -20,11 +20,13 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
-from foundation.execution import security_scan
+from foundation.execution import app_services, security_scan
+from foundation.execution.app_services import AppServices
 from foundation.execution.local_app import MEMORY_BYTES, AppRunError, LocalApp
 from foundation.execution.slack_alerts import MEMORY_SHARE, SLOW_SECONDS, SlackAlerts
 from foundation.observability.metrics import record_app
 from foundation.project_repository import select_project_repository
+from foundation.routes.app_services import install_app_services_routes
 from foundation.routes.app_settings import setting_names
 from foundation.routes.chatbot import ask_questions, saved_questions
 from foundation.routes.kubernetes_app import install_kubernetes_app_routes
@@ -63,6 +65,10 @@ class CommitApproval(BaseModel):
     commit: str = Field(pattern=r"^[0-9a-f]{40}$")
 
 
+class RunApproval(CommitApproval):
+    create: bool = False  # also make the Postgres and Redis this version asks for
+
+
 def install_app_run_routes(
     router: APIRouter,
     *,
@@ -80,6 +86,7 @@ def install_app_run_routes(
     terraform: Callable[[str, Any], Any] | None = None,
     control: Callable[[Any, str], dict[str, str]] | None = None,
     settings: Callable[[str, str], dict[str, str]] = lambda _workspace, _project: {},
+    save_settings: Callable[[str, str, dict[str, str | None]], None] = lambda _workspace, _project, _values: None,
 ) -> Callable[[], None]:
     """The callables match ``install_github_verification_routes``. ``unavailable`` says why apps cannot
     run in this place, or nothing. ``place`` is empty for this computer; each place has its own address and state.
@@ -101,6 +108,8 @@ def install_app_run_routes(
         app = plain_app(key)
         if key in owners:
             app.settings = lambda: settings(*owners[key])
+        if not place:
+            app.services = AppServices(key, app._docker)
         return app
 
     def no_settings(db, workspace_id: str, project_id: str, where: str) -> None:
@@ -224,6 +233,8 @@ def install_app_run_routes(
                 continue
             misses[key] = misses.get(key, 0) + 1 if reason else 0
             warn(workspace_id, project_id, key, values)
+            if found and found["beside"] and not place:
+                services.watch(workspace_id, project_id, key, app)
             told: list[tuple[str, str]] = []
             with session_factory() as db:
                 incident = open_incident(db, workspace_id, key)
@@ -268,9 +279,12 @@ def install_app_run_routes(
         incident = open_incident(db, workspace_id, key) if db is not None and found and state != "BUILDING" else None
         if incident and not about(incident, found):
             incident = None
+        # The app can answer while its database or worker is gone.
+        beside = app.services.trouble(found["beside"]) if healthy and state != "BUILDING" and app.services else ""
         return {
             "incident": {"id": incident.id, "reason": incident.remediation_plan, "since": incident.created_at,
-                         "logs": app.logs()} if incident else None,
+                         "logs": app.logs(app.worker if beside.startswith(app_services.TITLES["worker"]) else "")} if incident else None,
+            "beside": beside,
             "state": state, "detail": job.get("detail", ""), "commit": found["commit"] if found else "",
             "url": app.address(found["port"]) + "/" if running else "",
             "can_go_back": bool(found and found["previous"]) and state != "BUILDING",
@@ -400,7 +414,7 @@ def install_app_run_routes(
         return result
 
     @router.post(base + "/run", status_code=202)
-    def app_run(workspace_id: str, project_id: str, body: CommitApproval,
+    def app_run(workspace_id: str, project_id: str, body: RunApproval,
                 session: Annotated[Any, Depends(auth)], db: Annotated[Any, Depends(get_db)]):
         actor_id = authorize_owner(db, session, workspace_id, project_id)
         require_place()
@@ -424,7 +438,12 @@ def install_app_run_routes(
                 asked.append(right)
                 return wrong
 
-            done = app.deploy(app.build(files, body.commit), check if questions else None)
+            image = app.build(files, body.commit)
+            if place:
+                app.refuse_worker(body.commit, "an online server")
+            elif body.create:
+                services.provide(app, app_services.needed(files), workspace_id, project_id, actor_id)
+            done = app.deploy(image, check if questions else None)
             if asked:
                 with session_factory() as later:
                     record_audit(later, workspace_id, actor_id, "app.chatbot.tests", project_id, "allowed",
@@ -483,6 +502,11 @@ def install_app_run_routes(
             start=start, app_factory=app_factory, terraform=terraform, no_settings=no_settings)
 
     if not place:
+        services = install_app_services_routes(
+            router, base=base, auth=auth, get_db=get_db, authorize_owner=authorize_owner, record_audit=record_audit,
+            session_factory=session_factory, require_place=require_place, key_for=key_for, building=building, builder=_building,
+            start=start, app_factory=app_factory, save_settings=save_settings, tell=tell, name_of=name_of)
+        check_apps.services = services.facts
         check_apps.test_change = install_project_test_routes(
             router, base=base, auth=auth, get_db=get_db, authorize_owner=authorize_owner,
             require_place=require_place, key_for=key_for, head_of=head_of, start=start, app_factory=app_factory,

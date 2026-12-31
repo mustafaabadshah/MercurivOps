@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { AppStatus, appText, useAppStatus } from "../../lib/app-status";
 import { failureMessage, load, post, WorkspaceApiError } from "../../lib/workspace-api";
 import { AppServer } from "./app-server";
+import { AppServices } from "./app-services";
 import { AppSettings } from "./app-settings";
 import { ChangeChatbot } from "./chatbot";
 import { Modal } from "./modal";
@@ -95,6 +96,7 @@ export function AppRun({ base, project, branch, server = false, ask = false, ter
   const [error, setError] = useState("");
   const [keysOpen, setKeysOpen] = useState(false);
   const [missing, setMissing] = useState<string[]>([]);
+  const [needs, setNeeds] = useState<{ services: string[]; worker: string }>({ services: [], worker: "" });
   const [chatbot, setChatbot] = useState(false);
   const [botOpen, setBotOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
@@ -141,13 +143,14 @@ export function AppRun({ base, project, branch, server = false, ask = false, ter
   const offeredCommit = !server && offered?.has_dockerfile ? offered.commit : "";
   useEffect(() => {
     if (!offeredCommit) return;
-    load<{ missing: string[] }>(`${base}/projects/${encodeURIComponent(project)}/settings/needed`)
-      .then(found => setMissing(found.missing)).catch(() => { /* the settings screen says why */ });
+    load<{ missing: string[]; services?: string[]; worker?: string }>(`${base}/projects/${encodeURIComponent(project)}/settings/needed`)
+      .then(found => { setMissing(found.missing); setNeeds({ services: found.services ?? [], worker: found.worker ?? "" }); }).catch(() => { /* the settings screen says why */ });
   }, [offeredCommit, base, project]);
-  const approve = () => act(async () => {
-    await post(`${url}/run`, { commit: preview!.commit });
+  const approve = (create = false) => act(async () => {
+    await post(`${url}/run`, { commit: preview!.commit, ...(create ? { create } : {}) });
     setPreview(null); setPressed(false);
   });
+  const databases = server ? [] : needs.services;
   const goBack = () => act(async () => { await post(`${url}/go-back`, { commit: run!.commit }); });
   const stop = () => act(async () => { await post(`${url}/stop`, {}); });
 
@@ -166,6 +169,9 @@ export function AppRun({ base, project, branch, server = false, ask = false, ter
         ? <p className="muted">Building runs this repository&apos;s own code in Docker{server ? " on your server, and anyone on the internet can open the app" : ""}. It gets only the keys you saved for this project.</p>
         : <p className="banner warn">This version has no Dockerfile. Ask in chat to add one, then merge it.</p>}
       {offered.warnings.map(warning => <p key={warning} className="banner warn">{warning}</p>)}
+      {databases.length > 0 && <p>This version needs {databases.join(" and ")}. I make {databases.length > 1 ? "them" : "it"} on this computer, only for this app, and
+        keep the password encrypted.{databases.includes("Postgres") && " Postgres is backed up every day."}</p>}
+      {!server && needs.worker && <p className="muted">It also runs a background worker: <code>{needs.worker}</code></p>}
       {missing.length > 0 && !server && <div className="banner warn" role="status">This app asks for {missing.join(", ")}. It may not work without {missing.length === 1 ? "it" : "them"}.{" "}
         <button type="button" className="ghost" onClick={() => setKeysOpen(true)}>Type {missing.length === 1 ? "it" : "them"} now</button></div>}
       {scanning && <p role="status">Checking the files. The first check also downloads a list of known holes.</p>}
@@ -174,8 +180,10 @@ export function AppRun({ base, project, branch, server = false, ask = false, ter
     {(error || (Boolean(failure) && !absent)) && <div className="error" role="alert">{error || failureMessage(failure)}</div>}
     <div className="row">
       {byTerraform || quiet ? null : offered?.has_dockerfile
-        ? <button type="button" className="primary" data-next-step={nextStep} data-next-action="Review and run" disabled={working || building} onClick={() => void approve()}>{again ? "Approve & start again" : server ? "Approve & put online" : "Approve & run"}</button>
+        ? <button type="button" className="primary" data-next-step={nextStep} data-next-action="Review and run" disabled={working || building} onClick={() => void approve(databases.length > 0)}>{databases.length ? "Create and run" : again ? "Approve & start again" : server ? "Approve & put online" : "Approve & run"}</button>
         : <button type="button" className="ghost" data-next-step={nextStep} data-next-action="Review and run" data-next-press disabled={working || building} onClick={() => void look()}>{run?.url ? "Run the latest version" : "Run this version"}</button>}
+      {offered?.has_dockerfile && databases.length > 0 && !byTerraform && !quiet && <button type="button" className="ghost" disabled={working || building}
+        onClick={() => void approve()}>Run without {databases.length > 1 ? "them" : "it"}</button>}
       {offered && !byTerraform && !quiet && <button type="button" className="ghost" disabled={working || building} onClick={() => void check()}>
         {scanning ? "Checking…" : "Check for security problems"}</button>}
       {run?.url && <a href={run.url} target="_blank" rel="noreferrer">Open the app</a>}
@@ -199,6 +207,7 @@ export function AppRun({ base, project, branch, server = false, ask = false, ter
     </Modal>}
     {quiet && <p className="muted">{quiet}</p>}
     {byTerraform && !quiet && <TerraformApp url={url} busy={building} onChange={() => { setError(""); return read(); }} />}
+    {!server && !quiet && <AppServices key={`${state}:${commit}`} base={base} project={project} />}
     {!server && started && <ToolLinks base={base} project={project} />}
     {settings}
   </div>;

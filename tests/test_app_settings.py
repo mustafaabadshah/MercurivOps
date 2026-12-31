@@ -99,7 +99,8 @@ def test_a_removed_key_is_gone_at_the_next_start(world, fake):  # noqa: F811
 def test_the_code_says_which_keys_are_missing(world, fake):  # noqa: F811
     commit = _commit(world, 3)
     world.harness.trees[commit]["bot.py"] = 'import os\nKEY = os.environ["OPENAI_API_KEY"]\n'
-    assert world.client.get(_settings(world, "/needed")).json() == {"commit": commit, "missing": ["OPENAI_API_KEY"]}
+    assert world.client.get(_settings(world, "/needed")).json() == {"commit": commit, "missing": ["OPENAI_API_KEY"],
+                                                                            "services": [], "worker": ""}
     _save(world)
     assert world.client.get(_settings(world, "/needed")).json()["missing"] == []
 

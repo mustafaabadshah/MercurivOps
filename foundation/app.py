@@ -103,7 +103,7 @@ from foundation.persistence import (
 from foundation.project_repository import select_project_repository
 from foundation.routes.app_runs import install_app_run_routes, watch_apps
 from foundation.routes.app_server import install_app_server_routes
-from foundation.routes.app_settings import install_app_settings_routes, settings_reader
+from foundation.routes.app_settings import install_app_settings_routes, settings_reader, settings_writer
 from foundation.routes.change_updates import install_change_update_routes
 from foundation.routes.chatbot import install_chatbot_routes
 from foundation.routes.data_versions import install_data_version_routes
@@ -128,6 +128,7 @@ from foundation.routes.project_overview import (
     install_project_overview_routes,
     project_facts,
     running_app_note,
+    services_note,
 )
 from foundation.routes.project_tests import change_result, remember_change
 from foundation.routes.slack_alerts import install_slack_routes
@@ -558,7 +559,14 @@ from foundation.v3.operational_workflow import (
     compose_operational_workflow,
     register_operational,
 )
-from foundation.v3.plan_changes import PlanChangeError, outside_plan, project_sheet, resolve_plan_files
+from foundation.v3.plan_changes import (
+    ASKS_FOR_SERVICES,
+    SERVICES_RULES,
+    PlanChangeError,
+    outside_plan,
+    project_sheet,
+    resolve_plan_files,
+)
 from foundation.v3.project_manifest_connector import register_project_manifest
 from foundation.v3.project_proof_connector import register_project_proof
 from foundation.v3.url_onboarding import extract_urls
@@ -4266,7 +4274,8 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             if ctx.plan_wanted:
                 turn_preflight_note = "\n\n".join(filter(None, (
                     turn_preflight_note, "[The user orders a change to the project's files] Read the files it touches, then call "
-                    "draft_governed_plan. Do not give the new text in chat instead.")))
+                    "draft_governed_plan. Do not give the new text in chat instead.",
+                    SERVICES_RULES if ASKS_FOR_SERVICES.search(question) else None)))
             if not sdk_chat and not ctx.plan_wanted and not ctx.plan_awaiting_changes:
                 turn_preflight_note = "\n\n".join(filter(None, (turn_preflight_note, GUIDE)))
             app_now: dict[str, Any] | None = None
@@ -4275,7 +4284,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 app_now = app_state_now(workspace_id, body.project_id)  # asked once for each answer
                 recorded, known_pulls = recorded_facts_note(workspace_id, body.project_id, session.user_id, ctx.documents, app_now)
                 turn_preflight_note = "\n\n".join(filter(None, (
-                    turn_preflight_note, running_app_note(app_now, helpers), recorded,
+                    turn_preflight_note, running_app_note(app_now, helpers), services_note(services_now(workspace_id, body.project_id)), recorded,
                     project_sheet(ctx.documents) if ctx.plan_awaiting_changes else None)))
 
             def invoke_agent():
@@ -11465,6 +11474,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         "authorize_owner": _authorize_app_owner, "engine_for": _github_read_engine, "record_audit": record_audit,
         "session_factory": lambda: app.state.database(), "alerts": app.state.slack,
         "settings": settings_reader(lambda: app.state.database(), unseal),
+        "save_settings": settings_writer(lambda: app.state.database(), seal),
     }
     install_app_settings_routes(
         router, auth=auth, get_db=get_db, authorize_owner=_authorize_app_owner, engine_for=_github_read_engine,
@@ -11721,6 +11731,13 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             return app.state.check_apps.status(workspace_id, project_id)
         except Exception as error:  # a chat answer must not depend on Docker answering
             logging.getLogger(__name__).warning("chat.app_status_unavailable error=%s", type(error).__name__)
+            return None
+
+    def services_now(workspace_id: str, project_id: str) -> dict[str, Any] | None:
+        try:
+            return app.state.check_apps.services(workspace_id, project_id)
+        except Exception as error:  # a chat answer must not depend on Docker answering
+            logger.warning("chat.app_services_unavailable error=%s", type(error).__name__)
             return None
 
     def tools_now() -> dict[str, dict[str, Any]]:

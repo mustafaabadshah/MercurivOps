@@ -7,11 +7,12 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import select
 
-from foundation.execution import app_settings
-from foundation.execution.local_app import AppRunError
+from foundation.execution import app_services, app_settings
+from foundation.execution.app_services import SERVICES
+from foundation.execution.local_app import AppRunError, worker_command
 from foundation.store import ProjectSetting, WorkspaceCustomServer, WorkspaceProviderKey
 
-_needed: dict[tuple[str, str], list[str]] = {}  # (project, commit): a commit never changes
+_needed: dict[tuple[str, str], dict[str, Any]] = {}  # (project, commit): a commit never changes
 
 
 class Setting(BaseModel):
@@ -43,6 +44,20 @@ def settings_reader(session_factory: Callable, unseal: Callable[[str], str]) -> 
     return read
 
 
+def settings_writer(session_factory: Callable, seal: Callable[[str], str]) -> Callable[[str, str, dict[str, str | None]], None]:
+    """For the addresses MercurivOps makes itself. ``None`` as a value removes that setting."""
+    def write(workspace_id: str, project_id: str, values: dict[str, str | None]) -> None:
+        with session_factory() as db:
+            for name, value in values.items():
+                if value is not None:
+                    db.merge(ProjectSetting(project_id=project_id, name=name, workspace_id=workspace_id, ciphertext=seal(value),
+                                            updated_at=int(time.time())))
+                elif row := db.get(ProjectSetting, (project_id, name)):
+                    db.delete(row)
+            db.commit()
+    return write
+
+
 def install_app_settings_routes(router: APIRouter, *, auth: Callable, get_db: Callable, authorize_owner: Callable,
                                 engine_for: Callable, record_audit: Callable, seal: Callable[[str], str],
                                 unseal: Callable[[str], str], hosted: bool) -> None:
@@ -54,12 +69,28 @@ def install_app_settings_routes(router: APIRouter, *, auth: Callable, get_db: Ca
             raise HTTPException(409, "Settings and keys work only when MercurivOps runs on your own computer.")
         return actor
 
+    def made_here(db, workspace_id: str, project_id: str) -> set[str]:
+        """The addresses of the app's own Postgres and Redis. They go only together with the data."""
+        rows = db.execute(select(ProjectSetting.name, ProjectSetting.ciphertext).where(
+            ProjectSetting.workspace_id == workspace_id, ProjectSetting.project_id == project_id,
+            ProjectSetting.name.in_(SERVICES))).all()
+        try:
+            return set(app_services.owned({name: unseal(ciphertext) for name, ciphertext in rows}))
+        except HTTPException:  # not readable any more, so the owner has to be able to replace it
+            return set()
+
+    def not_made_here(db, workspace_id: str, project_id: str, name: str) -> None:
+        if name in made_here(db, workspace_id, project_id):
+            raise HTTPException(409, f"MercurivOps made {name} together with this app's {SERVICES[name].title}. "
+                                     "To change it, delete that database first, in the app's box.")
+
     def view(db, workspace_id: str, project_id: str) -> dict[str, Any]:
         rows = db.scalars(select(ProjectSetting).where(
             ProjectSetting.workspace_id == workspace_id, ProjectSetting.project_id == project_id,
         ).order_by(ProjectSetting.name)).all()
         server = db.get(WorkspaceCustomServer, workspace_id)
-        return {"settings": [{"name": row.name, "updated_at": row.updated_at} for row in rows],
+        made = made_here(db, workspace_id, project_id)
+        return {"settings": [{"name": row.name, "updated_at": row.updated_at, "made_here": row.name in made} for row in rows],
                 # The owner's own model server, so its address and model need no typing. It holds no key.
                 "suggested": {"OPENAI_BASE_URL": server.base_url, "OPENAI_MODEL": server.model} if server else {},
                 "model_key": bool(server and db.get(WorkspaceProviderKey, (workspace_id, "custom")))}
@@ -95,12 +126,16 @@ def install_app_settings_routes(router: APIRouter, *, auth: Callable, get_db: Ca
                 files = engine.provider.read_source_tree(installation_id, repository_id, commit)
                 while len(_needed) >= 100:
                     _needed.pop(next(iter(_needed)))
-                _needed[project_id, commit] = app_settings.needed(files)
+                _needed[project_id, commit] = {"missing": app_settings.needed(files), "services": app_services.needed(files),
+                                               "worker": worker_command(files)}
         except (ValueError, PermissionError) as error:
             raise HTTPException(409, str(error)) from None
         except Exception:
             raise HTTPException(409, "GitHub could not be read. Try again.") from None
-        return {"commit": commit, "missing": [name for name in _needed[project_id, commit] if name not in saved]}
+        found = _needed[project_id, commit]
+        # Postgres and Redis are not typed: the Run button offers to make them.
+        return {"commit": commit, "missing": [name for name in found["missing"] if name not in saved and name not in SERVICES],
+                "services": [SERVICES[name].title for name in found["services"] if name not in saved], "worker": found["worker"]}
 
     @router.post(base)
     def settings_save(workspace_id: str, project_id: str, body: Setting,
@@ -110,6 +145,7 @@ def install_app_settings_routes(router: APIRouter, *, auth: Callable, get_db: Ca
             name, value = app_settings.check(body.name, body.value)
         except ValueError as error:
             raise HTTPException(409, str(error)) from None
+        not_made_here(db, workspace_id, project_id, name)
         keep(db, actor, workspace_id, project_id, {name: value})
         return view(db, workspace_id, project_id)
 
@@ -134,6 +170,7 @@ def install_app_settings_routes(router: APIRouter, *, auth: Callable, get_db: Ca
         row = db.get(ProjectSetting, (project_id, body.name))
         if not row or row.workspace_id != workspace_id:
             raise HTTPException(404, "There is no setting with this name.")
+        not_made_here(db, workspace_id, project_id, body.name)
         db.delete(row)
         record_audit(db, workspace_id, actor, "app.setting.remove", project_id, "allowed", f"{row.name} removed")
         db.commit()

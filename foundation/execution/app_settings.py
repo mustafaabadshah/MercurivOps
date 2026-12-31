@@ -20,9 +20,9 @@ _SECRET = re.compile(r"(KEY|TOKEN|SECRET|PASSWORD|PASSWD|DSN|CREDENTIALS?)$")
 _PYTHON = re.compile(r"""os\.environ\[\s*["']([A-Z][A-Z0-9_]+)["']\s*\](?!\s*=[^=])""")
 _PYTHON_GET = re.compile(r"""(?:os\.getenv|os\.environ\.get|\bgetenv)\(\s*["']([A-Z][A-Z0-9_]+)["']\s*\)""")
 _NODE = re.compile(r"""process\.env(?:\.([A-Z][A-Z0-9_]+)|\[\s*["']([A-Z][A-Z0-9_]+)["']\s*\])(?!\s*(?:\|\||\?\?|=[^=]))""")
-_CODE = {".py": (_PYTHON, _PYTHON_GET), ".js": (_NODE,), ".mjs": (_NODE,), ".cjs": (_NODE,), ".ts": (_NODE,),
+CODE = {".py": (_PYTHON, _PYTHON_GET), ".js": (_NODE,), ".mjs": (_NODE,), ".cjs": (_NODE,), ".ts": (_NODE,),
          ".tsx": (_NODE,), ".jsx": (_NODE,)}
-_TESTS = re.compile(r"(^|/)(tests?|__tests__|node_modules|\.github)/|(^|/)(test_[^/]+|[^/]+_test|conftest)\.py$|\.(test|spec)\.")
+TESTS = re.compile(r"(^|/)(tests?|__tests__|node_modules|\.github)/|(^|/)(test_[^/]+|[^/]+_test|conftest)\.py$|\.(test|spec)\.")
 
 
 def check(name: str, value: str) -> tuple[str, str]:
@@ -43,8 +43,8 @@ def needed(files: dict[str, bytes]) -> list[str]:
     """Names the app's own code asks for and gives no default, so they can be asked for before it runs."""
     found: set[str] = set()
     for path, content in files.items():
-        patterns = _CODE.get(PurePosixPath(path).suffix)
-        if not patterns or _TESTS.search(path) or len(content) > 1_000_000:
+        patterns = CODE.get(PurePosixPath(path).suffix)
+        if not patterns or TESTS.search(path) or len(content) > 1_000_000:
             continue
         text = content.decode("utf-8", errors="ignore")
         for pattern in patterns:
@@ -59,7 +59,9 @@ def needed(files: dict[str, bytes]) -> list[str]:
 def hide(text: str, values: dict[str, str]) -> str:
     """``text`` without these exact values, also where an address or JSON wrote them differently."""
     for name, value in sorted(values.items(), key=lambda item: -len(item[1])):
-        if len(value) >= 4:  # shorter ones would hide ordinary words and protect nothing
-            for form in {value, quote(value, safe=""), quote(value), json.dumps(value)[1:-1]}:
-                text = text.replace(form, f"[hidden: {name}]")
+        inside = re.match(r"\w+://[^/@]*:([^/@]+)@", value)  # an address with a password in it
+        for secret in (value, inside[1] if inside else ""):
+            if len(secret) >= 4:  # shorter ones would hide ordinary words and protect nothing
+                for form in {secret, quote(secret, safe=""), quote(secret), json.dumps(secret)[1:-1]}:
+                    text = text.replace(form, f"[hidden: {name}]")
     return text

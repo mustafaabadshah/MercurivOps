@@ -11,6 +11,7 @@ import { ApprovalReview } from "./approval-review";
 import { PlanApproval } from "./plan-approval";
 import { PlanContent } from "./plan-content";
 import { AppRun } from "./app-run";
+import { AppServices } from "./app-services";
 import { AutoApprove } from "./auto-approve";
 import { AppAlert } from "./app-alert";
 import { appPhase, fromChange, isBroken, useAppStatus } from "../../lib/app-status";
@@ -87,6 +88,7 @@ const appAnswer: Record<AppAsk["kind"], string> = {
   merge: "",
   slack: "Here are your Slack alerts. I send one message when your app breaks and one when it recovers.",
   terraform: "Terraform can run this app on this computer. First I make a plan, and nothing changes until you approve it.",
+  database: "This is your app's own database. Only this app can reach it.",
   data: "Your data stays on this computer. I train on it in a limited container, then you review the change as a pull request.",
   change: "Here are your steps. Each change waits for your approval, and only you merge.",
   chatbot: "Here are your steps. I prepare all the files, you type the keys, and only you merge.",
@@ -764,6 +766,7 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
             onTrained={() => undefined} onProposed={() => setProposed(count => count + 1)}
             onChatbot={(saved, at) => { keepAppAsk({ ...appAsk, conversation: saved.id, at }); chat.open(saved); }} />}
           {appAsk.kind === "slack" && <section className="card stack"><SlackAlerts base={base} project={projectId} /></section>}
+          {appAsk.kind === "database" && <section className="card stack"><AppServices base={base} project={projectId} alone /></section>}
           {appAsk.kind === "helm" && <section className="card stack">
             <KubernetesApp base={base} project={projectId} />
             <strong>Prepare a Helm chart for another cluster</strong>
@@ -775,7 +778,7 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
             wants={goalOf(appAsk.text)} trained={appAsk.trained} change={latestChange} stage={changeStage} mergeSha={changeMade.sha}
             autoStart={freshGoal} onAutoStarted={() => setFreshGoal(false)}
             onTrained={proposal => noteTrained(proposal)} onProposed={() => setProposed(count => count + 1)} />}
-          {!["merge", "unclear", "slack", "data", "goal", "helm", "change", "chatbot"].includes(appAsk.kind) && <section className="card stack turn-card">
+          {!["merge", "unclear", "slack", "data", "database", "goal", "helm", "change", "chatbot"].includes(appAsk.kind) && <section className="card stack turn-card">
             <AppRun key={`${projectId}:${appAsk.kind}`} base={base} project={projectId} branch="" ask={appAsk.kind === "run"} terraform={appAsk.kind === "terraform"} />
           </section>}
         </article>

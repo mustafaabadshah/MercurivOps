@@ -222,6 +222,21 @@ def pages_in(text: str) -> list[str]:
     return list(dict.fromkeys(page for _, page in sorted(found, key=lambda item: item[0])))
 
 
+ASKS_FOR_SERVICES = re.compile(r"\b(?:postgres\w*|redis|databases?|sql|workers?|background|queue|cache)\b", re.IGNORECASE)
+SERVICES_RULES = (
+    "[Postgres, Redis and a background worker. Only when this change needs one of them]\n"
+    "MercurivOps makes them for this app when the merged version runs, with the passwords and the backups. So never add a compose "
+    "file, a database server or a password. The program gets the address of Postgres in the setting DATABASE_URL and of Redis in "
+    "REDIS_URL. Read them with os.environ.get. When one is missing the program works as it does today, for example with its "
+    "file, because the tests and other computers have no server. Make the tables when the program starts, with CREATE TABLE IF "
+    "NOT EXISTS. Use a connection pool or a new connection for each request, because the server can restart. A background worker is a "
+    "program of its own: add the file Procfile with the line 'worker: python worker.py', and copy worker.py in the Dockerfile. It runs "
+    "until it is stopped, sleeps between its jobs, writes an error down and goes on, and never blocks the web program. Add the packages to "
+    "requirements.txt: psycopg[binary] and psycopg_pool for Postgres, redis for Redis, and langgraph-checkpoint-postgres when "
+    "LangGraph keeps the chats (PostgresSaver on a ConnectionPool with autocommit=True and row_factory=dict_row, then setup()). "
+    "Give a new package a version only when you know that this version exists.")
+
+
 def project_sheet(documents: Iterable) -> str:
     """How this project is built and tested, read from its files, so the first try fits what is already there."""
     pages, tests, image = [], [], []
@@ -246,9 +261,10 @@ def project_sheet(documents: Iterable) -> str:
               "/data when the Dockerfile has the line VOLUME /data. So whenever you add the folder /data, also add the line VOLUME /data, "
               "after the RUN line that makes the folder and gives it to the container's user."
               ] if image else []
+    parts += [SERVICES_RULES] if image else []
     parts.append("A new test loads the program the same way the existing tests do, calls the changed page or function "
                  "itself, has a name that is not used yet, and puts back every setting, module or file it changed. All old "
                  "tests must still pass together with it. Something added on the side, such as saving or logging, must "
                  "not stop the normal answer when it fails. In a README, write only values that you read in the "
                  "project's files, and keep each sentence beside the part it belongs to.")
-    return "\n".join(parts)[:5000]
+    return "\n".join(parts)[:6500]

@@ -26,6 +26,8 @@ HEALTH_SECONDS = 420  # a model library can take minutes to load; a crashed app 
 HEALTH_PATHS = ("/health", "/")
 _PASSED_CHECK = re.compile(r'"GET /(health)? HTTP/[\d.]+" (2\d\d|3\d\d|404)\b')
 MEMORY_BYTES = 768 * 1024 ** 2
+WORKER = "mercurivops.worker"  # the image label with the command of the project's background worker
+WORKER_SECONDS = 10  # a worker that still runs after this long has started
 RUN_LIMITS = ("--memory", "768m", "--cpus", "1", "--pids-limit", "256", "--cap-drop", "ALL",
               "--security-opt", "no-new-privileges")
 
@@ -43,6 +45,19 @@ def write_source(files: dict[str, bytes], root: Path) -> None:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(content)
 
+
+def worker_command(files: dict[str, bytes]) -> str:
+    """The ``worker:`` line of the project's Procfile, or an empty string."""
+    found = re.search(r"^worker:[ \t]*(\S.*?)\s*$", files.get("Procfile", b"").decode("utf-8", "replace"), re.MULTILINE)
+    return found[1] if found else ""
+
+
+def used_bytes(text: str) -> float | None:
+    """The first number in Docker's own words, such as ``23.5MiB / 768MiB``."""
+    used = re.match(r"\s*([\d.]+)\s*(B|KiB|MiB|GiB)", text)
+    return float(used[1]) * 1024 ** ("B", "KiB", "MiB", "GiB").index(used[2]) if used else None
+
+
 # Apps never share the address of MercurivOps (127.0.0.1): a browser sends a sign-in cookie to every port of an address.
 # shortcut: macOS answers only on 127.0.0.1 until 127.0.0.2 is added by hand, add it there when someone uses a Mac.
 HOST = "127.0.0.2"
@@ -59,6 +74,8 @@ class LocalApp:
         self.name = f"mercurivops-app-{key}"
         self.health_seconds = health_seconds
         self.settings: Callable[[], dict[str, str]] = dict  # the owner's keys for this app, read when it starts
+        self.worker = f"mercurivops-worker-{key}"
+        self.services: Any = None  # AppServices, only where an app may have a database and a worker
 
     def _docker(self, *args: str, timeout: float = 60.0, check: bool = True,
                 env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
@@ -89,7 +106,7 @@ class LocalApp:
                 "id": str(item.get("Id", ""))[:12], "exit_code": item["State"].get("ExitCode"),
                 "out_of_memory": bool(item["State"].get("OOMKilled")),
                 "port": int(labels.get("mercurivops.port") or 0), "commit": labels.get("mercurivops.commit", ""),
-                "previous": labels.get("mercurivops.previous", ""),
+                "previous": labels.get("mercurivops.previous", ""), "beside": labels.get("mercurivops.beside", ""),
                 "managed_by": labels.get("mercurivops.managed_by", "")}
 
     def _image_label(self, image: str, name: str) -> str:
@@ -120,9 +137,16 @@ class LocalApp:
         image = f"{self.name}:{commit}"
         with tempfile.TemporaryDirectory(prefix="mercurivops-app-") as folder:
             write_source(files, Path(folder))
-            self._docker("build", "--tag", image, "--label", f"mercurivops.commit={commit}", folder,
-                         timeout=BUILD_SECONDS)
+            worker = worker_command(files)  # kept with the image, so going back also brings back the right worker
+            self._docker("build", "--tag", image, "--label", f"mercurivops.commit={commit}",
+                         *(("--label", f"{WORKER}={worker}") if worker else ()), folder, timeout=BUILD_SECONDS)
         return image
+
+    def refuse_worker(self, commit: str, where: str) -> None:
+        """Said before anything starts: without its worker the app would only look complete."""
+        if self._image_label(f"{self.name}:{commit}", WORKER):
+            raise AppRunError(f"This app has a background worker (its Procfile), and {where} cannot run one yet. "
+                              "Use the normal Run button on this computer.")
 
     def address(self, port: int) -> str:
         return f"http://{HOST}:{port}"
@@ -148,7 +172,7 @@ class LocalApp:
     def failure(self, state: dict[str, Any]) -> str:
         """What is wrong with the container ``current`` described, or an empty string."""
         if state["running"]:
-            return self.trouble(state["port"])
+            return self.trouble(state["port"]) or (self.services.trouble(state["beside"]) if self.services else "")
         if state["out_of_memory"]:
             return "The app ran out of memory and stopped."
         return f"The app stopped (exit code {state['exit_code']})."
@@ -160,8 +184,7 @@ class LocalApp:
                                 timeout=20.0)
         except AppRunError:
             return None
-        used = re.match(r"\s*([\d.]+)\s*(B|KiB|MiB|GiB)", done.stdout if done.returncode == 0 else "")
-        return float(used[1]) * 1024 ** ("B", "KiB", "MiB", "GiB").index(used[2]) if used else None
+        return used_bytes(done.stdout) if done.returncode == 0 else None
 
     def names(self) -> set[str]:
         """Every app container on this machine, stopped ones included. Fails if Docker does not answer."""
@@ -180,9 +203,8 @@ class LocalApp:
             time.sleep(1.0)
         return False
 
-    def _start(self, image: str, port: int, previous: str) -> None:
-        commit = self._image_label(image, "mercurivops.commit")
-        settings = self.settings()
+    def _given(self, image: str, settings: dict[str, str]) -> list[str]:
+        """What the app and its worker both get: the owner's keys, the kept folder and the way to the database."""
         # Docker gets the names here and takes the values from its own environment, so no value is ever part of a
         # command line, a file, an image or an error message.
         given = [part for name in sorted(settings) for part in ("--env", name)]
@@ -190,6 +212,19 @@ class LocalApp:
             given += ["--label", f"mercurivops.settings={','.join(sorted(settings))}"]
         if self._keeps_data(image):  # outside the container, so an update or going back keeps it
             given += ["--volume", f"{self.name}-data:/data"]
+        if self.services and self.services.hosts(settings):
+            given += ["--network", "bridge", "--network", self.services.network]
+        return given
+
+    def _start(self, image: str, port: int, previous: str) -> None:
+        commit = self._image_label(image, "mercurivops.commit")
+        settings = self.settings()
+        given = self._given(image, settings)
+        if self.services:
+            worker = ["worker"] if self._image_label(image, WORKER) else []
+            if beside := [*self.services.hosts(settings), *worker]:
+                given += ["--label", f"mercurivops.beside={','.join(beside)}"]
+            self._docker("rm", "--force", self.worker, check=False)
         self._docker("rm", "--force", self.name, check=False)
         self._docker(
             "run", "--detach", "--name", self.name, *RUN_LIMITS, *self.run_extra,
@@ -198,6 +233,20 @@ class LocalApp:
             "--label", f"mercurivops.previous={previous}", *given, image,
             **({"env": settings} if settings else {}),
         )
+
+    def _start_worker(self, image: str) -> str:
+        """Run the project's worker beside the app, from the same version. Why it does not run, or an empty string."""
+        command = self._image_label(image, WORKER) if self.services else ""
+        if not command:
+            return ""
+        settings = self.settings()
+        self._docker("run", "--detach", "--name", self.worker, *RUN_LIMITS, "--no-healthcheck", *self._given(image, settings),
+                     "--entrypoint", "sh", image, "-c", command, **({"env": settings} if settings else {}))
+        for _ in range(WORKER_SECONDS):
+            time.sleep(1.0)
+            if wrong := self.services.trouble("worker"):
+                return f"{wrong} {self._log_tail(self.worker)}"
+        return ""
 
     def deploy(self, image: str, check: Callable[[int], str] | None = None) -> dict[str, Any]:
         """Start ``image`` in place of the current one; keep the current one if the new one fails its check.
@@ -212,13 +261,21 @@ class LocalApp:
             previous = before["image"] if replaced else before["previous"]
         else:
             previous = ""
+        if self.services:  # also before touching it: a database that does not start leaves the app as it is
+            settings = self.settings()
+            self.services.start(settings)
+            # When nothing runs, the version before is not known. A database without any backup is a new one.
+            if "db" in self.services.hosts(settings) and (before["image"] != image if before else self.services.backups()):
+                self.services.backup()
+        failed = "did not answer its health check"
         try:
             self._start(image, port, previous)
             ok = self._wait_healthy(port)
             why = "" if ok else self._log_tail()
+            if ok and (why := self._start_worker(image)):
+                ok, failed = False, "started, but its background worker did not"
         except AppRunError as error:
             ok, why = False, str(error)
-        failed = "did not answer its health check"
         wrong = check(port) if ok and check else ""
         if wrong and before and before["image"] != image:
             ok, why, failed = False, wrong, "did not pass its test questions"
@@ -226,10 +283,13 @@ class LocalApp:
             self._forget_old_versions(image, previous)
             return {"state": "HEALTHY", "port": port, "detail": wrong}
         self._docker("rm", "--force", self.name, check=False)
+        if self.services:
+            self._docker("rm", "--force", self.worker, check=False)
         if not before or before["image"] == image:
-            return {"state": "FAILED", "port": port, "detail": f"The app did not answer its health check. {why}".strip()}
+            return {"state": "FAILED", "port": port, "detail": f"The app {failed}. {why}".strip()}
         self._start(before["image"], port, before["previous"])
         if self._wait_healthy(port):
+            self._start_worker(before["image"])  # when it does not run, the watcher says so
             return {"state": "ROLLED_BACK", "port": port, "detail":
                     f"The new version {failed}, so the previous one is running again. {why}".strip()}
         return {"state": "FAILED", "port": port,
@@ -245,18 +305,18 @@ class LocalApp:
         except AppRunError:
             pass  # tidying up never turns a working run into a failed one
 
-    def logs(self) -> str:
-        """The last lines the app printed, with secrets removed."""
-        done = self._docker("logs", "--tail", "400", self.name, check=False)
+    def logs(self, name: str = "") -> str:
+        """The last lines the app, or the worker with this name, printed, with secrets removed."""
+        done = self._docker("logs", "--tail", "400", name or self.name, check=False)
         # Redact before cutting, so a secret cut in half cannot slip through.
-        text = hide(done.stdout + done.stderr, self._given_settings())
+        text = hide(done.stdout + done.stderr, self._given_settings(name or self.name))
         text = _redact_container_logs(text, max_bytes=64_000)[0]
         # The health checks would push the app's real output out of the last lines.
         return "\n".join([line for line in text.splitlines() if not _PASSED_CHECK.search(line)][-15:]).strip()[-1200:]
 
-    def _given_settings(self) -> dict[str, str]:
+    def _given_settings(self, container: str) -> dict[str, str]:
         """The values this container really started with, so a key replaced since then is hidden too."""
-        found = self._docker("container", "inspect", self.name, check=False)
+        found = self._docker("container", "inspect", container, check=False)
         if found.returncode != 0:
             return {}
         config = json.loads(found.stdout)[0]["Config"]
@@ -264,12 +324,20 @@ class LocalApp:
         given = dict(item.split("=", 1) for item in config.get("Env") or [] if "=" in item)
         return {name: given[name] for name in names if name in given}
 
-    def _log_tail(self) -> str:
-        text = self.logs()
+    def _log_tail(self, name: str = "") -> str:
+        text = self.logs(name)
         return f"Last lines from the app: {text}" if text else "The app printed nothing."
+
+    def pause(self) -> None:
+        """Stop the app and its worker for a moment. ``deploy`` with the same version starts them again."""
+        self._docker("stop", self.name)
+        self._docker("rm", "--force", self.worker, check=False)
 
     def stop(self) -> None:
         self._docker("rm", "--force", self.name, check=False)
+        if self.services:  # what the database holds stays on this computer
+            self._docker("rm", "--force", self.worker, check=False)
+            self.services.stop()
 
 
 class ServerApp(LocalApp):

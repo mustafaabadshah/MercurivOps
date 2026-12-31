@@ -7,6 +7,8 @@ from pathlib import Path
 import pytest
 from cryptography.fernet import Fernet
 
+from foundation import private_folder
+
 SPEC = importlib.util.spec_from_file_location("local_data", Path(__file__).parents[1] / "scripts" / "local_data.py")
 local_data = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(local_data)
@@ -92,13 +94,13 @@ def test_backups_go_to_the_drive_of_the_project_and_take_the_old_ones_along(old,
 def test_a_backup_folder_made_by_someone_else_is_not_used_and_ours_is_closed_to_others(tmp_path):
     import win32security as security
 
-    assert not local_data._is_mine(Path(os.environ["SystemRoot"]))
-    assert local_data._is_mine(tmp_path)
+    assert not private_folder.is_mine(Path(os.environ["SystemRoot"]))
+    assert private_folder.is_mine(tmp_path)
     everyone = security.ACL()
     everyone.AddAccessAllowedAceEx(security.ACL_REVISION, 3, 0x1F01FF, security.ConvertStringSidToSid("S-1-1-0"))
     security.SetNamedSecurityInfo(str(tmp_path), security.SE_FILE_OBJECT, security.DACL_SECURITY_INFORMATION, None, None, everyone, None)
     (tmp_path / "saved").mkdir()
-    local_data._only_for_me(tmp_path)
+    private_folder.only_for_me(tmp_path)
     for folder in (tmp_path, tmp_path / "saved"):
         found = security.GetFileSecurity(str(folder), security.OWNER_SECURITY_INFORMATION | security.DACL_SECURITY_INFORMATION)
         rules = found.GetSecurityDescriptorDacl()

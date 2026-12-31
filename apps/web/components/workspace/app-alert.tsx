@@ -50,11 +50,12 @@ export function AppAlert({ base, project, name = "", merged, owner, busy, starte
   const incident = status?.incident;
   if (!status || !incident) return null;
   const phase = appPhase(status);
-  // A version that answers again, or one now being started, is not the broken one any more.
-  if (phase === "running" || phase === "starting") return null;
+  // A version that answers again, or one now being started, is not the broken one any more. Its database can still be.
+  const beside = phase === "running" && Boolean(status.beside);
+  if (phase === "starting" || (phase === "running" && !beside)) return null;
   const place = server ? "The app on your server" : "Your app";
   const title = phase === "crashed" ? `${place} stopped unexpectedly.`
-    : phase === "not_responding" ? `${place} is not responding.` : `${place} has a problem.`;
+    : phase === "not_responding" ? `${place} is not responding.` : beside ? `Something ${place.toLowerCase()} needs has stopped.` : `${place} has a problem.`;
   // What Terraform runs is changed only with Terraform; a server that cannot be read offers nothing to press.
   const actable = Boolean(status.commit) && !status.terraform;
   // A problem with this chat's own change leads; any other is a smaller notice beside the chat's own work.
@@ -69,7 +70,9 @@ export function AppAlert({ base, project, name = "", merged, owner, busy, starte
     {error && <div className="error" role="alert">{error}</div>}
     {!owner ? <p className="muted">A workspace owner can fix it or go back.</p> : status.commit && <>
       <div className="row">
-        <button type="button" className={own ? "primary" : "ghost"} disabled={busy || working || asked === incident.id}
+        {beside && <button type="button" className="primary" disabled={working}
+          onClick={() => void act(async () => { await post(`${base}/projects/${encodeURIComponent(project)}/app-services/start`, {}); })}>Start it again</button>}
+        <button type="button" className={own && !beside ? "primary" : "ghost"} disabled={busy || working || asked === incident.id}
           // In a chat about something else the notice stays, but it is not that chat's next step.
           data-next-step={own || !started ? "Your app has a problem: plan a fix" : undefined}
           data-next-priority={own ? 2 : 0}

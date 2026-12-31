@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { failureMessage, load, post } from "../../lib/workspace-api";
 
-type Saved = { settings: { name: string; updated_at: number }[]; suggested: Record<string, string>; model_key?: boolean };
+type Saved = { settings: { name: string; updated_at: number; made_here?: boolean }[]; suggested: Record<string, string>; model_key?: boolean };
 type Needed = { commit: string; missing: string[] };
 
 /** One value to type. It is sent once, cleared from the page, and never comes back. */
@@ -90,10 +90,11 @@ export function AppSettings({ base, project, expect, onChange }: {
         {replacing === item.name
           ? <ValueForm name={item.name} busy={working} onSave={save} onCancel={() => setReplacing("")} />
           : <div className="row"><code>{item.name}</code>
-            <small className="muted">Saved {new Date(item.updated_at * 1000).toLocaleDateString()}</small>
-            <button type="button" className="ghost" disabled={working} onClick={() => setReplacing(item.name)}
-              aria-label={`Replace ${item.name}`}>Replace</button>
-            {removing === item.name
+            <small className="muted">{item.made_here ? "Made by MercurivOps together with the database. It goes away with it."
+              : `Saved ${new Date(item.updated_at * 1000).toLocaleDateString()}`}</small>
+            {!item.made_here && <button type="button" className="ghost" disabled={working} onClick={() => setReplacing(item.name)}
+              aria-label={`Replace ${item.name}`}>Replace</button>}
+            {item.made_here ? null : removing === item.name
               ? <button type="button" className="ghost" disabled={working} onClick={() => void act("/remove", { name: item.name },
                 `${item.name} is removed. A running app keeps it until it starts again.`)}>Yes, remove {item.name}</button>
               : <button type="button" className="ghost" disabled={working} onClick={() => setRemoving(item.name)}

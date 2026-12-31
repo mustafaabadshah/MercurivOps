@@ -1,7 +1,7 @@
 /** Which card, if any, answers a sentence instead of the model. */
 import { chatbotGoal, goalOf } from "./goal-request";
 
-export type AppKind = "run" | "status" | "stop" | "merge" | "unclear" | "slack" | "terraform" | "data" | "goal" | "helm" | "change" | "chatbot";
+export type AppKind = "run" | "status" | "stop" | "merge" | "unclear" | "slack" | "terraform" | "data" | "database" | "goal" | "helm" | "change" | "chatbot";
 
 /** Short requests about the running app or the pull request, answered from real records instead of the model.
  * Anything that asks to write or change code goes to the model as usual. */
@@ -16,6 +16,9 @@ export function appRequest(text: string): AppKind | null {
     && !/^(how|why|what|explain)\b/i.test(said) && !/\b(code|write|fix|add|create|don'?t)\b/i.test(said)) return "goal";
   if (said.length > 200) return null;
   if (/^(please\s+|ok\s+|yes\s+)?(now\s+)?merge(\s+(it|this|that|the (pull request|pr|changes?)))?(\s+now)?(\s+please)?\s*[.!]?$/i.test(said)) return "merge";
+  // Looking at it, backups and removal have their own box. A database that is not there yet is a change to the code.
+  if (said.length <= 60 && /\b(database|postgres(ql)?|redis|back\s?ups?|worker)\b/i.test(said) && !/\b(code|file|table|workflow|pipeline)\b|\bfrom (the|this|my) (app|code|project)\b/i.test(said)
+    && /^((please|now|ok)\s+)?((show|open|check|start|restart|restore|delete|remove|back\s?up)\b|(make|take|create) (me )?(a |another )?(new )?back\s?up\b|(is|are)\b.*\b(running|up|working)\b)/i.test(said)) return "database";
   if (!/^(how|why|what|explain)\b/i.test(said) && !/\b(code|file|plan|workflow|pipeline)\b/i.test(said)
     && (/\bslack\b/i.test(said) || /\b(stop|pause|turn (on|off)) (the |my )?alerts?\b/i.test(said)
       || /\b(tell|alert|notify|message|warn) me\b.{0,30}\b(stops?|breaks?|down|fails?|crash\w*|slow)\b/i.test(said))) return "slack";

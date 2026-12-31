@@ -2420,3 +2420,61 @@ test("an answer that fails is over: the page is free again and Auto-approve says
   await expect(page.getByRole("button", { name: "Send", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
 });
+
+test("an app gets its database with one click, and its data goes away only after the project's name is typed", async ({ page }) => {
+  const headers = { "access-control-allow-origin": "http://127.0.0.1:3100", "access-control-allow-credentials": "true",
+    "access-control-allow-headers": "content-type,x-csrf-token", "access-control-allow-methods": "GET,POST" };
+  const merge = "e".repeat(40);
+  const posts: unknown[] = [];
+  let app = { state: "NOT_RUNNING", detail: "", commit: "", url: "", can_go_back: false, beside: "" };
+  let beside = { services: [] as object[], backups: [] as object[], folder: "E:\\backups", busy: false, project: "Tools" };
+  await page.route("**/projects/proj-tools/**", route => {
+    if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+    const path = new URL(route.request().url()).pathname.split("/proj-tools/")[1];
+    const json = (body: object) => route.fulfill({ status: 200, headers, json: body });
+    if (route.request().method() === "POST") {
+      posts.push([path, route.request().postDataJSON()]);
+      if (path === "app-run/run") {
+        app = { ...app, state: "HEALTHY", commit: merge, url: "http://127.0.0.1:50000/", beside: "Redis stopped (exit code 137)." };
+        beside = { ...beside, services: [{ id: "db", name: "Postgres", running: true, memory: 52428800 }, { id: "cache", name: "Redis", running: false, memory: null }],
+          backups: [{ name: "20260102-030405", at: 1796500000, size: 2048 }] };
+      }
+      if (path === "app-services/delete") beside = { ...beside, services: [] };
+      return json(path.startsWith("app-services") ? beside : app);
+    }
+    if (path === "app-services") return json(beside);
+    if (path === "settings/needed") return json({ commit: merge, missing: [], services: ["Postgres", "Redis"], worker: "python worker.py" });
+    if (path === "app-run/preview") return json({ commit: merge, branch: "main", repository: "team/app", has_dockerfile: true, warnings: [] });
+    if (path === "app-run") return json(app);
+    return route.fallback();
+  });
+  const say = async (text: string) => {
+    await page.getByRole("textbox", { name: "Message" }).fill(text);
+    await page.getByRole("button", { name: "Send", exact: true }).click();
+  };
+  await page.goto("/");
+  await selectChatContext(page, "project:proj-tools");
+  await say("run my app");
+  const run = page.getByTestId("app-run");
+  await expect(run).toContainText("This version needs Postgres and Redis.");
+  await expect(run).toContainText("It also runs a background worker: python worker.py");
+  await expect(run.getByRole("button", { name: "Run without them" })).toBeVisible();
+  await run.getByRole("button", { name: "Create and run" }).click();
+  await expect(run).toContainText("Redis (stopped)");
+  expect(posts).toEqual([["app-run/run", { commit: merge, create: true }]]);
+
+  await say("show my database");
+  const box = page.getByTestId("app-services").last();
+  await expect(box.getByRole("list", { name: "What runs beside the app" })).toContainText("Postgres Running50 MB of memory");
+  await expect(box).toContainText("not against a broken disk");
+  await box.getByRole("button", { name: "Restore" }).click();
+  await box.getByRole("button", { name: "Restore this backup" }).click();
+  await expect(box).toContainText("The backup is restored and the app runs again.");
+  await box.getByRole("button", { name: "Delete", exact: true }).click();
+  const button = box.getByRole("button", { name: "Delete the data" });
+  await expect(button).toBeDisabled();
+  await box.getByLabel(/Type the project/).fill("Tools");
+  await button.click();
+  await expect(page.getByText("This app has no database.")).toBeVisible();
+  expect(posts.slice(1)).toEqual([["app-services/restore", { backup: "20260102-030405" }], ["app-services/delete", { project_name: "Tools" }]]);
+});

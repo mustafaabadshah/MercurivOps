@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { failureMessage, load, Project } from "../../lib/workspace-api";
 import type { ModelReadiness } from "./model-setup";
+import { AppServices } from "./app-services";
 import { AppSettings } from "./app-settings";
 import { DataDrift } from "./data-drift";
 import { ToolRow } from "./tool-row";
@@ -79,6 +80,8 @@ function Status({ base, project, openConnections }: { base: string; project: str
       <details><summary><strong>Settings and keys</strong></summary>
         <AppSettings base={base} project={project} /></details>
     </section>
+
+    <section className="card stack" aria-label="Database"><strong>Database</strong><AppServices key={round} base={base} project={project} alone /></section>
 
     <section className="card stack drift-card" aria-label="New data"><DataDrift base={base} project={project} /></section>
 
