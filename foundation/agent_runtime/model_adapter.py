@@ -6,6 +6,7 @@ from typing import Any
 
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
+from langchain_core.messages.ai import subtract_usage
 from langchain_core.outputs import ChatGeneration, ChatResult
 from langchain_openai import ChatOpenAI
 from pydantic import Field
@@ -558,6 +559,27 @@ class OwnServerChat(ChatOpenAI):
         if "max_completion_tokens" in payload:
             payload["max_tokens"] = payload.pop("max_completion_tokens")
         return payload
+
+    def _stream(self, *args, **kwargs):
+        told = None
+        for chunk in super()._stream(*args, **kwargs):
+            told = _only_new_tokens(chunk.message, told)
+            yield chunk
+
+    async def _astream(self, *args, **kwargs):
+        told = None
+        async for chunk in super()._astream(*args, **kwargs):
+            told = _only_new_tokens(chunk.message, told)
+            yield chunk
+
+
+def _only_new_tokens(message, told):
+    """Some servers send the running total with every piece. The pieces are added up later, so each keeps only what is new."""
+    total = getattr(message, "usage_metadata", None)
+    if total is None:
+        return told
+    message.usage_metadata = subtract_usage(total, told)
+    return total
 
 
 def build_chat_model(

@@ -651,6 +651,21 @@ def test_signing_in_again_uses_the_newest_sign_in(stamps: tuple[str, str], chose
     assert broker._github_app_connection_id(USER) == chosen
 
 
+def test_one_look_gives_the_newest_commit_and_the_open_pull_requests(monkeypatch) -> None:
+    fake = FakeOpenConnector()
+    others = fake.github
+    monkeypatch.setattr(fake, "github", lambda method, endpoint, query, body: (
+        (200, {"sha": fake.refs["main"]}) if endpoint.endswith("/commits/HEAD")
+        else (200, [{"number": 7, "title": "Add a page", "created_at": "2026-12-31T10:00:00Z"}])
+        if endpoint.endswith("/pulls") and method == "GET" and query["state"] == "open" else others(method, endpoint, query, body)))
+    broker = OpenConnectorBroker(environ=ENV, transport=fake.transport)
+    assert broker.repository_now(user_id=USER, full_name=fake.repo_name) == {
+        "commit": fake.refs["main"], "pulls": [{"number": 7, "title": "Add a page", "opened": "2026-12-31"}]}
+    fake.refs["main"] = "not a commit"
+    with pytest.raises(RuntimeError):
+        broker.repository_now(user_id=USER, full_name=fake.repo_name)
+
+
 @pytest.mark.parametrize("granted", [False, True])
 def test_workflow_changes_need_the_workflows_permission_before_anything_is_written(granted: bool) -> None:
     fake = FakeOpenConnector()

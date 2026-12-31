@@ -1,5 +1,6 @@
 """The workspace's own OpenAI-compatible model server, against a fake server on this computer (not a live one)."""
 
+import asyncio
 import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -24,7 +25,7 @@ class Fake:
     """Records what reaches the server and answers in the OpenAI shape."""
 
     def __init__(self):
-        self.seen, self.status, self.refuse_tools = [], 200, False
+        self.seen, self.status, self.refuse_tools, self.running_total = [], 200, False, False
 
     def handler(self):
         fake = self
@@ -67,8 +68,12 @@ class Fake:
                         {"index": 0, "message": message, "finish_reason": "stop"}]})
                 parts = [{"delta": {"role": "assistant", "content": message["content"]}, "finish_reason": None},
                          {"delta": {}, "finish_reason": "stop"}]
-                stream = "".join("data: " + json.dumps({**head, "object": "chat.completion.chunk",
-                                                        "choices": [{"index": 0, **part}]}) + "\n\n" for part in parts)
+                pieces = [{"choices": [{"index": 0, **part}]} for part in parts]
+                if fake.running_total:  # as Paranine does for gpt-oss-120b: the total so far, with every piece
+                    pieces = [{**piece, "usage": {"prompt_tokens": 100, "completion_tokens": count, "total_tokens": 100 + count}}
+                              for count, piece in enumerate([*pieces, {"choices": []}], start=5)]
+                stream = "".join("data: " + json.dumps({**head, "object": "chat.completion.chunk", **piece}) + "\n\n"
+                                 for piece in pieces)
                 return self.reply(200, (stream + "data: [DONE]\n\n").encode(), "text/event-stream")
 
         return Handler
@@ -250,3 +255,15 @@ def test_hides_paranines_non_chat_models_and_shows_price_and_region(monkeypatch)
     assert row == {"id": "paranine/chat", "tools": True, "region": "Runs in Pakistan",
                    "price": "Rs 30 in, Rs 150 out per 1M tokens"}
     assert sent == [("/v1/models", f"Bearer {KEY}"), ("/api/public/models", None)]  # the public list gets no key
+
+
+def test_a_running_token_total_is_counted_once(servers):
+    from foundation.agent_runtime.model_adapter import OwnServerChat
+
+    fake = servers()
+    fake.running_total = True
+    model = OwnServerChat(model=PLAIN, api_key=KEY, base_url=fake.address, use_responses_api=False, stream_usage=True, streaming=True)
+    for said in (model.invoke("hi"), asyncio.run(model.ainvoke("hi"))):
+        assert said.content == "Answer from your own server."
+        assert {key: said.usage_metadata[key] for key in ("input_tokens", "output_tokens", "total_tokens")} == {
+            "input_tokens": 100, "output_tokens": 7, "total_tokens": 107}

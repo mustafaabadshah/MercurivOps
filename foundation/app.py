@@ -3733,10 +3733,11 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             control.authority_check = authority_fn
         return ctx
 
-    def _follow_github_head(db, session, workspace_id, project_id):
+    def _follow_github_head(db, session, workspace_id, project_id, fresh):
         """Bring the project's copy to GitHub's newest commit, so a plan is not written from a merged-over one.
 
         Read only. If GitHub cannot be read the chat goes on with the copy it has, and approval still refuses it.
+        ``fresh`` asks GitHub also when it was asked within the last minute.
         """
         if active_integration_broker() is None:
             return
@@ -3748,8 +3749,9 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         if repo is None or repo.revoked or membership(db, session, workspace_id).role != "owner":
             return
         try:
-            head = live_repository_head(db, session, workspace_id, project_id, repo)
-            if not head or (head == repo.commit and source.commit_sha == head):
+            head = github_now(workspace_id, project_id, session.user_id, repo.name,
+                              project_changes(db, workspace_id, project_id), fresh)["commit"]
+            if head == repo.commit and source.commit_sha == head:
                 return
             known = json.loads(source.snapshot_json or "[]")
             # This project's own copy is updated; connecting again by name could create a second project.
@@ -3846,6 +3848,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         project_record = None
         repo_revoked = False
         needs_index = False
+        helpers: dict[str, dict[str, Any]] = {}
         if sum(1 for item in (body.repository_id, active_project_id, active_account_resource_id) if item) > 1:
             raise HTTPException(422, "Select either a repository, a project, or a connected account repository.")
         if active_account_resource_id:
@@ -3885,7 +3888,12 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 item["url"] = f"{github.WEB}/{repo_row.name}/blob/{repo_row.commit}/{github.quote(item['path'])}"
         elif active_project_id:
             if not sdk_chat:
-                _follow_github_head(db, session, workspace_id, active_project_id)
+                # Asked while GitHub is read, so the answer does not wait for one after the other.
+                with ThreadPoolExecutor(2) as pool:
+                    helpers_asked = pool.submit(tools_now)
+                    pool.submit(github_connections_now, f"{workspace_id}:{session.user_id}")
+                    _follow_github_head(db, session, workspace_id, active_project_id, body.mode in {"plan", "execute"})
+                helpers = helpers_asked.result()
             project = project_in_workspace(db, workspace_id, active_project_id)
             project_record = project
             source = db.get(ProjectSourceRecord, project.active_source_id) if project.active_source_id else None
@@ -4413,12 +4421,11 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                         from foundation.integrations.openconnector_adapter import (
                             fetch_github_repo_snapshot_via_openconnector,
                             list_github_repos_via_openconnector,
-                            list_openconnector_connections,
                         )
 
                         scoped_oc_user = f"{workspace_id}:{fields['user_id']}"
                         try:
-                            oc_conns = list_openconnector_connections(toolkit="github", user_id=scoped_oc_user)
+                            oc_conns = github_connections_now(scoped_oc_user)
                             for c in (oc_conns.get("items") or []):
                                 conn_records.append({
                                     "connection_id": c.get("id"),
@@ -4442,7 +4449,8 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                                     getattr(repo_intent_for_turn, "full_name", None)
                                     or (repository_name if repository_name and "/" in repository_name else None)
                                 )
-                                if target_slug and repo_intent_for_turn.intent in {
+                                # A project's files were just brought up to date; reading them again takes half a minute.
+                                if target_slug and not docs_list and repo_intent_for_turn.intent in {
                                     "repository_investigation", "deployment_analysis", "cicd_audit", "dependency_review",
                                 }:
                                     snap_res = fetch_github_repo_snapshot_via_openconnector(
@@ -4530,7 +4538,9 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                     for r in conn_records
                 )
                 flow_route = (
-                    "Click the inline 'Connect GitHub' button directly below this message (never combine base_url with internal workspace routes)."
+                    ("GitHub is already connected. To add a repository: open the 'Connectors' page and click 'Add repository' under "
+                     "'Your repositories'. No sign-in is needed." if has_gh_conn else
+                     "Click the inline 'Connect GitHub' button directly below this message (never combine base_url with internal workspace routes).")
                     if broker_cfg.provider == "openconnector"
                     else f"/workspaces/{workspace_id}/managed-integrations/{(repo_intent_for_turn.target_provider or 'github')}/connect-link"
                 )
@@ -4547,7 +4557,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                     "integration_state": integration_state,
                     "catalog_capabilities_checked": len(runtime_caps),
                     "connection_flow_route": flow_route,
-                    "connection_url_rule": "Never output a fabricated URL combining https://api.openconnector.dev with /workspaces/...; direct the user to the inline Connect GitHub button below your message.",
+                    "connection_url_rule": "Never output a fabricated URL combining https://api.openconnector.dev with /workspaces/...; use connection_flow_route.",
                 }
                 if oc_live_repos:
                     capability_preflight_result["connected_github_repositories"] = oc_live_repos
@@ -4602,10 +4612,9 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             if not sdk_chat and not ctx.plan_wanted and not ctx.plan_awaiting_changes:
                 turn_preflight_note = "\n\n".join(filter(None, (turn_preflight_note, GUIDE)))
             app_now: dict[str, Any] | None = None
-            helpers: dict[str, dict[str, Any]] = {}
             known_pulls: set[int] | None = None
             if body.project_id and not sdk_chat:
-                app_now, helpers = app_state_now(workspace_id, body.project_id), tools_now()  # asked once for each answer
+                app_now = app_state_now(workspace_id, body.project_id)  # asked once for each answer
                 recorded, known_pulls = recorded_facts_note(workspace_id, body.project_id, session.user_id, ctx.documents, app_now)
                 turn_preflight_note = "\n\n".join(filter(None, (
                     turn_preflight_note, running_app_note(app_now, helpers), recorded,
@@ -12475,7 +12484,44 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 said[label] = {"state": "", "link": ""}
         return said
 
-    open_pulls_seen: dict[str, tuple[Any, float, list]] = {}  # the last list of each project, kept for a minute
+    connections_seen: dict[str, tuple[float, dict[str, Any]]] = {}
+
+    def github_connections_now(user: str) -> dict[str, Any]:
+        """The user's GitHub sign-ins, for what the chat says about them. No write relies on this."""
+        from foundation.integrations.openconnector_adapter import list_openconnector_connections
+
+        kept = connections_seen.get(user)
+        if kept and time.monotonic() - kept[0] < 60:
+            return kept[1]
+        listed = list_openconnector_connections(toolkit="github", user_id=user)
+        # Only a working sign-in is kept, so a new one is seen at once.
+        if any(item.get("status") == "active" for item in listed.get("items") or []):
+            connections_seen[user] = (time.monotonic(), listed)
+        return listed
+
+    github_seen: dict[str, tuple[Any, float, dict[str, Any]]] = {}  # the last look at each project, kept for a minute
+
+    def project_changes(current, workspace_id: str, project_id: str) -> list[dict[str, Any]]:
+        pulls, _steps, _commits, merged = change_progress(current, workspace_id, project_id)
+        return [{"id": row.id, "title": json.loads(row.proposal_json)["title"], "status": row.status,
+                 "number": (pulls.get(row.approval_digest) or {}).get("number") if row.approval_digest else None,
+                 "merged": row.id in merged, "merge_sha": merged.get(row.id, "")}
+                for row in current.scalars(select(GitHubProposalRecord).where(
+                    GitHubProposalRecord.workspace_id == workspace_id,
+                    GitHubProposalRecord.project_id == project_id,
+                    GitHubProposalRecord.status != "SUPERSEDED",
+                ).order_by(GitHubProposalRecord.created_at.desc()).limit(50))]
+
+    def github_now(workspace_id: str, project_id: str, user_id: str, name: str, changes: list[dict[str, Any]],
+                   fresh: bool = False) -> dict[str, Any]:
+        """The newest commit and the open pull requests. Anything opened or merged from here makes it ask again."""
+        state = (user_id, name, str([(row["id"], row["status"], row["merged"], row["number"]) for row in changes]))
+        kept = github_seen.get(project_id)
+        if not fresh and kept and kept[0] == state and time.monotonic() - kept[1] < 60:
+            return kept[2]
+        found = active_integration_broker().repository_now(user_id=f"{workspace_id}:{user_id}", full_name=name)
+        github_seen[project_id] = (state, time.monotonic(), found)
+        return found
 
     def recorded_facts_note(workspace_id: str, project_id: str, user_id: str, documents: list,
                             found: dict[str, Any] | None) -> tuple[str, set[int] | None]:
@@ -12483,25 +12529,11 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         running = found["commit"] if found else ""
         with factory() as current:
             repo = _resolve_project_repo(current, workspace_id, project_id)
-            pulls, _steps, _commits, merged = change_progress(current, workspace_id, project_id)
-            changes = [{"id": row.id, "title": json.loads(row.proposal_json)["title"], "status": row.status,
-                        "number": (pulls.get(row.approval_digest) or {}).get("number") if row.approval_digest else None,
-                        "merged": row.id in merged, "merge_sha": merged.get(row.id, "")}
-                       for row in current.scalars(select(GitHubProposalRecord).where(
-                           GitHubProposalRecord.workspace_id == workspace_id,
-                           GitHubProposalRecord.project_id == project_id,
-                           GitHubProposalRecord.status != "SUPERSEDED",
-                       ).order_by(GitHubProposalRecord.created_at.desc()).limit(50))]
-            pulls_now, broker = None, active_integration_broker()
-            # Anything opened or merged from here changes this, so the list is then read again.
-            state = (user_id, repo.name if repo else "", str([(row["id"], row["status"], row["merged"]) for row in changes]))
-            kept = open_pulls_seen.get(project_id)
-            if kept and kept[0] == state and time.monotonic() - kept[1] < 60:
-                pulls_now = kept[2]
-            elif repo and broker:
+            changes = project_changes(current, workspace_id, project_id)
+            pulls_now = None
+            if repo and active_integration_broker():
                 try:
-                    pulls_now = broker.open_pull_requests(user_id=f"{workspace_id}:{user_id}", full_name=repo.name)
-                    open_pulls_seen[project_id] = (state, time.monotonic(), pulls_now)
+                    pulls_now = github_now(workspace_id, project_id, user_id, repo.name, changes)["pulls"]
                 except Exception as error:  # the records are still told, with a note that GitHub was not asked
                     logger.warning("chat.open_pulls_unavailable error=%s", type(error).__name__)
             facts = project_facts(current, workspace_id, project_id, repo.name if repo else "", user_id, running, changes,

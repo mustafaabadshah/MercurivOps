@@ -530,7 +530,13 @@ class _Broker:
     """The Open Connector calls that bring a project's copy up to GitHub's newest commit."""
 
     def __init__(self, env):
-        self.env, self.reads, self.down = env, [], False
+        self.env, self.reads, self.down, self.looks = env, [], False, 0
+
+    def repository_now(self, *, user_id, full_name):
+        self.looks += 1
+        if self.down:
+            raise RuntimeError("Open Connector proxy returned HTTP 502.")
+        return {"commit": self.env.harness.branches[self.env.harness.default_branch], "pulls": []}
 
     def find_github_repository(self, *, user_id, full_name):
         if self.down:
@@ -565,6 +571,13 @@ def test_chat_reads_the_new_version_after_the_branch_moved(chat, monkeypatch):
     broker.down = False
     chat.send(question="Make a plan for the next change.", mode="plan")
     assert _copy_commit(chat) == merged and broker.reads == [merged]
+
+    chat.send(question="What does this project do?", mode="ask")
+    looks = broker.looks
+    chat.send(question="And how is it tested?", mode="ask")
+    assert broker.looks == looks  # questions within a minute share one look at GitHub
+    chat.send(question="Make a plan for the next change.", mode="plan")
+    assert broker.looks > looks  # a change always starts from what GitHub has now
     with chat.app.state.database() as db:
         assert db.query(Project).count() == 1
 

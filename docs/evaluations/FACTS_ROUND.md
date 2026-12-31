@@ -129,3 +129,15 @@ and only those answers count.
 - Paranine: about Rs 40, a rough estimate because of cause 6.
 
 **NOT RUN here:** the full server tests (GitHub runs them after the push), the PostgreSQL screen tests and the live Docker tests.
+
+## Corrections after the round (2026-12-31, later)
+
+Causes 2, 5 and 6 above were looked at again and fixed. Two of the first explanations were not right:
+
+- **Cause 2:** the page does show a "Connect GitHub" button, but only to someone who is not signed in to GitHub. This user is signed in and
+  sees "Your repositories" with "Add repository". The text now depends on that. The scores above stay as they were judged.
+- **Cause 5:** the files were not downloaded twice here. That download only ran with exactly one active GitHub connection, and this workspace has
+  three. The time went to 8 seconds for "is there a newer version", then about 11 seconds for the connections, the open pull requests and MLflow, one after
+  the other. Now one look at GitHub gives both facts and is kept for a minute, and the rest runs at the same time. A request for a change always
+  asks GitHub fresh. With one connection, the download of 12 files (32 seconds when measured) is skipped, because the project's own copy is current.
+- **Cause 6:** proven by a test. Paranine sends the running total with every piece for `gpt-oss-120b`; the pieces were added up.

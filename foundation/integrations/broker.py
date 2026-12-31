@@ -208,14 +208,21 @@ class OpenConnectorBroker:
         with ThreadPoolExecutor(max_workers=8) as pool:
             return [document for document in pool.map(read, selected) if document is not None]
 
-    def open_pull_requests(self, *, user_id: str, full_name: str) -> list[dict[str, Any]]:
-        """The newest 100 open pull requests, as GitHub has them now."""
+    def repository_now(self, *, user_id: str, full_name: str) -> dict[str, Any]:
+        """The newest commit and the newest 100 open pull requests, as GitHub has them now."""
         if not _REPOSITORY_NAME.fullmatch(full_name or ""):
             raise ValueError("Repository must be given as owner/name.")
-        found = self._github_read(self._github_app_connection_id(user_id), user_id, f"/repos/{full_name}/pulls",
-                                  {"state": "open", "per_page": "100"})
-        return [{"number": int(item["number"]), "title": str(item.get("title") or "")[:100],
-                 "opened": str(item.get("created_at") or "")[:10]} for item in found]
+        cid = self._github_app_connection_id(user_id)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            newest = pool.submit(self._github_read, cid, user_id, f"/repos/{full_name}/commits/HEAD")
+            found = pool.submit(self._github_read, cid, user_id, f"/repos/{full_name}/pulls",
+                                {"state": "open", "per_page": "100"}).result()
+            commit = str(newest.result().get("sha") or "")
+        if not re.fullmatch(r"[0-9a-f]{40}", commit):
+            raise RuntimeError("GitHub did not return a head commit.")
+        return {"commit": commit, "pulls": [
+            {"number": int(item["number"]), "title": str(item.get("title") or "")[:100],
+             "opened": str(item.get("created_at") or "")[:10]} for item in found]}
 
     def find_github_repository(self, *, user_id: str, full_name: str) -> dict[str, Any] | None:
         """A repository the GitHub App is installed on and this user can reach, with its head commit.
