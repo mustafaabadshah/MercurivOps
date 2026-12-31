@@ -103,6 +103,79 @@ def test_a_typed_plan_call_becomes_a_governed_draft(tmp_path):
     assert "steps_summary" not in result.answer
 
 
+def test_an_answer_lost_at_the_limit_gets_more_room_and_an_older_answer_is_never_shown_again(tmp_path):
+    from langchain_core.language_models import BaseChatModel
+    from langchain_core.messages import AIMessage
+    from langchain_core.outputs import ChatGeneration, ChatResult
+
+    from foundation.agent_runtime.checkpointer import SqliteCheckpointSaver
+    from foundation.agent_runtime.runtime import MercurivOpsAgentRuntime
+    from tests.test_agent_stage_budget_and_resumability import _make_context
+
+    lost, whole = {"finish_reason": "length"}, {"finish_reason": "stop"}
+    cut = [{"id": "c", "name": "retrieve_repository_evidence", "args": {"query": "ap"}}]
+    script, limits, efforts = [], [], []
+
+    class Model(BaseChatModel):
+        @property
+        def _llm_type(self):
+            return "limit"
+
+        def bind_tools(self, tools, **kwargs):
+            return self.bind(max_tokens=kwargs["max_tokens"], reasoning_effort=kwargs.get("reasoning_effort"))
+
+        def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+            limits.append(kwargs["max_tokens"])
+            efforts.append(kwargs["reasoning_effort"])
+            return ChatResult(generations=[ChatGeneration(message=script.pop(0))])
+
+    runtime = MercurivOpsAgentRuntime(checkpointer=SqliteCheckpointSaver(tmp_path / "cp.sqlite3"))
+
+    def ask(*replies, provider="groq"):
+        script[:] = replies
+        limits.clear()
+        efforts.clear()
+        said = runtime.run_turn(question="What is it?", thread_id="t", ctx=_make_context(), chat_model=Model(),
+                                provider=provider).answer
+        assert not script
+        return said, list(limits)
+
+    assert ask(AIMessage("First", response_metadata=whole)) == ("First", [4096])
+    # Seen live: all 4096 tokens went into thinking.
+    assert ask(AIMessage("", response_metadata=lost), AIMessage("Second", response_metadata=whole)) == ("Second", [4096, 16384])
+    assert efforts == [None, None]
+    # On the user's own server the second try thinks only a little, because more room alone was used up as well.
+    ask(AIMessage("", response_metadata=lost), AIMessage("Second", response_metadata=whole), provider="custom")
+    assert efforts == [None, "low"]
+    # A tool call that was cut off is not run.
+    assert ask(AIMessage("", tool_calls=cut, response_metadata=lost), AIMessage("Third")) == ("Third", [4096, 16384])
+    # A long text that was cut off is still worth reading, so it is not written again.
+    assert ask(AIMessage("Long", response_metadata=lost)) == ("Long", [4096])
+    said, tried = ask(AIMessage("", response_metadata=lost), AIMessage("", response_metadata=lost))
+    assert "stopped before it wrote an answer" in said and "Long" not in said and tried == [4096, 16384]
+
+
+def test_a_plan_for_a_worker_without_a_worker_program_is_sent_back_once():
+    import json
+    from types import SimpleNamespace
+
+    from foundation.agent_runtime.tool_adapter import build_governed_tools
+    from tests.test_agent_stage_budget_and_resumability import _make_context
+
+    inside, beside = "app.py: write the summary in a background task", "Add worker.py and a Procfile with worker: python worker.py"
+
+    def drafts(question, *plans, files=()):
+        ctx = _make_context()
+        ctx.turn_question, ctx.documents = question, [SimpleNamespace(path=path, text="") for path in files]
+        tool = build_governed_tools(ctx)["draft_governed_plan"]
+        return [json.loads(tool.invoke({"objective": "Summary", "steps_summary": plan}))["status"] for plan in plans]
+
+    assert drafts("Add a worker that writes a daily summary", inside, inside) == ["rejected", "drafted"]
+    assert drafts("Add a worker that writes a daily summary", beside) == ["drafted"]
+    assert drafts("Correct the text that the worker writes", inside, files=["Procfile"]) == ["drafted"]
+    assert drafts("Write a daily summary", inside) == ["drafted"]
+
+
 def test_a_plan_of_report_headings_is_rejected_and_real_tasks_keep_their_evidence():
     import json
 

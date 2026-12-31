@@ -50,7 +50,7 @@ from foundation.agent_runtime.tool_adapter import (
     drafting_blocked,
     repository_inventory,
 )
-from foundation.agent_runtime.turn_budget import TurnBudget, TurnBudgetExceeded
+from foundation.agent_runtime.turn_budget import ANSWER_SECONDS, CHANGE_SECONDS, TurnBudget, TurnBudgetExceeded
 from foundation.agent_runtime.verification import verify_orchestrator_results_detailed
 from foundation.github import CREDENTIAL, _is_illustrative_credential_match, is_safe_model_answer
 from foundation.persistence import PersistenceUnavailable, persistence_mode
@@ -769,7 +769,9 @@ class MercurivOpsAgentRuntime:
         delegations: list[str] = []
         answer = ""
         for msg in messages:
-            if isinstance(msg, AIMessage):
+            if isinstance(msg, HumanMessage):
+                answer = ""  # an empty reply must not repeat what was said in an earlier turn
+            elif isinstance(msg, AIMessage):
                 for tc in getattr(msg, "tool_calls", []) or []:
                     if tc.get("name") == "task":
                         target = (tc.get("args") or {}).get("subagent_type")
@@ -822,6 +824,9 @@ class MercurivOpsAgentRuntime:
         if ctx.changes_saved and not interrupted:
             answer = ("The changes are saved for you to review in the card below. "
                       "Nothing has been written to GitHub.")
+        if not answer and not interrupted:
+            answer = ("The AI model stopped before it wrote an answer. " + (
+                "The plan is saved below." if ctx.drafted_plans else "Nothing was changed. Please send it again."))
         interrupt_payload = None
         if interrupted:
             first = interrupts[0]
@@ -1017,6 +1022,7 @@ class MercurivOpsAgentRuntime:
         budget = TurnBudget(
             provider,
             self.reliability,
+            duration=CHANGE_SECONDS if ctx.plan_awaiting_changes else ANSWER_SECONDS,
             durable=ctx.allowance,
             identity=ctx.model_identity,
             control=ctx.run_control,
@@ -1199,6 +1205,7 @@ class MercurivOpsAgentRuntime:
         budget = TurnBudget(
             provider,
             self.reliability,
+            duration=CHANGE_SECONDS if ctx.plan_awaiting_changes else ANSWER_SECONDS,
             durable=ctx.allowance,
             identity=ctx.model_identity,
             control=ctx.run_control,

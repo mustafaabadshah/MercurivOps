@@ -61,6 +61,7 @@ from foundation.agent_runtime.events import RunCancelled, RunControl, stream_cal
 from foundation.agent_runtime.persistence import PostgresExecutionStore, RecoveryRequired, ThreadBusy
 from foundation.agent_runtime.runtime import AgentTurnResult
 from foundation.agent_runtime.tool_adapter import ConnectorOffer, ToolRuntimeContext
+from foundation.agent_runtime.turn_budget import ANSWER_SECONDS, CHANGE_SECONDS
 from foundation.approval_binding import ApprovalBindingError, validate_plan_approval_binding
 from foundation.audit_log import audit_chain_lock, auto_approved, record_audit, verify_audit_chain
 from foundation.authorization import Principal, authorize, connection_visible, current_membership
@@ -120,6 +121,8 @@ from foundation.routes.local_grants import (
 )
 from foundation.routes.model_tracking import install_model_tracking_routes
 from foundation.routes.monitoring import install_monitoring_routes
+from foundation.routes.open_api import SCOPES as OPEN_SCOPES
+from foundation.routes.open_api import count_question, install_open_api_routes
 from foundation.routes.project_overview import (
     GUIDE,
     TOOL_LABELS,
@@ -606,6 +609,7 @@ SDK_ROUTE_SCOPES = {
     ("GET", "/workspaces/{workspace_id}/chat"): "read",
     ("POST", "/workspaces/{workspace_id}/chat"): "chat",
     ("GET", "/workspaces/{workspace_id}/evaluations/run"): "evals",
+    **OPEN_SCOPES,
 }
 
 
@@ -974,8 +978,8 @@ class IncidentCreateInput(BaseModel):
 class ApiTokenInput(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     expires_at: int | None = Field(default=None, gt=0)
-    scopes: list[Literal["read", "chat", "evals"]] = Field(
-        default_factory=lambda: ["read", "chat", "evals"], min_length=1, max_length=3,
+    scopes: list[Literal["read", "chat", "evals", "projects", "change"]] = Field(
+        default_factory=lambda: ["read", "chat", "evals"], min_length=1, max_length=5,
     )
 
 
@@ -1910,8 +1914,10 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         firsts = dict(db.execute(select(ChatMessage.conversation_id, ChatMessage.text).where(ChatMessage.id.in_(
             select(func.min(ChatMessage.id)).where(ChatMessage.role == "user",
                 ChatMessage.conversation_id.in_([row.id for row in rows])).group_by(ChatMessage.conversation_id)))).all())
+        keys = dict(db.execute(select(ApiToken.id, ApiToken.name).where(ApiToken.id.in_([row.api_token_id for row in rows if row.api_token_id]))).all())
         return [{"id": row.id, "repository_id": row.repository_id, "project_id": row.project_id,
                  "account_resource_id": row.account_resource_id, "updated_at": row.updated_at,
+                 "asked_by": keys.get(row.api_token_id, ""),  # the key of the app that started it, so the owner knows before approving
                  "title": short_title(firsts[row.id])
                  if " ".join(firsts.get(row.id, "").split())[:100] == row.title else row.title} for row in rows]
 
@@ -3453,7 +3459,9 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
     def chat(workspace_id: str, body: ChatInput, session=Depends(auth), db=Depends(get_db)):
         member = membership(db, session, workspace_id)
         sdk_chat = bool(getattr(session, "scoped_workspace_id", None))
-        if sdk_chat and (body.mode not in {"auto", "ask"} or body.use_agent_runtime or body.thread_id
+        # From routes/open_api.py: it checked the project or the chat, and gets the page's facts but none of its tools.
+        open_chat = sdk_chat and getattr(session, "open_chat", False)
+        if sdk_chat and not open_chat and (body.mode not in {"auto", "ask"} or body.use_agent_runtime or body.thread_id
                          or body.new_conversation or body.conversation_id):
             raise HTTPException(403, "API tokens support question-and-answer chat only.")
         if body.conversation_id:
@@ -3471,8 +3479,10 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         question = body.question.strip()
         if not question or not github.safe_text(question):
             raise HTTPException(422, "Enter a question without credential-like text.")
+        if sdk_chat:
+            count_question(factory, record_audit, workspace_id, session)
         detected_mode, detected_task = models.classify_intent(question)
-        effective_mode = "ask" if sdk_chat else (detected_mode if body.mode == "auto" else body.mode)
+        effective_mode = "ask" if sdk_chat and not open_chat else (detected_mode if body.mode == "auto" else body.mode)
         effective_task = detected_task if body.task_type == "auto" else body.task_type
         resolution, key = workspace_model_resolution(db, workspace_id, effective_task, agent=True, required=False)
         readiness = resolution.public()
@@ -3563,7 +3573,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 item["commit"] = repo_row.commit
                 item["url"] = f"{github.WEB}/{repo_row.name}/blob/{repo_row.commit}/{github.quote(item['path'])}"
         elif active_project_id:
-            if not sdk_chat:
+            if not sdk_chat or open_chat:
                 # Asked while GitHub is read, so the answer does not wait for one after the other.
                 with ThreadPoolExecutor(2) as pool:
                     helpers_asked = pool.submit(tools_now)
@@ -3860,6 +3870,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                         repository_id=body.repository_id, project_id=active_project_id,
                         account_resource_id=active_account_resource_id,
                         title=" ".join(question.split())[:100], updated_at=now(),
+                        api_token_id=session.principal.credential_id if sdk_chat else None,
                     ))
                 else:
                     conv_values = {"updated_at": now()}
@@ -3956,7 +3967,8 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                     resolution=resolution,
                     control=control,
                     allow_mutation=allow_mutation,
-                    may_propose=(body.mode == "auto" and member.role == "owner"
+                    # "plan" too: the page asks in that mode again when the changes of an approved plan were not saved.
+                    may_propose=(body.mode in ("auto", "plan") and not sdk_chat and member.role == "owner"
                                  and ctrl["kill_switch_state"] == "normal"),
                     connector_reads=connector_reads,
                     excluded_tool_keys={item for item in body.exclude_connection_ids if item} | excluded_connectors,
@@ -4270,17 +4282,18 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
 
             # Only what the page marked as an order. The server's own guess says "plan" for questions about deployment too.
             ctx.plan_wanted = bool(body.mode == "plan" and body.task_type == "coding" and body.project_id
-                                   and not ctx.plan_awaiting_changes and not sdk_chat)
+                                   and not ctx.plan_awaiting_changes and (not sdk_chat or open_chat))
+            ctx.may_draft = ctx.plan_wanted or not sdk_chat  # a key may ask for a plan only at the address for changes
             if ctx.plan_wanted:
                 turn_preflight_note = "\n\n".join(filter(None, (
                     turn_preflight_note, "[The user orders a change to the project's files] Read the files it touches, then call "
                     "draft_governed_plan. Do not give the new text in chat instead.",
                     SERVICES_RULES if ASKS_FOR_SERVICES.search(question) else None)))
-            if not sdk_chat and not ctx.plan_wanted and not ctx.plan_awaiting_changes:
+            if (not sdk_chat or open_chat) and not ctx.plan_wanted and not ctx.plan_awaiting_changes:
                 turn_preflight_note = "\n\n".join(filter(None, (turn_preflight_note, GUIDE)))
             app_now: dict[str, Any] | None = None
             known_pulls: set[int] | None = None
-            if body.project_id and not sdk_chat:
+            if body.project_id and (not sdk_chat or open_chat):
                 app_now = app_state_now(workspace_id, body.project_id)  # asked once for each answer
                 recorded, known_pulls = recorded_facts_note(workspace_id, body.project_id, session.user_id, ctx.documents, app_now)
                 turn_preflight_note = "\n\n".join(filter(None, (
@@ -4426,7 +4439,8 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             deferred_sse = []
             agent_res = None
             try:
-                iterator = stream_call(invoke_agent, control, lambda item: item, max_wait_seconds=160.0)
+                iterator = stream_call(invoke_agent, control, lambda item: item,
+                                       max_wait_seconds=(CHANGE_SECONDS if ctx.plan_awaiting_changes else ANSWER_SECONDS) + 10.0)
                 while True:
                     try:
                         item = next(iterator)
@@ -4719,7 +4733,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 "verification_status": verification_status,
             })
 
-        return StreamingResponse(stream(), media_type="text/event-stream")
+        return stream() if open_chat else StreamingResponse(stream(), media_type="text/event-stream")
 
     @router.post("/workspaces/{workspace_id}/agent/run")
     def run_deep_agent(workspace_id: str, body: AgentRunInput, session=Depends(auth), db=Depends(get_db)):
@@ -10890,6 +10904,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 "scopes": json.loads(t.scopes),
                 "revoked": t.revoked,
                 "created_at": t.created_at,
+                "expires_at": t.expires_at,
             }
             for t in rows
         ]
@@ -10933,6 +10948,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         if not tok or tok.workspace_id != workspace_id:
             raise HTTPException(404, "API token not found.")
         tok.revoked = True
+        record_audit(db, workspace_id, session.user_id, "token.revoke", tok.id, "allowed", f"prefix={tok.prefix}")
         db.commit()
         return {"id": tok.id, "revoked": True}
 
@@ -11775,14 +11791,16 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
 
     def project_changes(current, workspace_id: str, project_id: str) -> list[dict[str, Any]]:
         pulls, _steps, _commits, merged = change_progress(current, workspace_id, project_id)
-        return [{"id": row.id, "title": json.loads(row.proposal_json)["title"], "status": row.status,
-                 "number": (pulls.get(row.approval_digest) or {}).get("number") if row.approval_digest else None,
-                 "merged": row.id in merged, "merge_sha": merged.get(row.id, "")}
-                for row in current.scalars(select(GitHubProposalRecord).where(
-                    GitHubProposalRecord.workspace_id == workspace_id,
-                    GitHubProposalRecord.project_id == project_id,
-                    GitHubProposalRecord.status != "SUPERSEDED",
-                ).order_by(GitHubProposalRecord.created_at.desc()).limit(50))]
+        shown = []
+        for row in current.scalars(select(GitHubProposalRecord).where(
+                GitHubProposalRecord.workspace_id == workspace_id, GitHubProposalRecord.project_id == project_id,
+                GitHubProposalRecord.status != "SUPERSEDED").order_by(GitHubProposalRecord.created_at.desc()).limit(50)):
+            prop, pull = json.loads(row.proposal_json), pulls.get(row.approval_digest) or {}
+            expired = row.status in {"PROPOSED", "APPROVED"} and now() >= prop["expires_at"]
+            shown.append({"id": row.id, "title": prop["title"], "status": "EXPIRED" if expired else row.status,
+                          "number": pull.get("number"), "url": pull.get("url", ""), "conversation_id": prop.get("conversation_id") or "",
+                          "merged": row.id in merged, "merge_sha": merged.get(row.id, "")})
+        return shown
 
     def github_now(workspace_id: str, project_id: str, user_id: str, name: str, changes: list[dict[str, Any]],
                    fresh: bool = False) -> dict[str, Any]:
@@ -18437,6 +18455,11 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
     install_identity_routes(router, app=app, factory=factory, auth=auth, get_db=get_db, membership=membership,
                             seal=seal, unseal=unseal, origin=ORIGIN, cookie_name=COOKIE, password_digest=password_digest)
     install_worker_boundaries(app, production=production_persistence)
+    install_open_api_routes(
+        router, auth=auth, get_db=get_db, membership=membership, enforce_control=enforce_control,
+        project_in_workspace=project_in_workspace, app_now=app_state_now, services_now=services_now, changes_of=project_changes,
+        chat=chat, chat_input=ChatInput, origin=ORIGIN,
+        messages_of=lambda db, session, workspace_id, row: chat_rows(db, session, workspace_id, None, row.project_id, row.id))
     app.include_router(router)
     app.include_router(router, prefix="/api/v1")
     return app

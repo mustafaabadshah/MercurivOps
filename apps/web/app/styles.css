@@ -58,6 +58,8 @@ code { overflow-wrap: anywhere; }
 pre { overflow: auto; max-width: 100%; }
 button, input, textarea, select { color: inherit; font: inherit; border: 1px solid var(--border-strong); border-radius: 7px; background: var(--surface-elevated); }
 input, textarea, select { padding: .52rem .65rem; width: 100%; min-width: 0; }
+input[type="checkbox"], input[type="radio"] { width: auto; flex: none; }
+label.row { flex-wrap: nowrap; }
 textarea { resize: vertical; }
 button { padding: .42rem .7rem; font-weight: 550; cursor: pointer; }
 button:hover:not(:disabled) { background: var(--surface-hover); }

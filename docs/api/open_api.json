@@ -1,0 +1,559 @@
+{
+ "openapi": "3.1.0",
+ "info": {
+  "title": "MercurivOps for other UIs",
+  "version": "1"
+ },
+ "servers": [
+  {
+   "url": "http://127.0.0.1:8100/api/v1"
+  }
+ ],
+ "paths": {
+  "/open/projects": {
+   "get": {
+    "tags": [
+     "open"
+    ],
+    "summary": "Open Projects",
+    "operationId": "open_projects_open_projects_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/OpenProject"
+         },
+         "type": "array",
+         "title": "Response Open Projects Open Projects Get"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/open/projects/{project_id}": {
+   "get": {
+    "tags": [
+     "open"
+    ],
+    "summary": "Open Project",
+    "operationId": "open_project_open_projects__project_id__get",
+    "parameters": [
+     {
+      "name": "project_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Project Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/OpenProjectState"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/open/projects/{project_id}/changes": {
+   "get": {
+    "tags": [
+     "open"
+    ],
+    "summary": "Open Changes",
+    "description": "Newest first, at most 50.",
+    "operationId": "open_changes_open_projects__project_id__changes_get",
+    "parameters": [
+     {
+      "name": "project_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Project Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "array",
+         "items": {
+          "$ref": "#/components/schemas/OpenChange"
+         },
+         "title": "Response Open Changes Open Projects  Project Id  Changes Get"
+        }
+       }
+      }
+     }
+    }
+   },
+   "post": {
+    "tags": [
+     "open"
+    ],
+    "summary": "Open Change",
+    "description": "Ask for a change of the code. MercurivOps plans it and waits. Only its owner can approve, in MercurivOps.",
+    "operationId": "open_change_open_projects__project_id__changes_post",
+    "parameters": [
+     {
+      "name": "project_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Project Id"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Question"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/OpenRequest"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/open/projects/{project_id}/chats": {
+   "post": {
+    "tags": [
+     "open"
+    ],
+    "summary": "Open Question",
+    "description": "Ask a question about a project in a new chat.",
+    "operationId": "open_question_open_projects__project_id__chats_post",
+    "parameters": [
+     {
+      "name": "project_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Project Id"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Question"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/OpenAnswer"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/open/chats/{chat_id}": {
+   "get": {
+    "tags": [
+     "open"
+    ],
+    "summary": "Open Chat",
+    "operationId": "open_chat_open_chats__chat_id__get",
+    "parameters": [
+     {
+      "name": "chat_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Chat Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/OpenChat"
+        }
+       }
+      }
+     }
+    }
+   },
+   "post": {
+    "tags": [
+     "open"
+    ],
+    "summary": "Open Follow Up",
+    "description": "Go on with a chat that this key started.",
+    "operationId": "open_follow_up_open_chats__chat_id__post",
+    "parameters": [
+     {
+      "name": "chat_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Chat Id"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Question"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/OpenAnswer"
+        }
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "components": {
+  "schemas": {
+   "OpenAnswer": {
+    "properties": {
+     "chat_id": {
+      "type": "string",
+      "title": "Chat Id"
+     },
+     "answer": {
+      "type": "string",
+      "title": "Answer"
+     },
+     "link": {
+      "type": "string",
+      "title": "Link",
+      "description": "Opens this chat in MercurivOps."
+     }
+    },
+    "type": "object",
+    "required": [
+     "chat_id",
+     "answer",
+     "link"
+    ],
+    "title": "OpenAnswer"
+   },
+   "OpenApp": {
+    "properties": {
+     "state": {
+      "type": "string",
+      "enum": [
+       "running",
+       "starting",
+       "stopped",
+       "problem",
+       "unknown"
+      ],
+      "title": "State"
+     },
+     "problem": {
+      "type": "string",
+      "title": "Problem",
+      "description": "What is wrong, in one sentence. Empty when nothing is."
+     },
+     "address": {
+      "type": "string",
+      "title": "Address",
+      "description": "Opens only on the computer where MercurivOps runs, unless the app is on a server."
+     },
+     "version": {
+      "type": "string",
+      "title": "Version",
+      "description": "The commit that runs, or empty."
+     }
+    },
+    "type": "object",
+    "required": [
+     "state",
+     "problem",
+     "address",
+     "version"
+    ],
+    "title": "OpenApp"
+   },
+   "OpenChange": {
+    "properties": {
+     "title": {
+      "type": "string",
+      "title": "Title"
+     },
+     "state": {
+      "type": "string",
+      "enum": [
+       "waiting",
+       "opening",
+       "open",
+       "merged",
+       "closed"
+      ],
+      "title": "State",
+      "description": "waiting: the owner must approve it in MercurivOps. opening: approved. open: its pull request is on GitHub."
+     },
+     "pull_request": {
+      "type": "string",
+      "title": "Pull Request",
+      "description": "Its address on GitHub, or empty."
+     },
+     "link": {
+      "type": "string",
+      "title": "Link",
+      "description": "The chat in MercurivOps where it was prepared."
+     }
+    },
+    "type": "object",
+    "required": [
+     "title",
+     "state",
+     "pull_request",
+     "link"
+    ],
+    "title": "OpenChange"
+   },
+   "OpenChat": {
+    "properties": {
+     "id": {
+      "type": "string",
+      "title": "Id"
+     },
+     "project_id": {
+      "type": "string",
+      "title": "Project Id"
+     },
+     "title": {
+      "type": "string",
+      "title": "Title"
+     },
+     "link": {
+      "type": "string",
+      "title": "Link"
+     },
+     "messages": {
+      "items": {
+       "$ref": "#/components/schemas/OpenMessage"
+      },
+      "type": "array",
+      "title": "Messages",
+      "description": "Oldest first, the last 24."
+     }
+    },
+    "type": "object",
+    "required": [
+     "id",
+     "project_id",
+     "title",
+     "link",
+     "messages"
+    ],
+    "title": "OpenChat"
+   },
+   "OpenMessage": {
+    "properties": {
+     "role": {
+      "type": "string",
+      "enum": [
+       "user",
+       "assistant"
+      ],
+      "title": "Role"
+     },
+     "text": {
+      "type": "string",
+      "title": "Text"
+     }
+    },
+    "type": "object",
+    "required": [
+     "role",
+     "text"
+    ],
+    "title": "OpenMessage"
+   },
+   "OpenPart": {
+    "properties": {
+     "name": {
+      "type": "string",
+      "title": "Name"
+     },
+     "running": {
+      "type": "boolean",
+      "title": "Running"
+     }
+    },
+    "type": "object",
+    "required": [
+     "name",
+     "running"
+    ],
+    "title": "OpenPart"
+   },
+   "OpenProject": {
+    "properties": {
+     "id": {
+      "type": "string",
+      "title": "Id"
+     },
+     "name": {
+      "type": "string",
+      "title": "Name"
+     }
+    },
+    "type": "object",
+    "required": [
+     "id",
+     "name"
+    ],
+    "title": "OpenProject"
+   },
+   "OpenProjectState": {
+    "properties": {
+     "id": {
+      "type": "string",
+      "title": "Id"
+     },
+     "name": {
+      "type": "string",
+      "title": "Name"
+     },
+     "app": {
+      "$ref": "#/components/schemas/OpenApp"
+     },
+     "beside": {
+      "items": {
+       "$ref": "#/components/schemas/OpenPart"
+      },
+      "type": "array",
+      "title": "Beside",
+      "description": "The app's own Postgres, Redis and background worker."
+     },
+     "last_backup": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Last Backup",
+      "description": "When Postgres was last backed up, in seconds since 1970."
+     },
+     "link": {
+      "type": "string",
+      "title": "Link",
+      "description": "Opens MercurivOps."
+     }
+    },
+    "type": "object",
+    "required": [
+     "id",
+     "name",
+     "app",
+     "beside",
+     "last_backup",
+     "link"
+    ],
+    "title": "OpenProjectState"
+   },
+   "OpenRequest": {
+    "properties": {
+     "chat_id": {
+      "type": "string",
+      "title": "Chat Id"
+     },
+     "answer": {
+      "type": "string",
+      "title": "Answer"
+     },
+     "link": {
+      "type": "string",
+      "title": "Link",
+      "description": "Opens this chat in MercurivOps."
+     },
+     "waiting": {
+      "type": "boolean",
+      "title": "Waiting",
+      "description": "True when a plan now waits for the owner's approval behind the link. False when the answer asks something back; ask for the change again with more detail."
+     }
+    },
+    "type": "object",
+    "required": [
+     "chat_id",
+     "answer",
+     "link",
+     "waiting"
+    ],
+    "title": "OpenRequest"
+   },
+   "Question": {
+    "properties": {
+     "text": {
+      "type": "string",
+      "maxLength": 3000,
+      "minLength": 1,
+      "title": "Text"
+     }
+    },
+    "type": "object",
+    "required": [
+     "text"
+    ],
+    "title": "Question"
+   }
+  }
+ }
+}

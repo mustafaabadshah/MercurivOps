@@ -38,6 +38,12 @@ class TextEdit(BaseModel):
         min_length=1, max_length=400, description="Exact current text, unique in the file, one string per line.")
     replace_lines: Lines = Field(max_length=800, description="Text that takes its place, one string per line.")
 
+    @model_validator(mode="before")
+    @classmethod
+    def _without_empty_fields(cls, value):
+        """Seen live: every edit also carried the file's own field, left empty. An empty field says nothing."""
+        return {key: item for key, item in value.items() if item is not None} if isinstance(value, dict) else value
+
     @model_validator(mode="after")
     def _bounded(self):
         if not self.find or len(self.find) > 20_000 or len(self.replace) > 40_000:
@@ -90,8 +96,8 @@ class PlanFileChange(BaseModel):
 
 
 def _close_lists(text: str) -> str:
-    """Add forgotten list ends where only one reading is possible: a '}' inside a list ends the list first, and a
-    new {"path": ...} ends the file before it. Text that was cut off stays refused."""
+    """Add forgotten list ends where only one reading is possible: a '}' inside a list ends the list first, a new
+    {"path": ...} ends the file before it, and a complete last file ends the whole list. Text that was cut off stays refused."""
     out, last, open_ = [], 0, []
     for token in re.finditer(r'"(?:[^"\\]|\\.)*"|,\s*\{(?=\s*"path"\s*:)|[\[\]{}]', text, re.DOTALL):
         sign = token[0]
@@ -108,7 +114,7 @@ def _close_lists(text: str) -> str:
                 open_.pop()
             if open_:
                 open_.pop()
-    return "".join(out) + text[last:]
+    return "".join(out) + text[last:] + ("]" if open_ == ["["] and text.rstrip().endswith("}") else "")
 
 
 def list_from_json_text(value):
@@ -223,18 +229,21 @@ def pages_in(text: str) -> list[str]:
 
 
 ASKS_FOR_SERVICES = re.compile(r"\b(?:postgres\w*|redis|databases?|sql|workers?|background|queue|cache)\b", re.IGNORECASE)
+# shortcut: the versions are those of 2026-12-31, raise them when one no longer installs.
 SERVICES_RULES = (
     "[Postgres, Redis and a background worker. Only when this change needs one of them]\n"
     "MercurivOps makes them for this app when the merged version runs, with the passwords and the backups. So never add a compose "
     "file, a database server or a password. The program gets the address of Postgres in the setting DATABASE_URL and of Redis in "
     "REDIS_URL. Read them with os.environ.get. When one is missing the program works as it does today, for example with its "
     "file, because the tests and other computers have no server. Make the tables when the program starts, with CREATE TABLE IF "
-    "NOT EXISTS. Use a connection pool or a new connection for each request, because the server can restart. A background worker is a "
-    "program of its own: add the file Procfile with the line 'worker: python worker.py', and copy worker.py in the Dockerfile. It runs "
+    "NOT EXISTS. The server can restart, so open Postgres exactly like this: ConnectionPool(url, min_size=1, max_size=5, open=True, "
+    "check=ConnectionPool.check_connection, kwargs={'autocommit': True, 'prepare_threshold': 0, 'row_factory': dict_row}). "
+    "When Redis does not answer, do what the program does without it, so that a limit still holds. When Postgres does not answer, "
+    "tell the person so, and never blame another part such as the AI model. A background worker is a program of its own: add the file Procfile with the line 'worker: python worker.py', and copy worker.py in the Dockerfile. It runs "
     "until it is stopped, sleeps between its jobs, writes an error down and goes on, and never blocks the web program. Add the packages to "
-    "requirements.txt: psycopg[binary] and psycopg_pool for Postgres, redis for Redis, and langgraph-checkpoint-postgres when "
-    "LangGraph keeps the chats (PostgresSaver on a ConnectionPool with autocommit=True and row_factory=dict_row, then setup()). "
-    "Give a new package a version only when you know that this version exists.")
+    "requirements.txt: psycopg[binary]==3.3.11 and psycopg_pool==3.3.4 for Postgres, redis==8.2.1 for Redis, and "
+    "langgraph-checkpoint-postgres==3.3.1 when LangGraph keeps the chats (PostgresSaver(pool), then setup()). "
+    "Give any other new package a version only when you know that this version exists.")
 
 
 def project_sheet(documents: Iterable) -> str:

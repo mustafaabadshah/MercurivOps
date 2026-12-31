@@ -4,6 +4,7 @@ import { GitHubAppRepositories } from "./github-app-repositories";
 import { AppServer } from "./app-server";
 import { ModelTracking } from "./model-tracking";
 import { Monitoring } from "./monitoring";
+import { ApiKeys } from "./api-keys";
 import { SlackAlerts } from "./slack-alerts";
 import { ToolRow } from "./tool-row";
 import { AppLogo, hasLogo } from "./app-logo";
@@ -968,16 +969,20 @@ export function SettingsView({ base, workspace, theme, setTheme, createWorkspace
       <summary aria-label="Model settings">Model settings{model ? ` · ${model}` : ""}</summary>
       <ModelSettings base={base} owner={owner} blocked={false} load={load} save={put} onActive={setModel} />
     </details>
+    {owner && <details className="card stack">
+      <summary>Keys for other apps</summary>
+      <ApiKeys base={base} />
+    </details>}
     <details className="card stack" open={panel !== null || undefined}>
       <summary>Administration</summary>
       <div className="row">
         <button aria-pressed={panel === "infrastructure"} onClick={() => setPanel("infrastructure")}>Infrastructure plans</button>
         <button aria-pressed={panel === "readiness"} onClick={() => setPanel("readiness")}>Governance and audit</button>
-        <button aria-pressed={panel === "ecosystem"} onClick={() => setPanel("ecosystem")}>API access and integrations</button>
+        <button aria-pressed={panel === "ecosystem"} onClick={() => setPanel("ecosystem")}>Integrations</button>
       </div>
     {panel === "infrastructure" && <CloudPanel base={base} owner={owner} repositoryId="" load={load} post={post} />}
     {panel === "readiness" && <ReadinessPanel base={base} owner={owner} load={load} save={put} />}
-    {panel === "ecosystem" && <EcosystemPanel base={base} owner={owner} workspaceId={workspace.id} load={load} post={post} />}
+    {panel === "ecosystem" && <EcosystemPanel base={base} owner={owner} load={load} post={post} />}
     </details>
   </div>;
 }

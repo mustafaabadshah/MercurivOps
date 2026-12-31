@@ -1,5 +1,6 @@
 import json
 import os
+from urllib.parse import quote
 
 import httpx
 
@@ -56,3 +57,24 @@ class MercurivOpsClient:
                 elif line.startswith("data: ") and event_type == "delta":
                     chunks.append(json.loads(line[6:]))
         return "".join(chunks)
+
+    def open(self, what: str, id: str = "", text: str = ""):
+        """The API for other UIs, see docs/api/UNIFIED_API.md. ``what`` is one of OPEN; a change can take minutes."""
+        method, path = OPEN[what]
+        answer = httpx.request(method, f"{self.base_url}/api/v1/open{path.format(quote(id, safe=''))}", headers=self._headers(),
+                               timeout=max(self.timeout, 600.0), json={"text": text} if method == "POST" else None)
+        if answer.is_error:
+            raise RuntimeError(f"{answer.status_code}: {answer.json().get('detail')}")
+        return answer.json()
+
+
+# What is wanted, and its address. {} is the id of a project, or of a chat for the last two.
+OPEN = {
+    "projects": ("GET", "/projects"),
+    "project": ("GET", "/projects/{}"),
+    "changes": ("GET", "/projects/{}/changes"),
+    "change": ("POST", "/projects/{}/changes"),
+    "ask": ("POST", "/projects/{}/chats"),
+    "chat": ("GET", "/chats/{}"),
+    "continue": ("POST", "/chats/{}"),
+}

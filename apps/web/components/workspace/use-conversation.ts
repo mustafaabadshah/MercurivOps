@@ -21,6 +21,7 @@ export function useConversation(base: string, onProject: (project: Project) => v
   };
 
   const [recent, setRecent] = useState<Conversation[]>([]);
+  const [asker, setAsker] = useState({ chat: "", name: "" });
   const [active, setActive] = useState<string | null>(null);
   const [navigationVersion, setNavigationVersion] = useState(0);
   const [legacy, setLegacy] = useState(true);
@@ -881,7 +882,7 @@ export function useConversation(base: string, onProject: (project: Project) => v
     if (!hydrated || busy || !active) return;
     let current = true;
     load<Conversation>(base + "/conversations/" + encodeURIComponent(active))
-      .then(saved => { if (current && saved?.title) renamed(saved); }).catch(() => { /* the name stays as it was */ });
+      .then(saved => { if (current && saved?.title) { renamed(saved); setAsker({ chat: active, name: saved.asked_by ?? "" }); } }).catch(() => { /* the name stays as it was */ });
     return () => { current = false; };
   }, [hydrated, busy, active, base]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -908,7 +909,7 @@ export function useConversation(base: string, onProject: (project: Project) => v
   }
 
   return {
-    recent, renamed, active, navigationVersion, title: activeTitle.current, context, messages, pendingQuestion, answer, evidence, activity, model, error, ready, busy, open, send, draft, setDraft,
+    recent, renamed, active, askedBy: asker.chat === active ? asker.name : "", navigationVersion, title: activeTitle.current, context, messages, pendingQuestion, answer, evidence, activity, model, error, ready, busy, open, send, draft, setDraft,
     activeRun, cancelRequested, stop, verification, workflowResults, provenance, modelResolution, modelMode,
     runtimeEngine, delegations, reGroundingApplied, localDirectoryGrantRequired, structuredError, recoveredRunId, wasRecovered, plans,
     savedRunStatus, progressRefresh, refreshSavedProgress,

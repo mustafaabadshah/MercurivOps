@@ -902,6 +902,7 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
         <button type="button" className="ghost" onClick={openExecutions}>Open executions</button>
       </div>
     </section>}
+    {chat.askedBy && <p className="banner warn" role="note">Another app asked for this, with the key “{chat.askedBy}”, and may also read what you write in this chat. Check it before you approve anything.</p>}
     {chat.plans.length > 0 && <PlanFold done={changeStage !== null && !planWaiting}>
     <section className={planWaiting ? "card stack turn-card" : "card stack"} role="region" aria-label="Execution plan" data-testid="chat-plan-card" data-next-review tabIndex={-1}>
       {planWaiting && <span className="turn-label">Your turn: read the plan</span>}
@@ -931,7 +932,7 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
       name={projectName.split("/").at(-1)} merged={mergedHere.split(" ")} started={chat.messages.length > 0 || chat.busy}
       onFix={request => void chat.send(request, "plan", "coding")} />)}
     {chat.active && chat.context.project_id && <PlanChanges key={chat.active} base={base} conversation={chat.active}
-      owner={owner} busy={chat.busy || Boolean(chat.activeRun)} panel={appSlot} onStage={followStage} runsElsewhere={showsRun}
+      owner={owner} busy={chat.busy || Boolean(chat.activeRun)} panel={appSlot} onStage={followStage} runsElsewhere={showsRun} planWaits={Boolean(nextPlan)}
       refresh={proposed} mergeAsk={mergeAsk} onMergeAsked={setMergeNote}
       onRenew={request => void chat.send(request, "plan", "coding")} />}
     {/* Asked for where it is needed: this project is a GitHub repository MercurivOps cannot yet write to. */}

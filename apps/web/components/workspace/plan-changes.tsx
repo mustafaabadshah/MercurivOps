@@ -21,6 +21,7 @@ type Check = { verdict: string; reason: string };
 type Approval = { plan_id: string; expires_at: number; expired: boolean };
 
 const NEW_PLAN_REQUEST = "The approval for the last plan expired. Read the repository again and make a new plan for the same change.";
+const SAVE_CHANGES_REQUEST = "No file changes were saved. The plan is approved, so save its exact edits now, for every file it names.";
 
 const statusText: Record<string, string> = {
   PROPOSED: "Waiting for your approval. Nothing has been written to GitHub.",
@@ -68,10 +69,10 @@ function Diff({ path, diff }: { path: string; diff: string }) {
 }
 
 /** Exact file changes prepared for an approved plan. Opening the pull request is a second, separate approval. */
-export function PlanChanges({ base, conversation, owner, busy, onRenew, panel, onStage, mergeAsk = 0, onMergeAsked, refresh = 0, runsElsewhere = false }: {
+export function PlanChanges({ base, conversation, owner, busy, onRenew, panel, onStage, mergeAsk = 0, onMergeAsked, refresh = 0, runsElsewhere = false, planWaits = false }: {
   base: string; conversation: string; owner: boolean; busy: boolean; onRenew: (request: string) => void;
   panel: HTMLElement | null; onStage: (stage: number | null, latest?: string, merged?: string, madeAt?: number, mergeSha?: string) => void;
-  refresh?: number; runsElsewhere?: boolean; mergeAsk?: number; onMergeAsked?: (answer: string) => void;
+  refresh?: number; runsElsewhere?: boolean; planWaits?: boolean; mergeAsk?: number; onMergeAsked?: (answer: string) => void;
 }) {
   const [everyLine, setEveryLine] = useState<Record<string, boolean>>({});
   const [approval, setApproval] = useState<Approval | null>(null);
@@ -243,7 +244,9 @@ export function PlanChanges({ base, conversation, owner, busy, onRenew, panel, o
   useEffect(() => () => onStage(null), [onStage]);
 
   const expired = Boolean(approval && ranOut);
-  if (!items.length && !loadError && !expired) return null;
+  // Seen live: the model stopped before it saved them, and nothing was left to press.
+  const unprepared = Boolean(owner && approval && !approval.expired && !ranOut && !busy && !planWaits);
+  if (!items.length && !loadError && !expired && !unprepared) return null;
   return <section className="card stack" aria-label="Proposed file changes" data-testid="plan-changes">
     <strong>Proposed file changes</strong>
     {expired && <>
@@ -253,13 +256,17 @@ export function PlanChanges({ base, conversation, owner, busy, onRenew, panel, o
       {owner && <div className="row"><button type="button" className="primary" disabled={busy}
         onClick={() => onRenew(NEW_PLAN_REQUEST)}>Make a new plan</button></div>}
     </>}
+    {unprepared && <>
+      <p className="banner warn" role="alert">You approved the plan, but its changes are not prepared yet.</p>
+      <div className="row"><button type="button" className="primary" onClick={() => onRenew(SAVE_CHANGES_REQUEST)}>Prepare the changes</button></div>
+    </>}
     {loadError && <div className="error" role="alert">Could not load the file changes. {loadError}</div>}
     {items.map(item => {
       const waiting = item.status === "PROPOSED" || item.status === "APPROVED";
       const showAll = everyLine[item.id] ?? Boolean(item.review_problems?.length);
       const card = <article key={item.id} className={waiting ? "stack turn-card" : "stack"} aria-label={item.title}
         data-next-review={waiting || undefined} tabIndex={waiting ? -1 : undefined}>
-        {waiting && <span className="turn-label">Your turn: check the changes</span>}
+        {waiting && !planWaits && <span className="turn-label">Your turn: check the changes</span>}
         <h3>{item.title}</h3>
         {item.summary && <p>{item.summary}</p>}
         <p role="status">{statusText[opening === item.id ? "EXECUTING" : item.status] ?? item.status}</p>
@@ -302,6 +309,7 @@ export function PlanChanges({ base, conversation, owner, busy, onRenew, panel, o
             <ul>{item.overlaps!.map(other => <li key={`${other.title}-${other.pull}`}>
               {other.title}{other.pull ? `, pull request ${other.pull}` : ""}</li>)}</ul></details>
         </div>}
+        {waiting && planWaits && <p className="banner warn">A newer plan waits above. If it corrects these changes, approve it and dismiss these.</p>}
         {item.changes_workflows && <p className="banner warn">This changes GitHub Actions workflows, which run code in your repository.</p>}
         <small className="muted">{item.repository}: <code>{item.target_branch}</code> into <code>{item.base_branch}</code></small>
         {errors[item.id] && <div className="error" role="alert">{errors[item.id]}</div>}
@@ -317,7 +325,7 @@ export function PlanChanges({ base, conversation, owner, busy, onRenew, panel, o
             onClick={() => onRenew(`The project's tests fail with these changes:\n${item.tests!.detail.slice(-1500)}\nRead the repository again and make a new plan for the same change so the tests pass, without removing or weakening a test: ${item.title}. ${item.summary}`)}>
             Ask for a fix</button>}
           {waiting && (owner
-            ? <button type="button" className={item.tests?.state === "TESTS_FAILED" ? "ghost" : "primary"} data-next-step={item === current ? "Check the changes, then open the pull request" : undefined}
+            ? <button type="button" className={planWaits || item.tests?.state === "TESTS_FAILED" ? "ghost" : "primary"} data-next-step={item === current && !planWaits ? "Check the changes, then open the pull request" : undefined}
               data-next-action="Review changes"
               disabled={busy || Boolean(working)} onClick={() => void openPull(item)}>
               {working === item.id ? "Opening…" : item.status === "APPROVED" ? "Open pull request" : "Approve & open pull request"}</button>

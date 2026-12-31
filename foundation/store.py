@@ -261,6 +261,7 @@ class Conversation(Base):
     account_resource_id: Mapped[str | None] = mapped_column(default=None)
     title: Mapped[str]
     updated_at: Mapped[int]
+    api_token_id: Mapped[str | None] = mapped_column(default=None)  # the key of another app that started it
 
 
 class Delivery(Base):
@@ -1445,7 +1446,7 @@ def ensure_schema_columns(engine):
             "members": [("status", "VARCHAR NOT NULL DEFAULT 'ACTIVE'")],
             "api_tokens": [("expires_at", "INTEGER")],
             "agent_working_memory": [("user_id", "VARCHAR REFERENCES users(id)"), ("repository_id", "VARCHAR")],
-            "conversations": [("account_resource_id", "VARCHAR")],
+            "conversations": [("account_resource_id", "VARCHAR"), ("api_token_id", "VARCHAR")],
             "chat_messages": [("commit_sha", "VARCHAR"), ("provenance_json", "VARCHAR")],
         }.items():
             if not inspect(conn).has_table(table):

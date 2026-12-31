@@ -19,6 +19,8 @@ export type Repository = {
 export type Project = { id: string; name: string };
 export type Conversation = {
   id: string; title: string; repository_id: string | null; project_id: string | null; account_resource_id?: string | null; updated_at: number;
+  /** The key of the other app that started this chat, or empty. */
+  asked_by?: string;
   /** The passage that matched a search, when the words are in a message. */
   match?: string;
 };

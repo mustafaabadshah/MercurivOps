@@ -191,7 +191,8 @@ def services_note(beside: dict[str, Any] | None) -> str:
     backups = "" if all(item["id"] != "db" for item in beside["services"]) else (
         f" Newest backup of Postgres: {_time(saved[0]['at'])}. {len(saved)} kept in {beside['folder']}, on this computer." if saved else " Postgres has no backup yet.")
     return ("[This app's database (authoritative, checked just now)]\n" + "; ".join(parts) + "." + backups
-            + " Only this app can reach them. You cannot read what is in them, and the password is never shown.")
+            + " Only this app can reach them. You cannot read what is in them, and the password is never shown. Nobody can look it up or change it, "
+              "also not under 'Settings and keys'." + (" A backup is an ordinary file, not encrypted: whoever can open that folder can copy it." if saved else ""))
 
 
 def running_app_note(found: dict[str, Any] | None, tools: dict[str, dict[str, Any]]) -> str:

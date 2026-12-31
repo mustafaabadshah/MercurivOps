@@ -207,7 +207,7 @@ export function AppRun({ base, project, branch, server = false, ask = false, ter
     </Modal>}
     {quiet && <p className="muted">{quiet}</p>}
     {byTerraform && !quiet && <TerraformApp url={url} busy={building} onChange={() => { setError(""); return read(); }} />}
-    {!server && !quiet && <AppServices key={`${state}:${commit}`} base={base} project={project} />}
+    {!server && !quiet && <AppServices version={`${state}:${commit}`} base={base} project={project} />}
     {!server && started && <ToolLinks base={base} project={project} />}
     {settings}
   </div>;

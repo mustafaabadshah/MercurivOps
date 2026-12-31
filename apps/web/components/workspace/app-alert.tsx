@@ -71,10 +71,12 @@ export function AppAlert({ base, project, name = "", merged, owner, busy, starte
     {!owner ? <p className="muted">A workspace owner can fix it or go back.</p> : status.commit && <>
       <div className="row">
         {beside && <button type="button" className="primary" disabled={working}
+          data-next-step={own || !started ? "A part your app needs has stopped: start it again" : undefined}
+          data-next-priority={own ? 2 : 0} data-next-action="Start it again" data-next-press
           onClick={() => void act(async () => { await post(`${base}/projects/${encodeURIComponent(project)}/app-services/start`, {}); })}>Start it again</button>}
         <button type="button" className={own && !beside ? "primary" : "ghost"} disabled={busy || working || asked === incident.id}
           // In a chat about something else the notice stays, but it is not that chat's next step.
-          data-next-step={own || !started ? "Your app has a problem: plan a fix" : undefined}
+          data-next-step={!beside && (own || !started) ? "Your app has a problem: plan a fix" : undefined}
           data-next-priority={own ? 2 : 0}
           data-next-action="Plan a fix" data-next-press
           onClick={() => { setAsked(incident.id); onFix(fixRequest(status, incident)); }}>

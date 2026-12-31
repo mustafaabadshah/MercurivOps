@@ -158,6 +158,7 @@ def test_what_the_check_finds_is_sent_back_once_and_then_shown_to_the_user(chat)
     first, second = [json.loads(item) for item in STATE["results"]]
     assert first["status"] == "blocked" and first["problems"] == ["The forced failure is still there."]
     assert second["status"] == "awaiting_user_approval" and second["unresolved_problems"] == first["problems"]
+    assert "do not call this again" in second["next"]
     [proposal] = _shown(chat)
     assert proposal["review_checked"] is True and proposal["review_problems"] == first["problems"]
     assert "app.run(debug=False)" in STATE["reviewed"][0]
@@ -208,6 +209,13 @@ def test_an_order_needs_a_plan_but_a_question_about_deployment_does_not(chat):
     assert "[The user orders a change" in STATE["prompt"]
     # The server's own guess calls this "plan" too, which once turned a good answer into a question back.
     chat.send(question="What architecture and tools did you use for the deployment plan?", mode="auto", task="auto")
+    assert "[The user orders a change" not in STATE["prompt"]
+
+
+def test_asking_again_in_plan_mode_saves_the_approved_changes(chat):
+    chat.digest = _approve(chat).json()["digest"]
+    again = "No file changes were saved. The plan is approved, so save its exact edits now, for every file it names."
+    assert chat.send(question=again, mode="plan")["status"] == "awaiting_user_approval"
     assert "[The user orders a change" not in STATE["prompt"]
 
 
@@ -491,6 +499,13 @@ def test_changes_sent_as_json_text_are_read_and_other_text_is_refused():
     assert change.new_file_content == "x\n"
     with pytest.raises(ValueError):
         changes.validate_python("[{'path': 'a.txt'")
+    # Seen live: the last ']' was missing, and every edit carried the file's own field, left empty.
+    sent = '[{"path": "a.txt", "edits": [{"find_lines": ["x}"], "replace_lines": ["y"], "new_file_lines": null}]}'
+    [change] = changes.validate_python(sent)
+    assert (change.edits[0].find, change.edits[0].replace) == ("x}", "y")
+    for cut_off in (sent[:-1], sent[:-2], sent + ","):
+        with pytest.raises(ValueError):
+            changes.validate_python(cut_off)
 
 
 def test_an_approval_counts_only_in_the_chat_where_it_was_given(chat):

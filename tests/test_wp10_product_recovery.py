@@ -154,7 +154,7 @@ def _seed_workspace(factory, *, suffix: str):
 
 
 def test_schema_revision_and_migration_ancestry():
-    assert persistence.SCHEMA_REVISION == "r29_001"
+    assert persistence.SCHEMA_REVISION == "r30_001"
     mig_path = Path("migrations/versions/wp10_001_product_recovery.py")
     spec = importlib.util.spec_from_file_location("wp10_001", mig_path)
     mod = importlib.util.module_from_spec(spec)

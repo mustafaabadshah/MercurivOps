@@ -3,7 +3,9 @@ import json
 import os
 import sys
 
-from sdk.mercurivops_client import MercurivOpsClient
+import httpx
+
+from sdk.mercurivops_client import OPEN, MercurivOpsClient
 from services.local_agent.agent import LocalAgentClient
 
 
@@ -24,6 +26,11 @@ def main(argv=None):
     ask.add_argument("workspace_id")
     ask.add_argument("question")
     ask.add_argument("--repo", default=None)
+
+    op = sub.add_parser("open", help="Use the API for other UIs (docs/api/UNIFIED_API.md)")
+    op.add_argument("what", choices=list(OPEN))
+    op.add_argument("id", nargs="?", default="", help="The project, or the chat for 'chat' and 'continue'")
+    op.add_argument("text", nargs="?", default="", help="The question or the wish for a change")
 
     ag = sub.add_parser("agent", help="Manage Local Agent enrollment and lifecycle")
     ag_sub = ag.add_subparsers(dest="agent_cmd", required=True)
@@ -70,6 +77,12 @@ def main(argv=None):
         print(json.dumps(client.run_evaluations(args.workspace_id), indent=2))
     elif args.command == "ask":
         print(client.ask(args.workspace_id, args.question, repository_id=args.repo))
+    elif args.command == "open":
+        try:
+            print(json.dumps(client.open(args.what, args.id, args.text), indent=2))
+        except (RuntimeError, httpx.HTTPError) as error:
+            print(error, file=sys.stderr)
+            return 1
     return 0
 
 

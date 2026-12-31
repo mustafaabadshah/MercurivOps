@@ -169,6 +169,7 @@ class ToolRuntimeContext:
     approved_plan_digests: set[str] = field(default_factory=set)
     plan_digest_aliases: dict[str, str] = field(default_factory=dict)
     plan_awaiting_changes: bool = False  # this chat has an approved plan whose changes are not saved yet
+    may_draft: bool = True  # False for another app's key that may only ask questions
     plan_wanted: bool = False  # the user ordered a change, so the answer has to be a plan and not the text itself
     changes_saved: bool = False  # this turn saved file changes for review
     consumed_plan_digests: set[str] = field(default_factory=set)
@@ -478,10 +479,13 @@ _NEW_PLAN = re.compile(
 
 def drafting_blocked(ctx: ToolRuntimeContext) -> bool:
     """After approval the next step is saving the changes; a second plan only confuses the user."""
-    return ctx.plan_awaiting_changes and not _NEW_PLAN.search(ctx.turn_question or "")
+    return not ctx.may_draft or (ctx.plan_awaiting_changes and not _NEW_PLAN.search(ctx.turn_question or ""))
 
 
 def drafting_refusal(ctx: ToolRuntimeContext) -> dict[str, Any]:
+    if not ctx.may_draft:
+        return {"status": "blocked", "reason": "This question came from another app, which can only ask questions here. Do not draft a plan. "
+                                               "Say that a change is asked for in MercurivOps itself.", "approved_plan_digests": []}
     return {"status": "blocked",
             "reason": "The user already approved a plan in this chat and its changes are not saved yet. Do not draft "
                       "another plan. Save the exact edits with propose_plan_changes, using approved_plan_digests.",
@@ -900,6 +904,7 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
         )
 
     headings_rejected: list[bool] = []
+    worker_missing: list[bool] = []
 
     @tool
     def draft_governed_plan(
@@ -950,6 +955,16 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
                 "reason": "These describe your analysis, not work to run after approval. Call again with one "
                           "concrete change or operation per line, naming the file or service it touches.",
                 "rejected_lines": [line.strip()[:160] for line in headings[:5]],
+            })
+        # Also once: MercurivOps starts a worker from the Procfile, so a plan without it gives an app without its worker.
+        if (re.search(r"\bworker\b", ctx.turn_question or "", re.IGNORECASE) and "procfile" not in (steps_summary or "").lower()
+                and not any(str(doc.path) == "Procfile" for doc in ctx.documents) and not worker_missing):
+            worker_missing.append(True)
+            return json.dumps({
+                "status": "rejected",
+                "reason": "The user asks for a worker. That is a program of its own that runs beside the app, not a task inside the web "
+                          "program. Call again with steps that add worker.py, add the file Procfile with the line 'worker: python worker.py', "
+                          "and copy worker.py in the Dockerfile. If the user means another kind of worker, send the same plan again.",
             })
 
         plan_id = uuid.uuid4().hex
@@ -2265,8 +2280,10 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
             ctx.saved_changes_key = key
             ctx.record("propose_plan_changes", {"allowed": True, "reason": "Saved for review.", "risk_level": "R1"},
                        {"plan_digest": plan_digest, "files": [item["path"] for item in result["files"]]})
+            # Seen live: with problems still open the model saved again and again, minutes each time.
+            stop = "The user sees the unresolved problems in the card, so do not call this again. " if result.get("unresolved_problems") else ""
             return json.dumps({"status": "awaiting_user_approval", "written_to_github": False, **result,
-                               "next": "Answer in two or three short sentences of plain words: what changes and that the user "
+                               "next": stop + "Answer in two or three short sentences of plain words: what changes and that the user "
                                        "reviews it in the card below. Do not repeat code, file contents, digests or commit ids."})
 
     @tool

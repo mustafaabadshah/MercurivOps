@@ -18,6 +18,7 @@ from foundation.github import safe_text
 from foundation.store import AgentRun, GraphRunEvent, GraphThread, ModelReservation, RunAllowance, UsageEvent
 
 OUTPUT_LIMIT = 4096
+LONG_OUTPUT_LIMIT = 16384  # the second try, when the first ended at its limit before the answer was written
 # The single source of per-run operation limits: TurnBudget reads these too.
 DEFAULT_LIMITS = {"version": "p2-2", "model_calls": 24, "tool_calls": 36, "delegations": 4,
                   "capacity_units": 512000, "wall_seconds": 900, "money_limit_micros": None,
@@ -95,7 +96,7 @@ class DurableAllowance:
                     raise AllowanceExceeded("Whole-run allowance or elapsed-time limit reached.")
             yield db, row, attempt
 
-    def reserve(self, input_capacity, identity):
+    def reserve(self, input_capacity, identity, output_limit=OUTPUT_LIMIT):
         if not isinstance(input_capacity, int) or input_capacity < 0:
             raise AllowanceExceeded("Invalid bounded request capacity.")
         with self.locked() as (db, row, _attempt):
@@ -107,8 +108,8 @@ class DurableAllowance:
             price = limits.get("pricing")
             if price and (price.get("provider"), price.get("model")) != (identity.get("effective_provider"), identity.get("effective_model")):
                 raise AllowanceExceeded("Configured pricing does not cover this effective model.")
-            capacity = input_capacity + OUTPUT_LIMIT
-            money = estimated_cost(limits, input_capacity, OUTPUT_LIMIT)
+            capacity = input_capacity + output_limit
+            money = estimated_cost(limits, input_capacity, output_limit)
             if (row.model_calls >= limits["model_calls"]
                     or row.consumed_units + row.reserved_units + capacity > limits["capacity_units"]
                     or (limits.get("money_limit_micros") is not None and

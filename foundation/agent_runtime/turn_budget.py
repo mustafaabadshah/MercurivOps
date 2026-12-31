@@ -11,7 +11,7 @@ from typing import Any
 from langchain.agents.middleware import AgentMiddleware
 from langchain_core.messages import SystemMessage, ToolMessage
 
-from foundation.agent_runtime.allowance import DEFAULT_LIMITS, OUTPUT_LIMIT, request_capacity
+from foundation.agent_runtime.allowance import DEFAULT_LIMITS, LONG_OUTPUT_LIMIT, OUTPUT_LIMIT, request_capacity
 from foundation.agent_runtime.reliability import ProviderReliabilityController
 
 
@@ -113,6 +113,17 @@ class StageReport:
         }
 
 
+ANSWER_SECONDS = 150
+CHANGE_SECONDS = 590  # the files of an approved plan, their second look and one correction are several long answers
+
+
+def _ran_out(messages) -> bool:
+    """The model reached its limit before it wrote an answer, or in the middle of a tool call."""
+    last = messages[-1] if messages else None
+    ended = (getattr(last, "response_metadata", None) or {}).get("finish_reason")
+    return ended == "length" and bool(last.tool_calls or last.invalid_tool_calls or not last.text.strip())
+
+
 class TurnBudget(AgentMiddleware):
     """Share a deadline and operation counters across the supervisor and specialists.
 
@@ -127,7 +138,7 @@ class TurnBudget(AgentMiddleware):
         provider: str,
         reliability: ProviderReliabilityController | None,
         *,
-        duration: float = 150,
+        duration: float = ANSWER_SECONDS,
         model_calls: int = DEFAULT_LIMITS["model_calls"],
         tool_calls: int = DEFAULT_LIMITS["tool_calls"],
         delegations: int = DEFAULT_LIMITS["delegations"],
@@ -386,9 +397,13 @@ class TurnBudget(AgentMiddleware):
         except Exception:
             return False
 
-    def _invoke_model(self, request, handler, *, identity, provider: str, model_override=None):
-        reservation = self.durable.reserve(request_capacity(request), identity) if self.durable else None
-        bounded = request.override(model_settings={**request.model_settings, "max_tokens": OUTPUT_LIMIT})
+    def _invoke_model(self, request, handler, *, identity, provider: str, model_override=None, output_limit=OUTPUT_LIMIT):
+        reservation = self.durable.reserve(request_capacity(request), identity, output_limit) if self.durable else None
+        settings = {**request.model_settings, "max_tokens": output_limit}
+        if output_limit == LONG_OUTPUT_LIMIT and provider == "custom":
+            # Seen live: thinking used up the longer limit too, so the second try is asked to think only a little.
+            settings["reasoning_effort"] = "low"
+        bounded = request.override(model_settings=settings)
         if model_override is not None:
             bounded = bounded.override(model=model_override)
         try:
@@ -429,6 +444,11 @@ class TurnBudget(AgentMiddleware):
                     self.reliability.record_usage(provider, messages)
         if reservation:
             self.durable.settle(reservation, usage)
+        if output_limit == OUTPUT_LIMIT and _ran_out(messages):
+            # Seen live: a model that thinks first used up the limit, and the change it was writing was lost.
+            self._charge_model_call()
+            return self._invoke_model(request, handler, identity=identity, provider=provider, model_override=model_override,
+                                      output_limit=LONG_OUTPUT_LIMIT)
         return response
 
     def _fallback_allowed(self) -> bool:

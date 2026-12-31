@@ -169,10 +169,19 @@ def _server_problems(after: dict[str, str]) -> list[str]:
             and not re.search(r"Popen|subprocess|Thread\b|serve_forever|HTTPServer|fixture", text)]
 
 
+def _langgraph_version_error(path: str, text: str) -> str | None:
+    """Seen live: the model wrote a version it remembered, which cannot be installed beside the project's newer packages."""
+    found = dict(re.findall(r"^langgraph-checkpoint-(sqlite|postgres)\s*==\s*(\d+)", text, re.MULTILINE))
+    if not path.rsplit("/", 1)[-1].startswith("requirements") or len(found) < 2 or found["sqlite"] == found["postgres"]:
+        return None
+    return (f"'{path}': langgraph-checkpoint-postgres must start with the same number as langgraph-checkpoint-sqlite "
+            f"({found['sqlite']}), or the two cannot be installed together. Use the versions from the rules about Postgres.")
+
+
 def syntax_problems(before: dict[str, str | None], after: dict[str, str]) -> list[str]:
     """Files the change broke. A file that already did not parse is not blamed on the change."""
     broken = [problem for check in (_parse_error, _workflow_error, _table_error, _hang_error, _standin_error,
-                                    _folder_owner_error, _kept_folder_error, _test_tool_error)
+                                    _folder_owner_error, _kept_folder_error, _test_tool_error, _langgraph_version_error)
               for path, text in after.items()
               if (problem := check(path, text)) and not (before.get(path) and check(path, before[path]))]
     return broken + _import_problems(after) + _server_problems(after)
@@ -234,8 +243,8 @@ def review_changes(llm, *, request: str, plan: str, files: dict[str, str], proje
                 break
             ended = str(answer.response_metadata.get("finish_reason"))[:20]
             logger.warning("chat.change_review_unreadable chars=%d ended=%s", len(answer.text), ended)
-            if ended == "length":  # with thinking it would only run out again; servers that run Qwen can switch it off
-                options = {"extra_body": {"chat_template_kwargs": {"enable_thinking": False}}}
+            if ended == "length":  # with the same thinking it would only run out again
+                options = {"reasoning_effort": "low"}
         if problems is None:
             return None
     except Exception as error:  # a check that cannot run must not stop the change from being reviewed

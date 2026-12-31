@@ -1255,11 +1255,34 @@ for (const found of ["PROPOSED", "EXPIRED"]) test(`an owner dismisses ${found.to
   expect(posts).toEqual(["dismiss"]);
 });
 
-test("says when a plan approval has expired and makes a new plan in one click", async ({ page }) => {
+test("while a newer plan waits, the older change is no longer the next step", async ({ page }) => {
+  const headers = { "access-control-allow-origin": "http://127.0.0.1:3100", "access-control-allow-credentials": "true" };
+  await page.route("**/api/v1/workspaces/work/conversations/corrected-chat**", route => {
+    const path = new URL(route.request().url()).pathname;
+    const json = path.endsWith("/change-proposals") ? { approval: { plan_id: "p", expires_at: 4102444800, expired: false },
+      proposals: [{ id: "ghp_8", project_id: "proj-tools", plan_id: "p", status: "PROPOSED", title: "The first try", summary: "",
+        repository: "team/app", base_branch: "main", target_branch: "change", expires_at: 4102444800, outside_plan: [],
+        changes_workflows: false, pull: null, files: [] }] }
+      : path.endsWith("/events") ? { run_id: "r", status: "COMPLETED", next_sequence: 0, events: [],
+        drafted_plans: [{ plan_id: "p2", digest: "d", summary: "The corrected try", status: "PENDING_APPROVAL", steps: ["Correct it"] }] }
+      : path.endsWith("/messages") ? { items: [{ role: "user", content: "Correct it" }], next_cursor: null }
+      : path.endsWith("/runs") ? [{ id: "r", status: "COMPLETED" }]
+      : path.endsWith("/corrected-chat") ? { id: "corrected-chat", title: "Correct it", repository_id: null, project_id: "proj-tools", updated_at: 1796500000, asked_by: "Phone app" }
+      : [];
+    return route.fulfill({ status: 200, headers, json });
+  });
+  await page.goto("/?conversation=corrected-chat");
+  await expect(page.getByTestId("plan-changes")).toContainText("A newer plan waits above.");
+  await expect(page.locator(".next-step")).toContainText("Read the plan, then approve it");
+  await expect(page.getByRole("button", { name: "Prepare the changes" })).toHaveCount(0);
+  await expect(page.getByRole("note").filter({ hasText: "Phone app" })).toContainText("Another app asked for this");
+});
+
+test("an approved plan without its changes can be prepared again, and makes a new plan when the approval has expired", async ({ page }) => {
   const headers = { "access-control-allow-origin": "http://127.0.0.1:3100", "access-control-allow-credentials": "true",
     "access-control-allow-headers": "content-type,x-csrf-token", "access-control-allow-methods": "GET,POST" };
   const sent: Record<string, unknown>[] = [];
-  const expires_at = Date.now() / 1000 + 4;
+  const expires_at = Date.now() / 1000 + 9;
   await page.route("**/api/v1/workspaces/work/conversations/late-chat**", route => {
     const path = new URL(route.request().url()).pathname;
     const json = path.endsWith("/change-proposals") ? { proposals: [], approval: { plan_id: "plan-1", expires_at, expired: false } }
@@ -1278,10 +1301,14 @@ test("says when a plan approval has expired and makes a new plan in one click", 
   });
   await page.goto("/?conversation=late-chat");
   const card = page.getByTestId("plan-changes");
-  await expect(card).toContainText("Your plan approval expired", { timeout: 9000 });
-  await card.getByRole("button", { name: "Make a new plan" }).click();
+  await card.getByRole("button", { name: "Prepare the changes" }).click();
   await expect.poll(() => sent.length).toBe(1);
-  expect(sent[0]).toMatchObject({ mode: "plan", task_type: "coding" });
+  expect(sent[0].question).toContain("save its exact edits now");
+  await expect(card).toContainText("Your plan approval expired", { timeout: 14000 });
+  await expect(card.getByRole("button", { name: "Prepare the changes" })).toHaveCount(0);
+  await card.getByRole("button", { name: "Make a new plan" }).click();
+  await expect.poll(() => sent.length).toBe(2);
+  expect(sent[1]).toMatchObject({ mode: "plan", task_type: "coding" });
 });
 
 test("an owner signs in, allows a repository on GitHub, and it connects on return", async ({ page, context }) => {
@@ -1706,6 +1733,12 @@ test("a stopped-by-itself app reads the same in every place and offers only what
   await expect(alert).toHaveCount(0);
   await expect(page.getByLabel("Progress of this change").locator("..")).toContainText("The app is starting…");
   expect(approved).toEqual([{ commit: newest }]);
+
+  // The app answers and only its database is gone: that needs starting, not a change of its code.
+  app = { state: "HEALTHY", detail: "", commit: crashed, url: "http://127.0.0.1:50000/", can_go_back: false, beside: "Postgres stopped (exit code 0).",
+    incident: { id: "inc_3", reason: "Postgres stopped (exit code 0).", since: 1796500000, logs: "" } };
+  await expect(alert.getByRole("button", { name: "Start it again" })).toBeVisible();
+  await expect(page.locator(".next-step")).toContainText("A part your app needs has stopped: start it again");
 });
 
 test("shows one sentence as steps: only the change goes to the model, and records tick them", async ({ page }) => {
@@ -2463,13 +2496,21 @@ test("an app gets its database with one click, and its data goes away only after
   await expect(run).toContainText("Redis (stopped)");
   expect(posts).toEqual([["app-run/run", { commit: merge, create: true }]]);
 
+  // The app starts again while a backup is restored: what the box says must outlive that.
+  await run.getByText(/^Database: Postgres/).click();
+  await run.getByRole("button", { name: "Restore" }).click();
+  await run.getByRole("button", { name: "Restore this backup" }).click();
+  await expect(run).toContainText("The backup is restored and the app runs again.");
+  app = { ...app, state: "UNHEALTHY" };
+  await run.getByRole("button", { name: "Run the latest version" }).click();
+  await expect(run).toContainText("Not responding");
+  await expect(run).toContainText("The backup is restored and the app runs again.");
+  app = { ...app, state: "HEALTHY" };
+
   await say("show my database");
   const box = page.getByTestId("app-services").last();
   await expect(box.getByRole("list", { name: "What runs beside the app" })).toContainText("Postgres Running50 MB of memory");
   await expect(box).toContainText("not against a broken disk");
-  await box.getByRole("button", { name: "Restore" }).click();
-  await box.getByRole("button", { name: "Restore this backup" }).click();
-  await expect(box).toContainText("The backup is restored and the app runs again.");
   await box.getByRole("button", { name: "Delete", exact: true }).click();
   const button = box.getByRole("button", { name: "Delete the data" });
   await expect(button).toBeDisabled();
@@ -2477,4 +2518,41 @@ test("an app gets its database with one click, and its data goes away only after
   await button.click();
   await expect(page.getByText("This app has no database.")).toBeVisible();
   expect(posts.slice(1)).toEqual([["app-services/restore", { backup: "20260102-030405" }], ["app-services/delete", { project_name: "Tools" }]]);
+});
+
+test("a key for another app is shown once, says what it may do, and is removed only after a question", async ({ page }) => {
+  const headers = { "access-control-allow-origin": "http://127.0.0.1:3100", "access-control-allow-credentials": "true",
+    "access-control-allow-headers": "content-type,x-csrf-token", "access-control-allow-methods": "GET,POST" };
+  const later = Math.floor(Date.now() / 1000) + 86400 * 30;
+  const posts: { path: string; body: { scopes?: string[]; name?: string; expires_at?: number } }[] = [];
+  let keys = [{ id: "old", name: "Ended", prefix: "mvops_old", scopes: ["chat"], revoked: false, expires_at: 1000 }];
+  await page.route("**/api/v1/workspaces/work/tokens**", route => {
+    if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+    if (route.request().method() === "GET") return route.fulfill({ status: 200, headers, json: keys });
+    const path = new URL(route.request().url()).pathname.split("/tokens")[1];
+    const body = route.request().postDataJSON();
+    posts.push({ path, body });
+    if (path) keys = keys.filter(key => key.id === "old");
+    else keys = [...keys, { id: "new", name: body.name, prefix: "mvops_new", scopes: body.scopes, revoked: false, expires_at: later }];
+    return route.fulfill({ status: 200, headers, json: { token: "mvops_new_whole_key" } });
+  });
+  await page.goto("/?view=settings");
+  await page.getByText("Keys for other apps", { exact: true }).click();
+  const box = page.getByTestId("api-keys");
+  await expect(box).toContainText("There is no key.");  // one that has ended is no key any more
+  await box.getByLabel("Name of the other app").fill("Team page");
+  await box.getByLabel(/Ask for a change/).check();
+  await box.getByLabel("It ends after").selectOption("1");
+  await box.getByRole("button", { name: "Make a key" }).click();
+  await expect(box.getByRole("status")).toContainText("mvops_new_whole_key");
+  expect(posts[0].body).toMatchObject({ name: "Team page", scopes: ["projects", "chat", "change"] });
+  expect(posts[0].body.expires_at! - Date.now() / 1000).toBeLessThan(86400);
+  await box.getByRole("button", { name: "Done" }).click();
+  await expect(page.getByText("mvops_new_whole_key")).toHaveCount(0);
+  await expect(box.getByRole("list", { name: "Keys" })).toContainText("It waits here until you approve it");
+  await box.getByRole("button", { name: "Remove Team page" }).click();
+  expect(posts).toHaveLength(1);
+  await box.getByRole("button", { name: "Remove it now" }).click();
+  await expect(box).toContainText("There is no key.");
+  expect(posts[1].path).toBe("/new/revoke");
 });

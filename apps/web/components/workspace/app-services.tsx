@@ -13,8 +13,9 @@ const size = (bytes: number) => bytes < 1024 ** 2 ? `${Math.max(1, Math.round(by
 const when = (seconds: number) => new Date(seconds * 1000)
   .toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 
-/** The app's own Postgres, Redis and worker: what runs, backups, restore and removal. ``alone`` is its own box, not a line in the Run box. */
-export function AppServices({ base, project, alone = false }: { base: string; project: string; alone?: boolean }) {
+/** The app's own Postgres, Redis and worker: what runs, backups, restore and removal. ``alone`` is its own box, not a line in the Run box.
+ * A new ``version`` reads it again, and keeps what this box says about work that is not finished. */
+export function AppServices({ base, project, alone = false, version = "" }: { base: string; project: string; alone?: boolean; version?: string }) {
   const root = `${base}/projects/${encodeURIComponent(project)}`;
   const url = `${root}/app-services`;
   const [found, setFound] = useState<Found | null>(null);
@@ -27,7 +28,7 @@ export function AppServices({ base, project, alone = false }: { base: string; pr
   const [error, setError] = useState("");
 
   const read = useCallback(() => load<Found>(url).then(setFound).catch(failure => { if (alone) setError(failureMessage(failure)); }), [url, alone]);
-  useEffect(() => { void read(); }, [read]);
+  useEffect(() => { void read(); }, [read, version]);
   const busy = Boolean(found?.busy);
   const some = Boolean(found?.services.length);
   useEffect(() => {

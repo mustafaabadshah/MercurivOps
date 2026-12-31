@@ -1,5 +1,6 @@
 """Two mistakes a model made in real changes are now sent back to it before the person sees them."""
 import json
+import re
 
 from langchain_core.messages import AIMessage
 from sqlalchemy import select
@@ -69,9 +70,9 @@ def test_the_second_check_asks_again_for_an_unreadable_answer_but_not_for_one_th
         def __init__(self, *answers):
             self.answers, self.limits = list(answers), []
 
-        def invoke(self, _messages, max_tokens, extra_body=None):
+        def invoke(self, _messages, max_tokens, reasoning_effort=None):
             self.limits.append(max_tokens)
-            self.last = extra_body
+            self.last = reasoning_effort
             text, ended = self.answers.pop(0)
             return AIMessage(content=text, response_metadata={"finish_reason": ended})
 
@@ -80,9 +81,9 @@ def test_the_second_check_asks_again_for_an_unreadable_answer_but_not_for_one_th
 
     again = Model(("Looks fine.", "stop"), ('{"problems": ["one"]}', "stop"))
     assert check(again) == ["one"] and min(again.limits) >= 8000
-    # A second try without thinking; when that also fails, the change is shown as not checked.
+    # A second try with little thinking; when that also fails, the change is shown as not checked.
     cut = Model(("", "length"), ('{"problems": ["two"]}', "stop"))
-    assert check(cut) == ["two"] and cut.last["chat_template_kwargs"] == {"enable_thinking": False}
+    assert check(cut) == ["two"] and cut.last == "low"
     assert check(Model(("", "length"), ("", "length"))) is None
 
 
@@ -150,3 +151,23 @@ def test_the_second_look_can_compare_facts_with_the_unchanged_files():
         Doc(path="metrics.json", text='{"accuracy": 0.9737}'), Doc(path="README.md", text="old text"),
         Doc(path="big.csv", text="1,2\n" * 9000)])
     assert "0.9737" in asked[0] and "old text" not in asked[0] and "big.csv" not in asked[0]
+
+
+def test_the_line_for_postgres_in_the_rules_is_one_the_real_package_accepts():
+    """Seen live: the rule put an option in the wrong place, the model copied it, and the app would not have started."""
+    from psycopg.rows import dict_row
+    from psycopg_pool import ConnectionPool
+
+    from foundation.v3.plan_changes import SERVICES_RULES
+
+    line = re.search(r"ConnectionPool\(url.*?\}\)", SERVICES_RULES)[0].replace("open=True", "open=False")
+    pool = eval(line, {"ConnectionPool": ConnectionPool, "dict_row": dict_row, "url": "postgresql://nowhere"})
+    assert pool.kwargs == {"autocommit": True, "prepare_threshold": 0, "row_factory": dict_row}
+
+
+def test_two_storage_packages_that_cannot_be_installed_together_are_caught():
+    old = "langgraph==1.3.6\nlanggraph-checkpoint-sqlite==3.2.0\n"
+    [problem] = syntax_problems({"requirements.txt": old}, {"requirements.txt": old + "langgraph-checkpoint-postgres==2.0.23\n"})
+    assert "same number as langgraph-checkpoint-sqlite (3)" in problem
+    for right in ("langgraph-checkpoint-postgres==3.3.1\n", "langgraph-checkpoint-postgres\n", "redis==8.2.1\n"):
+        assert syntax_problems({"requirements.txt": old}, {"requirements.txt": old + right}) == [], right
