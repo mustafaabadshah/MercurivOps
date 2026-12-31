@@ -18,14 +18,16 @@ const APP_NOW: Partial<Record<Phase, string>> = {
   unavailable: "Docker is not available, so the app cannot be run yet.",
 };
 
+const FAILED_NOW = "This change failed when it was started, so the version before is running again. Ask for a fix here.";
+
 /** The task list for a change, from plan to running app. It ticks only what the records show. */
-export function TaskCard({ stage, working, app }: { stage: number; working: string; app?: Phase | null }) {
+export function TaskCard({ stage, working, app, failed }: { stage: number; working: string; app?: Phase | null; failed?: boolean }) {
   return <div className="task-card">
     <ol aria-label="Progress of this change">
       {STAGES.map((label, index) => <li key={label} aria-current={index === stage ? "step" : undefined}
         data-done={index < stage || undefined}>{index < stage ? "✓ " : ""}{label}</li>)}
     </ol>
-    <p role="status">{working || (stage === 4 && app && APP_NOW[app]) || NOW[stage]}</p>
+    <p role="status">{working || (stage === 4 && failed && app === "running" && FAILED_NOW) || (stage === 4 && app && APP_NOW[app]) || NOW[stage]}</p>
   </div>;
 }
 

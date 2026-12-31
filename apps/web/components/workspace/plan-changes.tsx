@@ -237,7 +237,8 @@ export function PlanChanges({ base, conversation, owner, busy, onRenew, panel, o
   const madeAt = current?.created_at ?? 0;
   const mergeSha = current?.merge_sha ?? "";
   // Merged and not yet the version answering: running it is this chat's next step.
-  const toRun = Boolean(owner && current?.merged && !appRunning && !problem);
+  // A version that already failed is not offered again; the run card stays under "Your app".
+  const toRun = Boolean(owner && current?.merged && !appRunning && !problem && !fromChange(app?.failed_commit, [mergeSha]));
   useEffect(() => { onStage(stage, latestId, merged, madeAt, mergeSha); }, [stage, latestId, merged, madeAt, mergeSha, onStage]);
   useEffect(() => () => onStage(null), [onStage]);
 

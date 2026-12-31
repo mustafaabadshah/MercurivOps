@@ -101,6 +101,18 @@ class DataVersions:
             return {}
         return column_stats(self.data.read_text(encoding="utf-8", errors="replace"))
 
+    def summary(self) -> str:
+        """The training data in one line for the chat: its columns, size and place. The rows stay on this computer."""
+        if not self.data.is_file() or self.data.stat().st_size > MAX_BYTES:
+            return ""
+        rows = [row for row in csv.reader(self.data.read_text(encoding="utf-8", errors="replace").splitlines()) if row]
+        if not rows:
+            return ""
+        if any(re.fullmatch(r"\s*[-+]?[\d.,]+(e[-+]?\d+)?\s*", cell, re.IGNORECASE) for cell in rows[0]):  # a row, not the column names
+            return f"{len(rows)} rows in {len(rows[0])} columns without names. The file is on this computer: {self.data}"
+        names = ", ".join(name.strip()[:40] for name in rows[0][:30])
+        return f"{len(rows) - 1} rows with the columns {names} (the last one is the answer). The file is on this computer: {self.data}"
+
     def trained_on(self) -> Path | None:
         """The exact file of the last training. The current file is used only when DVC no longer has it."""
         history = self.history()

@@ -1132,9 +1132,12 @@ test("runs the app with Terraform only after its exact plan is approved, and con
     }
     return route.fulfill({ status: 200, headers, json: data });
   });
+  const versions = page.getByTestId("data-versions");
+  await message.fill("show my data");
+  await message.press("Enter");
+  await expect(versions).toBeVisible();
   await message.fill("track my data");
   await message.press("Enter");
-  const versions = page.getByTestId("data-versions");
   await versions.getByRole("button", { name: "Track data and train" }).click();
   await expect(versions).toContainText("then open the pull request");
   await expect(versions).toContainText("150 rows, accuracy 0.97");
@@ -1908,8 +1911,9 @@ test("leaves work on an existing cluster to the agent instead of showing the Hel
   await expect(page.getByRole("article", { name: "Deploy" })).toHaveCount(0);
 });
 
-for (const merged of [false, true]) {
-  test(`puts this chat's own next step ${merged ? "(running the merged change)" : "(merging)"} before another version's crash`, async ({ page }) => {
+for (const [merged, failed] of [[false, false], [true, false], [true, true]]) {
+  test(failed ? "says that this chat's version failed instead of offering to run it again"
+    : `puts this chat's own next step ${merged ? "(running the merged change)" : "(merging)"} before another version's crash`, async ({ page }) => {
     const headers = { "access-control-allow-origin": "http://127.0.0.1:3100", "access-control-allow-credentials": "true",
       "access-control-allow-headers": "content-type,x-csrf-token", "access-control-allow-methods": "GET,POST" };
     const crashed = "a".repeat(40);
@@ -1927,11 +1931,18 @@ for (const merged of [false, true]) {
     await page.route("**/projects/proj-tools/app-run**", route => route.fulfill({ status: 200, headers,
       json: route.request().url().endsWith("/preview")
         ? { commit: "f".repeat(40), branch: "main", repository: "team/app", has_dockerfile: true, warnings: [] }
+        : failed ? { state: "HEALTHY", detail: "", commit: crashed, url: "http://127.0.0.1:5000/", can_go_back: false, incident: null,
+          failed_commit: "c".repeat(40) }
         : { state: "STOPPED", detail: "", commit: crashed, url: "", can_go_back: false,
           incident: { id: "inc_3", reason: "The app stopped (exit code 137).", since: 1796500000, logs: "" } } }));
     await page.route("**/projects/proj-tools/app-run-server", route =>
       route.fulfill({ status: 409, headers, json: { detail: "No server is connected yet." } }));
     await page.goto("/?conversation=step-chat");
+    if (failed) {
+      await expect(page.getByLabel("Progress of this change").locator("..")).toContainText("This change failed when it was started");
+      await expect(page.getByText("Run the merged change")).toHaveCount(0);
+      return;
+    }
     const alert = page.getByTestId("app-alert");
     await expect(alert).toContainText("Your app stopped unexpectedly.");
     await expect(alert).not.toContainText("made by this chat");

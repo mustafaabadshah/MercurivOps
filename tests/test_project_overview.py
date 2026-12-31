@@ -4,7 +4,8 @@ import threading
 import time
 
 from foundation.execution import project_tests
-from foundation.routes.project_overview import correct_from_records, project_facts
+from foundation.execution.data_versions import DataVersions
+from foundation.routes.project_overview import correct_from_records, guide, project_facts
 from foundation.store import AuditEvent
 from tests.test_app_run import (  # noqa: F401
     _commit,
@@ -53,7 +54,7 @@ def test_chat_gets_the_merges_runs_and_tools_that_really_happened(world, fake): 
         still_open = [{"status": "EXECUTED", "merged": False, "title": f"Old {n}", "number": n, "merge_sha": ""} for n in range(20, 32)]
         said = project_facts(db, run.workspace_id, project, repository, run.actor_id, commit, [
             {**change, "title": "New page", "number": 3, "merge_sha": "f" * 40},
-            {**change, "title": "Opening hours", "number": 2, "merge_sha": commit},
+            {**change, "title": "Opening hours", "number": 2, "merge_sha": commit[:12]},
             {**change, "title": "First files", "number": 1, "merge_sha": "a" * 40},
             {"status": "PROPOSED", "merged": False, "title": "Prices", "number": None, "merge_sha": ""}, *still_open],
             [".github/workflows/ci.yml", "tests/test_app.py"], newest="d" * 40)
@@ -76,6 +77,22 @@ def test_chat_gets_the_merges_runs_and_tools_that_really_happened(world, fake): 
     assert "- Prices: waits for the user's approval" in said
     assert "Docker on this computer" in said and "Terraform" not in said.split("How a change")[0]
     assert f"The app is running and answering (version {commit[:7]}), MercurivOps" in said
+
+
+def test_chat_gets_the_shape_of_the_data_but_never_its_rows(tmp_path):
+    store = DataVersions("k", root=tmp_path)
+    assert store.summary() == ""
+    store.data.parent.mkdir(parents=True)
+    store.data.write_text("petal,flower\n1.25,setosa\n2.75,virginica\n", encoding="utf-8")
+    said = store.summary()
+    assert said.startswith("2 rows with the columns petal, flower (") and str(store.data) in said
+    assert "1.25" not in said and "setosa" not in said
+    store.data.write_text("1.25,setosa\n2.75,virginica\n", encoding="utf-8")
+    assert store.summary().startswith("2 rows in 2 columns without names") and "setosa" not in store.summary()
+
+
+def test_the_guide_goes_only_with_questions_about_doing_something():
+    assert "Share with teammates" in guide("how can my friend open it?") and guide("what is an API?") == ""
 
 
 def test_an_answer_that_contradicts_the_records_is_corrected():

@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+from collections import Counter
 from collections.abc import Callable, Iterable
 from typing import Annotated
 
@@ -60,6 +61,19 @@ class PlanFileChange(BaseModel):
         default=None, min_length=1, max_length=4_000,
         description="The complete file, one string per line. Only for a file that does not exist yet.")
 
+    @model_validator(mode="before")
+    @classmethod
+    def _one_reading(cls, value):
+        """Take the forms models really send when they can mean only one thing: another name for the path, or the unused kind left empty."""
+        if not isinstance(value, dict):
+            return value
+        named = [key for key in ("path", "file_path", "file", "filename") if key in value]
+        value = {("path" if named == [key] else key): item for key, item in value.items()}
+        for kind, other in (("edits", "new_file_lines"), ("new_file_lines", "edits")):
+            if value.get(other) and kind in value and value[kind] in (None, []):
+                value = {key: item for key, item in value.items() if key != kind}
+        return value
+
     @model_validator(mode="after")
     def _one_kind(self):
         if bool(self.edits) == (self.new_file_lines is not None):
@@ -98,17 +112,17 @@ def _close_lists(text: str) -> str:
 
 
 def list_from_json_text(value):
-    """Some models send the list of changes as JSON text. Only a forgotten ']' is repaired; anything else is refused."""
+    """Some models send the list of changes as JSON text, or one file without the list around it. Only a forgotten ']' is
+    repaired; anything else is refused."""
     if isinstance(value, str):
         try:
-            return json.loads(value)
+            value = json.loads(value)
         except ValueError:
-            pass
-        try:
-            return json.loads(_close_lists(value))
-        except ValueError:
-            return value
-    return value
+            try:
+                value = json.loads(_close_lists(value))
+            except ValueError:
+                return value
+    return [value] if isinstance(value, dict) else value
 
 
 def shape_problems(error) -> str:
@@ -150,15 +164,24 @@ def resolve_plan_files(changes: Iterable[PlanFileChange], read_file: Callable[[s
         if path in files:
             raise PlanChangeError(f"'{path}' is listed more than once.", path=path)
         base = read_file(path)
+        if base is not None and ("\ufffd" in base or "\x00" in base):
+            raise PlanChangeError(f"'{path}' is not a plain text file.", path=path)
         if change.new_file_content is not None:
-            if base is not None:
-                raise PlanChangeError(f"'{path}' already exists. Use edits instead.", path=path, current_text=base)
-            files[path] = change.new_file_content
+            if base is None:
+                files[path] = change.new_file_content
+                continue
+            # The whole file instead of edits. The owner still sees only the difference, so a file that lost a large part is refused.
+            old, new = Counter(base.splitlines()), Counter(change.new_file_content.splitlines())
+            if (old - new).total() > max(1, old.total() // 3):
+                raise PlanChangeError(f"'{path}' already exists, and this would drop {(old - new).total()} of its {old.total()} "
+                                      "lines. Use edits instead.", path=path, current_text=base)
+            text = change.new_file_content.replace("\n", "\r\n") if "\r\n" in base else change.new_file_content
+            if text == base:
+                raise PlanChangeError(f"The new text leaves '{path}' unchanged.", path=path)
+            files[path] = text
             continue
         if base is None:
             raise PlanChangeError(f"'{path}' does not exist at the approved commit.", path=path)
-        if "\ufffd" in base or "\x00" in base:
-            raise PlanChangeError(f"'{path}' is not a plain text file.", path=path)
         text, crlf = base, "\r\n" in base
         for number, edit in enumerate(change.edits, 1):
             find, replace = edit.find, edit.replace
@@ -211,7 +234,8 @@ def project_sheet(documents: Iterable) -> str:
     parts += ["Pages:\n" + "\n".join(pages[:10])] if pages else []
     parts += ["Tests that exist:\n" + "\n".join(tests[:10])] if tests else []
     parts += ["Container:\n" + "\n".join(image[:16]) + "\nWhat the program saves is lost with each new version, except in "
-              "/data when the Dockerfile has the line VOLUME /data, after the folder was made for the container's user."
+              "/data when the Dockerfile has the line VOLUME /data. So whenever you add the folder /data, also add the line VOLUME /data, "
+              "after the RUN line that makes the folder and gives it to the container's user."
               ] if image else []
     parts.append("A new test loads the program the same way the existing tests do, calls the changed page or function "
                  "itself, has a name that is not used yet, and puts back every setting, module or file it changed. All old "

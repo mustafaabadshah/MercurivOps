@@ -22,12 +22,13 @@ from foundation.execution import security_scan
 from foundation.execution.local_app import MEMORY_BYTES, AppRunError, LocalApp
 from foundation.execution.slack_alerts import MEMORY_SHARE, SLOW_SECONDS, SlackAlerts
 from foundation.observability.metrics import record_app
+from foundation.project_repository import select_project_repository
 from foundation.routes.app_settings import setting_names
 from foundation.routes.chatbot import ask_questions, saved_questions
 from foundation.routes.kubernetes_app import install_kubernetes_app_routes
 from foundation.routes.project_tests import install_project_test_routes
 from foundation.routes.terraform_app import install_terraform_app_routes
-from foundation.store import IncidentRecord, Project
+from foundation.store import AuditEvent, IncidentRecord, Project
 from foundation.v3.container_engineering import audit_dockerfile
 from foundation.v3.github_engineering import redact_ci_logs
 
@@ -323,7 +324,16 @@ def install_app_run_routes(
                    session: Annotated[Any, Depends(auth)], db: Annotated[Any, Depends(get_db)]):
         authorize_read(db, session, workspace_id, project_id)
         require_place()
-        return view(key_for(workspace_id, project_id), db, workspace_id)
+        seen = view(key_for(workspace_id, project_id), db, workspace_id)
+        repo = select_project_repository(db, workspace_id, project_id)
+        # The last version that was started, when it failed and the one before came back. Read from the records, so a restart keeps it.
+        last = db.scalar(select(AuditEvent).where(
+            AuditEvent.workspace_id == workspace_id, AuditEvent.action == "app.run.result",
+            AuditEvent.target.startswith(f"{repo.name}@", autoescape=True),
+            AuditEvent.detail.in_(("HEALTHY", "ROLLED_BACK")) | AuditEvent.detail.startswith("FAILED"),
+        ).order_by(AuditEvent.id.desc()).limit(1)) if repo else None
+        failed = last.target.partition("@")[2] if last and last.detail == "ROLLED_BACK" else ""
+        return {**seen, "failed_commit": failed}
 
     @router.get(base + "/preview")
     def app_preview(workspace_id: str, project_id: str,

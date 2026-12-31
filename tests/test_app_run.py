@@ -145,10 +145,12 @@ def test_a_bad_version_returns_to_the_previous_one_and_go_back_works(world, fake
     broken = _commit(world, 2, status=500)
     state = _run(world, broken)
     assert (state["state"], state["commit"], state["url"]) == ("ROLLED_BACK", first, url)
+    assert state["failed_commit"] == broken
 
     second = _commit(world, 3)
     state = _run(world, second)
     assert (state["state"], state["commit"], state["can_go_back"]) == ("HEALTHY", second, True)
+    assert state["failed_commit"] == ""
     state = _finish(world, world.client.post(_url(world, "/go-back"), json={"commit": second}))
     assert (state["state"], state["commit"]) == ("HEALTHY", first)
 

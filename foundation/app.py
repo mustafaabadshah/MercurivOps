@@ -68,6 +68,7 @@ from foundation.document_review import DocumentReviewInput, advance_review, publ
 from foundation.env_loader import load_local_env
 from foundation.execution.app_server import AppServer, server_app, server_problem
 from foundation.execution.data_drift import DataDrift
+from foundation.execution.data_versions import DataVersions
 from foundation.execution.model_tracking import ModelTracking
 from foundation.execution.monitoring import Monitoring
 from foundation.execution.project_tests import failed_tests
@@ -118,7 +119,12 @@ from foundation.routes.local_grants import (
 )
 from foundation.routes.model_tracking import install_model_tracking_routes
 from foundation.routes.monitoring import install_monitoring_routes
-from foundation.routes.project_overview import correct_from_records, install_project_overview_routes, project_facts
+from foundation.routes.project_overview import (
+    correct_from_records,
+    guide,
+    install_project_overview_routes,
+    project_facts,
+)
 from foundation.routes.project_tests import change_result, remember_change
 from foundation.routes.slack_alerts import install_slack_routes
 from foundation.routes.web_link import install_web_link_routes, watch_links
@@ -4636,6 +4642,8 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 turn_preflight_note = "\n\n".join(filter(None, (
                     turn_preflight_note, "[The user orders a change to the project's files] Read the files it touches, then call "
                     "draft_governed_plan. Do not give the new text in chat instead.")))
+            if not sdk_chat and not ctx.plan_wanted and not ctx.plan_awaiting_changes:
+                turn_preflight_note = "\n\n".join(filter(None, (turn_preflight_note, guide(body.question))))
             app_now: dict[str, Any] | None = None
             if body.project_id and not sdk_chat:
                 app_now = app_state_now(workspace_id, body.project_id)  # Docker is asked once for each answer
@@ -12503,10 +12511,8 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                  "the user types it under 'Settings and keys' on the Status page.")
         if found.get("url"):
             return (f"{head}It is running version {found['commit'][:7]} at {found['url']} (state {found['state']}), "
-                    f"started with {'Terraform' if found.get('terraform') else 'Docker by the Run button'}. "
-                    "That link opens only on this computer. For someone elsewhere: 'Share with teammates' in the app's box "
-                    "makes a temporary web link: the user types their email addresses, and each person signs in with a code sent "
-                    "by email. It works while this computer is on. After a restart or an update they share again, and the address is new. "
+                    f"started with {'Terraform, so a new version also goes live with Terraform: type run it with Terraform' if found.get('terraform') else 'Docker by the Run button'}. "
+                    "That link opens only on this computer; 'Share with teammates' makes one for someone elsewhere. "
                     "If the app itself uses an AI key, such as a chatbot, those people use the user's key: only for trusted people, not customers."
                     + rules + helpers_note(question))
         return f"{head}State: {found['state']}. It has no link right now." + rules + helpers_note(question)
@@ -12548,7 +12554,8 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 except Exception as error:  # the records are still told, with a note that GitHub was not asked
                     logger.warning("chat.open_pulls_unavailable error=%s", type(error).__name__)
             return project_facts(current, workspace_id, project_id, repo.name if repo else "", user_id, running, changes,
-                                 [item.path for item in documents or []], pulls_now, repo.commit if repo else "")
+                                 [item.path for item in documents or []], pulls_now, repo.commit if repo else "",
+                                 DataVersions(app.state.check_apps.app(workspace_id, project_id).name.rsplit("-", 1)[-1]).summary())
 
     def checked_against_records(workspace_id: str, project_id: str, answer: str, drafted: bool,
                                 found: dict[str, Any]) -> str:

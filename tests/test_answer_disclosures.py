@@ -49,7 +49,9 @@ def test_a_question_about_what_was_done_gets_no_plan_price_or_deploy_warnings():
             has_drafted_plan=False, documents=[Doc(path="app.py", text=APP)], question=question)
 
     explained = shown("what architucute and tool you used for alldeployemdn end to end")
-    assert not any(word in explained for word in ("Plan:**", "Prices:**", "Check before")), explained
+    assert explained.startswith("You used Docker.")
+    assert "Repository reviewed" in shown("how do I put it live?", "## Rollout plan\n1. Merge")
+    assert "Repository reviewed" in shown("is it done?", "Status: PLAN_VERIFIED")
     assert "Check before" not in shown("and is my api key safe there?")
     for asked in ("Deploy this app", "is my app safe?", "How do I deploy it, is it secure?"):
         assert "Check before deploying" in shown(asked), asked

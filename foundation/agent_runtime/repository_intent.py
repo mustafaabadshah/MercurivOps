@@ -768,6 +768,7 @@ def written_plan_call(answer: str, question: str) -> dict[str, str] | None:
 
 _PLAN_HEADER_RE = re.compile(r"^[#*\s]*(?:[\w-]+ ){0,3}plan\b", re.IGNORECASE | re.MULTILINE)
 _PRICE_RE = re.compile(r"[$€£₹]\s?\d|\b(?:USD|EUR|Rs\.?|PKR)\s?\d|\d\s?(?:USD|EUR|PKR|dollars?|rupees)\b", re.IGNORECASE)
+_CLAIMS_STATUS_RE = re.compile(r"\bstatus\W{0,6}[A-Z_]*(?:VERIFIED|APPROVED|EXECUTED|DEPLOYED)\b", re.IGNORECASE)
 _ASKS_RISK_RE = re.compile(r"\b(?:safe|safety|secur\w+|risks?|danger\w*|review|audit|problems?|public|production)\b", re.IGNORECASE)
 _ASKS_DATA_RE = re.compile(r"\b(?:keys?|passwords?|tokens?|chats?|data|link)\b", re.IGNORECASE)  # "is my key safe?"
 _ASKS_DEPLOY_RE = re.compile(r"\b(?:deploy\w*|go live|host|publish|release)\b", re.IGNORECASE)
@@ -819,6 +820,11 @@ def annotate_planning_evidence_status(
         _ASKS_DEPLOY_RE.search(question) and not _ASKS_EXPLAIN_RE.search(question)) else []
     if risks:
         notes.append("> **Check before deploying:**\n" + "\n".join(f"> - {risk}" for risk in risks))
+    # A plain question needs no word about plans. The badge stays when something was saved, or when the answer reads like
+    # a plan or claims a status of its own.
+    if question and not (notes or changes_saved or plan_awaiting_changes or has_drafted_plan
+                         or _PLAN_HEADER_RE.search(answer) or _CLAIMS_STATUS_RE.search(answer)):
+        return answer
     header = "\n>\n".join([badge, *notes])
     return f"{header}\n\n{answer}"
 

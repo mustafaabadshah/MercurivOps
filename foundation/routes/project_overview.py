@@ -142,16 +142,32 @@ def _time(seconds: float) -> str:
     return datetime.fromtimestamp(seconds).strftime("%d %b %H:%M")
 
 
+_ASKS_HOW = re.compile(r"\b(can|could|how|where|which|who|will|able|possible|share|show|open|use|start|stop|back|add|safe)\b", re.IGNORECASE)
+GUIDE = """[What the user can do in MercurivOps, and where. These work today; name the button instead of offering to write code for it]
+- In chat: 'deploy this app' runs it, 'stop my app' stops it, 'merge it' opens the merge popup, 'run it with Terraform', 'run it on Kubernetes', 'show my data'.
+- The app's box in chat ('Your app'): Go back (one version only, the one before; saved chats and files in /data stay), Settings and keys (stored encrypted, given to the app when it starts, never typed in chat), Check for security problems, Stop.
+- Share with teammates, in the same box: a temporary web link. The user types the email addresses and sends the link to those people; each opens it and signs in with a code sent by email. It works while this computer is on and ends after the chosen hours, when the user closes it, or when the app is updated or restarted; then they share again and the address is new. It is for testing with trusted people, not for customers.
+- Chatbots: 'Documents and tests' in the same box adds text or PDF files and test questions as a pull request. A new version that fails its test questions is replaced by the version before.
+- Data: 'show my data' opens the data card: replace the file, train again, go back to an older data version, compare new data with the training data.
+- Connectors page: start and stop Grafana with Prometheus (charts) and MLflow (model records), and connect GitHub and Slack.
+- Status page: what runs, which tools work and what happened in one project. Settings: the AI model and its key.
+- A stopped or crashed app does not start again by itself. MercurivOps tells the user in chat and in Slack, and the user starts it."""
+
+
+def guide(question: str) -> str:
+    return GUIDE if _ASKS_HOW.search(question) else ""
+
+
 def project_facts(db, workspace_id: str, project_id: str, name: str, actor_id: str, running: str,
                   changes: list[dict[str, Any]], files: list[str] | None = None, on_github: list[dict[str, Any]] | None = None,
-                  newest: str = "") -> str:
+                  newest: str = "", data: str = "") -> str:
     """What happened in this project, for the chat model. Only recorded steps; ``changes`` come newest first.
 
     ``on_github`` is the list of open pull requests as GitHub has it now, or None when it was not read.
     """
     rows = _rows(db, workspace_id, project_id, name)
     tools = [text for start, text in TOOLS.items() if any(row.action.startswith(start) for row in rows)]
-    live = next((at for at, item in enumerate(changes) if running and item["merge_sha"] == running), None)
+    live = next((at for at, item in enumerate(changes) if item["merge_sha"] and running.startswith(item["merge_sha"])), None)  # the records keep 12 characters
     merges = {row.target: _event(row, actor_id, name) for row in rows
               if row.action == "github.pull.merge" and row.decision == "allowed"}
     open_now = [item for item in changes if item["status"] == "EXECUTED" and not item["merged"]
@@ -185,15 +201,17 @@ def project_facts(db, workspace_id: str, project_id: str, name: str, actor_id: s
              + (f". Newest version of its main branch that was read: {newest[:7]}" if newest else "")]
     if files:
         if {"facts.md", "instructions.md"} <= set(files):
-            parts.append("This is a chatbot made by MercurivOps. To let it answer from the user's own text or PDF files: 'Documents and "
-                         "tests' in the app's box in chat puts them in the project as a pull request, and also updates an older chatbot. "
-                         "No code has to be written for that.")
+            parts.append("This is a chatbot made by MercurivOps. It can answer from the user's own text or PDF files: 'Documents and "
+                         "tests' in the app's box in chat adds them, and also updates an older chatbot. No code has to be written for that. "
+                         "It saves every visitor's chat in the file /data/chats.sqlite3 in the app's Docker volume on this computer. You cannot read that file.")
         workflows = sorted(path for path in files if path.startswith(".github/workflows/"))
         parts.append(f"Files you can read here ({len(files)}{', the first ones of a larger project' if len(files) >= PROJECT_FILES else ''}; "
                      f"pictures, very large and secret-looking files are left out): {', '.join(sorted(files))}")
         parts.append("GitHub Actions: " + (
             f"checks run on GitHub from {', '.join(workflows)}. A merge from here waits until they pass." if workflows
             else "this repository has no workflow, so GitHub runs no checks."))
+    if data:
+        parts.append(f"Training data: {data}. You cannot see the rows; the user can open the file or type 'show my data'.")
     if tools:
         parts.append("Tools used here:\n" + "\n".join(f"- {text}" for text in tools))
     if lines:

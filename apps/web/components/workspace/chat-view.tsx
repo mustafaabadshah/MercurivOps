@@ -112,7 +112,7 @@ function appRequest(text: string): AppAsk["kind"] | null {
   // Work on a cluster the person already has (restart, scale, pods) is the agent's, with its own approval.
   if (/\b(helm|kubernetes|k8s)\b/i.test(said) && !/^(how|why|what|explain)\b/i.test(said) && !/\b(fix|plan|don'?t)\b/i.test(said)
     && !/\b(restart\w*|roll\w*|scale|pods?|namespaces?|deployments?|cluster|logs?)\b/i.test(said)) return "helm";
-  if (/\b(data drift|has (my |the )?data changed)\b/i.test(said)) return "data";
+  if (/\b(data drift|has (my |the )?data changed)\b|^show (me )?(my |the )?(training )?data[.!?\s]*$/i.test(said)) return "data";
   if (/\b(dvc|track (my |the |this )?data|train (it |the model |my model )?again|retrain|which data|(old|previous|earlier) data)\b/i.test(said)
     && !/^(how|why|what|explain)\b/i.test(said) && !/\b(code|write|fix|don'?t)\b/i.test(said)) return "data";
   if (/\bterraform\b/i.test(said) && !/^(how|why|what|explain)\b/i.test(said) && !/\b(files?|code|write|create|add|fix|don'?t)\b/i.test(said)) return "terraform";
@@ -764,6 +764,7 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
     </div>}
     {(changeStage !== null || chat.plans.length > 0 || (chat.busy && approvedPlans.length > 0)) &&
       <TaskCard stage={planWaiting ? 0 : changeStage ?? 1} app={appStep}
+        failed={fromChange(appNow?.failed_commit, [changeMade.sha])}
         working={!planWaiting && chat.busy && (changeStage ?? 1) >= 4 ? "Working on your new message…"
           : planWaiting || (changeStage ?? 1) !== 1 ? "" : chat.busy ? "Preparing the changes…"
           : changeStage === null ? "Ask me to prepare the changes." : ""} />}

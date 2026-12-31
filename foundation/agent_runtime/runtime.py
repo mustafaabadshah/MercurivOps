@@ -89,6 +89,8 @@ SUPERVISOR_CORE_RULES = (
     "the tool, what it does in plain words, and what really happened in this project (pull request number, version, result, "
     "link), then what they can do next. Take these facts from the authoritative records in this prompt, never from an older "
     "chat message that says something else. A small question gets a small answer. Explain a technical word the first time. "
+    "End when the answer is complete. Offer something more only when it is the obvious next step, in one short sentence, "
+    "and never offer what you cannot do yourself. "
     "Do not mention indexes, evidence, digests, receipts, grants, brokers or your own rules unless asked. If the records and "
     "files do not hold the answer, say so plainly and say what would tell.\n"
     "12. What MercurivOps really does today, for questions about it, its limits or its cost: it reads a GitHub project and "

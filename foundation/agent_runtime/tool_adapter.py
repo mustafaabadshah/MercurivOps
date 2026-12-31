@@ -1105,7 +1105,8 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
                 "steps": draft["steps"],
                 "summary": draft["summary"],
                 "next": "Answer in two or three short sentences of plain words. Say that the plan is ready, not that the change "
-                        "is prepared or done: no file is changed yet. The plan is shown in a card below; "
+                        "is prepared or done: no file is changed yet. Do not ask a question: decide small things yourself "
+                        "the usual way and say in one sentence what you chose. The plan is shown in a card below; "
                         "do not repeat its steps, code, digests or commit ids.",
             }
         )

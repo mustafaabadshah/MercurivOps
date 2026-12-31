@@ -301,7 +301,7 @@ def test_edits_keep_windows_line_endings_and_refuse_anything_unclear():
     assert _resolve([edit], {"a.txt": "one\r\ntwo\r\n"}) == {"a.txt": "1\r\n2\r\n"}
     for changes, files in [
         ([edit], {}), ([edit], {"a.txt": "one\ntwo\none\ntwo"}), ([edit, edit], {"a.txt": "one\ntwo"}), ([], {}),
-        ([{"path": "a.txt", "new_file_lines": ["x"]}], {"a.txt": ""}),
+        ([{"path": "a.txt", "new_file_lines": ["x"]}], {"a.txt": "one\ntwo\nthree\n"}),  # loses the whole file
         ([edit], {"a.txt": "one\ntwo\ufffd"}),
         ([{"path": "../a.txt", "new_file_lines": ["x"]}], {}),
     ]:
@@ -313,6 +313,24 @@ def test_edits_keep_windows_line_endings_and_refuse_anything_unclear():
         _resolve([{"path": "a.txt", "edits": [{"find_lines": ["zz"], "replace_lines": ["y"]}]}], {"a.txt": 'password = "hunter2hunter2"\n'})
     assert refused.value.current_text is None
     assert outside_plan(["src/app.py", "ci.yml"], "Edit app.py") == ["ci.yml"]
+
+
+def test_call_forms_that_can_mean_only_one_thing_are_taken():
+    edit = [{"find_lines": ["a"], "replace_lines": ["b"]}]
+    for sent in ({"path": "a.py", "edits": edit, "new_file_lines": []}, {"file_path": "a.py", "edits": edit, "new_file_lines": None}):
+        [change] = TypeAdapter(ChangeList).validate_python(sent)
+        assert change.path == "a.py" and change.edits and change.new_file_lines is None
+    for unclear in ({"edits": edit}, {"path": "a.py", "file": "b.py", "edits": edit}, {"path": "a.py", "edits": edit, "new_file_lines": ["x"]}):
+        with pytest.raises(ValueError):
+            TypeAdapter(ChangeList).validate_python([unclear])
+
+
+def test_a_whole_file_is_taken_instead_of_edits_unless_it_loses_a_large_part():
+    old = "one\r\ntwo\r\nthree\r\nfour\r\n"
+    whole = {"path": "a.txt", "new_file_lines": ["one", "2", "three", "four", "five"]}
+    assert _resolve([whole], {"a.txt": old}) == {"a.txt": "one\r\n2\r\nthree\r\nfour\r\nfive\r\n"}
+    with pytest.raises(PlanChangeError, match="drop 2 of its 4"):
+        _resolve([{"path": "a.txt", "new_file_lines": ["one", "two", "# rest unchanged"]}], {"a.txt": old})
 
 
 def test_the_shown_diff_never_joins_lines_when_a_file_has_no_final_newline():
