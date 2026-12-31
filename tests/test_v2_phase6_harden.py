@@ -29,6 +29,6 @@ def test_v2_phase6_full_regression_and_release_gate(app):
         assert gate.status_code == 200
         g = gate.json()
         assert g["local_baseline_ready"] is True
-        assert g["pass_gate_met"] is False  # Honest: live lab runs < 18
+        assert "verified_live_core" not in g and "pass_gate_met" not in g  # nothing measures these
         assert g["covered_core"] >= 18
         assert g["audit_chain_valid"] is True

@@ -9,6 +9,7 @@ $mercurivops = if ($env:MERCURIVOPS_HOME) { $env:MERCURIVOPS_HOME } else { Join-
 $data = Join-Path $mercurivops "data"
 $logs = Join-Path $mercurivops "logs"
 $pids = Join-Path $mercurivops "running.json"
+$busy = Join-Path $mercurivops "updating.txt"
 
 function Test-Port([int]$Port) {
     [bool](Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue)
@@ -16,6 +17,11 @@ function Test-Port([int]$Port) {
 
 if ($Stop) {
     if (-not (Test-Path $pids)) { "MercurivOps was not started by this script."; return }
+    if ((Test-Path $busy) -and (Test-Port 8100)) {
+        "Warning: $(Get-Content $busy) is being updated. Waiting up to 5 minutes, so it is not left half done."
+        foreach ($try in 1..300) { if (-not (Test-Path $busy)) { break }; Start-Sleep -Seconds 1 }
+        if (Test-Path $busy) { "Warning: the update did not finish. Check that app after the next start." }
+    }
     foreach ($id in (Get-Content $pids -Raw | ConvertFrom-Json)) {
         $process = Get-CimInstance Win32_Process -Filter "ProcessId = $id"
         # The number may belong to another program after a restart of the computer.
@@ -71,6 +77,13 @@ if (-not (Test-Path $stamp) -or (Get-Content $stamp -Raw).Trim() -ne $commit) {
     Set-Content -Path $stamp -Value $commit -Encoding ascii
 }
 
+# A restart used to empty the log that says why it was needed.
+foreach ($name in "api", "web.err") {
+    $log = Join-Path $logs "$name.log"
+    if (Test-Path $log) { Move-Item -Force $log (Join-Path $logs "$name.previous.log") }
+}
+if (Test-Path $busy) { Remove-Item $busy }
+$env:MERCURIVOPS_BUSY_FILE = $busy
 $api = Start-Process $python -WorkingDirectory $root -WindowStyle Hidden -PassThru `
     -ArgumentList "-m uvicorn foundation.app:app --host 127.0.0.1 --port 8100 --no-access-log" `
     -RedirectStandardOutput (Join-Path $logs "api.out.log") -RedirectStandardError (Join-Path $logs "api.log")

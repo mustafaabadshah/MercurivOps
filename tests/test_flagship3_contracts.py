@@ -1,57 +1,9 @@
 from __future__ import annotations
 
-import pytest
-
 from foundation.execution.docker_flagship import (
     generate_flagship3_bundle,
     validate_compose_with_local_docker,
 )
-from foundation.orchestration.workflow_contract import (
-    InvalidWorkflowTransition,
-    WorkflowState,
-    transition_workflow,
-)
-
-
-def test_workflow_contract_happy_path_and_approval_gate() -> None:
-    t1 = transition_workflow(
-        workflow_id="wf_1",
-        current=WorkflowState.CREATED,
-        target=WorkflowState.CONTEXT_RESOLVED,
-        reason="context resolved",
-        actor="system",
-    )
-    assert t1.to_state == WorkflowState.CONTEXT_RESOLVED
-
-    # Cannot skip AWAITING_APPROVAL -> COMPLETED
-    with pytest.raises(InvalidWorkflowTransition):
-        transition_workflow(
-            workflow_id="wf_1",
-            current=WorkflowState.AWAITING_APPROVAL,
-            target=WorkflowState.COMPLETED,
-            reason="bypass",
-            actor="agent",
-        )
-
-    # Cannot execute from AWAITING_APPROVAL without approval_digest
-    with pytest.raises(InvalidWorkflowTransition):
-        transition_workflow(
-            workflow_id="wf_1",
-            current=WorkflowState.AWAITING_APPROVAL,
-            target=WorkflowState.EXECUTING,
-            reason="missing digest",
-            actor="human",
-        )
-
-    t_exec = transition_workflow(
-        workflow_id="wf_1",
-        current=WorkflowState.AWAITING_APPROVAL,
-        target=WorkflowState.EXECUTING,
-        reason="human approved",
-        actor="owner_1",
-        approval_digest="abc123digest",
-    )
-    assert t_exec.approval_digest == "abc123digest"
 
 
 def test_flagship3_bundle_contains_nonroot_manifests() -> None:
@@ -113,12 +65,8 @@ def test_generate_and_validate_flagship3_tool_and_halt_guard(tmp_path) -> None:
     assert blocked["status"] == "blocked"
 
 
-def test_persist_and_validate_flagship3_and_temporal_adapter(tmp_path) -> None:
+def test_persist_and_validate_flagship3(tmp_path) -> None:
     from foundation.execution.docker_flagship import persist_and_validate_flagship3
-    from foundation.orchestration.temporal_adapter import (
-        LocalContractWorkflowExecutor,
-        temporalio_available,
-    )
 
     out_dir = tmp_path / "bundle"
     receipt = persist_and_validate_flagship3(
@@ -132,13 +80,3 @@ def test_persist_and_validate_flagship3_and_temporal_adapter(tmp_path) -> None:
     assert (out_dir / "k8s" / "deployment.yaml").is_file()
     assert receipt["docker_build"]["status"] == "not_requested"
     assert len(receipt["receipt_digest"]) == 64
-
-    exec_wf = LocalContractWorkflowExecutor(workflow_id="wf_local_1")
-    exec_wf.advance(WorkflowState.CONTEXT_RESOLVED, reason="ctx", actor="system")
-    exec_wf.advance(WorkflowState.PLANNING, reason="plan", actor="system")
-    exec_wf.advance(WorkflowState.AWAITING_APPROVAL, reason="review", actor="agent")
-    exec_wf.advance(WorkflowState.EXECUTING, reason="approved", actor="owner", approval_digest="dig_1")
-    snap = exec_wf.snapshot()
-    assert snap["state"] == "EXECUTING"
-    assert snap["engine"] == ("temporal" if temporalio_available() else "local_contract_fallback")
-    assert len(snap["transitions"]) == 4

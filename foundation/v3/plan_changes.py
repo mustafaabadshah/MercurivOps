@@ -172,8 +172,10 @@ def resolve_plan_files(changes: Iterable[PlanFileChange], read_file: Callable[[s
                 continue
             # The whole file instead of edits. The owner still sees only the difference, so a file that lost a large part is refused.
             old, new = Counter(base.splitlines()), Counter(change.new_file_content.splitlines())
-            if (old - new).total() > max(1, old.total() // 3):
-                raise PlanChangeError(f"'{path}' already exists, and this would drop {(old - new).total()} of its {old.total()} "
+            lost, gained = (old - new).total(), (new - old).total()
+            # Many lines lost with little in their place is a file that was cut off at the end.
+            if lost > max(1, old.total() // 3) or lost > gained + 5:
+                raise PlanChangeError(f"'{path}' already exists, and this would drop {lost} of its {old.total()} "
                                       "lines. Use edits instead.", path=path, current_text=base)
             text = change.new_file_content.replace("\n", "\r\n") if "\r\n" in base else change.new_file_content
             if text == base:

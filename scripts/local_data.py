@@ -5,7 +5,7 @@ A backup is on the same disk: it protects against mistakes and damage, not again
 
     python scripts/local_data.py prepare            create the folder and key if this is the first start
     python scripts/local_data.py import DB KEYFILE  move existing data in (the originals are not touched)
-    python scripts/local_data.py backup             copy the data; the newest 7 copies are kept
+    python scripts/local_data.py backup             copy the data; the newest 7 copies are kept, and the first of each of the last 7 days
     python scripts/local_data.py restore FOLDER     put a backup back (MercurivOps must be stopped)
 """
 import os
@@ -79,7 +79,11 @@ def backup() -> Path | None:
     folder.mkdir(parents=True)
     _copy_database(data() / DATABASE, folder / DATABASE)
     shutil.copyfile(data() / KEY, folder / KEY)
-    for old in sorted((home() / "backups").iterdir(), key=lambda item: item.stat().st_mtime_ns)[:-KEEP]:
+    made = sorted((home() / "backups").iterdir(), key=lambda item: item.stat().st_mtime_ns)
+    first_of_day: dict[str, Path] = {}
+    for item in made:
+        first_of_day.setdefault(item.name[:8], item)
+    for old in set(made[:-KEEP]) - set(list(first_of_day.values())[-KEEP:]):
         shutil.rmtree(old)
     return folder
 

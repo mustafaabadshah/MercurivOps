@@ -14,6 +14,11 @@ def test_additions_at_one_place_are_both_kept_and_flagged():
     assert combine("a\nb\n", "a\nours\nb\n", "a\ntheirs\nb\n") == ("a\nours\ntheirs\nb\n", True)
 
 
+def test_an_import_both_sides_add_is_kept_once():
+    assert combine("import os\n\nx = 1\n", "import os\nimport json\n\nx = 1\n", "import os\nimport json\nimport re\n\nx = 1\n") \
+        == ("import os\nimport json\nimport re\n\nx = 1\n", True)
+
+
 def test_two_edits_of_one_line_are_not_guessed():
     assert combine("port = 1\n", "port = 2\n", "port = 3\n") is None
 

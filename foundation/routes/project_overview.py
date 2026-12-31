@@ -142,20 +142,43 @@ def _time(seconds: float) -> str:
     return datetime.fromtimestamp(seconds).strftime("%d %b %H:%M")
 
 
-_ASKS_HOW = re.compile(r"\b(can|could|how|where|which|who|will|able|possible|share|show|open|use|start|stop|back|add|safe)\b", re.IGNORECASE)
+# A name in quotes that starts with a capital letter is a button or a page, and one in small letters is typed in the chat.
+# tests/test_project_overview.py checks that the page has each of them.
 GUIDE = """[What the user can do in MercurivOps, and where. These work today; name the button instead of offering to write code for it]
 - In chat: 'deploy this app' runs it, 'stop my app' stops it, 'merge it' opens the merge popup, 'run it with Terraform', 'run it on Kubernetes', 'show my data'.
-- The app's box in chat ('Your app'): Go back (one version only, the one before; saved chats and files in /data stay), Settings and keys (stored encrypted, given to the app when it starts, never typed in chat), Check for security problems, Stop.
-- Share with teammates, in the same box: a temporary web link. The user types the email addresses and sends the link to those people; each opens it and signs in with a code sent by email. It works while this computer is on and ends after the chosen hours, when the user closes it, or when the app is updated or restarted; then they share again and the address is new. It is for testing with trusted people, not for customers.
+- The app's box in chat ('Your app'): 'Go back' (one version only, the one before; saved chats and files in /data stay), 'Settings and keys' (stored encrypted, given to the app when it starts, never typed in chat), 'Check for security problems', 'Stop'.
+- 'Share with teammates', in the same box: a temporary web link. The user types the email addresses and sends the link to those people; each opens it and signs in with a code sent by email. It works while this computer is on and ends after the chosen hours, when the user closes it, or when the app is updated or restarted; then they share again and the address is new. It is for testing with trusted people, not for customers.
 - Chatbots: 'Documents and tests' in the same box adds text or PDF files and test questions as a pull request. A new version that fails its test questions is replaced by the version before.
 - Data: 'show my data' opens the data card: replace the file, train again, go back to an older data version, compare new data with the training data.
-- Connectors page: start and stop Grafana with Prometheus (charts) and MLflow (model records), and connect GitHub and Slack.
-- Status page: what runs, which tools work and what happened in one project. Settings: the AI model and its key.
-- A stopped or crashed app does not start again by itself. MercurivOps tells the user in chat and in Slack, and the user starts it."""
+- 'Connectors' page: start and stop Grafana with Prometheus (charts) and MLflow (model records), and connect GitHub and Slack.
+- 'Status' page: what runs, which tools work and what happened in one project. 'Settings': the AI model and its key.
+- 'Auto-approve' in a chat approves plans and changes for the user, runs the tests, opens the pull request and, after the user merges, runs the new version. It never merges, and leaves workflow files to the user. It runs code the user has not read, and works only while that chat is open.
+- What leaves this computer: the question, this chat and the project files needed for the answer go to the AI provider chosen in Settings. MercurivOps does not send it the rows of the training data or saved keys.
+- A stopped or crashed app does not start again by itself, also not after a restart of this computer. MercurivOps tells the user in chat and in Slack, and the user starts it."""
+
+TOOL_LABELS = {"Charts (Prometheus and Grafana)": ("Grafana", "Prometheus"), "Model records (MLflow)": ("MLflow",)}
 
 
-def guide(question: str) -> str:
-    return GUIDE if _ASKS_HOW.search(question) else ""
+def running_app_note(found: dict[str, Any] | None, tools: dict[str, dict[str, Any]]) -> str:
+    """What this project's app and the helper tools are doing right now, so chat never guesses. ``tools`` is keyed by TOOL_LABELS."""
+    words = {"RUNNING": "running", "NOT_RUNNING": "stopped. The user starts it in Connectors", "STARTING": "still starting"}
+    helpers = "".join(f" {label}: {words.get(tool.get('state', ''), 'not answering')}{' at ' + tool['link'] if tool.get('link') else ''}."
+                      for label, tool in tools.items()) + (" Checked just now." if tools else "")
+    if not found:
+        return f"[Helper tools (authoritative)]\n{helpers.strip()}" if helpers else ""
+    head = "[This project's app on this computer (authoritative, checked just now)]\n"
+    rules = (" If it stops or crashes it does not start again by itself (no restart rule); the user starts it. MercurivOps reads "
+             "only its Dockerfile, so never advise a change in a compose file for this app. Never give a port such as 8080 as the link. To run or stop it the user types 'deploy this app' or "
+             "'stop my app'; to merge, 'merge it'. Never say you ran or merged anything. Never ask for a key or password in chat: "
+             "the user types it under 'Settings and keys' in the app's box.")
+    if not found.get("url"):
+        return f"{head}State: {found['state']}. It has no link right now.{rules}{helpers}"
+    how = ("Terraform, so a new version also goes live with Terraform: type run it with Terraform" if found.get("terraform")
+           else "Docker by the Run button")
+    return (f"{head}It is running version {found['commit'][:7]} at {found['url']} (state {found['state']}), started with {how}. "
+            "That link opens only on this computer; 'Share with teammates' makes one for someone elsewhere. "
+            "If the app itself uses an AI key, such as a chatbot, those people use the user's key: only for trusted people, not customers."
+            f"{rules}{helpers}")
 
 
 def project_facts(db, workspace_id: str, project_id: str, name: str, actor_id: str, running: str,
@@ -244,14 +267,42 @@ def project_facts(db, workspace_id: str, project_id: str, name: str, actor_id: s
     return "\n".join(parts)
 
 
-def correct_from_records(answer: str, *, url: str, version: str, waiting: bool) -> str:
-    """Say so on top when an answer contradicts what the records show. The answer itself is not rewritten."""
+_PULLS = re.compile(r"\bpull requests\s+((?:#?\d+(?!\d)(?:\s*,\s*(?:and\s+)?|\s+and\s+|\s+to\s+)?)+)(?!\s*(?:days?|hours?|minutes?|weeks?|times?|files?)\b)"
+                    r"|\b(?:pull request|PR)\s+(#?\d+)", re.IGNORECASE)
+_VERSION = re.compile(r"\b[Vv]ersion\s+[`*]*([0-9a-f]{7,40})\b[`*]*(\s+(?:is (?:now |currently )?(?:running|live)|runs)\b)?")
+_MAYBE = re.compile(r"\b(?:if|when|once|while|after|until|unless|whether|only|not|n['\u2019]t|start|stopped)\b", re.IGNORECASE)
+
+
+def correct_from_records(answer: str, *, url: str, version: str, waiting: bool, facts: str = "",
+                         pulls: set[int] | None = None, stopped: tuple[str, ...] = ()) -> str:
+    """Say so on top when an answer contradicts what the records show. The answer itself is not rewritten.
+
+    ``facts`` is what the model was given with the question, ``pulls`` every pull request number that is known (None:
+    the list is not complete, so no number is doubted) and ``stopped`` the tools that do not run now.
+    """
     notes = []
     if url and _NOT_LIVE.search(answer):
         notes.append(f"the app is deployed: version {version[:7]} runs now at {url}")
     if not waiting and _STILL_WAITING.search(answer):
         notes.append("no file change is waiting for your approval")
-    return f"> **Correction from the records:** {', and '.join(notes)}.\n\n{answer}" if notes else answer
+    if pulls is not None:
+        named = {int(number) for many, one in _PULLS.findall(answer) for number in re.findall(r"\d+", many or one)}
+        asked = {int(number) for number in re.findall(r"\d{1,6}", facts.rpartition("\n")[2])}
+        if unknown := sorted(named - pulls - asked):
+            notes.append(f"I have no record of pull request {', '.join(map(str, unknown))} in this project")
+    if facts:
+        for found, runs in _VERSION.findall(answer):
+            if found[:7] not in facts:
+                notes.append(f"I have no record of version {found[:7]}" + (f". Version {version[:7]} runs now" if url else ""))
+                break
+            if runs and url and not version.startswith(found[:7]):
+                notes.append(f"version {version[:7]} runs now, not {found[:7]}")
+                break
+    for tool in stopped:
+        if any(re.search(rf"\b{tool}\b.{{0,30}}\b(?:is|are)\s+(?:\w+\s+)?(?:running|on|up|live|started|available)\b", sentence, re.IGNORECASE)
+               and not _MAYBE.search(sentence) for sentence in re.split(r"[.!?\n;]", answer)):
+            notes.append(f"{tool} is stopped now. You start it in Connectors")
+    return f"> **Correction from the records:** {'; '.join(notes)}.\n\n{answer}" if notes else answer
 
 
 def _event(row: AuditEvent, actor_id: str, repository: str) -> dict[str, Any]:

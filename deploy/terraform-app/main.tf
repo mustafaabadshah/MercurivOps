@@ -69,7 +69,7 @@ resource "docker_container" "app" {
   }
 
   ports {
-    ip       = "127.0.0.1"
+    ip       = "127.0.0.2" # never 127.0.0.1: the browser would send the MercurivOps sign-in to the app
     internal = var.inside_port
     external = var.app_port
   }

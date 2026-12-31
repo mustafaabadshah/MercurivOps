@@ -43,12 +43,17 @@ def write_source(files: dict[str, bytes], root: Path) -> None:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(content)
 
+# Apps never share the address of MercurivOps (127.0.0.1): a browser sends a sign-in cookie to every port of an address.
+# shortcut: macOS answers only on 127.0.0.1 until 127.0.0.2 is added by hand, add it there when someone uses a Mac.
+HOST = "127.0.0.2"
+
 
 class LocalApp:
     """One project's app. ``key`` is a short hex id, safe in Docker names."""
 
     host: tuple[str, ...] = ()  # extra Docker arguments that choose the machine
     run_extra: tuple[str, ...] = ()
+    publish_on = HOST
 
     def __init__(self, key: str, *, health_seconds: float = HEALTH_SECONDS):
         self.name = f"mercurivops-app-{key}"
@@ -120,7 +125,7 @@ class LocalApp:
         return image
 
     def address(self, port: int) -> str:
-        return f"http://127.0.0.1:{port}"
+        return f"http://{HOST}:{port}"
 
     def new_port(self) -> int:
         return _free_port()
@@ -188,7 +193,7 @@ class LocalApp:
         self._docker("rm", "--force", self.name, check=False)
         self._docker(
             "run", "--detach", "--name", self.name, *RUN_LIMITS, *self.run_extra,
-            "--publish", f"127.0.0.1:{port}:{self._image_port(image)}",
+            "--publish", f"{self.publish_on}:{port}:{self._image_port(image)}",
             "--label", f"mercurivops.port={port}", "--label", f"mercurivops.commit={commit}",
             "--label", f"mercurivops.previous={previous}", *given, image,
             **({"env": settings} if settings else {}),
@@ -276,6 +281,7 @@ class ServerApp(LocalApp):
 
     PORT = 18080
     run_extra = ("--restart", "unless-stopped")  # back after a server restart
+    publish_on = "127.0.0.1"  # where the server's web proxy looks; MercurivOps does not run there
 
     def __init__(self, key: str, *, docker_host: str, url: str, health_seconds: float = 120):
         super().__init__(key, health_seconds=health_seconds)
@@ -293,5 +299,5 @@ class ServerApp(LocalApp):
 
 def _free_port() -> int:
     with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
+        probe.bind((HOST, 0))
         return probe.getsockname()[1]

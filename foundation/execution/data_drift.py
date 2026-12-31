@@ -75,10 +75,16 @@ class DataDrift:
                 built = self._docker(["build", "--tag", IMAGE, str(FOLDER)], BUILD_SECONDS)
                 if built.returncode != 0:
                     raise _failed("The check could not be prepared", built)
-            done = self._docker([
-                "run", "--rm", "--network", "none", "--memory", "700m", "--cpus", "1", "--pids-limit", "128",
-                "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--read-only", "--tmpfs", "/tmp",
-                "--volume", f"{trained}:/then/data.csv:ro", "--volume", f"{volume}:/now:ro", IMAGE], 300.0)
+            name = app.name.replace("-app-", "-drift-")
+            self._docker(["rm", "--force", name], 30.0)  # left by a run that was cut off
+            try:
+                done = self._docker([
+                    "run", "--name", name, "--network", "none", "--memory", "700m", "--cpus", "1", "--pids-limit", "128",
+                    "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--read-only", "--tmpfs", "/tmp",
+                    "--volume", f"{trained}:/then/data.csv:ro", "--volume", f"{volume}:/now:ro", IMAGE], 300.0)
+            finally:
+                # The time limit ends only the Docker command, so the container is removed by name.
+                self._docker(["rm", "--force", name], 30.0)
             if done.returncode != 0:
                 raise _failed("The check did not finish", done)
             result = _said(done)

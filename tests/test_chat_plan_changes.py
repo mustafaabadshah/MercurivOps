@@ -331,6 +331,9 @@ def test_a_whole_file_is_taken_instead_of_edits_unless_it_loses_a_large_part():
     assert _resolve([whole], {"a.txt": old}) == {"a.txt": "one\r\n2\r\nthree\r\nfour\r\nfive\r\n"}
     with pytest.raises(PlanChangeError, match="drop 2 of its 4"):
         _resolve([{"path": "a.txt", "new_file_lines": ["one", "two", "# rest unchanged"]}], {"a.txt": old})
+    many = [f"line {n}" for n in range(90)]
+    with pytest.raises(PlanChangeError, match="drop 30 of its 90"):  # cut off at the end
+        _resolve([{"path": "a.txt", "new_file_lines": [*many[:60], "# ... rest unchanged"]}], {"a.txt": "\n".join(many) + "\n"})
 
 
 def test_the_shown_diff_never_joins_lines_when_a_file_has_no_final_newline():

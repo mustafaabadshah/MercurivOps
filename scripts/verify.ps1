@@ -24,10 +24,6 @@ if ($Mode -eq "preflight") {
   $lintTargets = @(if ($Sources.Count) { $Sources } else { "foundation", "tests", "sdk", "cli", "lab", "services", "migrations" })
   & $py -m ruff check @lintTargets | Tee-Object -FilePath "$LogDir/preflight-$runStamp-ruff.log"
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-  & $py -m py_compile server.py
-  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-  node --check web/app.js
-  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
   npm --prefix apps/web run check | Tee-Object -FilePath "$LogDir/preflight-$runStamp-tsc.log"
   exit $LASTEXITCODE
 }

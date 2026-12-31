@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from foundation.execution.local_app import AppRunError, LocalApp
+from foundation.execution.local_app import HOST, AppRunError, LocalApp
 from foundation.v3.kubernetes_files import kubernetes_files
 
 CLUSTER = "mercurivops-k8s"
@@ -48,7 +48,7 @@ class KubernetesApp:
         if not self.cluster_running() and self._docker("start", CLUSTER, check=False).returncode != 0:
             self._docker("rm", "--force", CLUSTER, check=False)
             self._docker("run", "--detach", "--privileged", "--name", CLUSTER, "--memory", "1500m",
-                         "--publish", f"127.0.0.1:{HOST_PORT}:{NODE_PORT}", K3S, "server",
+                         "--publish", f"{HOST}:{HOST_PORT}:{NODE_PORT}", K3S, "server",
                          "--disable=traefik", "--disable=metrics-server", timeout=120)
         deadline = time.monotonic() + 240
         while time.monotonic() < deadline:

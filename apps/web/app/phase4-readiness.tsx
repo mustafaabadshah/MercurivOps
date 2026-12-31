@@ -41,10 +41,10 @@ type ReleaseGate = {
   implemented_core: number;
   partial_core: number;
   covered_core: number;
-  pass_gate_met: boolean;
   evaluation_verdict: string;
   evaluation_pass_rate: number;
   audit_chain_valid: boolean;
+  audit_known_gaps: number;
 };
 
 type Props = {
@@ -129,9 +129,6 @@ export default function ReadinessPanel({ base, load, save, owner }: Props) {
                 Tracks Core use-case coverage against Pass ({releaseGate.pass_gate_target}), Merit ({releaseGate.merit_gate_target}), and Distinction ({releaseGate.distinction_gate_target}) targets.
               </p>
             </div>
-            <span className={`pill ${releaseGate.pass_gate_met ? "success" : "warn"}`}>
-              {releaseGate.pass_gate_met ? "PASS GATE MET" : "IN PROGRESS"}
-            </span>
           </div>
           <div className="grid-3">
             <div className="card" style={{ background: "var(--surface)" }}>
@@ -149,7 +146,7 @@ export default function ReadinessPanel({ base, load, save, owner }: Props) {
               <div className="stat-value" style={{ fontSize: 18, marginTop: 10 }}>
                 {releaseGate.audit_chain_valid ? "Verified" : "Broken"}
               </div>
-              <span className="muted" style={{ fontSize: 12 }}>SHA-256 hash chain</span>
+              <span className="muted" style={{ fontSize: 12 }}>SHA-256 hash chain{releaseGate.audit_known_gaps > 0 && `, ${releaseGate.audit_known_gaps} known gaps from before 2027`}</span>
             </div>
           </div>
         </div>

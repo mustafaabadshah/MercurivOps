@@ -59,11 +59,23 @@ def test_data_is_moved_in_once_backed_up_and_restored(old):
     assert "a mistake" in _notes(kept / local_data.DATABASE)
 
 
-def test_only_the_newest_backups_are_kept(old, monkeypatch):
+def test_only_the_newest_backups_and_the_first_of_the_day_are_kept(old, monkeypatch):
     local_data.import_data(*old)
     monkeypatch.setattr(local_data, "KEEP", 2)
     made = [local_data.backup() for _ in range(4)]
-    assert sorted((local_data.home() / "backups").iterdir()) == sorted(made[-2:])
+    assert sorted((local_data.home() / "backups").iterdir()) == sorted([made[0], *made[-2:]])
+
+
+def test_a_day_full_of_restarts_does_not_push_out_the_days_before(old, monkeypatch):
+    local_data.import_data(*old)
+    monkeypatch.setattr(local_data, "KEEP", 2)
+    names = ["20270101-080000", "20270102-080000", "20270102-090000", "20270103-080000", "20270103-090000",
+             "20270103-100000", "20270103-110000"]
+    for name in names:
+        monkeypatch.setattr(local_data.time, "strftime", lambda _format, name=name: name)
+        local_data.backup()
+    kept = sorted(item.name for item in (local_data.home() / "backups").iterdir())
+    assert kept == ["20270102-080000", "20270103-080000", "20270103-100000", "20270103-110000"]
 
 
 def test_a_bad_backup_or_a_missing_key_changes_nothing(old, tmp_path):

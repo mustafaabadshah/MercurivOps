@@ -8,10 +8,12 @@ so going back or fixing the code stays the owner's decision.
 """
 import hashlib
 import logging
+import os
 import re
 import threading
 import time
 from collections.abc import Callable
+from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -40,6 +42,21 @@ WATCH_SECONDS = 15.0
 MISSES = 3  # failed checks in a row before a running app counts as broken; a stopped one counts at once
 GONE = "gone"  # stands for the container id when the machine cannot be asked
 WATCHER = "app-watch"
+
+
+
+def mark_busy(label: str) -> None:
+    """Tell scripts/start-local.ps1 that an app is being updated, so -Stop waits. An empty label means finished."""
+    file = os.getenv("MERCURIVOPS_BUSY_FILE")
+    if not file:
+        return
+    try:
+        if label:
+            Path(file).write_text(label, encoding="utf-8")
+        else:
+            Path(file).unlink(missing_ok=True)
+    except OSError:
+        logger.warning("app_run.busy_file_failed")
 
 
 class CommitApproval(BaseModel):
@@ -281,6 +298,7 @@ def install_app_run_routes(
             logger.exception("app_run.audit_failed key=%s", key)
         finally:
             # Published last, so whoever sees the result also finds its audit record and a free builder.
+            mark_busy("")
             _building.release()
             if result.get("own"):  # Terraform shows its own result; what runs is read from Docker
                 _jobs.pop(key, None)
@@ -296,8 +314,10 @@ def install_app_run_routes(
             record_audit(db, workspace_id, actor_id, audit_action, label, "allowed", detail)
             db.commit()
             _jobs[key] = {"state": "BUILDING", "detail": "", "kind": audit_action}
+            mark_busy(label)
             threading.Thread(target=work, args=(key, workspace_id, actor_id, action, label), daemon=True).start()
         except Exception:
+            mark_busy("")
             _building.release()
             raise
         return {"state": "BUILDING"}
@@ -333,7 +353,8 @@ def install_app_run_routes(
             AuditEvent.detail.in_(("HEALTHY", "ROLLED_BACK")) | AuditEvent.detail.startswith("FAILED"),
         ).order_by(AuditEvent.id.desc()).limit(1)) if repo else None
         failed = last.target.partition("@")[2] if last and last.detail == "ROLLED_BACK" else ""
-        return {**seen, "failed_commit": failed}
+        # The record may come from a start somewhere else, so the version that runs here never counts as failed.
+        return {**seen, "failed_commit": failed if failed != seen["commit"] else ""}
 
     @router.get(base + "/preview")
     def app_preview(workspace_id: str, project_id: str,

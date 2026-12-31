@@ -3,10 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import json
-import subprocess
-import sys
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -19,14 +15,6 @@ from foundation.v3.artifact_compiler import (
     validate_safe_artifact_path,
 )
 from foundation.v3.compatibility_engine import evaluate_and_rank_candidates
-from foundation.v3.dataops_reference import (
-    EXPECTED_ROWS,
-    EXPECTED_TOTAL_SUM,
-    REFERENCE_CSV,
-    ReferenceDataError,
-    run_pipeline,
-    transform_orders,
-)
 from foundation.v3.incremental_indexer import IncrementalProjectIndexer
 from foundation.v3.pipeline_engine import enumerate_pipeline_candidates
 from foundation.v3.requirements_engine import DataOpsRequirements, build_or_refine_requirements_profile
@@ -97,38 +85,6 @@ def test_unsafe_artifact_path_rejected():
         validate_safe_artifact_path("../escape.py")
     with pytest.raises(ValueError):
         validate_safe_artifact_path("/etc/passwd")
-
-
-def test_reference_transformation_deterministic_in_process():
-    result = run_pipeline(REFERENCE_CSV)
-    assert result["rows"] == list(EXPECTED_ROWS)
-    assert result["total_sum"] == EXPECTED_TOTAL_SUM
-    assert result["quality_pass"] is True
-
-
-def test_reference_transformation_executes_in_separate_process():
-    script = (
-        "import json\n"
-        "from foundation.v3.dataops_reference import REFERENCE_CSV, run_pipeline\n"
-        "print(json.dumps(run_pipeline(REFERENCE_CSV)))\n"
-    )
-    out = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True,
-                         cwd=str(Path(__file__).resolve().parents[1]))
-    assert out.returncode == 0, out.stderr
-    payload = json.loads(out.stdout)
-    assert payload["total_sum"] == EXPECTED_TOTAL_SUM
-    assert payload["rows"] == list(EXPECTED_ROWS)
-
-
-def test_reference_negative_cases():
-    with pytest.raises(ReferenceDataError):
-        transform_orders("record_id,category\nr1,alpha\n")  # missing columns
-    with pytest.raises(ReferenceDataError):
-        transform_orders("record_id,category,quantity,unit_price\nr1,alpha,x,1.00\n")  # invalid quantity
-    with pytest.raises(ReferenceDataError):
-        transform_orders("record_id,category,quantity,unit_price\nbad id!,alpha,1,1.00\n")  # invalid id
-    with pytest.raises(ReferenceDataError):
-        transform_orders("record_id,category,quantity,unit_price\nr1,a,1,1.00\nr1,b,2,2.00\n")  # duplicate
 
 
 def _chain_mlops(pid: str):

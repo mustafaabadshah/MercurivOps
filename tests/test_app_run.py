@@ -16,6 +16,7 @@ import pytest
 import yaml
 from test_chat_plan_approval import world  # noqa: F401 - pytest fixture
 
+from foundation.audit_log import record_audit
 from foundation.execution.app_server import server_problem
 from foundation.execution.local_app import AppRunError, LocalApp, ServerApp, write_source
 from foundation.routes import app_runs
@@ -146,6 +147,14 @@ def test_a_bad_version_returns_to_the_previous_one_and_go_back_works(world, fake
     state = _run(world, broken)
     assert (state["state"], state["commit"], state["url"]) == ("ROLLED_BACK", first, url)
     assert state["failed_commit"] == broken
+    with world.app.state.database() as db:  # the version that runs here failed somewhere else, for example on the server
+        last = db.query(AuditEvent).filter(AuditEvent.action == "app.run.result").order_by(AuditEvent.id.desc()).first()
+        record_audit(db, world.wid, "x", last.action, last.target.replace(broken, first), "allowed", "ROLLED_BACK")
+        db.commit()
+    assert world.client.get(_url(world)).json()["failed_commit"] == ""
+    with world.app.state.database() as db:
+        db.delete(db.query(AuditEvent).order_by(AuditEvent.id.desc()).first())
+        db.commit()
 
     second = _commit(world, 3)
     state = _run(world, second)

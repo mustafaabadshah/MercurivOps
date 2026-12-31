@@ -43,6 +43,9 @@ class FakeApp:
         return True
 
     def _docker(self, *args, **_more):
+        self.commands = [*getattr(self, "commands", []), args]
+        if args[0] == "rm":
+            return subprocess.CompletedProcess(args, 0, "", "")
         assert "none" in args and "--cap-drop" in args  # no network, limited
         return subprocess.CompletedProcess(args, 0, json.dumps(RESULT) + "\n", "")
 
@@ -66,6 +69,24 @@ def test_going_back_restores_the_old_data_and_keeps_the_new(tmp_path):
     assert store.data.read_text(encoding="utf-8").endswith("5,6,x\n")
     with pytest.raises(AppRunError):
         store.restore("f" * 32)
+
+
+def test_a_training_that_takes_too_long_leaves_nothing_running(tmp_path):
+    store, removed = _store(tmp_path), []
+    store.prepare()
+    store.data.write_text(CSV, encoding="utf-8")
+
+    class SlowApp(FakeApp):
+        def _docker(self, *args, **_more):
+            if args[0] == "run":
+                self.started = args[args.index("--name") + 1]
+                raise AppRunError("Docker did not finish within 600 seconds.")
+            removed.append(args[-1])
+
+    app = SlowApp()
+    with pytest.raises(AppRunError, match="did not finish"):
+        store.train(app, "image")
+    assert removed[-1] == app.started == "mercurivops-train-test"  # not an app name, so it never counts as an app
 
 
 def test_only_an_app_with_a_train_function_is_changed_and_data_stays_out_of_git():

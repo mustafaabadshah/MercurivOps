@@ -1,11 +1,14 @@
 """The project timeline shows this project's records only, and each tool reports only its own work."""
+import json
 import re
 import threading
 import time
+from pathlib import Path
 
+from foundation.agent_runtime.runtime import SUPERVISOR_CORE_RULES
 from foundation.execution import project_tests
 from foundation.execution.data_versions import DataVersions
-from foundation.routes.project_overview import correct_from_records, guide, project_facts
+from foundation.routes.project_overview import GUIDE, TOOL_LABELS, correct_from_records, project_facts, running_app_note
 from foundation.store import AuditEvent
 from tests.test_app_run import (  # noqa: F401
     _commit,
@@ -14,6 +17,8 @@ from tests.test_app_run import (  # noqa: F401
     fake,
     world,
 )
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_the_timeline_holds_this_projects_steps_and_says_who_pressed_them(world, fake):  # noqa: F811
@@ -83,16 +88,60 @@ def test_chat_gets_the_shape_of_the_data_but_never_its_rows(tmp_path):
     store = DataVersions("k", root=tmp_path)
     assert store.summary() == ""
     store.data.parent.mkdir(parents=True)
-    store.data.write_text("petal,flower\n1.25,setosa\n2.75,virginica\n", encoding="utf-8")
+    text = "petal,flower\n1.25,setosa\n2.75,virginica\n"
+    store.data.write_text(text, encoding="utf-8")
+    assert store.summary().startswith("3 lines in 2 columns.") and "petal" not in store.summary()  # not trained yet
+    trained = tmp_path / "k" / ".dvc" / "cache" / "files" / "md5" / "aa" / ("a" * 30)
+    trained.parent.mkdir(parents=True)
+    trained.write_text(text, encoding="utf-8")
+    store.remember({"md5": "a" * 32, "pointer": ""})
     said = store.summary()
     assert said.startswith("2 rows with the columns petal, flower (") and str(store.data) in said
     assert "1.25" not in said and "setosa" not in said
-    store.data.write_text("1.25,setosa\n2.75,virginica\n", encoding="utf-8")
-    assert store.summary().startswith("2 rows in 2 columns without names") and "setosa" not in store.summary()
+    # Replaced by a file without column names: its first row is somebody's data.
+    store.data.write_text("2027-01-05,ali@example.test,yes\n", encoding="utf-8")
+    assert store.summary().startswith("1 lines in 3 columns.") and "ali" not in store.summary()
+    store.data.write_text('a,"' + "x" * 200_000 + "\n1,2\n", encoding="utf-8")  # a quote that never ends
+    assert store.summary() == ""
 
 
-def test_the_guide_goes_only_with_questions_about_doing_something():
-    assert "Share with teammates" in guide("how can my friend open it?") and guide("what is an API?") == ""
+def test_every_button_the_chat_names_is_on_the_page():
+    pages = "".join(file.read_text(encoding="utf-8") for file in (ROOT / "apps/web/components").rglob("*.tsx"))
+    names = set(re.findall(r"'([A-Z][\w -]+)'", GUIDE + SUPERVISOR_CORE_RULES + running_app_note({"url": "x", "commit": "c", "state": "HEALTHY"}, {})))
+    assert {"Go back", "Share with teammates", "Documents and tests", "Settings and keys"} <= names
+    assert not [name for name in names if not re.search(rf"[>\"`}}]\s*{name}\s*[<\"`{{]", pages)]
+
+
+def test_the_chat_is_given_what_every_old_question_needs(world, fake, tmp_path):  # noqa: F811
+    """Each fact that a wrong answer once missed is in the text the model gets, whatever the words of the question."""
+    commit = _commit(world, 1)
+    _finish(world, world.client.post(_url(world, "/run"), json={"commit": commit}))
+    base = _url(world, "").removesuffix("/app-run")
+    project, repository = base.rsplit("/", 1)[1], world.client.get(base + "/timeline").json()["repository"]
+    with world.app.state.database() as db:
+        run = db.query(AuditEvent).filter(AuditEvent.action == "app.run.approve").one()
+        for action, target, detail in (("app.watch.failed", project, f"{commit} The app stopped (exit code 137)."),
+                                       ("github.pull.merge", f"{project} change-2", "pull=2")):
+            db.add(AuditEvent(workspace_id=run.workspace_id, actor_id=run.actor_id, action=action, target=target,
+                              decision="allowed", detail=detail, recorded_at=run.recorded_at))
+        db.flush()
+        merged = {"status": "EXECUTED", "merged": True}
+        facts = project_facts(db, run.workspace_id, project, repository, run.actor_id, commit, [
+            {**merged, "id": "change-3", "title": "New page", "number": 3, "merge_sha": "f" * 40},
+            {**merged, "id": f"{project} change-2", "title": "Opening hours", "number": 2, "merge_sha": commit[:12]},
+            {**merged, "id": "change-1", "title": "First files", "number": 1, "merge_sha": "a" * 40}],
+            ["facts.md", "instructions.md", "tests/test_app.py"], [], "d" * 40,
+            "150 rows with the columns petal, flower (the last one is the answer). The file is on this computer: data.csv")
+    app = {"url": "http://127.0.0.2:5000/", "commit": commit, "state": "HEALTHY", "terraform": True}
+    tools = dict(zip(TOOL_LABELS, ({"state": "NOT_RUNNING"}, {"state": "RUNNING", "link": "http://127.0.0.1:5000"}), strict=True))
+    given = "\n".join((SUPERVISOR_CORE_RULES, GUIDE, running_app_note(app, tools), facts))
+    questions = json.loads((ROOT / "docs/evaluations/chat_questions.json").read_text(encoding="utf-8"))
+    assert len({item["id"] for item in questions}) == len(questions) >= 64
+    assert re.search(r"Opening hours: merged \d\d \w{3} \d\d:\d\d by You, running now", given)
+    missing = [(item["id"], need) for item in questions for need in item.get("needs", []) if need not in given]
+    # A question without a fact to look for says where its answer comes from, so none passes by having nothing to check.
+    unclear = [item["id"] for item in questions if not item.get("needs") and item.get("from") not in ("files", "general")]
+    assert (missing, unclear) == ([], [])
 
 
 def test_an_answer_that_contradicts_the_records_is_corrected():
@@ -102,6 +151,15 @@ def test_an_answer_that_contradicts_the_records_is_corrected():
     assert "version ccccccc runs now at http://127.0.0.1:5000/" in fixed and "no file change is waiting" in fixed
     assert fixed.endswith(seen_live)
     assert "no file change" not in correct_from_records(seen_live, waiting=True, **facts)
+    known = {"facts": "version ccccccc, version ddddddd\nis pull request 7 merged", "pulls": {17, 18}, "waiting": False, "stopped": ("Grafana",)}
+    for wrong, said in (("Pull requests 17, 18 and 99 were merged.", "no record of pull request 99"),
+                        ("Version `abcdef1` runs.", "no record of version abcdef1. Version ccccccc runs now"),
+                        ("The version ddddddd is running.", "version ccccccc runs now, not ddddddd"),
+                        ("See the charts. Grafana is running at its link.", "Grafana is stopped now")):
+        assert said in correct_from_records(wrong, **known, **facts)
+    for fine in ("Pull requests 17 and 18 were merged 2 days ago, PR 7 was not.", "Version ddddddd came before.", "Use version 2.0.",
+                 "When Grafana is running, open its link.", "Grafana is not running.", "Pull requests 17 days old are fine."):
+        assert correct_from_records(fine, **known, **facts) == fine
     for fine in ("It is deployed and running.", "If it is not running, press Run.", "This was not merged."):
         assert correct_from_records(fine, waiting=False, **facts) == fine
     assert correct_from_records("I have not deployed it.", url="", version="", waiting=True) == "I have not deployed it."

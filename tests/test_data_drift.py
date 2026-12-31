@@ -57,6 +57,7 @@ def test_each_result_is_said_in_plain_words_and_kept(tmp_path, said, volume, sta
     assert drift.last(store) == result and not drift.due(store)
     clock[0] += DAY
     assert drift.due(store)
+    assert docker.commands[-1][0] == "volume" or docker.commands[-1][:2] == ["rm", "--force"]  # nothing stays running
     for command in docker.commands:
         if command[0] == "run":  # no internet, and both files can only be read
             assert command[command.index("--network") + 1] == "none"

@@ -26,6 +26,7 @@ DATA = "data/data.csv"
 POINTER = DATA + ".dvc"
 MAX_BYTES = 50 * 1024 ** 2
 TRAIN_SECONDS = 600
+_NUMBER = re.compile(r"\s*[-+]?[\d.,]+(e[-+]?\d+)?\s*", re.IGNORECASE)
 _MD5 = re.compile(r"\bmd5:\s*([0-9a-f]{32})\b")
 
 
@@ -74,6 +75,12 @@ def _run(command: list[str], cwd: Path) -> subprocess.CompletedProcess:
         raise AppRunError("DVC did not finish within 3 minutes.") from None
 
 
+
+def _first_line(path: Path) -> str:
+    with path.open(encoding="utf-8", errors="replace") as file:
+        return file.readline()
+
+
 class DataVersions:
     def __init__(self, key: str, *, run: Callable = _run, tool: Callable[[], str | None] = program,
                  root: Path | None = None):
@@ -103,15 +110,25 @@ class DataVersions:
 
     def summary(self) -> str:
         """The training data in one line for the chat: its columns, size and place. The rows stay on this computer."""
-        if not self.data.is_file() or self.data.stat().st_size > MAX_BYTES:
+        try:
+            if self.data.stat().st_size > MAX_BYTES:
+                return ""
+            with self.data.open(encoding="utf-8", errors="replace") as file:
+                first = file.readline()
+                names = next(csv.reader([first]), [])
+                rows = sum(1 for line in file if line.strip())
+            if not names:
+                return ""
+            # A first line that no training has used as column names may be a row with someone's data in it.
+            trained = self.trained_on()
+            named = trained and trained != self.data and _first_line(trained) == first
+        except (OSError, csv.Error):
             return ""
-        rows = [row for row in csv.reader(self.data.read_text(encoding="utf-8", errors="replace").splitlines()) if row]
-        if not rows:
-            return ""
-        if any(re.fullmatch(r"\s*[-+]?[\d.,]+(e[-+]?\d+)?\s*", cell, re.IGNORECASE) for cell in rows[0]):  # a row, not the column names
-            return f"{len(rows)} rows in {len(rows[0])} columns without names. The file is on this computer: {self.data}"
-        names = ", ".join(name.strip()[:40] for name in rows[0][:30])
-        return f"{len(rows) - 1} rows with the columns {names} (the last one is the answer). The file is on this computer: {self.data}"
+        place = f"The file is on this computer: {self.data}"
+        if not named or any(_NUMBER.fullmatch(cell) for cell in names):
+            return f"{rows + 1} lines in {len(names)} columns. The column names are known after the first training on it. {place}"
+        said = ", ".join(name.strip()[:40] for name in names[:30])
+        return f"{rows} rows with the columns {said} (the last one is the answer). {place}"
 
     def trained_on(self) -> Path | None:
         """The exact file of the last training. The current file is used only when DVC no longer has it."""
@@ -163,9 +180,15 @@ class DataVersions:
         """Train on the current data inside ``image``, which has the project's libraries."""
         with tempfile.TemporaryDirectory(prefix="mercurivops-train-") as folder:
             write_source({"train.py": (TEMPLATE / "train.py").read_bytes(), DATA: self.data.read_bytes()}, Path(folder))
-            done = app._docker("run", "--rm", "--network", "none", *RUN_LIMITS, "--volume", f"{folder}:/work:ro",
-                               "--workdir", "/work", image, "python", "train.py", "--print",
-                               check=False, timeout=TRAIN_SECONDS)
+            name = app.name.replace("-app-", "-train-")
+            app._docker("rm", "--force", name, check=False)  # left by a run that was cut off
+            try:
+                done = app._docker("run", "--name", name, "--network", "none", *RUN_LIMITS, "--volume", f"{folder}:/work:ro",
+                                   "--workdir", "/work", image, "python", "train.py", "--print",
+                                   check=False, timeout=TRAIN_SECONDS)
+            finally:
+                # The time limit ends only the Docker command, so the container is removed by name.
+                app._docker("rm", "--force", name, check=False)
         if done.returncode != 0:
             said = _redact_container_logs(done.stderr[-800:])[0].strip()
             raise AppRunError("Training failed. The data needs a header row, number columns and the answer "

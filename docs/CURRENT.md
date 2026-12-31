@@ -59,7 +59,7 @@
 2. `create_v31_connection`/rotate never set `credential_version` (latent `None`/stale).
 3. Composio repository grant trusts client `installation_id`/`repository_id` (UI hardcodes 1/1) and uses `resource_label`.
 4. Connector forms hardcode `auth_strategy` `github_app` for non-Jenkins providers.
-5. Legacy UI panels still rendered; duplicate Connectors view ids; dead planned-card branch; root prototype `web/` still checked.
+5. Legacy UI panels still rendered; duplicate Connectors view ids; dead planned-card branch.
 6. Adaptive harness profiles are not wired to primary routes.
 7. `LocalEvidence` model and `classify_intent` remain deterministic (not real model reasoning); M41 now labels deterministic local-evidence mode explicitly.
 8. P4 live evaluation is unqualified.

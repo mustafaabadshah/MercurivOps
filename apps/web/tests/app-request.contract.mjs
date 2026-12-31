@@ -1,0 +1,22 @@
+// Every question that was ever tested live still gets an answer, or the card that is meant for it. No model is asked.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import ts from "typescript";
+
+const read = file => readFileSync(new URL(file, import.meta.url), "utf8");
+const script = text => `data:text/javascript;base64,${Buffer.from(ts.transpileModule(text,
+  { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText).toString("base64")}`;
+const { appRequest, isVague } = await import(script(
+  read("../lib/app-request.ts").replace("./goal-request", script(read("../lib/goal-request.ts")))));
+
+const questions = JSON.parse(read("../../../docs/evaluations/chat_questions.json"));
+assert.ok(questions.length >= 64);
+for (const { id, question, card } of questions) {
+  assert.equal(appRequest(question), card, `${id}: ${question}`);
+  assert.equal(isVague(question), false, `${id}: ${question}`);
+}
+// What the chat's guide tells people to type opens the right card.
+for (const [said, card] of [["deploy this app", "run"], ["stop my app", "stop"], ["merge it", "merge"], ["run it with Terraform", "terraform"],
+  ["run it on Kubernetes", "helm"], ["show my data", "data"], ["fix it", null]]) assert.equal(appRequest(said), card, said);
+assert.equal(isVague("fix it"), true);
+console.log(`app request: ${questions.length} questions ok`);

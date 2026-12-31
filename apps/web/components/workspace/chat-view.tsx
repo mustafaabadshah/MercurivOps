@@ -27,6 +27,7 @@ import { DataVersions } from "./data-versions";
 import { HelmChart } from "./helm-chart";
 import { KubernetesApp } from "./kubernetes-app";
 import { GoalSteps } from "./goal-steps";
+import { appRequest, isVague, type AppKind } from "../../lib/app-request";
 import { asksForEdit, changeGoal, chatbotGoal, goalOf } from "../../lib/goal-request";
 import { UnifiedApprovalCard } from "./unified-approval-card";
 import { PlanningProgress } from "./planning-progress";
@@ -90,39 +91,9 @@ function stepText(step: unknown, index: number) {
   return label || `Step ${index + 1}`;
 }
 
-type AppAsk = { kind: "run" | "status" | "stop" | "merge" | "unclear" | "slack" | "terraform" | "data" | "goal" | "helm" | "change" | "chatbot"; project: string; conversation: string; text: string; trained?: string;
+type AppAsk = { kind: AppKind; project: string; conversation: string; text: string; trained?: string;
   /** For a "change": when it was asked, and the part of the sentence that went to the model. */
   at?: number; sent?: string };
-
-/** Short requests about the running app or the pull request, answered from real records instead of the model.
- * Anything that asks to write or change code goes to the model as usual. */
-function appRequest(text: string): AppAsk["kind"] | null {
-  const said = text.trim();
-  if (said.length > 300 || /https?:|\brepo|github/i.test(said)) return null;
-  if (/\b(difference|compare|versus|vs)\b/i.test(said)) return null;  // a question about two tools, not an order to use one
-  if (chatbotGoal(said)) return "chatbot";
-  const goal = goalOf(said);
-  if ([goal.data, goal.run, goal.slack].filter(Boolean).length > 1
-    && !/^(how|why|what|explain)\b/i.test(said) && !/\b(code|write|fix|add|create|don'?t)\b/i.test(said)) return "goal";
-  if (said.length > 200) return null;
-  if (/^(please\s+|ok\s+|yes\s+)?(now\s+)?merge(\s+(it|this|that|the (pull request|pr|changes?)))?(\s+now)?(\s+please)?\s*[.!]?$/i.test(said)) return "merge";
-  if (!/^(how|why|what|explain)\b/i.test(said) && !/\b(code|file|plan|workflow|pipeline)\b/i.test(said)
-    && (/\bslack\b/i.test(said) || /\b(stop|pause|turn (on|off)) (the |my )?alerts?\b/i.test(said)
-      || /\b(tell|alert|notify|message|warn) me\b.{0,30}\b(stops?|breaks?|down|fails?|crash\w*|slow)\b/i.test(said))) return "slack";
-  // Work on a cluster the person already has (restart, scale, pods) is the agent's, with its own approval.
-  if (/\b(helm|kubernetes|k8s)\b/i.test(said) && !/^(how|why|what|explain)\b/i.test(said) && !/\b(fix|plan|don'?t)\b/i.test(said)
-    && !/\b(restart\w*|roll\w*|scale|pods?|namespaces?|deployments?|cluster|logs?)\b/i.test(said)) return "helm";
-  if (/\b(data drift|has (my |the )?data changed)\b|^show (me )?(my |the )?(training )?data[.!?\s]*$/i.test(said)) return "data";
-  if (/\b(dvc|track (my |the |this )?data|train (it |the model |my model )?again|retrain|which data|(old|previous|earlier) data)\b/i.test(said)
-    && !/^(how|why|what|explain)\b/i.test(said) && !/\b(code|write|fix|don'?t)\b/i.test(said)) return "data";
-  if (/\bterraform\b/i.test(said) && !/^(how|why|what|explain)\b/i.test(said) && !/\b(files?|code|write|create|add|fix|don'?t)\b/i.test(said)) return "terraform";
-  if (/\b(plan|dockerfile|workflow|pipeline|add|write|create|fix|change|don'?t)\b/i.test(said)) return null;
-  if (/\b(stop|shut down)\b[^.?!]{0,20}\b(app|it|container)\b/i.test(said) && !/^(how|why|should)\b/i.test(said)) return "stop";
-  if ((/\b(links?|url|address)\b/i.test(said) && /\b(app|it|live|deploy\w*|others?|grafana)\b/i.test(said) && !/^(why|explain|should|will)\b|\b(safe|secure|risk\w*)\b/i.test(said))
-    || /^(is|are)\b.{0,40}\b(running|live|up|deployed)\b/i.test(said)) return "status";
-  if (/^(how|why|what|when|should|explain)\b/i.test(said)) return null;
-  return /\b(deploy|go live|make (it|this|the app) live|(run|start) (this|my|the) (app|project))\b/i.test(said) ? "run" : null;
-}
 
 const appAnswer: Record<AppAsk["kind"], string> = {
   run: "I can run the latest merged code in Docker on this computer. Press Approve & run. The links appear here when it answers.",
@@ -138,10 +109,6 @@ const appAnswer: Record<AppAsk["kind"], string> = {
   goal: "Here are your steps, in order. Each change waits for your approval.",
   unclear: "I want to get this right. What should I change or check? For example: “fix the error on the /predict page” or “add a test for the model”.",
 };
-
-/** "fix it", "make it better": nothing says what "it" is. */
-const isVague = (text: string) =>
-  /^\s*(please\s+)?(can you\s+)?(just\s+)?(fix|improve|change|update|make)\s+(it|this|that|things?|everything|the (app|project|code))(\s+(better|good|nice|work))?(\s+please)?\s*[.!?]*$/i.test(text);
 
 function WorkflowResultCard({ base, projectId, owner, initial, openExecutions, onUpdated }: {
   base: string; projectId?: string; owner: boolean; initial: Record<string, unknown>;
