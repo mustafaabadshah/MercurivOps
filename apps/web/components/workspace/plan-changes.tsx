@@ -384,7 +384,8 @@ export function PlanChanges({ base, conversation, owner, busy, onRenew, panel, o
     })}
     {/* Every action for the running app is in "Your app". While the chat has its own run card open, that one is used. */}
     {owner && opened && panel && createPortal(<>
-      {!runsElsewhere && <AppRun key={`${opened.project_id}:${toRun ? current!.id : ""}`} base={base} project={opened.project_id}
+      {/* A box for each merged change, not for each restart of the app: a new box would forget what it was saying. */}
+      {!runsElsewhere && <AppRun key={`${opened.project_id}:${current?.merged ? current.id : ""}`} base={base} project={opened.project_id}
         branch={opened.base_branch} ask={toRun} nextStep={toRun ? "Run the merged change" : undefined} />}
       <details className="put-online"><summary>Put it online</summary>
         <AppRun key={`${opened.project_id}:true`} base={base} project={opened.project_id} branch={opened.base_branch} server />

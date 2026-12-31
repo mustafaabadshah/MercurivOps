@@ -135,10 +135,10 @@ export function AppRun({ base, project, branch, server = false, ask = false, ter
     if (!ask) return;
     load<Preview>(`${url}/preview`).then(setPreview).catch(failure => setError(failureMessage(failure)));
   }, [ask, url]);
-  // Nothing to approve when the version on offer is the one already answering, unless the person asks: a changed key
-  // reaches the app only when it starts again.
+  // Offered while running it is the next step, or when the person asks: also the version already answering, because a
+  // changed key reaches the app only when it starts again.
   const again = Boolean(preview && run?.state === "HEALTHY" && run.commit === preview.commit);
-  const offered = again && !pressed ? null : preview;
+  const offered = pressed || (ask && !again) ? preview : null;
   // Asked before running: an app that starts without its key only fails later, and less clearly.
   const offeredCommit = !server && offered?.has_dockerfile ? offered.commit : "";
   useEffect(() => {

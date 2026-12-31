@@ -1087,6 +1087,7 @@ test("runs the app with Terraform only after its exact plan is approved, and con
   const message = page.getByLabel("Message", { exact: true });
   for (const [at, question] of ["difference between terraform and the run button here", "is it safe to give the link to other people"].entries()) {
     await message.fill(question);
+    await expect(page.getByRole("button", { name: "Send", exact: true })).toBeEnabled();  // nothing is sent while the saved chat loads
     await message.press("Enter");
     await expect.poll(() => asked.length).toBe(at + 1);  // explained by the model, not answered with a card
     await expect(page.getByRole("button", { name: "Send", exact: true })).toBeVisible();
@@ -1714,6 +1715,8 @@ test("a stopped-by-itself app reads the same in every place and offers only what
   });
   await page.route("**/projects/proj-tools/app-run-server", route =>
     route.fulfill({ status: 409, headers, json: { detail: "No server is connected yet." } }));
+  await page.route("**/projects/proj-tools/app-services**", route => route.fulfill({ status: 200, headers, json: { busy: false, project: "Tools", folder: "E:\\backups",
+    services: [{ id: "db", name: "Postgres", running: true, memory: null }], backups: [{ name: "20260102-030405", at: 1796500000, size: 2048 }] } }));
   await page.goto("/?conversation=crash-chat");
   const alert = page.getByTestId("app-alert");
   await expect(alert.getByRole("alert")).toContainText("Your app stopped unexpectedly.");
@@ -1739,6 +1742,21 @@ test("a stopped-by-itself app reads the same in every place and offers only what
     incident: { id: "inc_3", reason: "Postgres stopped (exit code 0).", since: 1796500000, logs: "" } };
   await expect(alert.getByRole("button", { name: "Start it again" })).toBeVisible();
   await expect(page.locator(".next-step")).toContainText("A part your app needs has stopped: start it again");
+
+  // The app starts again while a backup is restored: the box under "Your app" stays the same one, and still says how it went.
+  app = { ...app, beside: "", incident: null };
+  const run = page.getByTestId("app-run");
+  await run.getByRole("button", { name: "Run the latest version" }).click();
+  await run.getByText("Database: Postgres").click();
+  await run.getByRole("button", { name: "Restore" }).click();
+  await run.getByRole("button", { name: "Restore this backup" }).click();
+  await expect(run).toContainText("The backup is restored and the app runs again.");
+  app = { ...app, state: "BUILDING" };
+  await run.getByRole("button", { name: /^(Run the latest version|Approve & run)$/ }).click();
+  await expect(run).toContainText("Starting.");
+  app = { ...app, state: "HEALTHY" };
+  await expect(run).toContainText("Running and answering its health check.");
+  await expect(run).toContainText("The backup is restored and the app runs again.");
 });
 
 test("shows one sentence as steps: only the change goes to the model, and records tick them", async ({ page }) => {
