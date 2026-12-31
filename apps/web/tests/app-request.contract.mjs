@@ -19,6 +19,8 @@ for (const { id, question, card } of questions) {
 for (const [said, card] of [["deploy this app", "run"], ["stop my app", "stop"], ["merge it", "merge"], ["run it with Terraform", "terraform"],
   ["run it on Kubernetes", "helm"], ["show my data", "data"], ["fix it", null],
   ["show my database", "database"], ["back up my database", "database"], ["make a backup now", "database"], ["restore a backup", "database"], ["delete my database", "database"],
-  ["is my database running?", "database"], ["Save the chats in Postgres", null], ["remove Postgres from the app", null], ["add a worker that writes a daily summary", null]]) assert.equal(appRequest(said), card, said);
+  ["is my database running?", "database"],
+  ["show me the last logs of my app", "logs"], ["logs", "logs"], ["check the worker logs", "logs"], ["can you show me the error logs?", "logs"],
+  ["add logs to app.py", null], ["show me the build logs", null], ["what is in the logs table", null], ["Get the pod logs", null], ["Save the chats in Postgres", null], ["remove Postgres from the app", null], ["add a worker that writes a daily summary", null]]) assert.equal(appRequest(said), card, said);
 assert.equal(isVague("fix it"), true);
 console.log(`app request: ${questions.length} questions ok`);

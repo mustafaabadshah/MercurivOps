@@ -760,7 +760,8 @@ _ASKS_RISK_RE = re.compile(r"\b(?:safe|safety|secur\w+|risks?|danger\w*|review|a
 _ASKS_DATA_RE = re.compile(r"\b(?:keys?|passwords?|tokens?|chats?|data|link)\b", re.IGNORECASE)  # "is my key safe?"
 _ASKS_DEPLOY_RE = re.compile(r"\b(?:deploy\w*|go live|host|publish|release)\b", re.IGNORECASE)
 _ASKS_EXPLAIN_RE = re.compile(
-    r"\b(?:what|which|why|how|explain|describe|tell me)\b.*\b(?:used?|did|done|works?|happen\w*|mean\w*|is|are|was)\b",
+    r"\b(?:what|which|why|how|explain|describe|tell me)\b.*\b(?:used?|did|done|works?|happen\w*|mean\w*|is|are|was)\b"
+    r"|\bhow (?:often|many|much|long)\b|\bwhen (?:was|did|were)\b",
     re.IGNORECASE | re.DOTALL)
 
 
@@ -782,17 +783,17 @@ def annotate_planning_evidence_status(
         return answer
     reviewed = bool(has_snapshot_evidence or has_tool_receipts)
     if changes_saved:
-        badge = "> **Status:** `Changes saved for your review` — nothing has been written to GitHub."
+        badge = "> **Status:** `Changes saved for your review`. Nothing is on GitHub yet."
     elif plan_awaiting_changes:
-        badge = "> **Status:** `Plan approved, changes not saved yet` — nothing has been written to GitHub."
+        badge = "> **Status:** `Plan approved, changes not saved yet`. Nothing is on GitHub yet."
     elif reviewed and has_drafted_plan:
-        badge = "> **Status:** `Plan registered (repository reviewed)` — repository evidence was obtained and the plan is stored for approval. Execution and independent verification have not run."
+        badge = "> **Status:** `Plan registered (repository reviewed)` — I read your files, and the plan waits for your approval. Nothing is changed or run yet."
     elif has_drafted_plan:
-        badge = "> **Status:** `Plan registered (unverified draft)` — plan is stored, but no live repository read receipt was recorded for this turn."
+        badge = "> **Status:** `Plan registered (unverified draft)` — the plan waits for your approval, but I did not read your files for it."
     elif reviewed:
-        badge = "> **Status:** `Repository reviewed` — advisory analysis grounded in repository evidence. No plan has been registered or executed yet."
+        badge = "> **Status:** `Repository reviewed` — I read your files. This is advice: nothing is planned or changed yet."
     else:
-        badge = "> **Status:** `Draft (unverified)` — no live repository read receipt or stored plan was recorded for this turn."
+        badge = "> **Status:** `Draft (unverified)` — I did not read your files for this answer, and no plan is saved."
     notes = []
     if partial_index:
         notes.append(f"> **Coverage:** partial. {len(documents or [])} file(s) were indexed; this is not a complete repository analysis.")

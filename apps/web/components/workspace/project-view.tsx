@@ -3,9 +3,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { failureMessage, load, Project } from "../../lib/workspace-api";
 import type { ModelReadiness } from "./model-setup";
+import { aboutLogs, AppLogs } from "./app-logs";
+import { AppSecurity } from "./app-security";
 import { AppServices } from "./app-services";
 import { AppSettings } from "./app-settings";
 import { DataDrift } from "./data-drift";
+import { ProjectsOverview } from "./projects-overview";
 import { ToolRow } from "./tool-row";
 
 type Tone = "success" | "warn" | "info";
@@ -25,36 +28,42 @@ const problem = (about: string): Found => ({ state: "Problem", tone: "warn", abo
 const starting = (about: string): Found => ({ state: "Starting", tone: "info", about });
 
 /** Everything about one project on one page: what is running, which tools work, and what happened. */
-export function ProjectView({ base, projects, projectId, choose, openConnections }: {
-  base: string; projects: Project[]; projectId: string; choose: (id: string) => void; openConnections: () => void;
+export function ProjectView({ base, projects, projectId, choose, openConnections, ask }: {
+  base: string; projects: Project[]; projectId: string; choose: (id: string) => void; openConnections: () => void; ask: (text: string) => void;
 }) {
   return <div className="workspace-sections">
     <label className="standalone-field">Project
       <select value={projectId} onChange={event => choose(event.target.value)}>
-        <option value="">Select a project</option>
+        <option value="">All projects</option>
         {projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}
       </select>
     </label>
-    {projectId ? <Status key={projectId} base={base} project={projectId} openConnections={openConnections} />
-      : <p className="muted">Choose a project to see its app, its tools and what happened.</p>}
+    {projectId ? <Status key={projectId} base={base} project={projectId} openConnections={openConnections} ask={ask} />
+      : <ProjectsOverview base={base} projects={projects} choose={choose} />}
   </div>;
 }
 
-function Status({ base, project, openConnections }: { base: string; project: string; openConnections: () => void }) {
+type Numbers = { days: number; live: number; failed: number; stops: number; down_seconds: number; down_now: boolean; to_live_seconds: number | null };
+const long = (seconds: number) => seconds < 90 ? `${seconds} seconds` : seconds < 7200 ? `${Math.round(seconds / 60)} minutes` : seconds < 172800
+  ? `${(seconds / 3600).toFixed(1)} hours` : `${(seconds / 86400).toFixed(1)} days`;
+
+function Status({ base, project, openConnections, ask }: { base: string; project: string; openConnections: () => void; ask: (text: string) => void }) {
   const root = `${base}/projects/${encodeURIComponent(project)}`;
   const [rows, setRows] = useState<Record<string, Row>>({});
   const [apps, setApps] = useState<Record<string, Running | null>>({});
   const [steps, setSteps] = useState<Step[] | null>(null);
   const [error, setError] = useState("");
   const [round, setRound] = useState(0);
+  const [logs, setLogs] = useState(false);
+  const [numbers, setNumbers] = useState<Numbers | null>(null);
   const running = useCallback((place: string, found: Running | null) =>
     setApps(current => ({ ...current, [place]: found })), []);
 
   useEffect(() => {
     let current = true;
     setRows({}); setApps({}); setError("");
-    load<{ events: Step[] }>(`${root}/timeline`)
-      .then(found => { if (current) setSteps(found.events); })
+    load<{ events: Step[]; numbers?: Numbers }>(`${root}/timeline`)
+      .then(found => { if (current) { setSteps(found.events); setNumbers(found.numbers ?? null); } })
       .catch(failure => { if (current) { setSteps([]); setError(failureMessage(failure)); } });
     for (const tool of TOOLS) {
       tool.check(root, base, running)
@@ -76,12 +85,29 @@ function Status({ base, project, openConnections }: { base: string; project: str
         ? "The app is not answering anywhere right now. Ask in chat to run it." : "Checking…"}</p>}
     </section>
 
+    {numbers && <section aria-label="Last 7 days" data-testid="project-numbers">
+      <h2>Last {numbers.days} days</h2>
+      <dl className="number-tiles">
+        <div><dt>Versions put live</dt><dd>{numbers.live}</dd></div>
+        <div><dt>Starts that failed</dt><dd>{numbers.failed}</dd></div>
+        <div><dt>Time down</dt><dd>{numbers.stops ? long(numbers.down_seconds) : "None"}</dd>
+          <small className="muted">{numbers.stops ? `${numbers.stops} stop${numbers.stops === 1 ? "" : "s"}${numbers.down_now ? ", down now" : ""}` : "No stop was seen"}</small></div>
+        <div><dt>From change to live</dt><dd>{numbers.to_live_seconds === null ? "–" : long(numbers.to_live_seconds)}</dd><small className="muted">Half of them were faster</small></div>
+      </dl>
+      <small className="muted">Counted from the records. Stops are seen only while MercurivOps is open.</small>
+    </section>}
+
+    <section className="card stack" aria-label="Security"><AppSecurity key={round} base={base} project={project} ask={ask} /></section>
+
     <section className="card stack" aria-label="Settings and keys">
       <details><summary><strong>Settings and keys</strong></summary>
         <AppSettings base={base} project={project} /></details>
     </section>
 
     <section className="card stack" aria-label="Database"><strong>Database</strong><AppServices key={round} base={base} project={project} alone /></section>
+
+    <section className="card stack" aria-label="Logs"><details onToggle={event => setLogs(event.currentTarget.open)}>
+      <summary><strong>Logs</strong></summary>{logs && <AppLogs key={round} base={base} project={project} ask={lines => ask(aboutLogs(lines))} />}</details></section>
 
     <section className="card stack drift-card" aria-label="New data"><DataDrift base={base} project={project} /></section>
 

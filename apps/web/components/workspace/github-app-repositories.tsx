@@ -10,9 +10,15 @@ type Connected = { project_id: string; commit: string };
 // More newly allowed repositories than this are left for the user to pick: each one is read in full.
 const AUTO_CONNECT = 3;
 
-// The last list read in this tab, shown at once on the next visit while GitHub is read again.
-const seen = new Map<string, Access>();
-export const forgetSeenRepositories = () => seen.clear();
+// The last list, shown at once on the next visit while GitHub is read again: that takes about ten seconds. Signing out removes it.
+const KEPT = "mercurivops.repositories";
+const seen = {
+  get(base: string): Access | undefined { try { return JSON.parse(window.localStorage.getItem(KEPT) ?? "{}")[base]; } catch { return undefined; } },
+  set(base: string, access: Access) { try { window.localStorage.setItem(KEPT, JSON.stringify({ [base]: access })); } catch { /* read again next time */ } },
+  has(base: string) { return seen.get(base) !== undefined; },
+  delete() { forgetSeenRepositories(); },
+};
+export const forgetSeenRepositories = () => { try { window.localStorage.removeItem(KEPT); } catch { /* nothing kept */ } };
 
 /** True when GitHub is reached through Open Connector here. */
 export function useOpenConnector(base: string) {
@@ -69,7 +75,7 @@ export function GitHubAppRepositories({ base, only, refresh, openChat, plan, con
 
   useEffect(() => {
     if (access?.signed_in) seen.set(base, access);
-    else if (access) seen.delete(base);
+    else if (access) seen.delete();
   }, [base, access]);
 
   const read = useCallback(() => run(seen.has(base) ? "Checking GitHub for changes…" : "Reading from GitHub…", async () => {

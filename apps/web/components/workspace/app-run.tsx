@@ -164,7 +164,7 @@ export function AppRun({ base, project, branch, server = false, ask = false, ter
     {run?.detail && run.state !== "UNAVAILABLE" && <p className="banner warn">{run.detail}</p>}
     {offered && !byTerraform && !quiet && <div className="stack">
       <p>Version <code>{offered.commit.slice(0, 7)}</code> of {offered.repository}, branch <code>{offered.branch}</code>.</p>
-      {again && <p>This version is already running. Start it again to give it the keys you changed. The app is away for a few seconds.</p>}
+      {again && <p>This version is already running. Start it again to give it the keys you changed and the newest base system, with its security fixes. The app is away for a few seconds.</p>}
       {offered.has_dockerfile
         ? <p className="muted">Building runs this repository&apos;s own code in Docker{server ? " on your server, and anyone on the internet can open the app" : ""}. It gets only the keys you saved for this project.</p>
         : <p className="banner warn">This version has no Dockerfile. Ask in chat to add one, then merge it.</p>}

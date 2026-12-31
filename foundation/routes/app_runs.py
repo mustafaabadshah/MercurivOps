@@ -14,7 +14,7 @@ import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -370,6 +370,21 @@ def install_app_run_routes(
         # The record may come from a start somewhere else, so the version that runs here never counts as failed.
         return {**seen, "failed_commit": failed if failed != seen["commit"] else ""}
 
+    @router.get(base + "/logs")
+    def app_logs(workspace_id: str, project_id: str,
+                 session: Annotated[Any, Depends(auth)], db: Annotated[Any, Depends(get_db)],
+                 part: Literal["app", "worker", "db", "cache"] = "app"):
+        """What the app or one of its parts printed. Only the owner's screen gets it; the AI model does not."""
+        authorize_owner(db, session, workspace_id, project_id)
+        require_place()
+        key = key_for(workspace_id, project_id)
+        app = app_factory(key)
+        try:
+            parts = ["app", *(app.services.states() if app.services else {})]
+            return {"parts": parts, "lines": app.log_lines(f"mercurivops-{part}-{key}") if part in parts else []}
+        except AppRunError as error:
+            raise HTTPException(409, str(error)) from None
+
     @router.get(base + "/preview")
     def app_preview(workspace_id: str, project_id: str,
                     session: Annotated[Any, Depends(auth)], db: Annotated[Any, Depends(get_db)]):
@@ -438,7 +453,7 @@ def install_app_run_routes(
                 asked.append(right)
                 return wrong
 
-            image = app.build(files, body.commit)
+            image = app.build(files, body.commit, newest=True)
             if place:
                 app.refuse_worker(body.commit, "an online server")
             elif body.create:
@@ -522,11 +537,16 @@ def install_app_run_routes(
     return check_apps
 
 
-def watch_apps(check: Callable[[], None], stop: threading.Event, seconds: float = WATCH_SECONDS) -> None:
+LOOKS: dict[str, float] = {}  # when each thing that MercurivOps does by itself was last done, for the Automations page
+
+
+def watch_apps(check: Callable[[], None], stop: threading.Event, seconds: float = WATCH_SECONDS, name: str = "") -> None:
     """Repeat ``check`` until ``stop``. One failed look is logged and never ends the watch."""
     while not stop.wait(seconds):
         try:
             check()
+            if name:
+                LOOKS[name] = time.time()
         except AppRunError as error:
             logger.info("app_watch.skipped %s", error)
         except Exception:

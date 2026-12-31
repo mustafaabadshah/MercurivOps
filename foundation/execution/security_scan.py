@@ -69,6 +69,38 @@ def _trivy(source: str, run: Callable) -> list[dict[str, Any]]:
     return found
 
 
+_BASE_TOOLS = {"pip", "setuptools", "wheel"}  # they come with the base image, not with the project
+
+
+def scan_image(app: Any, image: str) -> dict[str, Any]:
+    """Known holes with a fix in one built image: the base system and the project's packages. The image is read, never started."""
+    with tempfile.TemporaryDirectory(prefix="mercurivops-image-") as folder:
+        # shortcut: a copy of the whole image on drive C:, give Trivy the files directly when images grow past a few GB.
+        app._docker("save", "--output", str(Path(folder) / "image.tar"), image, timeout=600.0)
+        done = app._docker(*_LIMITS, "--volume", f"{folder}:/in:ro", "--volume", "mercurivops-trivy-cache:/root/.cache",
+                           TRIVY, "image", "--input", "/in/image.tar", "--scanners", "vuln", "--ignore-unfixed", "--format", "json",
+                           "--quiet", "--disable-telemetry", "--skip-version-check", "--timeout", "14m", timeout=900.0)
+    report = json.loads(done.stdout)
+    if not (report.get("Results") or []):
+        raise ValueError("Trivy could not read what is in the image.")  # an empty report is not a clean one
+    base, own = [], []
+    for result in report["Results"]:
+        for item in result.get("Vulnerabilities") or []:
+            hole = {"name": str(item.get("PkgName"))[:80], "have": str(item.get("InstalledVersion"))[:40], "fix": str(item.get("FixedVersion"))[:60],
+                    "severity": item.get("Severity") if item.get("Severity") in SEVERITY else "UNKNOWN", "id": str(item.get("VulnerabilityID"))[:40]}
+            (own if result.get("Class") == "lang-pkgs" and hole["name"].lower() not in _BASE_TOOLS else base).append(hole)
+    own.sort(key=lambda hole: (SEVERITY[hole["severity"]], hole["name"]))
+    packages: dict[str, dict[str, Any]] = {}  # one line for each package, with its worst hole and every version that fixes one
+    for hole in own:
+        first = packages.setdefault(hole["name"], dict(hole))
+        if hole["fix"] not in first["fix"]:
+            first["fix"] += f" and {hole['fix']}"
+    serious = [hole for hole in base + own if SEVERITY[hole["severity"]] <= 1]
+    return {"total": len(base) + len(own), "serious": len(serious), "base": len(base), "base_serious": sum(SEVERITY[hole["severity"]] <= 1 for hole in base),
+            "packages": list(packages.values())[:SHOWN],
+            "holes": sorted({f"{hole['name']} ({hole['id']})" for hole in serious})}
+
+
 def scan(files: dict[str, bytes], run: Callable = _run) -> dict[str, Any]:
     tools, findings = [], []
     with tempfile.TemporaryDirectory(prefix="mercurivops-scan-") as folder:

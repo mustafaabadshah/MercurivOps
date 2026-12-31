@@ -13,9 +13,12 @@ from foundation.routes.project_overview import (
     TOOL_LABELS,
     code_facts,
     correct_from_records,
+    delivery_numbers,
     project_facts,
+    projects_note,
     running_app_note,
     services_note,
+    space_note,
 )
 from foundation.store import AuditEvent
 from tests.test_app_run import (  # noqa: F401
@@ -51,6 +54,32 @@ def test_the_timeline_holds_this_projects_steps_and_says_who_pressed_them(world,
         ("Run started", "Auto-approve", second[:7]),
         ("The app is running and answering", "MercurivOps", second[:7]),
     ]
+
+
+def test_a_chat_without_a_project_knows_what_runs_in_each():
+    said = projects_note([("me/shop", {"state": "HEALTHY", "url": "http://127.0.0.2:5/", "commit": "a" * 40, "incident": None}),
+                          ("me/ct", {"state": "STOPPED", "url": "", "commit": "b" * 40, "incident": {"reason": "It stopped (exit code 137)."}}), ("me/x", None)])
+    assert "me/shop: running at http://127.0.0.2:5/, version aaaaaaa" in said and "me/ct: stopped by itself. Open problem: It stopped" in said
+    assert "me/x: not known, Docker did not answer" in said and projects_note([]) == ""
+    assert "GB free" in space_note() and "Never advise deleting backups" in space_note()
+
+
+def test_down_time_and_versions_are_counted_from_all_records():
+    """Seen live: three stops in one day were told as one stop of a minute."""
+    day, now = 86400, 10 * 86400
+    steps = [("app.watch.failed", "p", "", now - 9 * day), ("app.watch.resolved", "p", "", now - 8 * day),
+             ("github.proposal.create", "c1", "", now - 7000), ("github.pull.merge", "c1", "", now - 5000),
+             ("app.run.approve", "r@1", "", now - 4600), ("app.run.result", "r@1", "HEALTHY", now - 4000),
+             ("app.run.result", "r@tests", "TESTS_FAILED", now - 3900),  # nothing was started: not a failed version
+             ("app.watch.failed", "p", "", now - 3000), ("app.watch.failed", "p", "", now - 2990), ("app.watch.resolved", "p", "", now - 2900),
+             ("app.run.approve", "r@2", "", now - 2000), ("app.run.result", "r@2", "ROLLED_BACK", now - 1900),
+             ("app.watch.failed", "p", "", now - 60)]
+    rows = [AuditEvent(action=a, target=t, detail=d, decision="allowed", recorded_at=at) for a, t, d, at in reversed(steps)]
+
+    assert delivery_numbers(rows, 1, now) == {"days": 1, "live": 1, "failed": 1, "stops": 2, "down_seconds": 160, "down_now": True,
+                                              "to_live_seconds": 3000}
+    assert delivery_numbers(rows, 8.5, now)["down_seconds"] == 160 + day / 2  # only the part inside the time that was asked for
+    assert delivery_numbers([], 7, now)["to_live_seconds"] is None
 
 
 def test_chat_gets_the_merges_runs_and_tools_that_really_happened(world, fake):  # noqa: F811

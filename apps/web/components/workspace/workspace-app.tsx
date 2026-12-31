@@ -6,6 +6,7 @@ import { failureMessage, generalContext, load, post, Project, Repository, User, 
 import { ChatView } from "./chat-view";
 import { ConversationHistory } from "./conversation-history";
 import { AwsPanel } from "./aws-panel";
+import { AutomationsView } from "./automations-view";
 import { AzureCloudPanel } from "./azure-cloud-panel";
 import { GcpCloudPanel } from "./gcp-cloud-panel";
 import { KubePanel } from "./kube-panel";
@@ -28,7 +29,7 @@ import { useConversation } from "./use-conversation";
 import { WorkspaceShell } from "./workspace-shell";
 import { useActivity } from "../../lib/activity";
 import { readView, View, viewAddress } from "../../lib/routes";
-import { AutomationsView, ConnectionsView, ExecutionsView, SettingsView, Theme } from "./workspace-views";
+import { ConnectionsView, ExecutionsView, SettingsView, Theme } from "./workspace-views";
 import { Modal } from "./modal";
 
 /** The apps that have a setup form below. */
@@ -155,7 +156,8 @@ function WorkspaceExperience({ user, workspaces, workspace, choose, signOut, cre
         {refreshing ? "Retrying…" : "Retry workspace lists"}
       </button></div>}
     {view === "project" && <ProjectView base={base} projects={projects} projectId={projectId}
-      choose={setInspectedProject} openConnections={() => navigate("connectors")} />}
+      choose={setInspectedProject} openConnections={() => navigate("connectors")}
+      ask={text => { chat.reset({ ...generalContext, project_id: projectId }); chat.setDraft(text); navigate("chat"); }} />}
     {view === "history" && <ConversationHistory base={base} busy={chat.busy} projects={projects} repositories={repositories}
       plans={activity.plans} renamed={chat.renamed} newChat={() => { chat.reset(); navigate("chat"); }}
       open={item => { chat.open(item); navigate("chat"); }} />}
@@ -233,7 +235,7 @@ function WorkspaceExperience({ user, workspaces, workspace, choose, signOut, cre
     </>}
     {view === "knowledge" && <KnowledgePanel base={base} load={load}
       refreshEvidence={owner ? () => post(base + "/knowledge/refresh") : undefined} />}
-    {view === "operations" && <AutomationsView base={base} owner={owner} />}
+    {view === "operations" && <AutomationsView base={base} />}
     {view === "settings" && <SettingsView base={base} workspace={workspace} theme={theme} setTheme={setTheme} createWorkspace={create} />}
   </WorkspaceShell>;
 }

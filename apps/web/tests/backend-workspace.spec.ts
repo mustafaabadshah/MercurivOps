@@ -359,7 +359,7 @@ test("registers and persists streamed chat against FastAPI", async ({ page }) =>
   await expect(page.getByRole("log").getByText("Backend-integrated fixture reply.")).toBeVisible();
   expect(new URL(page.url()).searchParams.get("conversation")).toBe(generalId);
   await page.getByRole("link", { name: "Knowledge", exact: true }).click();
-  await page.getByLabel("Search stored technology evidence").fill("Kubernetes");
+  await page.getByLabel("Search the saved facts, for example “PostgreSQL”").fill("Kubernetes");
   await page.getByRole("button", { name: "Search", exact: true }).click();
   await expect(page.getByText("Fixture evidence for Kubernetes deployments.")).toBeVisible();
   await capture(page, "knowledge");
@@ -558,26 +558,26 @@ test("verifies administrative refresh, rules and workspace settings against Fast
   await page.reload();
   await selectWorkspace(page, ws.id);
   await page.getByRole("link", { name: "Knowledge", exact: true }).click();
-  await page.getByText("Shared ingestion queue").click();
-  await expect(page.getByText("kubernetes · unverified · Awaiting first refresh")).toBeVisible();
+  await page.getByText("How fresh the facts are").click();
+  await expect(page.getByText("kubernetes · unverified · not refreshed yet")).toBeVisible();
   const refreshResponse = page.waitForResponse(response => response.url() === base + "/knowledge/refresh");
-  await page.getByRole("button", { name: "Refresh stored evidence" }).click();
+  await page.getByRole("button", { name: "Refresh the next fact" }).click();
   const refresh = await (await refreshResponse).json();
   expect(refresh.worker_result).toMatchObject({ status: "SUCCEEDED", outcome: "NEW_REVISION_PERSISTED" });
   await expect(page.getByText(/SUCCEEDED · NEW_REVISION_PERSISTED/)).toBeVisible();
   await expect(page.getByText(/kubernetes · fresh · Last refreshed/)).toBeVisible();
   await capture(page, "knowledge-refresh");
-  await page.getByRole("button", { name: "Refresh stored evidence" }).click();
-  await expect(page.getByText(/No eligible job claimed/)).toBeVisible();
+  await page.getByRole("button", { name: "Refresh the next fact" }).click();
+  await expect(page.getByText(/Nothing needed a refresh now/)).toBeVisible();
 
   await page.getByRole("navigation", { name: "Workspace", exact: true }).getByRole("link", { name: "Automations", exact: true }).click();
-  await page.getByLabel("Automation name").fill("Review failed builds");
-  await page.getByLabel("Automation trigger").selectOption("workflow_failed");
-  await page.getByLabel("Automation action").selectOption("ci_review");
-  await page.getByRole("button", { name: "Create automation" }).click();
-  await expect(page.getByText("Review failed builds", { exact: true })).toBeVisible();
-  await page.reload();
-  await expect(page.getByText("Review failed builds", { exact: true })).toBeVisible();
+  // Saved rules never ran, so the page shows only the work that is really done. The address stays for other callers.
+  await expect(page.getByTestId("own-work").getByText("Watch your apps", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Create automation" })).toHaveCount(0);
+  await expect(page.getByText("No open problem.")).toBeVisible();
+  expect((await page.request.post(base + "/automations", { headers, data: {
+    name: "Review failed builds", trigger_type: "workflow_failed", action: "ci_review",
+  } })).status()).toBe(201);
   const rules = await (await page.request.get(base + "/automations")).json();
   expect(rules).toEqual([expect.objectContaining({ name: "Review failed builds", trigger_type: "workflow_failed",
     action: "ci_review", enabled: true })]);

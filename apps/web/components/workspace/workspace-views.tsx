@@ -13,7 +13,7 @@ import { FormEvent, useCallback, useEffect, useState } from "react";
 import CiReview from "../../app/ci-review";
 import ConnectorConnections from "../../app/connector-connections";
 import ModelSettings from "../../app/model-settings";
-import { CloudPanel, OperationsPanel } from "../../app/phase3-cloud";
+import { CloudPanel } from "../../app/phase3-cloud";
 import ReadinessPanel from "../../app/phase4-readiness";
 import EcosystemPanel from "../../app/phase5-ecosystem";
 import { failureMessage, load, loadDirectProviders, loadOrPost, post, Project, put, request, Repository, Workspace } from "../../lib/workspace-api";
@@ -42,24 +42,22 @@ export function ExecutionsView({ base, repositories, owner, repoId, choose, obje
       {projectId && <span className="pill success">Mage project selected</span>}
       {draftedPlans.length > 0 && <span className="pill">{draftedPlans.length} recorded plan{draftedPlans.length === 1 ? "" : "s"}</span>}
     </div>
-    {draftedPlans.length > 0 && <section className="card stack" aria-label="Drafted execution plans" data-testid="executions-drafted-plans">
-      <h2>Drafted execution plans</h2>
+    {draftedPlans.length > 0 && <section className="card stack" aria-label="Plans" data-testid="executions-drafted-plans">
+      <h2>Plans</h2>
       <ul className="stack">{draftedPlans.map((plan, idx) => <li key={plan.plan_id || plan.digest || idx} className="card stack">
         <PlanContent plan={plan} />
         <div className="row">
           {plan.requested_risk_level && <span className="pill warn">{plan.requested_risk_level}</span>}
           {plan.plan_type && <small className="muted">{plan.plan_type}</small>}
         </div>
-        {plan.runId && <small className="muted">Run <code>{plan.runId.slice(0, 12)}</code></small>}
         <div className="row">
-          {plan.digest && <button type="button" className="ghost" onClick={() => { void navigator.clipboard?.writeText(plan.digest!); }}>Copy digest</button>}
           {plan.conversationId && <a className="ghost" href={`/?conversation=${encodeURIComponent(plan.conversationId)}`}>
             {plan.waits ? "Review and approve" : "Open conversation"}</a>}
         </div>
       </li>)}</ul>
     </section>}
     <section className="card stack" aria-label="Recent Chat executions">
-      <h2>Recent Chat & agent executions</h2>
+      <h2>Recent answers and runs</h2>
       <p className="muted">History: what each run said at the time. Later approvals and merges show in the plans above.</p>
       {!runsLoaded ? <p role="status" className="muted">Loading recent executions…</p>
         : runsError ? <div className="row" role="alert"><span>Execution history could not be refreshed. {runsError}</span>
@@ -68,9 +66,8 @@ export function ExecutionsView({ base, repositories, owner, repoId, choose, obje
         : <ul className="stack">{recentRuns.map(run => <li key={run.id} className="data-row">
           <div className="stack">
             <div className="row">
-              <span className={`pill ${run.status === "COMPLETED" ? "success" : run.status === "FAILED" ? "warn" : ""}`}>{run.status}</span>
+              <span className={`pill ${run.status === "COMPLETED" ? "success" : run.status === "FAILED" ? "warn" : ""}`}>{run.status.charAt(0) + run.status.slice(1).toLowerCase().replaceAll("_", " ")}</span>
               <small className="muted">{new Date(run.created_at * 1000).toLocaleString()}</small>
-              <code>{run.id.slice(0, 12)}</code>
             </div>
             {run.summary && <small>At the time: {plainText(run.summary)}</small>}
           </div>
@@ -985,8 +982,4 @@ export function SettingsView({ base, workspace, theme, setTheme, createWorkspace
     {panel === "ecosystem" && <EcosystemPanel base={base} owner={owner} load={load} post={post} />}
     </details>
   </div>;
-}
-
-export function AutomationsView({ base, owner }: { base: string; owner: boolean }) {
-  return <OperationsPanel base={base} owner={owner} load={load} post={post} />;
 }

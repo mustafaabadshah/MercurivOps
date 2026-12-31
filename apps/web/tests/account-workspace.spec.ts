@@ -187,7 +187,7 @@ test("lists a chat run in Activity, and a repository it cannot read leads to the
 
   // Executions view shows recent Chat runs without requiring an indexed repository
   await page.getByRole("link", { name: /^Activity/ }).click();
-  await expect(page.getByRole("heading", { name: "Recent Chat & agent executions" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Recent answers and runs" })).toBeVisible();
   // The chat is listed under its short title, and the run is in the history.
   await expect(page.getByRole("link", { name: "Investigate why my latest GitHub CI", exact: true })).toBeVisible();
   await expect(page.getByRole("region", { name: "Recent Chat executions" }).getByRole("listitem").first()).toBeVisible();

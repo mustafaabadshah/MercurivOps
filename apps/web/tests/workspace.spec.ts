@@ -181,11 +181,11 @@ test("retries unavailable knowledge queue status", async ({ page }) => {
   });
   await page.goto("/");
   await page.getByRole("link", { name: "Knowledge", exact: true }).click();
-  await page.getByText("Shared ingestion queue").click();
-  await expect(page.getByRole("button", { name: "Retry queue status" })).toBeVisible();
-  await page.getByRole("button", { name: "Retry queue status" }).click();
+  await page.getByText("How fresh the facts are").click();
+  await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+  await page.getByRole("button", { name: "Try again" }).click();
   await expect(page.getByText("No refresh sources are recorded.")).toBeVisible();
-  await expect(page.getByText("Queue empty")).toBeVisible();
+  await expect(page.getByText("Nothing waits to be refreshed.")).toBeVisible();
 });
 
 test("keeps available workspace lists and retries a failed list", async ({ page }) => {
@@ -904,7 +904,7 @@ test("opens a pull request only after the exact file changes are approved", asyn
   expect(approvedRuns).toEqual([{ commit }]);
   // Seen live: after a changed key this button did nothing and said nothing. The same version can be started again.
   await run.getByRole("button", { name: "Run the latest version" }).click();
-  await expect(run).toContainText("This version is already running. Start it again to give it the keys you changed.");
+  await expect(run).toContainText("This version is already running. Start it again to give it the keys you changed and the newest base system");
   expect(approvedRuns).toHaveLength(1);
   await run.getByRole("button", { name: "Approve & start again" }).click();
   await expect(run.getByRole("button", { name: "Run the latest version" })).toBeVisible();
@@ -2225,7 +2225,11 @@ test("the Status page shows what runs, which tools work and who did what", async
     "timeline": { repository: "team/app", events: [
       { id: 3, at: 1796500300, what: "Failed", who: "MercurivOps", failed: true, note: "The app stopped", version: "ccccccc", link: "" },
       { id: 2, at: 1796500200, what: "Pull request merged", who: "You", failed: false, note: "", version: "", link: "https://github.com/team/app/pull/11" },
-      { id: 1, at: 1796500100, what: "Plan approved", who: "Auto-approve", failed: false, note: "", version: "", link: "" }] },
+      { id: 1, at: 1796500100, what: "Plan approved", who: "Auto-approve", failed: false, note: "", version: "", link: "" }],
+      numbers: { days: 7, live: 11, failed: 1, stops: 4, down_seconds: 370, down_now: false, to_live_seconds: 1320 } },
+    "app-security": { checking: false, last: { at: 1796500300, version: commit, total: 9, serious: 3, base: 7, base_serious: 2, again: true,
+      packages: [{ name: "fastapi", have: "0.1", fix: "0.2", severity: "HIGH" }] } },
+    "app-run/logs": { parts: ["app", "worker"], part: "app", lines: [{ at: "2027-01-01T01:00:00Z", text: "started" }, { at: "2027-01-01T01:00:01Z", text: "ERROR no space" }] },
     "app-run/preview": { commit, repository: "team/app" },
     "app-run": { state: "HEALTHY", detail: "", commit, url: "http://127.0.0.1:50000/", terraform: true },
     "app-run/terraform": { state: "", detail: "", version: "1.9.0", manages: true },
@@ -2246,7 +2250,15 @@ test("the Status page shows what runs, which tools work and who did what", async
       : route.fulfill({ status: 409, headers, json: { detail: "Slack could not be read." } });
   });
   await page.goto("/?view=status");
-  await page.getByRole("combobox", { name: "Project", exact: true }).selectOption("proj-tools");
+  // Before a project is chosen: all of them, with what runs.
+  const listed = page.getByTestId("projects-overview").getByRole("listitem").filter({ hasText: "Open the app" });
+  await expect(listed).toContainText("Running");
+  await expect(listed).toContainText("3 serious security holes have a fix");
+  await listed.getByRole("button").click();
+  await expect(page.getByRole("combobox", { name: "Project", exact: true })).toHaveValue("proj-tools");
+  await expect(page.getByTestId("project-numbers")).toContainText("Time down6 minutes4 stops");
+  await expect(page.getByTestId("app-security")).toContainText("7 in the base system, 2 serious");
+  await expect(page.getByTestId("app-security").getByRole("button", { name: "Run again" })).toBeVisible();
 
   await expect(page.getByTestId("project-app")).toContainText("Version ccccccc on this computer (Docker)");
   await expect(page.getByTestId("project-app").getByRole("link", { name: "Open the app" })).toHaveAttribute("href", "http://127.0.0.1:50000/");
@@ -2271,6 +2283,12 @@ test("the Status page shows what runs, which tools work and who did what", async
   await drift.getByRole("button", { name: "Check now" }).click();
   await expect(drift.getByRole("status")).toContainText("petal (average was 1.2, now 4.5)");
   await expect(drift).toContainText("train again");
+  await page.getByText("Logs", { exact: true }).click();
+  await page.getByLabel("Only errors").check();
+  await expect(page.getByTestId("app-logs")).toContainText("ERROR no space");
+  await expect(page.getByTestId("app-logs")).not.toContainText("started");
+  await page.getByTestId("app-security").getByRole("button", { name: "Ask for the fix" }).click();
+  await expect(page.getByRole("textbox", { name: "Message" })).toHaveValue(/fastapi \(now 0\.1, fixed in 0\.2\)/);
   await page.goto("/");
   await expect(page.getByRole("region", { name: "Needs your attention" })).toContainText("Drive C: has only 3.1 GB free.");
 });

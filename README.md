@@ -20,6 +20,8 @@ You ask in chat. MercurivOps reads the repository, proposes a plan and the exact
 | Make and run a chatbot from one sentence | **Works live** | One practice chatbot: pull request, keys, run, a real answer, an update and going back. It keeps its chats |
 | Give an app its own Postgres, Redis and background worker | **Works live** | One practice chatbot: made with one click, backup, restore, going back, and an alert when the database stopped. Not with Terraform, Kubernetes or a server. Backups are not encrypted and stay on this computer. [Guide](docs/runbooks/APP_DATABASES.md) |
 | Let another UI on this computer look, ask, and ask for a change | **Works live** | Tried with the command line program. Its key can never approve, merge or run anything. Security review pending. [Guide](docs/api/UNIFIED_API.md) |
+| Look once a day for new security holes in the version that runs | **Works live** | Trivy on two practice apps. New serious holes with a fix go to Slack. It checks known holes only, and only while MercurivOps is open |
+| Read the logs of an app, its worker and its database; see down time and versions of the last 7 days | **Works live** | Stops are seen only while MercurivOps is open |
 | Test a prepared change before the pull request | **Works live** | Python tests, in a container without network. In the last ten practice changes 4 were right the first time |
 | Track data with DVC, train, record the score | **Works live** | A small practice model, three changes of data |
 | Start, stop, back up and restore your installation | **Works live** | [Local use guide](docs/runbooks/LOCAL_USE.md) |

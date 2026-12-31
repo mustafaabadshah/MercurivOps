@@ -85,7 +85,7 @@ def install_kubernetes_app_routes(router: APIRouter, *, base: str, auth: Callabl
                     files = engine.provider.read_source_tree(installation_id, repository_id, body.commit)
                 except (ValueError, PermissionError) as error:
                     raise AppRunError(str(error)) from None
-                app.build(files, body.commit)
+                app.build(files, body.commit, newest=True)
             app.refuse_worker(body.commit, "Kubernetes")
             _plans[key] = tool.plan(repo["full_name"], body.commit)
             return {"state": "PLANNED", "detail": ""}

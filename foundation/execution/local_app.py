@@ -24,6 +24,8 @@ from foundation.v3.container_engineering import _redact_container_logs
 BUILD_SECONDS = 900
 HEALTH_SECONDS = 420  # a model library can take minutes to load; a crashed app is noticed at once
 HEALTH_PATHS = ("/health", "/")
+_NO_REGISTRY = re.compile(r"failed to resolve source metadata|failed to do request|no such host|toomanyrequests|failed to authorize", re.IGNORECASE)
+_SECRET_NAME = re.compile(r"PASSWORD|SECRET|TOKEN|_KEY$|_URL$", re.IGNORECASE)  # the database's own password has no label
 _PASSED_CHECK = re.compile(r'"GET /(health)? HTTP/[\d.]+" (2\d\d|3\d\d|404)\b')
 MEMORY_BYTES = 768 * 1024 ** 2
 WORKER = "mercurivops.worker"  # the image label with the command of the project's background worker
@@ -131,15 +133,23 @@ class LocalApp:
     def has(self, commit: str) -> bool:
         return self._docker("image", "inspect", f"{self.name}:{commit}", check=False).returncode == 0
 
-    def build(self, files: dict[str, bytes], commit: str) -> str:
+    def build(self, files: dict[str, bytes], commit: str, newest: bool = False) -> str:
+        """``newest`` takes the newest base image, so its security fixes arrive with each run. The running image is kept to go back to."""
         if "Dockerfile" not in files:
             raise AppRunError("This version has no Dockerfile, so it cannot be run yet.")
         image = f"{self.name}:{commit}"
+        if newest and (running := self.current()) and running["commit"] == commit:
+            image += f"-{int(time.time())}"
         with tempfile.TemporaryDirectory(prefix="mercurivops-app-") as folder:
             write_source(files, Path(folder))
             worker = worker_command(files)  # kept with the image, so going back also brings back the right worker
-            self._docker("build", "--tag", image, "--label", f"mercurivops.commit={commit}",
-                         *(("--label", f"{WORKER}={worker}") if worker else ()), folder, timeout=BUILD_SECONDS)
+            build = ["build", "--tag", image, "--label", f"mercurivops.commit={commit}", *(("--label", f"{WORKER}={worker}") if worker else ())]
+            try:
+                self._docker(*build, *(("--pull",) if newest else ()), folder, timeout=BUILD_SECONDS)
+            except AppRunError as error:
+                if not newest or not _NO_REGISTRY.search(str(error)):
+                    raise
+                self._docker(*build, folder, timeout=BUILD_SECONDS)  # without internet the base that is here still works
         return image
 
     def refuse_worker(self, commit: str, where: str) -> None:
@@ -314,6 +324,16 @@ class LocalApp:
         # The health checks would push the app's real output out of the last lines.
         return "\n".join([line for line in text.splitlines() if not _PASSED_CHECK.search(line)][-15:]).strip()[-1200:]
 
+    def log_lines(self, name: str = "", lines: int = 300) -> list[dict[str, str]]:
+        """The newest lines with their time, oldest first and with secrets removed, for the owner to read."""
+        done = self._docker("logs", "--timestamps", "--tail", str(lines * 3), name or self.name, check=False)
+        if done.returncode != 0:
+            return []
+        text = _redact_container_logs(hide(done.stdout + done.stderr, self._given_settings(name or self.name)), max_bytes=2_000_000)[0]
+        # Docker gives what was printed and the errors apart; the time puts them back in order.
+        parts = sorted((line.partition(" ") for line in text.splitlines() if not _PASSED_CHECK.search(line)), key=lambda part: part[0])
+        return [{"at": at, "text": said[:2000]} for at, _, said in parts if said.strip()][-lines:]
+
     def _given_settings(self, container: str) -> dict[str, str]:
         """The values this container really started with, so a key replaced since then is hidden too."""
         found = self._docker("container", "inspect", container, check=False)
@@ -322,7 +342,7 @@ class LocalApp:
         config = json.loads(found.stdout)[0]["Config"]
         names = (config.get("Labels") or {}).get("mercurivops.settings", "").split(",")
         given = dict(item.split("=", 1) for item in config.get("Env") or [] if "=" in item)
-        return {name: given[name] for name in names if name in given}
+        return {name: value for name, value in given.items() if name in names or _SECRET_NAME.search(name)}
 
     def _log_tail(self, name: str = "") -> str:
         text = self.logs(name)

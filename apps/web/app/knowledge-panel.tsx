@@ -85,7 +85,7 @@ export default function KnowledgePanel({ base, load, refreshEvidence }: {
       const result = await refreshEvidence();
       setQueue(result.queue_status);
       const worker = result.worker_result;
-      const workerState = worker.status === "IDLE" ? "No eligible job claimed" : worker.status;
+      const workerState = worker.status === "IDLE" ? "Nothing needed a refresh now" : worker.status;
       setRefreshStatus(`${result.enqueued_jobs.length} queued · ${workerState}${worker.outcome ? " · " + worker.outcome : ""}`);
       await readSources();
     } catch (failure) {
@@ -107,9 +107,9 @@ export default function KnowledgePanel({ base, load, refreshEvidence }: {
     }
   }
 
-  return <section className="stack" aria-label="Stored technology evidence">
+  return <section className="stack" aria-label="Saved facts">
     <form className="card stack" onSubmit={search}>
-      <label htmlFor="knowledge-query">Search stored technology evidence</label>
+      <label htmlFor="knowledge-query">Search the saved facts, for example “PostgreSQL”</label>
       <div className="row">
         <input id="knowledge-query" name="q" type="search" minLength={2} maxLength={160} required />
         <button type="submit" className="primary" disabled={Boolean(busy)}>{busy === "search" ? "Searching…" : "Search"}</button>
@@ -118,20 +118,20 @@ export default function KnowledgePanel({ base, load, refreshEvidence }: {
     {(refreshEvidence || queue) && <details className="card" onToggle={event => {
       if (event.currentTarget.open && refreshEvidence) void readSources();
     }}>
-      <summary>Shared ingestion queue</summary>
+      <summary>How fresh the facts are</summary>
       {sourceState === "loading" && <p role="status">Loading queue status…</p>}
-      {sourceState === "error" && <button type="button" className="ghost" onClick={() => { setError(""); void readSources(); }}>Retry queue status</button>}
-      {queue && <p>{Object.entries(queue).map(([state, count]) => state.toLowerCase() + " " + count).join(" · ") || "Queue empty"}</p>}
+      {sourceState === "error" && <button type="button" className="ghost" onClick={() => { setError(""); void readSources(); }}>Try again</button>}
+      {queue && <p>{Object.entries(queue).map(([state, count]) => state.toLowerCase() + " " + count).join(" · ") || "Nothing waits to be refreshed."}</p>}
       {sourceState === "loaded" && sources.length === 0 && <p className="muted">No refresh sources are recorded.</p>}
-      {refreshEvidence && <button disabled={Boolean(busy)} onClick={() => void refresh()}>{busy === "refresh" ? "Refreshing…" : "Refresh stored evidence"}</button>}
+      {refreshEvidence && <button disabled={Boolean(busy)} onClick={() => void refresh()}>{busy === "refresh" ? "Refreshing…" : "Refresh the next fact"}</button>}
       {refreshStatus && <p role="status">{refreshStatus}</p>}
       {sources.length > 0 && <ul>{sources.map(source => <li key={source.id}>
         {source.technology} · {source.freshness} · {source.last_refresh_at
-          ? `Last refreshed ${new Date(source.last_refresh_at * 1000).toLocaleString()}` : "Awaiting first refresh"}
+          ? `Last refreshed ${new Date(source.last_refresh_at * 1000).toLocaleString()}` : "not refreshed yet"}
       </li>)}</ul>}
     </details>}
     {error && <p role="alert">{error}</p>}
-    {matches?.length === 0 && <p role="status">No stored evidence matched this search.</p>}
+    {matches?.length === 0 && <p role="status">No saved fact fits this search.</p>}
     {matches?.map(match => <article className="card stack" key={match.evidence_id}>
       <div className="row"><strong>{match.technology}</strong>
         <span className="pill">{match.freshness_status}</span>

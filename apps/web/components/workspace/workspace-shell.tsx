@@ -23,11 +23,11 @@ const viewDescriptions: Partial<Record<View, string>> = {
   integrations: "Discover integrations and manage connected accounts.",
   connectors: "Discover integrations and manage connected accounts.",
   history: "Find and reopen your saved conversations.",
-  knowledge: "Search stored engineering knowledge and inspect its status.",
+  knowledge: "Search the saved facts about DevOps tools, such as versions and official pages.",
   plans: "Review plans and recent workspace activity.",
-  operations: "Review workspace automation activity.",
+  operations: "What MercurivOps does by itself, and the problems it found.",
   settings: "Manage workspace preferences and model settings.",
-  project: "What is running, which tools work, and what happened in one project.",
+  project: "What is running, which tools work, and what happened.",
 };
 
 type Props = {

@@ -71,6 +71,7 @@ from foundation.env_loader import load_local_env
 from foundation.execution.app_server import AppServer, server_app, server_problem
 from foundation.execution.data_drift import DataDrift
 from foundation.execution.data_versions import DataVersions
+from foundation.execution.local_app import AppRunError
 from foundation.execution.model_tracking import ModelTracking
 from foundation.execution.monitoring import Monitoring
 from foundation.execution.project_tests import failed_tests
@@ -102,7 +103,8 @@ from foundation.persistence import (
     validate_schema,
 )
 from foundation.project_repository import select_project_repository
-from foundation.routes.app_runs import install_app_run_routes, watch_apps
+from foundation.routes.app_runs import LOOKS, install_app_run_routes, watch_apps
+from foundation.routes.app_security import install_app_security_routes, last_check, security_note
 from foundation.routes.app_server import install_app_server_routes
 from foundation.routes.app_settings import install_app_settings_routes, settings_reader, settings_writer
 from foundation.routes.change_updates import install_change_update_routes
@@ -130,8 +132,10 @@ from foundation.routes.project_overview import (
     correct_from_records,
     install_project_overview_routes,
     project_facts,
+    projects_note,
     running_app_note,
     services_note,
+    space_note,
 )
 from foundation.routes.project_tests import change_result, remember_change
 from foundation.routes.slack_alerts import install_slack_routes
@@ -1113,10 +1117,10 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         await run_in_threadpool(prepare_database)
         stop_watching = threading.Event()
         if _app.state.watch_apps and not production_persistence:
-            for check in (_app.state.check_apps, _app.state.check_server_apps):
-                threading.Thread(target=watch_apps, args=(check, stop_watching), daemon=True).start()
-            threading.Thread(target=watch_apps, args=(_app.state.collect_answers, stop_watching, 60.0), daemon=True).start()
-            threading.Thread(target=watch_apps, args=(_app.state.watch_data, stop_watching, 600.0), daemon=True).start()
+            for name, check, seconds in (("apps", _app.state.check_apps, 15.0), ("server", _app.state.check_server_apps, 15.0),
+                                         ("answers", _app.state.collect_answers, 60.0), ("security", _app.state.watch_security, 600.0),
+                                         ("data", _app.state.watch_data, 600.0)):
+                threading.Thread(target=watch_apps, args=(check, stop_watching, seconds, name), daemon=True).start()
             threading.Thread(target=watch_links, args=(_app.state.web_links, stop_watching), daemon=True).start()
         yield
         stop_watching.set()
@@ -4297,8 +4301,16 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 app_now = app_state_now(workspace_id, body.project_id)  # asked once for each answer
                 recorded, known_pulls = recorded_facts_note(workspace_id, body.project_id, session.user_id, ctx.documents, app_now)
                 turn_preflight_note = "\n\n".join(filter(None, (
-                    turn_preflight_note, running_app_note(app_now, helpers), services_note(services_now(workspace_id, body.project_id)), recorded,
+                    turn_preflight_note, running_app_note(app_now, helpers), services_note(services_now(workspace_id, body.project_id)), space_note(), recorded,
                     project_sheet(ctx.documents) if ctx.plan_awaiting_changes else None)))
+            elif not body.repository_id and not sdk_chat and not production_persistence:
+                with factory() as current:
+                    mine = current.execute(select(Project.id, Project.name).where(
+                        Project.workspace_id == workspace_id).order_by(Project.name).limit(12)).all()
+                with ThreadPoolExecutor(4) as pool:
+                    states = list(pool.map(lambda row: app_state_now(workspace_id, row.id), mine))
+                turn_preflight_note = "\n\n".join(filter(None, (
+                    turn_preflight_note, projects_note([(row.name, state) for row, state in zip(mine, states, strict=True)]), space_note())))
 
             def invoke_agent():
                 from foundation.observability.metrics import record_agent_run
@@ -10695,6 +10707,12 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         db.commit()
         return {"id": deployment_id, "status": "cancelled"}
 
+    @router.get("/workspaces/{workspace_id}/own-work")
+    def own_work(workspace_id: str, session=Depends(auth), db=Depends(get_db)):
+        """What MercurivOps does by itself here, and when it last did it. Empty where nothing is watched."""
+        membership(db, session, workspace_id)
+        return {"on": bool(app.state.watch_apps) and not production_persistence, "looks": LOOKS}
+
     @router.get("/workspaces/{workspace_id}/automations")
     def list_automations(workspace_id: str, session=Depends(auth), db=Depends(get_db)):
         membership(db, session, workspace_id)
@@ -10748,9 +10766,12 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         rows = db.scalars(select(IncidentRecord).where(
             IncidentRecord.workspace_id == workspace_id,
         ).order_by(IncidentRecord.created_at.desc()).limit(25)).all()
+        names = {f"app:{app.state.check_apps.app(workspace_id, project.id).name.rsplit('-', 1)[-1]}": project.name
+                 for project in db.scalars(select(Project).where(Project.workspace_id == workspace_id))}
         return [
             {
                 "id": i.id,
+                "project": names.get(i.source, ""),
                 "title": i.title,
                 "severity": i.severity,
                 "source": i.source,
@@ -11500,6 +11521,10 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         terraform=lambda key, local: app.state.terraform_app(key, local))
     app.state.check_server_apps = install_app_run_routes(
         router, **app_run_wiring, unavailable=_app_place(server_problem), app_factory=server_app, place="server")
+    app.state.watch_security = install_app_security_routes(
+        router, auth=auth, get_db=get_db, authorize_owner=_authorize_app_owner, record_audit=record_audit,
+        session_factory=lambda: app.state.database(), unavailable=_app_place(lambda: ""), alerts=app.state.slack,
+        app_for=lambda workspace_id, project_id: app.state.check_apps.app(workspace_id, project_id))
     app.state.collect_answers = install_chatbot_routes(
         router, auth=auth, get_db=get_db, authorize_owner=_authorize_app_owner, engine_for=_github_read_engine,
         conversation_of=owned_conversation, record_audit=record_audit, now=now,
@@ -11830,6 +11855,13 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                                   [item.path for item in documents or []], pulls_now, repo.commit if repo else "",
                                   DataVersions(app.state.check_apps.app(workspace_id, project_id).name.rsplit("-", 1)[-1]).summary()
                                   ) + code_facts(documents)
+            if running:
+                facts += "\n" + security_note(last_check(current, workspace_id, project_id), running)
+                try:
+                    slack = "Connected and on." if app.state.slack.status(workspace_id)["on"] else "Not connected or switched off; the Connectors page has it."
+                except AppRunError as error:
+                    slack = str(error)
+                facts += f"\n[Slack alerts] {slack}"
             # Without the whole list no number is doubted.
             return facts, None if pulls_now is None or len(changes) == 50 or len(pulls_now) == 100 else {
                 item["number"] for item in changes if item["number"]} | {item["number"] for item in pulls_now}

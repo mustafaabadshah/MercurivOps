@@ -3,6 +3,8 @@ import json
 import math
 import re
 import shutil
+import statistics
+import time
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
@@ -22,6 +24,7 @@ TOOLS = {
     "app.run.": "Docker on this computer (builds the image from the Dockerfile and runs it as a container)",
     "app.tests.": "pytest in a Docker container without network (the project's own tests)",
     "app.scan": "Gitleaks and Trivy (secrets and known security holes)",
+    "app.security": "Trivy, once a day on the version that runs (known security holes)",
     "app.setting.": "Settings and keys (stored encrypted, given to the app only when it starts)",
     "app.services.": "Postgres and Redis in Docker on this computer, made for this app alone",
     "app.terraform.": "Terraform",
@@ -65,6 +68,7 @@ STEPS = {
     "app.services.restore": "Restoring a backup",
     "app.services.delete": "Database deleted",
     "app.scan": "Security check",
+    "app.security": "Daily security check",
     "app.terraform.plan": "Terraform plan started",
     "app.terraform.approve": "Terraform plan approved",
     "app.kubernetes.plan": "Kubernetes plan started",
@@ -103,6 +107,28 @@ def nearly_full() -> list[dict[str, Any]]:
     return [{"name": name, "free_gb": round(left / 1024 ** 3, 1)} for name, left in free.items() if left < LOW_SPACE]
 
 
+def space_note() -> str:
+    """For questions about a full disk: the model once advised to delete backups of a few KB."""
+    places = {path.anchor for path in (Path.home(), Path(__file__).resolve(), data_root().resolve())}
+    free = ", ".join(f"{name.rstrip(chr(92) + '/') or name} {shutil.disk_usage(name).free / 1024 ** 3:.0f} GB free" for name in sorted(places))
+    return (f"[Disk space of this computer (checked just now)]\n{free}. MercurivOps removes its own old app images by itself: only the running version and "
+            "the one before stay. Never advise deleting backups or the app's volumes to win space, they are small. What is usually large: the Recycle "
+            "Bin, Downloads, unused programs, and Docker images of other work, which only the user can judge. You cannot see what fills the disk.")
+
+
+def projects_note(found: list[tuple[str, dict[str, Any] | None]]) -> str:
+    """For a chat without a project: what runs in each one, so the answer is not 'I cannot see that'."""
+    if not found:
+        return ""
+    words = {"HEALTHY": "running", "ROLLED_BACK": "running, the version before", "UNHEALTHY": "started but not answering", "STOPPED": "stopped by itself",
+             "NOT_RUNNING": "not running", "BUILDING": "starting", "FAILED": "did not start"}
+    lines = [f"- {name}: " + ("not known, Docker did not answer" if state is None else words.get(state["state"], "not known")
+                              + (f" at {state['url']}, version {state['commit'][:7]}" if state.get("url") else "")
+                              + (f". Open problem: {state['incident']['reason']}" if state.get("incident") else "")) for name, state in found]
+    return ("[The user's projects and what runs on this computer (authoritative, checked just now)]\n" + "\n".join(lines)
+            + "\nThese projects are connected. No project is chosen in this chat: to work on one, the user presses 'Choose a project' in the message box.")
+
+
 def install_project_overview_routes(router: APIRouter, *, auth: Callable, get_db: Callable, membership: Callable,
                                     authorize_owner: Callable, repo_of: Callable, hosted: bool) -> None:
     @router.get("/workspaces/{workspace_id}/low-space")
@@ -116,8 +142,9 @@ def install_project_overview_routes(router: APIRouter, *, auth: Callable, get_db
         actor_id = authorize_owner(db, session, workspace_id, project_id)
         repo = repo_of(db, workspace_id, project_id)
         name = repo.name if repo else ""
-        return {"repository": name, "events": [
-            _event(row, actor_id, name) for row in _rows(db, workspace_id, project_id, name)]}
+        rows = _rows(db, workspace_id, project_id, name, 2000)
+        return {"repository": name, "events": [_event(row, actor_id, name) for row in rows[:60]],
+                "numbers": delivery_numbers(rows, 7)}
 
 
 def _rows(db, workspace_id: str, project_id: str, name: str, most: int = 60) -> list[AuditEvent]:
@@ -147,6 +174,63 @@ def _rows(db, workspace_id: str, project_id: str, name: str, most: int = 60) -> 
     return rows
 
 
+def delivery_numbers(rows: list[AuditEvent], days: float, now: float | None = None) -> dict[str, Any]:
+    """How often versions went live, how many starts failed and how long the app was down. ``rows`` come newest first."""
+    now = now or time.time()
+    since = now - days * 86400
+    started: dict[str, bool] = {}
+    prepared: dict[str, int] = {}
+    waiting: list[int] = []  # when the changes that are merged but not live yet were prepared
+    live = failed = stops = down = 0
+    to_live, broken = [], None
+    for row in reversed(rows):
+        if row.action == "app.run.approve":
+            started[row.target] = True
+        elif row.action == "app.run.result" and started.pop(row.target, False):
+            good = row.detail == "HEALTHY"
+            if row.recorded_at >= since:
+                live, failed = live + good, failed + (not good)
+                if good:
+                    to_live += [row.recorded_at - at for at in waiting]
+            if good:
+                waiting = []
+        elif row.action == "github.proposal.create":
+            prepared[row.target] = row.recorded_at
+        elif row.action == "github.pull.merge" and row.decision == "allowed" and row.target in prepared:
+            waiting.append(prepared.pop(row.target))
+        elif row.action == "app.watch.failed" and broken is None:
+            broken = row.recorded_at
+        elif row.action == "app.watch.resolved" and broken is not None:
+            if row.recorded_at >= since:
+                stops, down = stops + 1, down + row.recorded_at - max(broken, since)
+            broken = None
+    if broken is not None:
+        stops, down = stops + 1, down + now - max(broken, since)
+    return {"days": days, "live": live, "failed": failed, "stops": stops, "down_seconds": int(down), "down_now": broken is not None,
+            "to_live_seconds": int(statistics.median(to_live)) if to_live else None}
+
+
+def _long(seconds: float) -> str:
+    minutes = round(seconds / 60)
+    if minutes < 1:
+        return "less than a minute"
+    if minutes < 120:
+        return f"{minutes} minute{'' if minutes == 1 else 's'}"
+    return f"{minutes / 60:.1f} hours" if minutes < 2880 else f"{minutes / 1440:.1f} days"
+
+
+def numbers_note(rows: list[AuditEvent]) -> str:
+    """Counted here, because the model saw only the last steps and called the last stop the only one."""
+    said = []
+    for days, name in ((1, "Last 24 hours"), (7, "Last 7 days"), (30, "Last 30 days")):
+        found = delivery_numbers(rows, days)
+        said.append(f"- {name}: {found['live']} versions put live, failed starts: {found['failed']}; the app stopped or failed {found['stops']} times"
+                    + (f", {_long(found['down_seconds'])} down in total" if found["stops"] else "") + (", and is down now" if found["down_now"] else "")
+                    + (f"; half of the changes went from prepared to live within {_long(found['to_live_seconds'])}" if found["to_live_seconds"] is not None else ""))
+    return ("Counted from all records (use these for how often, how many, how long and down time):\n" + "\n".join(said)
+            + "\n- MercurivOps sees a stop only while it runs itself, so there is no exact uptime percentage. A stop that the owner chose is not counted.")
+
+
 def _per_day(items: list[tuple[str, int]]) -> str:
     """Counted here, because the model counts long lists wrong."""
     days: dict[str, list[str]] = {}
@@ -168,12 +252,17 @@ GUIDE = """[What the user can do in MercurivOps, and where. These work today; na
 - Chatbots: 'Documents and tests' in the same box adds text or PDF files and test questions as a pull request. The chatbot knows them only after the user merges it and the new version runs. It does not change facts.md or instructions.md: for those the user asks for the change here in chat. A new version that fails its test questions is replaced by the version before. The chatbot's own AI model, address and key are in 'Settings and keys' in its box, not on the 'Settings' page.
 - Data: 'show my data' opens the data card: replace the file, train again, go back to an older data version, compare new data with the training data.
 - Databases: an app that runs with the Run button can have its own Postgres, its own Redis and a background worker, free, in Docker on this computer. The user asks here for the change ("save the chats in Postgres"), merges it and presses 'Create and run'. Nobody types a password or starts a container by hand. 'show my database' opens its box: 'Back up now', 'Restore', 'Delete'. Postgres is backed up once a day while MercurivOps runs and before each new version, and the newest 7 backups are kept; Redis has no backups. Not yet for an app that runs with Terraform, on Kubernetes or on an online server. MySQL and MongoDB: not yet.
+- Logs: 'show me the logs' opens what the app, its worker or its database printed, with a search and a button that puts lines in the message box. You cannot read the logs yourself.
+- Security: MercurivOps checks the running version for known holes once a day and tells the user on Slack. 'Status' shows the result with 'Check now', 'Run again' (takes the newest base image) and 'Ask for the fix'. Nobody has to set this up.
+- One copy of each app runs on this computer. A second copy, such as staging beside production, is not possible yet, so do not offer or plan it. What protects the running app: tests before the pull request, GitHub checks, the health check and test questions at the start with an automatic return to the version before, and 'Go back'.
+- 'Automations' page: what MercurivOps does by itself, when it last did it, and the problems it found.
 - 'Connectors' page: start and stop Grafana with Prometheus (charts) and MLflow (model records), and connect GitHub and Slack.
-- 'Status' page: what runs, which tools work and what happened in one project. 'Settings': the AI model and its key, for MercurivOps itself and this chat.
+- 'Status' page: all projects with what runs, and for one project its numbers of the last 7 days (versions, down time), security, logs, tools and what happened. 'Settings': the AI model and its key, for MercurivOps itself and this chat.
 - 'Auto-approve' in a chat approves plans and changes for the user, runs the tests, opens the pull request and, after the user merges, runs the new version. It never merges, and leaves workflow files to the user. It runs code the user has not read, and works only while that chat is open.
 - What leaves this computer: the question, this chat and the project files needed for the answer go to the AI provider chosen in Settings. MercurivOps does not send it the rows of the training data or saved keys.
 - A stopped or crashed app does not start again by itself, also not after a restart of this computer. MercurivOps tells the user in chat and in Slack, and the user starts it. Only on Kubernetes does the cluster restart a crashed app.
-- AWS, Azure or Google Cloud: never used with a real account yet. When asked for it, say that first, then name what works here for free."""
+- AWS, Azure or Google Cloud: never used with a real account yet. When asked for it, say that first, then name what works here for free.
+- When the user asks which tools work: proven here with real projects are GitHub (read, pull requests, merge), Docker, Trivy, Gitleaks, Terraform on this computer, Helm with a small Kubernetes, DVC, MLflow, Prometheus with Grafana, Postgres, Redis and Slack alerts. Jenkins, GitLab, Azure DevOps, Ansible, Mage and an own Kubernetes cluster have code but were never connected to a real account: say that, and never call them available. A tool in your own list is not proof that it works."""
 
 TOOL_LABELS = {"Charts (Prometheus and Grafana)": ("Grafana", "Prometheus"), "Model records (MLflow)": ("MLflow",)}
 
@@ -189,7 +278,7 @@ def services_note(beside: dict[str, Any] | None) -> str:
              + (f", uses {item['memory'] / 1024 ** 2:.0f} MB of memory" if item["running"] and item["memory"] else "") for item in beside["services"]]
     saved = beside["backups"]
     backups = "" if all(item["id"] != "db" for item in beside["services"]) else (
-        f" Newest backup of Postgres: {_time(saved[0]['at'])}. {len(saved)} kept in {beside['folder']}, on this computer." if saved else " Postgres has no backup yet.")
+        f" Newest backup of Postgres: {_time(saved[0]['at'])}. {len(saved)} kept in {beside['folder']}, on this computer, {sum(item['size'] for item in saved) / 1024 ** 2:.1f} MB together." if saved else " Postgres has no backup yet.")
     return ("[This app's database (authoritative, checked just now)]\n" + "; ".join(parts) + "." + backups
             + " Only this app can reach them. You cannot read what is in them, and the password is never shown. Nobody can look it up or change it, "
               "also not under 'Settings and keys'." + (" A backup is an ordinary file, not encrypted: whoever can open that folder can copy it." if saved else ""))
@@ -297,6 +386,7 @@ def project_facts(db, workspace_id: str, project_id: str, name: str, actor_id: s
     if trouble and trouble.action == "app.watch.failed":
         version, _, reason = trouble.detail.partition(" ")
         parts.append(f"The app has an open problem since {_time(trouble.recorded_at)}: version {version[:7]}. Recorded reason: {reason[:300]}")
+    parts.append(numbers_note(rows))
     if steps:
         parts.append("Last steps, newest first (say that one step caused another only when it is written here):\n"
                      + "\n".join(steps))
@@ -399,6 +489,9 @@ def _event(row: AuditEvent, actor_id: str, repository: str) -> dict[str, Any]:
     elif row.action.startswith("app.watch."):
         who = "MercurivOps"
     elif row.action.startswith("app.services."):
+        failed, note = detail.startswith("FAILED"), detail.removeprefix("FAILED: ")
+        who = "MercurivOps" if row.actor_id == "app-watch" else who
+    elif row.action == "app.security":
         failed, note = detail.startswith("FAILED"), detail.removeprefix("FAILED: ")
         who = "MercurivOps" if row.actor_id == "app-watch" else who
     elif row.action == "data.drift":

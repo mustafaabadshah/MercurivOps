@@ -142,6 +142,46 @@ def fake(monkeypatch):
     return docker
 
 
+def test_the_owner_reads_the_logs_in_order_and_without_secrets(world, fake, monkeypatch):  # noqa: F811
+    _run(world, _commit(world, 1))
+    docker = LocalApp._docker
+
+    def logs(app, *args, **kwargs):
+        if args[0] != "logs":
+            return docker(app, *args, **kwargs)
+        assert args[-1] == app.name and "--timestamps" in args
+        out = '2027-01-01T02:00:03.1Z started\n2027-01-01T02:00:05.1Z "GET /health HTTP/1.1" 200 -\n2027-01-01T02:00:06.1Z \n'
+        return subprocess.CompletedProcess(args, 0, out, "2027-01-01T02:00:04.1Z ValueError: password=hunter2hunter2\n")
+
+    monkeypatch.setattr(LocalApp, "_docker", logs)
+    found = world.client.get(_url(world, "/logs")).json()
+    assert found["parts"] == ["app"] and [line["text"].split(":")[0] for line in found["lines"]] == ["started", "ValueError"]
+    assert "hunter2" not in str(found) and found["lines"][0]["at"] == "2027-01-01T02:00:03.1Z"
+    assert world.client.get(_url(world, "/logs?part=db")).json()["lines"] == []  # this app has none, so no other container is read
+    assert world.client.get(_url(world, "/logs?part=other")).status_code == 422
+
+
+def test_running_again_takes_the_newest_base_and_keeps_the_way_back(world, fake, monkeypatch):  # noqa: F811
+    commit = _commit(world, 1)
+    _run(world, commit)
+    docker, offline = LocalApp._docker, []
+
+    def build(app, *args, **kwargs):
+        if args[0] == "build" and "--pull" in args and offline:
+            raise AppRunError("ERROR: failed to do request: Head https://registry-1.docker.io: no such host")
+        return docker(app, *args, **kwargs)
+
+    monkeypatch.setattr(LocalApp, "_docker", build)
+    _run(world, commit)
+    seen = world.client.get(_url(world)).json()
+    assert (seen["state"], seen["commit"], seen["can_go_back"]) == ("HEALTHY", commit, True)
+    assert [call for call in fake.calls if call[0] == "build"][-1][-2] == "--pull"
+    offline.append(True)
+    _run(world, _commit(world, 2))  # no internet: the base image that is here is used
+    assert world.client.get(_url(world)).json()["state"] == "HEALTHY"
+    assert "--pull" not in [call for call in fake.calls if call[0] == "build"][-1]
+
+
 def test_preview_names_the_exact_commit_and_builds_nothing(world, fake):  # noqa: F811
     commit = _commit(world, 1)
     preview = world.client.get(_url(world, "/preview")).json()
