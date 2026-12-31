@@ -43,7 +43,8 @@ the chat got the missing facts, 8 of 8 wrong answers became right.
 **Part 2. Structure (no change in what the user sees)**
 
 1. Remove Composio. **Done on 2026-12-31**, together with the CI investigation mode (P7.3) that only worked through it.
-2. Remove addresses without a caller, a group at a time, each checked by hand first.
+2. **On hold (user's decision, 2026-12-31).** Addresses without a caller and the desktop app stay. In production, other user
+   interfaces will use the whole system through one unified API, so an address that no page calls today may be needed then.
 3. Move the chat and the GitHub code out of `create_app` into files of their own, one move per commit.
 4. One place decides what a question means, with the questions file as its test.
 5. `docs/CURRENT.md` becomes one page that is true.

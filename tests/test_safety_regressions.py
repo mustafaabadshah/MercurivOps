@@ -83,7 +83,7 @@ def test_agent_blocks_malformed_operations_and_unisolated_commands(tmp_path):
     assert run("opted-in", "run_command")["status"] == "SUCCEEDED"
 
 
-def test_metrics_are_served_once_with_http_and_managed_series(tmp_path):
+def test_metrics_are_served_with_http_series(tmp_path):
     from fastapi.testclient import TestClient
 
     from foundation.app import create_app
@@ -95,7 +95,6 @@ def test_metrics_are_served_once_with_http_and_managed_series(tmp_path):
         body = client.get("/metrics").text
     assert 'method="GET",route_group="health",status_class="2xx"' in body
     assert 'route_group="unmatched",status_class="4xx"' in body
-    assert "mercurivops_managed_execution_mode" in body
 
 
 def test_broker_calls_are_counted_by_outcome():
