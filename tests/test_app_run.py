@@ -92,6 +92,18 @@ class FakeDocker:
         return done()
 
 
+@pytest.fixture
+def no_images_left(monkeypatch):
+    """The live tests' images carry a commit of zeros and one digit, which no real change has."""
+    # The 7 minutes are for apps that load a model. This server answers in a second.
+    monkeypatch.setitem(LocalApp.__init__.__kwdefaults__, "health_seconds", 30)
+    yield
+    ours = subprocess.run(["docker", "images", "--filter", "reference=mercurivops-app-*:" + "0" * 39 + "?",
+                           "--format", "{{.Repository}}:{{.Tag}}"], capture_output=True, text=True, check=True).stdout.split()
+    if ours:
+        subprocess.run(["docker", "rmi", *ours], capture_output=True, check=True)
+
+
 def _commit(env, number, status=200):
     commit = f"{number:040x}"
     env.harness.trees[commit] = {"Dockerfile": DOCKERFILE, "app.py": SERVER.format(status=status, body=f"v{number}")}
@@ -375,7 +387,7 @@ def test_unsafe_paths_are_not_written(tmp_path, name):
 
 
 @pytest.mark.skipif(os.getenv("MERCURIVOPS_LIVE_DOCKER") != "1", reason="NOT RUN: needs MERCURIVOPS_LIVE_DOCKER=1")
-def test_real_docker_runs_rolls_back_and_goes_back(world, monkeypatch):  # noqa: F811
+def test_real_docker_runs_rolls_back_and_goes_back(world, no_images_left, monkeypatch):  # noqa: F811
     monkeypatch.setattr(app_runs, "_jobs", {})
     try:
         first = _commit(world, 1)
@@ -401,7 +413,7 @@ def test_real_docker_runs_rolls_back_and_goes_back(world, monkeypatch):  # noqa:
 
 
 @pytest.mark.skipif(os.getenv("MERCURIVOPS_LIVE_DOCKER") != "1", reason="NOT RUN: needs MERCURIVOPS_LIVE_DOCKER=1")
-def test_real_docker_crash_is_noticed_and_going_back_repairs_it(world, monkeypatch):  # noqa: F811
+def test_real_docker_crash_is_noticed_and_going_back_repairs_it(world, no_images_left, monkeypatch):  # noqa: F811
     monkeypatch.setattr(app_runs, "_jobs", {})
     stop = threading.Event()
     watcher = threading.Thread(target=app_runs.watch_apps, args=(world.app.state.check_apps, stop, 1.0), daemon=True)
@@ -432,7 +444,7 @@ def test_real_docker_crash_is_noticed_and_going_back_repairs_it(world, monkeypat
 
 
 @pytest.mark.skipif(os.getenv("MERCURIVOPS_LIVE_DOCKER") != "1", reason="NOT RUN: needs MERCURIVOPS_LIVE_DOCKER=1")
-def test_real_docker_server_place_runs_and_goes_back(monkeypatch):
+def test_real_docker_server_place_runs_and_goes_back(no_images_left, monkeypatch):
     """This computer's Docker, chosen by address, stands in for the server. NOT RUN here: SSH, AWS and HTTPS."""
     monkeypatch.setattr(ServerApp, "names", lambda app: set())  # this computer may run other apps; a server may not
     host = "npipe:////./pipe/docker_engine" if os.name == "nt" else "unix:///var/run/docker.sock"

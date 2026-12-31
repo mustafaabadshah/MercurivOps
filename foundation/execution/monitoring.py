@@ -1,7 +1,7 @@
 """Prometheus and Grafana on this computer, watching the apps MercurivOps runs.
 
 MercurivOps measures each app while it watches it and publishes the numbers on ``/api/v1/metrics``.
-Prometheus collects them and Grafana draws them. Both are published on loopback only and get none of
+Prometheus collects them and Grafana draws them. Both are published on this computer only, on the apps' address, and get none of
 MercurivOps's settings or secrets. Grafana has no accounts: anyone on this computer can view, not change.
 """
 import json
@@ -12,12 +12,12 @@ from typing import Any
 
 import httpx
 
-from foundation.execution.local_app import AppRunError
-from foundation.execution.model_tracking import _failed, _run
+from foundation.execution.local_app import HOST, AppRunError
+from foundation.execution.model_tracking import _failed, _run, container_state, ready_to_start
 
 NETWORK = "mercurivops-monitoring"
 PROMETHEUS, GRAFANA = "mercurivops-prometheus", "mercurivops-grafana"
-PROMETHEUS_URL, GRAFANA_URL = "http://127.0.0.1:9090", "http://127.0.0.1:3002"
+PROMETHEUS_URL, GRAFANA_URL = f"http://{HOST}:9090", f"http://{HOST}:3002"
 DASHBOARD = "mercurivops-apps"
 START_SECONDS = 180
 STILL_LOADING = ("Monitoring is started but not answering yet, which happens when this computer is short of "
@@ -84,12 +84,7 @@ class Monitoring:
                 file.write_text(_dashboard(names), encoding="utf-8", newline="\n")
 
     def _container(self, name: str) -> str:
-        found = self._docker(["container", "inspect", name, "--format", "{{.State.Running}}"], 30.0)
-        if found.returncode == 0:
-            return "running" if found.stdout.strip() == "true" else "stopped"
-        if "no such container" in found.stderr.lower():
-            return "absent"
-        raise _failed("Docker could not be asked", found)
+        return container_state(self._docker, name)
 
     def _answers(self, url: str) -> bool:
         try:
@@ -106,7 +101,7 @@ class Monitoring:
             target.write_text(text, encoding="utf-8", newline="\n")
 
     def _ensure(self, name: str, arguments: list[str]) -> None:
-        state = self._container(name)
+        state = ready_to_start(self._docker, name)
         if state == "running":
             return
         done = self._docker(["start", name] if state == "stopped" else [
@@ -122,7 +117,7 @@ class Monitoring:
             if made.returncode != 0:
                 raise _failed("The monitoring network could not be made", made)
         self._ensure(PROMETHEUS, [
-            "--memory", "300m", "--publish", "127.0.0.1:9090:9090",
+            "--memory", "300m", "--publish", f"{HOST}:9090:9090",
             "--volume", f"{self._folder / 'prometheus.yml'}:/etc/prometheus/prometheus.yml:ro",
             "--volume", "mercurivops-prometheus:/prometheus", "prom/prometheus:latest"])
         settings = {"GF_AUTH_ANONYMOUS_ENABLED": "true", "GF_AUTH_ANONYMOUS_ORG_ROLE": "Viewer",
@@ -131,7 +126,7 @@ class Monitoring:
                     "GF_ANALYTICS_CHECK_FOR_UPDATES": "false", "GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES": "false",
                     "GF_PLUGINS_PREINSTALL_DISABLED": "true"}
         self._ensure(GRAFANA, [
-            "--memory", "400m", "--publish", "127.0.0.1:3002:3000",
+            "--memory", "400m", "--publish", f"{HOST}:3002:3000",
             "--volume", f"{self._folder / 'grafana'}:/etc/grafana/provisioning:ro",
             *[part for key, value in settings.items() for part in ("--env", f"{key}={value}")],
             "grafana/grafana:latest"])

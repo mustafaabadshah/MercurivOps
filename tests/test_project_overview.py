@@ -75,7 +75,8 @@ def test_chat_gets_the_merges_runs_and_tools_that_really_happened(world, fake): 
     with world.app.state.database() as db:
         asked = project_facts(db, run.workspace_id, project, repository, run.actor_id, commit, still_open, [],
                               [{"number": 31, "title": "Old 31", "opened": "2026-12-30"}, {"number": 1, "title": "By hand", "opened": "2026-12-01"}])
-    assert "right now (2), newest first: 31 Old 31 (opened 2026-12-30); 1 By hand (opened 2026-12-01)" in asked
+    assert "right now, none of them merged (2), newest first: 31 Old 31 (opened 2026-12-30); 1 By hand (opened 2026-12-01)" in asked
+    assert "Opened per day: 2026-12-30: 1 (31); 2026-12-01: 1 (1)" in asked
     assert "pull request 31: Old 31: pull request open" in asked and "Old 20: closed on GitHub, not merged from here" in asked
     with world.app.state.database() as db:
         older = [{**change, "title": f"Merged {n}", "number": n, "merge_sha": ""} for n in range(40, 28, -1)]
@@ -85,12 +86,12 @@ def test_chat_gets_the_merges_runs_and_tools_that_really_happened(world, fake): 
     assert "pull request 29: Merged 29: merged" in history and "1 older changes that were not merged are left out" in history
     assert "main branch that was read: ddddddd" in said and "Which one is not recorded" in said and "This is a chatbot" not in said
     assert "Files you can read here (2;" in said and "tests/test_app.py" in said
-    assert "The app failed: The app stopped (exit code 137)." in said
+    assert f"The app failed (version {commit[:7]}): The app stopped (exit code 137)." in said
     assert "checks run on GitHub from .github/workflows/ci.yml" in said
     assert "wait for the user's approval: Prices" in said
     assert f"version {commit[:7]}. Recorded reason: The app stopped (exit code 137)." in said
     assert "pull request 3: New page: merged, not running yet" in said
-    assert "pull request 2: Opening hours: merged, running now" in said
+    assert "pull request 2: Opening hours: merged, running now: it is the newest change" in said
     assert "pull request 1: First files: merged, part of the running version" in said
     assert "- Prices: waits for the user's approval" in said
     assert "Docker on this computer" in said and "Terraform" not in said.split("How a change")[0]
@@ -132,6 +133,10 @@ def test_chat_gets_the_web_framework_and_the_rows_behind_the_accuracy():
     for size, numbers in (("test_size=SIZE, ", metrics), ("", Doc(path="metrics.json", text="broken"))):
         assert "held back from training, not on all rows." in code_facts([Doc(path="train.py", text=train.format(size)), numbers])
     assert code_facts([Doc(path="README.md", text="import flask")]) == ""
+    # Seen live: a page that only the README names was given as working, and the results file was called missing.
+    server.text += "if url.path in ('/', '/health'):\n    pass\nelif path == '/model':\n    pass\n"
+    said = code_facts([server, Doc(path="scores.json", text='{\n  "auc": 0.91\n}')])
+    assert "Pages in the code of app.py: /, /health, /model." in said and 'scores.json: { "auc": 0.91 }' in said
 
 
 def test_every_button_the_chat_names_is_on_the_page():
@@ -167,6 +172,7 @@ def test_the_chat_is_given_what_every_old_question_needs(world, fake, tmp_path):
     questions = json.loads((ROOT / "docs/evaluations/chat_questions.json").read_text(encoding="utf-8"))
     assert len({item["id"] for item in questions}) == len(questions) >= 64
     assert re.search(r"Opening hours: merged \d\d \w{3} \d\d:\d\d by You, running now", given)
+    assert re.search(r"is not counted\): \d\d \w{3}: 1 \(2\)", given)
     missing = [(item["id"], need) for item in questions for need in item.get("needs", []) if need not in given]
     # A question without a fact to look for says where its answer comes from, so none passes by having nothing to check.
     unclear = [item["id"] for item in questions if not item.get("needs") and item.get("from") not in ("files", "general")]

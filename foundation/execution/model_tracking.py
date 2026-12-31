@@ -1,6 +1,6 @@
 """MLflow on this computer: start it, stop it and read what was recorded.
 
-One server for the installation, published on loopback only, with its records in a Docker volume so they
+One server for the installation, published on this computer only and on the apps' address (see ``local_app.HOST``), with its records in a Docker volume so they
 survive a stop or a restart. It gets no MercurivOps settings or secrets. MLflow has no sign-in of its own.
 """
 import hashlib
@@ -15,12 +15,12 @@ from typing import Any
 
 import httpx
 
-from foundation.execution.local_app import AppRunError, LocalApp
+from foundation.execution.local_app import HOST, AppRunError, LocalApp
 from foundation.v3.container_engineering import _redact_container_logs
 
 NAME = "mercurivops-mlflow"
 IMAGE = "ghcr.io/mlflow/mlflow:latest"
-URL = "http://127.0.0.1:5000"
+URL = f"http://{HOST}:5000"
 SHOWN = 10
 APPS_EXPERIMENT = "mercurivops-apps"
 CHATBOTS_EXPERIMENT = "mercurivops-chatbots"
@@ -59,19 +59,37 @@ def _failed(what: str, done: subprocess.CompletedProcess) -> AppRunError:
     return AppRunError(f"{what}: {tail}")
 
 
+def container_state(run: Callable, name: str) -> str:
+    """``running``, ``stopped``, ``absent``, or ``moving`` for one on 127.0.0.1, where the browser also sends it
+    MercurivOps' sign-in cookie. Fails when Docker does not answer."""
+    found = run(["container", "inspect", name, "--format",
+                 "{{.State.Running}}{{range .HostConfig.PortBindings}}{{range .}} {{.HostIp}}{{end}}{{end}}"], 30.0)
+    if found.returncode == 0:
+        running, _, address = found.stdout.strip().partition(" ")
+        return "moving" if address == "127.0.0.1" and address != HOST else "running" if running == "true" else "stopped"
+    if "no such container" in found.stderr.lower():
+        return "absent"
+    raise _failed("Docker could not be asked", found)
+
+
+def ready_to_start(run: Callable, name: str) -> str:
+    """The state before a start. A container on the old address is removed; what it saved is in a volume and stays."""
+    state = container_state(run, name)
+    if state != "moving":
+        return state
+    done = run(["rm", "--force", name], 60.0)
+    if done.returncode != 0:
+        raise _failed(f"{name} could not move to its new address", done)
+    return "absent"
+
+
 class ModelTracking:
     def __init__(self, *, run: Callable = _run, fetch: Callable = httpx.request,
                  wait: Callable[[float], None] = time.sleep, app_factory: Callable = LocalApp):
         self._docker, self._fetch, self._wait, self.app_factory = run, fetch, wait, app_factory
 
     def _container(self) -> str:
-        """``running``, ``stopped`` or ``absent``. Fails when Docker does not answer."""
-        found = self._docker(["container", "inspect", NAME, "--format", "{{.State.Running}}"], 30.0)
-        if found.returncode == 0:
-            return "running" if found.stdout.strip() == "true" else "stopped"
-        if "no such container" in found.stderr.lower():
-            return "absent"
-        raise _failed("Docker could not be asked", found)
+        return container_state(self._docker, NAME)
 
     def _answers(self) -> bool:
         try:
@@ -93,15 +111,16 @@ class ModelTracking:
             "POST", "experiments/create", json={"name": name})["experiment_id"]
 
     def start(self) -> None:
-        state = self._container()
+        state = ready_to_start(self._docker, NAME)
         if state == "stopped":
             done = self._docker(["start", NAME], 60.0)
         elif state == "absent":
             done = self._docker([
                 "run", "--detach", "--name", NAME, "--pull", "never", "--memory", "900m", "--cpus", "1",
-                "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--publish", "127.0.0.1:5000:5000",
+                "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--publish", f"{HOST}:5000:5000",
                 "--volume", "mercurivops-mlflow:/mlflow", "--env", "MLFLOW_SERVER_ENABLE_JOB_EXECUTION=false",
                 IMAGE, "mlflow", "server", "--host", "0.0.0.0", "--port", "5000", "--workers", "1",
+                "--allowed-hosts", f"{HOST}:5000,127.0.0.1:5000,localhost:5000", "--cors-allowed-origins", URL,
                 "--backend-store-uri", "sqlite:////mlflow/mlflow.db",
                 "--artifacts-destination", "/mlflow/artifacts", "--serve-artifacts"], 120.0)
         else:

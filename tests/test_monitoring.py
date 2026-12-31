@@ -30,8 +30,8 @@ def test_both_are_local_only_and_grafana_has_no_accounts(tmp_path):
     monitoring.start()
 
     prometheus, grafana = [command for command in commands if command[0] == "run"]
-    assert prometheus[prometheus.index("--publish") + 1] == "127.0.0.1:9090:9090"
-    assert grafana[grafana.index("--publish") + 1] == "127.0.0.1:3002:3000"
+    assert prometheus[prometheus.index("--publish") + 1] == "127.0.0.2:9090:9090"
+    assert grafana[grafana.index("--publish") + 1] == "127.0.0.2:3002:3000"
     assert "GF_SECURITY_DISABLE_INITIAL_ADMIN_CREATION=true" in grafana
     assert "GF_AUTH_ANONYMOUS_ORG_ROLE=Viewer" in grafana
     assert "host.docker.internal:8100" in (tmp_path / "prometheus.yml").read_text(encoding="utf-8")

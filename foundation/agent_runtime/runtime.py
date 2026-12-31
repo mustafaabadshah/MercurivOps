@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -55,6 +56,7 @@ from foundation.github import CREDENTIAL, _is_illustrative_credential_match, is_
 from foundation.persistence import PersistenceUnavailable, persistence_mode
 from foundation.v3.change_review import review_changes
 
+logger = logging.getLogger(__name__)
 
 def _credential_match_category(match_text: str) -> str:
     lower = match_text.lower()
@@ -186,8 +188,8 @@ def _persist_working_memory(ctx: ToolRuntimeContext) -> None:
     if memory is not None and save_fn is not None:
         try:
             save_fn(memory)
-        except Exception:
-            pass
+        except Exception as hidden:
+            logger.warning("chat.memory_not_saved error=%s", type(hidden).__name__)
 
 
 def _stage_source_matches(ctx: ToolRuntimeContext, prior: Any) -> bool:
@@ -502,7 +504,8 @@ class MercurivOpsAgentRuntime:
             return loader(thread_id, workspace_id)
         except TenantCheckpointError:
             raise
-        except Exception:
+        except Exception as hidden:
+            logger.warning("chat.stage_unreadable error=%s", type(hidden).__name__)
             return None
 
     def _safe_save_stage_state(self, thread_id: str, workspace_id: str, payload: dict[str, Any]) -> None:
@@ -513,8 +516,8 @@ class MercurivOpsAgentRuntime:
             saver(thread_id, workspace_id, payload)
         except TenantCheckpointError:
             raise
-        except Exception:
-            pass
+        except Exception as hidden:
+            logger.warning("chat.stage_not_saved error=%s", type(hidden).__name__)
 
     def _hydrate_prior_stage_state(self, thread_id: str, ctx: ToolRuntimeContext) -> None:
         prior = self._safe_load_stage_state(thread_id, ctx.workspace_id)

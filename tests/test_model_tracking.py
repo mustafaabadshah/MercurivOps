@@ -35,6 +35,27 @@ class Fake:
         return httpx.Response(200, json=body, request=httpx.Request(method, url))
 
 
+def test_a_server_on_the_old_address_moves_once_and_keeps_its_records():
+    fake, address = Fake(), ["127.0.0.1"]
+    fake.state = "running"
+
+    def run(arguments, timeout):
+        done = fake.run(arguments, timeout)
+        if arguments[0] == "rm":
+            fake.state = "absent"
+        elif arguments[0] == "run":
+            address[0] = arguments[arguments.index("--publish") + 1].split(":")[0]
+        elif done.returncode == 0 and arguments[0] == "container":
+            done.stdout += f" {address[0]}\n"
+        return done
+
+    tracking = ModelTracking(run=run, fetch=fake.fetch, wait=lambda seconds: None)
+    tracking.start()
+    tracking.start()
+    assert [command for command in fake.commands if command[0] == "rm"] == [["rm", "--force", "mercurivops-mlflow"]]
+    assert address == ["127.0.0.2"] and not any(command[0] == "volume" for command in fake.commands)
+
+
 def test_start_publishes_on_loopback_only_and_stop_keeps_the_records(world):  # noqa: F811
     fake = Fake()
     world.app.state.model_tracking.__init__(run=fake.run, fetch=fake.fetch, wait=lambda seconds: None)
@@ -47,7 +68,7 @@ def test_start_publishes_on_loopback_only_and_stop_keeps_the_records(world):  # 
     assert view["runs"][0]["metrics"] == {"accuracy": 0.9737}
     assert view["models"] == [{"name": "iris", "version": 2}]
     [started] = [command for command in fake.commands if command[0] == "run"]
-    assert started[started.index("--publish") + 1] == "127.0.0.1:5000:5000"
+    assert started[started.index("--publish") + 1] == "127.0.0.2:5000:5000"
     assert started[started.index("--pull") + 1] == "never"
     assert "mercurivops-mlflow:/mlflow" in started
 

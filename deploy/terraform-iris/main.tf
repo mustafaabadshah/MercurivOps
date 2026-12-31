@@ -76,5 +76,5 @@ output "predict_address" {
 }
 
 output "grafana_address" {
-  value = "http://127.0.0.1:3002/d/mercurivops-apps"
+  value = "http://127.0.0.2:3002/d/mercurivops-apps"
 }

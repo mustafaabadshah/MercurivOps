@@ -211,7 +211,15 @@ def outside_plan(paths: Iterable[str], plan_text: str) -> list[str]:
 
 
 _PAGE = re.compile(r"""@\w+\.(?:route|get|post|put|delete)\(\s*['"]([^'"]+)|\bpath\s*(?:==|in)\s*\(?\s*['"](/[^'"]*)""")
+_PAGES = re.compile(r"\bpath\s+in\s*\(([^)]*)\)")
 _TEST_FILE = re.compile(r"(^|/)(test_[^/]+|[^/]+_test|conftest)\.py$")
+
+
+def pages_in(text: str) -> list[str]:
+    """The addresses a Python web program answers, in the order they are written."""
+    found = [(match.start(), match[1] or match[2]) for match in _PAGE.finditer(text)]
+    found += [(match.start(), page) for match in _PAGES.finditer(text) for page in re.findall(r"""['"](/[^'"]*)""", match[1])]
+    return list(dict.fromkeys(page for _, page in sorted(found, key=lambda item: item[0])))
 
 
 def project_sheet(documents: Iterable) -> str:
@@ -224,9 +232,8 @@ def project_sheet(documents: Iterable) -> str:
             names = re.findall(r"^\s*(?:async )?def ((?:test_|setUp|client|app)\w*)", text, re.MULTILINE)[:15]
             tests.append(f"- {path}\n  starts with: {' | '.join(line.strip()[:90] for line in uses)}\n  has: {', '.join(names)}")
         elif path.endswith(".py"):
-            found = dict.fromkeys(first or second for first, second in _PAGE.findall(text))
-            if found:
-                pages.append(f"- {path}: {', '.join(list(found)[:20])}")
+            if found := pages_in(text):
+                pages.append(f"- {path}: {', '.join(found[:20])}")
         elif path.rsplit("/", 1)[-1] == "Dockerfile":
             image += [f"- {path}: {line.strip()[:120]}" for line in text.splitlines()
                       if re.match(r"\s*(FROM|WORKDIR|USER|COPY|EXPOSE|CMD|ENTRYPOINT)\b", line, re.IGNORECASE)]

@@ -1,4 +1,5 @@
 import importlib.util
+import os
 import socket
 import sqlite3
 from pathlib import Path
@@ -76,6 +77,32 @@ def test_a_day_full_of_restarts_does_not_push_out_the_days_before(old, monkeypat
         local_data.backup()
     kept = sorted(item.name for item in (local_data.home() / "backups").iterdir())
     assert kept == ["20270102-080000", "20270103-080000", "20270103-100000", "20270103-110000"]
+
+
+def test_backups_go_to_the_drive_of_the_project_and_take_the_old_ones_along(old, monkeypatch, tmp_path):
+    local_data.import_data(*old)
+    before = local_data.backup()
+    monkeypatch.setattr(local_data, "backups", lambda: tmp_path / "other")
+    after = local_data.backup()
+    assert sorted((tmp_path / "other").iterdir()) == sorted({tmp_path / "other" / before.name, after})
+    assert not before.exists() and _notes(tmp_path / "other" / before.name / local_data.DATABASE) == ["still in the log"]
+
+
+@pytest.mark.skipif(os.name != "nt", reason="NOT RUN: Windows permissions")
+def test_a_backup_folder_made_by_someone_else_is_not_used_and_ours_is_closed_to_others(tmp_path):
+    import win32security as security
+
+    assert not local_data._is_mine(Path(os.environ["SystemRoot"]))
+    assert local_data._is_mine(tmp_path)
+    everyone = security.ACL()
+    everyone.AddAccessAllowedAceEx(security.ACL_REVISION, 3, 0x1F01FF, security.ConvertStringSidToSid("S-1-1-0"))
+    security.SetNamedSecurityInfo(str(tmp_path), security.SE_FILE_OBJECT, security.DACL_SECURITY_INFORMATION, None, None, everyone, None)
+    (tmp_path / "saved").mkdir()
+    local_data._only_for_me(tmp_path)
+    for folder in (tmp_path, tmp_path / "saved"):
+        found = security.GetFileSecurity(str(folder), security.OWNER_SECURITY_INFORMATION | security.DACL_SECURITY_INFORMATION)
+        rules = found.GetSecurityDescriptorDacl()
+        assert [rules.GetAce(at)[2] for at in range(rules.GetAceCount())] == [found.GetSecurityDescriptorOwner()]
 
 
 def test_a_bad_backup_or_a_missing_key_changes_nothing(old, tmp_path):

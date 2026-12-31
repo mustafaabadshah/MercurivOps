@@ -1,7 +1,7 @@
 # What to correct in MercurivOps (2026-12-31)
 
 Measured on this computer: the code after `c6ae0ab` with the three chat fixes, the real database, Docker, and 90 live chat answers
-([QWEN_ROUND.md](../evaluations/QWEN_ROUND.md)). This is a plan. Nothing in it is done yet.
+([QWEN_ROUND.md](../evaluations/QWEN_ROUND.md)). **Part 1 is done, results in [PART1_ROUND.md](../evaluations/PART1_ROUND.md). Parts 2 and 3 are not started.** The table shows the state before part 1.
 
 ## What works
 

@@ -2804,7 +2804,8 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         try:
             with factory() as current:
                 return workspace_control(current, workspace_id)
-        except Exception:
+        except Exception as hidden:
+            logger.warning("workspace.control_unreadable error=%s", type(hidden).__name__)
             return {"kill_switch_state": "emergency_halt", "max_autonomy": "L0"}
 
     def _list_local_devices(workspace_id):
@@ -3316,7 +3317,8 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                     return
                 try:
                     payload = memory.model_dump_json()
-                except Exception:
+                except Exception as hidden:
+                    logger.warning("chat.memory_not_saved error=%s", type(hidden).__name__)
                     return
                 if payload == initial_memory_json:
                     return
@@ -3398,7 +3400,8 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                     return bool(deep_runtime.checkpointer.try_consume_plan_digest(
                         workspace_id, str(digest_value), thread_id,
                     ))
-                except Exception:
+                except Exception as hidden:
+                    logger.warning("chat.plan_not_consumed error=%s", type(hidden).__name__)
                     return False
 
         propose_changes_fn = None
@@ -4338,7 +4341,8 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                         with factory() as current:
                             row = current.get(AgentRun, _rid)
                             return bool(row.cancel_requested) if row is not None else False
-                    except Exception:
+                    except Exception as hidden:
+                        logger.warning("chat.cancel_unreadable error=%s", type(hidden).__name__)
                         return False
 
                 control.cancel_check = cancel_requested
@@ -4364,7 +4368,8 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                                     (saved_key or "").encode(), (fallback_key or "").encode()
                                 )
                             )
-                    except Exception:
+                    except Exception as hidden:
+                        logger.warning("chat.fallback_unchecked error=%s", type(hidden).__name__)
                         return False
 
             # WP-B/WP-C/D-02: execute real runtime capability & integration preflight before invoking
@@ -4745,8 +4750,8 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                                 "status": "FAILED",
                                 "error_type": error_type,
                             }, sort_keys=True)
-                except Exception:
-                    pass
+                except Exception as hidden:
+                    logger.warning("chat.failure_not_saved error=%s", type(hidden).__name__)
 
             def persist_failure_event(error_type):
                 if "run_failed" in emitted_types:
@@ -5179,7 +5184,8 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                     with factory() as current:
                         row = current.get(AgentRun, _rid)
                         return bool(row.cancel_requested) if row is not None else False
-                except Exception:
+                except Exception as hidden:
+                    logger.warning("chat.cancel_unreadable error=%s", type(hidden).__name__)
                     return False
             control.cancel_check = cancel_requested
         ctx = _build_runtime_tool_context(
@@ -5230,8 +5236,8 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                             "status": "FAILED",
                             "error_type": error_type,
                         }, sort_keys=True)
-            except Exception:
-                pass
+            except Exception as hidden:
+                logger.warning("chat.failure_not_saved error=%s", type(hidden).__name__)
 
         active_graph_controls[control.run_id] = (workspace_id, actor_id, None, control)
         try:
@@ -5281,8 +5287,8 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                         row.status = final_status
                         row.summary = f"deepagents {body.mode}/chat ({len(res.tool_calls or [])} tools)"[:200]
                         row.result_json = json.dumps(serialized, sort_keys=True)
-            except Exception:
-                pass
+            except Exception as hidden:
+                logger.warning("chat.result_not_saved error=%s", type(hidden).__name__)
         record_audit(
             db,
             workspace_id,
@@ -5441,7 +5447,8 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                     with factory() as current:
                         row = current.get(AgentRun, _rid)
                         return bool(row.cancel_requested) if row is not None else False
-                except Exception:
+                except Exception as hidden:
+                    logger.warning("chat.cancel_unreadable error=%s", type(hidden).__name__)
                     return False
             control.cancel_check = cancel_requested
         ctx = _build_runtime_tool_context(
@@ -5494,8 +5501,8 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                         if row is not None and row.status == "ACTIVE":
                             row.status = "FAILED"
                             row.summary = "deepagents failed"
-                except Exception:
-                    pass
+                except Exception as hidden:
+                    logger.warning("chat.failure_not_saved error=%s", type(hidden).__name__)
             raise HTTPException(404, "Thread not found.") from None
         except Exception:
             if not is_pg:
@@ -5505,8 +5512,8 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                         if row is not None and row.status == "ACTIVE":
                             row.status = "FAILED"
                             row.summary = "deepagents failed"
-                except Exception:
-                    pass
+                except Exception as hidden:
+                    logger.warning("chat.failure_not_saved error=%s", type(hidden).__name__)
             raise
         if not is_pg:
             final_status = "CANCELLED" if res.cancelled else "INTERRUPTED" if res.interrupted else "COMPLETED"
@@ -5524,8 +5531,8 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                             "resumed": True,
                             "status": final_status,
                         }, sort_keys=True)
-            except Exception:
-                pass
+            except Exception as hidden:
+                logger.warning("chat.result_not_saved error=%s", type(hidden).__name__)
         record_audit(
             db,
             workspace_id,
@@ -11658,8 +11665,8 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                                 "status": "FAILED",
                                 "error_type": "ResumeError",
                             }, sort_keys=True)
-                except Exception:
-                    pass
+                except Exception as hidden:
+                    logger.warning("chat.failure_not_saved error=%s", type(hidden).__name__)
             raise
         try:
             agent_res.model_resolution = resolution.public()
@@ -11682,8 +11689,8 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                             "status": final_status,
                             "model_resolution": resolution.public(),
                         }), sort_keys=True)
-            except Exception:
-                pass
+            except Exception as hidden:
+                logger.warning("chat.result_not_saved error=%s", type(hidden).__name__)
         return agent_res
 
     composio_routes = install_composio_routes(router, app=app, factory=factory, auth=auth,

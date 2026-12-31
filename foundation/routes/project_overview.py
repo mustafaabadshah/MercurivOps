@@ -14,6 +14,7 @@ from sqlalchemy import select
 from foundation.execution.data_versions import data_root
 from foundation.integrations.broker import PROJECT_FILES
 from foundation.store import AuditEvent, Conversation, GitHubProposalRecord, IacProposalRecord
+from foundation.v3.plan_changes import pages_in
 
 # Which tool a recorded step used, so chat can explain what really happened in this project.
 TOOLS = {
@@ -140,6 +141,14 @@ def _rows(db, workspace_id: str, project_id: str, name: str, most: int = 60) -> 
     return rows
 
 
+def _per_day(items: list[tuple[str, int]]) -> str:
+    """Counted here, because the model counts long lists wrong."""
+    days: dict[str, list[str]] = {}
+    for day, number in items:
+        days.setdefault(day, []).append(str(number))
+    return "; ".join(f"{day}: {len(numbers)} ({', '.join(numbers)})" for day, numbers in days.items())
+
+
 def _time(seconds: float) -> str:
     return datetime.fromtimestamp(seconds).strftime("%d %b %H:%M")
 
@@ -148,15 +157,16 @@ def _time(seconds: float) -> str:
 # tests/test_project_overview.py checks that the page has each of them.
 GUIDE = """[What the user can do in MercurivOps, and where. These work today; name the button instead of offering to write code for it]
 - In chat: 'deploy this app' runs it, 'stop my app' stops it, 'merge it' opens the merge popup, 'run it with Terraform', 'run it on Kubernetes', 'show my data'.
-- The app's box in chat ('Your app'): 'Go back' (one version only, the one before; saved chats and files in /data stay), 'Settings and keys' (stored encrypted, given to the app when it starts, never typed in chat), 'Check for security problems', 'Stop'.
-- 'Share with teammates', in the same box: a temporary web link. The user types the email addresses and sends the link to those people; each opens it and signs in with a code sent by email. It works while this computer is on and ends after the chosen hours, when the user closes it, or when the app is updated or restarted; then they share again and the address is new. It is for testing with trusted people, not for customers.
-- Chatbots: 'Documents and tests' in the same box adds text or PDF files and test questions as a pull request. A new version that fails its test questions is replaced by the version before.
+- The app's box in chat ('Your app'): 'Go back' (one version only, the one before; saved chats and files in /data stay, because /data is a Docker volume outside the container), 'Settings and keys' (stored encrypted, given to the app when it starts, never typed in chat; whoever controls Docker on this computer can read them there), 'Check for security problems', 'Stop'.
+- 'Share with teammates', in the same box: a temporary web link. The user types the email addresses and sends the link to those people; MercurivOps does not send it. Each opens it and signs in with a code that comes by email. It works while this computer is on and ends after the chosen hours, when the user closes it, or when the app is updated or restarted; then they share again and the address is new. It is for testing with trusted people, not for customers.
+- Chatbots: 'Documents and tests' in the same box adds text or PDF files and test questions as a pull request. The chatbot knows them only after the user merges it and the new version runs. It does not change facts.md or instructions.md: for those the user asks for the change here in chat. A new version that fails its test questions is replaced by the version before. The chatbot's own AI model, address and key are in 'Settings and keys' in its box, not on the 'Settings' page.
 - Data: 'show my data' opens the data card: replace the file, train again, go back to an older data version, compare new data with the training data.
 - 'Connectors' page: start and stop Grafana with Prometheus (charts) and MLflow (model records), and connect GitHub and Slack.
-- 'Status' page: what runs, which tools work and what happened in one project. 'Settings': the AI model and its key.
+- 'Status' page: what runs, which tools work and what happened in one project. 'Settings': the AI model and its key, for MercurivOps itself and this chat.
 - 'Auto-approve' in a chat approves plans and changes for the user, runs the tests, opens the pull request and, after the user merges, runs the new version. It never merges, and leaves workflow files to the user. It runs code the user has not read, and works only while that chat is open.
 - What leaves this computer: the question, this chat and the project files needed for the answer go to the AI provider chosen in Settings. MercurivOps does not send it the rows of the training data or saved keys.
-- A stopped or crashed app does not start again by itself, also not after a restart of this computer. MercurivOps tells the user in chat and in Slack, and the user starts it."""
+- A stopped or crashed app does not start again by itself, also not after a restart of this computer. MercurivOps tells the user in chat and in Slack, and the user starts it. Only on Kubernetes does the cluster restart a crashed app.
+- AWS, Azure or Google Cloud: never used with a real account yet. When asked for it, say that first, then name what works here for free."""
 
 TOOL_LABELS = {"Charts (Prometheus and Grafana)": ("Grafana", "Prometheus"), "Model records (MLflow)": ("MLflow",)}
 
@@ -204,7 +214,7 @@ def project_facts(db, workspace_id: str, project_id: str, name: str, actor_id: s
             continue
         if item["merged"]:
             pressed = merges.get(item.get("id"))
-            said = "merged" + (f" {_time(pressed['at'])} by {pressed['who']}" if pressed else "") + ("" if live is None else ", running now" if at == live else
+            said = "merged" + (f" {_time(pressed['at'])} by {pressed['who']}" if pressed else "") + ("" if live is None else ", running now: it is the newest change in the running version" if at == live else
                                ", part of the running version" if at > live else ", not running yet")
         else:
             said = {"EXECUTED": "pull request open, not merged from here" if item in open_now else "closed on GitHub, not merged from here",
@@ -214,7 +224,7 @@ def project_facts(db, workspace_id: str, project_id: str, name: str, actor_id: s
     steps = []
     for row in rows[:12]:
         event = _event(row, actor_id, name)
-        why = {"app.watch.failed": f": {row.detail.partition(' ')[2][:150]}",
+        why = {"app.watch.failed": f" (version {row.detail[:7]}): {row.detail.partition(' ')[2][:150]}",
                "app.watch.resolved": f": it {row.detail[:60]}. Who started it is not recorded"}.get(row.action, "")
         chosen = " (someone's choice, not a failure)" if row.action in ("app.run.go_back", "app.run.stop") else ""
         steps.append(f"- {_time(event['at'])} {event['what']}{why}{chosen}{f' (version {event["version"]})' if event['version'] else ''}, "
@@ -229,10 +239,13 @@ def project_facts(db, workspace_id: str, project_id: str, name: str, actor_id: s
         if {"facts.md", "instructions.md"} <= set(files):
             parts.append("This is a chatbot made by MercurivOps. It can answer from the user's own text or PDF files: 'Documents and "
                          "tests' in the app's box in chat adds them, and also updates an older chatbot. No code has to be written for that. "
+                         "It gets all of facts.md with every question, and from the documents only the few pieces that fit the question. Both count as facts, neither wins over the other. "
+                         "It answers at most 200 questions in 24 hours, for all visitors together, unless DAILY_LIMIT is set in its settings. "
                          "It saves every visitor's chat in the file /data/chats.sqlite3 in the app's Docker volume on this computer. You cannot read that file.")
         workflows = sorted(path for path in files if path.startswith(".github/workflows/"))
         parts.append(f"Files you can read here ({len(files)}{', the first ones of a larger project' if len(files) >= PROJECT_FILES else ''}; "
-                     f"pictures, very large and secret-looking files are left out): {', '.join(sorted(files))}")
+                     f"pictures, models, very large and secret-looking files are left out): {', '.join(sorted(files))}. A file or folder that is not "
+                     "in this list can still be on GitHub, so never say that it is missing there")
         parts.append("GitHub Actions: " + (
             f"checks run on GitHub from {', '.join(workflows)}. A merge from here waits until they pass." if workflows
             else "this repository has no workflow, so GitHub runs no checks."))
@@ -244,14 +257,18 @@ def project_facts(db, workspace_id: str, project_id: str, name: str, actor_id: s
         parts.append("File changes, newest first:\n" + "\n".join(lines)
                      + (f"\n- {left_out} older changes that were not merged are left out here" if left_out else "")
                      # shortcut: the caller reads the newest 50 changes, raise that when a project has many more.
+                     + (f"\nMerged with MercurivOps, per day (a merge made on github.com is not counted): {_per_day(pressed_on)}" if (pressed_on := [
+                         (_time(merges[item["id"]]["at"])[:6], item["number"]) for item in changes
+                         if item["merged"] and item.get("id") in merges]) else "")
                      + ("\n- Changes before these are not listed here, so do not say that one never happened" if len(changes) >= 50 else ""))
     if on_github is None:
         parts.append(f"Pull requests opened from here and not merged from here: {len(open_now)}. GitHub was not asked now: some "
                      "may be closed there, so do not give this as the number of open ones.")
     else:
-        parts.append(f"Open pull requests on GitHub right now ({len(on_github)}{' or more' if len(on_github) == 100 else ''}), "
+        parts.append(f"Open pull requests on GitHub right now, none of them merged ({len(on_github)}{' or more' if len(on_github) == 100 else ''}), "
                      "newest first: " + ("; ".join(
-                         f"{pull['number']} {pull['title']} (opened {pull['opened']})" for pull in on_github) or "none"))
+                         f"{pull['number']} {pull['title']} (opened {pull['opened']})" for pull in on_github) or "none")
+                     + (f". Opened per day: {_per_day([(pull['opened'], pull['number']) for pull in on_github])}" if len(on_github) > 1 else ""))
     if trouble and trouble.action == "app.watch.failed":
         version, _, reason = trouble.detail.partition(" ")
         parts.append(f"The app has an open problem since {_time(trouble.recorded_at)}: version {version[:7]}. Recorded reason: {reason[:300]}")
@@ -280,13 +297,15 @@ _SPLIT = re.compile(r"\btrain_test_split\(((?:[^()]|\([^()]*\))*)\)")
 
 
 def code_facts(documents: list) -> str:
-    """What the files say about two things the model guessed wrong: the web framework, and which rows the accuracy is from."""
+    """What the files say about things the model guessed wrong: the web framework, the pages, and where the accuracy comes from."""
     texts = {str(doc.path): str(doc.text or "") for doc in documents or []}
     code = {path: text for path, text in texts.items() if path.endswith(".py") and "test" not in path.lower()}
     said = []
     for path, text in code.items():
         if used := [_WEB[name] for name in dict.fromkeys(_IMPORT.findall(text)) if name in _WEB]:
             said.append(f"{path} serves its pages with {' and '.join(used)}.")
+        if pages := pages_in(text):
+            said.append(f"Pages in the code of {path}: {', '.join(pages[:20])}. A page that only a README or an open pull request names is not in it.")
     split = next((found for text in code.values() if (found := _SPLIT.search(text))), None)
     if split:
         try:
@@ -301,7 +320,10 @@ def code_facts(documents: list) -> str:
         said.append("The accuracy is measured only on rows that were held back from training"
                     + (f": {held} of the {rows} rows" if held else ", not on all rows")
                     + (f". {accuracy} means {right} of {held} right" if held and abs(right / held - accuracy) < 0.001 else "") + ".")
-    return "\n[Read from the project's files]\n" + "\n".join(said[:6]) if said else ""
+    for path in ("metrics.json", "scores.json"):
+        if 0 < len(texts.get(path, "")) <= 400:
+            said.append(f"Recorded results, {path}: {' '.join(texts[path].split())}")
+    return "\n[Read from the project's files]\n" + "\n".join(said[:10]) if said else ""
 
 
 _PULLS = re.compile(r"\bpull requests\s+((?:#?\d+(?!\d)(?:\s*,\s*(?:and\s+)?|\s+and\s+|\s+to\s+)?)+)(?!\s*(?:days?|hours?|minutes?|weeks?|times?|files?)\b)"
