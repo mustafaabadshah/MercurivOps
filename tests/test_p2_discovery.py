@@ -9,7 +9,7 @@ from langchain_core.outputs import ChatGeneration, ChatResult
 from langchain_core.utils.function_calling import convert_to_openai_tool
 from pydantic import Field
 
-from foundation.agent_runtime.discovery import ALWAYS_CORE, CORE, DISCOVERY, FRAMEWORK, ProgressiveTools
+from foundation.agent_runtime.discovery import ALWAYS_CORE, CORE, DISCOVERY, FRAMEWORK, SEARCHES, ProgressiveTools
 from foundation.agent_runtime.runtime import MercurivOpsAgentRuntime
 from foundation.agent_runtime.tool_adapter import ToolRuntimeContext, build_governed_tools
 
@@ -52,6 +52,13 @@ def run(tmp_path, script, *, broad=False, ctx=None, name="graph"):
     result = runtime.run_turn(question="Controlled engineering objective", thread_id=name, ctx=ctx,
                               chat_model=model, harness_profile="BASELINE_LEGACY" if broad else None)
     return result, model.observations, ctx
+
+
+def test_a_model_that_only_searches_loses_the_search_and_has_to_answer(tmp_path):
+    script = [call("discover_agent_tools", {"offset": 4 * i}, key=str(i)) for i in range(SEARCHES)]
+    result, observed, _ = run(tmp_path, script)
+    assert result.answer == "Controlled answer"
+    assert all(DISCOVERY in seen["names"] for seen in observed[:-1]) and DISCOVERY not in observed[-1]["names"]
 
 
 @pytest.mark.parametrize("script", [

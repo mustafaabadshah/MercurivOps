@@ -32,11 +32,16 @@ export function chatbotGoal(text: string) {
     wants: { code: true, chatbot: true, data: false, terraform: false, kubernetes: false, run: true, slack: goalOf(said).slack } };
 }
 
+const aFile = /\b(readme|dockerfile|[\w-]+\.(?:md|py|ya?ml|json|txt|html|css|js|ts|toml))\b/i;
+const anEdit = /^(add|change|make|put|write|turn|remove|update|fix|rename|replace|move|shorten|rewrite|set)\b/i;
+
 /** An order to edit a named file. Without this, "List the pages in the README as a table" was answered in chat instead. */
 export function asksForEdit(text: string) {
   const said = text.trim().replace(/^(?:please|can you|could you)\s+/i, "");
-  if (said.length > 400 || /\bdon'?t\b/i.test(said) || !/\b(readme|dockerfile|[\w-]+\.(?:md|py|ya?ml|json|txt|html|css|js|ts|toml))\b/i.test(said)) return false;
-  return /^(add|change|make|put|write|turn|remove|update|fix|rename|replace|move|shorten|rewrite|set)\b/i.test(said)
+  if (said.length > 400 || /\bdon'?t\b/i.test(said) || !aFile.test(said)) return false;
+  return anEdit.test(said)
+    // "When X happens, the app does Y. Make it do Z in app.py": the order may come after what is wrong, but names the file itself.
+    || said.replace(/^(?:when|if)\b[^,.?!]*,\s+/i, "").split(/(?<=[.!?])\s+/).some(part => anEdit.test(part) && aFile.test(part) && !part.endsWith("?"))
     || /^(list|describe|document|explain)\b.*\b(?:in|to|into) (?:the )?readme(?:\.md)?\b.*\b(?:as|with) (?:a |an )?(?:table|list|section|steps)\b/i.test(said);
 }
 

@@ -200,12 +200,16 @@ def _document_handoff_from_result(result: object, content: str, call_id: str) ->
     return parse_document_handoff(handoff_content)
 
 
+SEARCHES = 6  # the most any useful answer needed; one that found nothing went through every tool until its limit
+
+
 class ProgressiveTools(AgentMiddleware):
     def __init__(self, ctx, registered, *, broad=False):
         self.ctx, self.registered, self.broad = ctx, registered, broad
         self._instance_id = next(_SCOPE_SEQUENCE)
         self._fallback_disclosed: dict[tuple[Any, ...], tuple[str, ...]] = {}
         self.lock = threading.RLock()
+        self._searches: dict[tuple[Any, ...], int] = {}
         self.measurements = []
         self.filtered_by_context = False
         self.asked_again = False
@@ -225,6 +229,7 @@ class ProgressiveTools(AgentMiddleware):
             scope_key = self._scope_key()
             state_map, state_lock = self._disclosure_store()
             with state_lock:
+                self._searches[scope_key] = self._searches.get(scope_key, 0) + 1
                 accumulated = list(state_map.get(scope_key, ()))
                 for name in selected:
                     if name not in accumulated:
@@ -300,6 +305,8 @@ class ProgressiveTools(AgentMiddleware):
             selected = set(available) if self.broad else CORE | ALWAYS_CORE | set(state_map.get(scope_key, ()))
         selected &= set(available)
         selected |= {DISCOVERY} | FRAMEWORK
+        if self._searches.get(scope_key, 0) >= SEARCHES:
+            selected.discard(DISCOVERY)
         if "draft_governed_plan" in available and self.ctx.plan_wanted:
             selected.add("draft_governed_plan")
         if "draft_governed_plan" in available and _PLAN_REQUEST.search(str(getattr(self.ctx, "turn_question", "") or "")):

@@ -32,9 +32,12 @@ for (const said of [
 ]) assert.equal(changeGoal(said), null, said);
 
 for (const said of ["List the pages in the README as a table, with what each returns", "Update facts.md with our prices",
-  "Please add a section to README.md"]) assert.equal(asksForEdit(said), true, said);
+  "Please add a section to README.md",
+  "When Postgres is stopped, a visitor waits 30 seconds. Make it 5 seconds: add timeout=5 to the ConnectionPool in app.py.",
+  "When Postgres is stopped, make app.py wait only 5 seconds", "The title is wrong. Fix it in page.html"]) assert.equal(asksForEdit(said), true, said);
 for (const said of ["What is in the README?", "List the files", "Explain app.py", "Explain the README", "Don't change app.py",
-  "Add a health check"]) assert.equal(asksForEdit(said), false, said);
+  "Add a health check", "When I add a page, where does it go in app.py?", "What does app.py do? Make it short.",
+  "When I change app.py, does the app restart?", "When I am in app.py, add what?"]) assert.equal(asksForEdit(said), false, said);
 
 assert.equal(goalOf("Put it on Kubernetes and tell me if it stops").run, true);
 assert.equal(goalOf("Scale the deployment on Kubernetes and tell me on Slack").run, false);
