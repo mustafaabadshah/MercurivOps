@@ -4,7 +4,7 @@ MercurivOps is an agent-native software engineering and DevOps automation platfo
 
 **Core invariant:** the agent proposes and reasons; MercurivOps governance decides what is permitted; scoped workers execute approved actions; independent verification establishes whether the outcome actually succeeded.
 
-## What works today (2026-12-31)
+## What works today (2027-01-01)
 
 You ask in chat. MercurivOps reads the repository, proposes a plan and the exact file changes, and opens a pull request only after you approve. You merge it from MercurivOps with one click. Then **Run this version** builds and runs that exact commit with Docker on your computer, watches it, and offers **Go back** or **Plan a fix** when it fails.
 
@@ -18,6 +18,8 @@ You ask in chat. MercurivOps reads the repository, proposes a plan and the exact
 | Run the app with Terraform | **Works live** | This computer only; plan first, apply after approval |
 | Run the app on a small Kubernetes | **Works live** | This computer only, with Helm. It needs about 1 GB of free memory and three minutes. Apps with keys are refused |
 | Make and run a chatbot from one sentence | **Works live** | One practice chatbot: pull request, keys, run, a real answer, an update and going back. It keeps its chats |
+| Give an app its own Postgres, Redis and background worker | **Works live** | One practice chatbot: made with one click, backup, restore, going back, and an alert when the database stopped. Not with Terraform, Kubernetes or a server. Backups are not encrypted and stay on this computer. [Guide](docs/runbooks/APP_DATABASES.md) |
+| Let another UI on this computer look, ask, and ask for a change | **Works live** | Tried with the command line program. Its key can never approve, merge or run anything. Security review pending. [Guide](docs/api/UNIFIED_API.md) |
 | Test a prepared change before the pull request | **Works live** | Python tests, in a container without network. In the last ten practice changes 4 were right the first time |
 | Track data with DVC, train, record the score | **Works live** | A small practice model, three changes of data |
 | Start, stop, back up and restore your installation | **Works live** | [Local use guide](docs/runbooks/LOCAL_USE.md) |
