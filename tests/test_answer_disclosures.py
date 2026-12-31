@@ -176,6 +176,18 @@ def test_a_plan_for_a_worker_without_a_worker_program_is_sent_back_once():
     assert drafts("Write a daily summary", inside) == ["drafted"]
 
 
+def test_code_with_semicolons_stays_in_one_plan_step():
+    """Seen live: `} catch { a; b; }` became four steps on the Activity page."""
+    from foundation.agent_runtime.tool_adapter import build_governed_tools
+    from tests.test_agent_stage_budget_and_resumability import _make_context
+
+    ctx = _make_context()
+    steps = "In page.html write `catch { a = 1; b = 2; }`; run the tests"
+    build_governed_tools(ctx)["draft_governed_plan"].invoke({"objective": "Fix", "steps_summary": steps})
+    assert [step["title"] for step in ctx.drafted_plans[0]["steps"]] == [
+        "In page.html write `catch { a = 1; b = 2; }`", "run the tests"]
+
+
 def test_a_plan_of_report_headings_is_rejected_and_real_tasks_keep_their_evidence():
     import json
 

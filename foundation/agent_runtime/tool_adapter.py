@@ -1003,7 +1003,7 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
         # and a leading "*" is a bullet only when a space follows it ("*.pyc" is a file pattern).
         parts = [part for part in (steps_summary or "").split("\n") if part.strip()]
         if len(parts) == 1:
-            parts = re.split(r";\s+", parts[0])
+            parts = re.split(r";\s+(?=(?:[^`]*`[^`]*`)*[^`]*$)", parts[0])  # not inside `code`
         raw_lines = [re.sub(r"^\s*(?:\d+[.)]\s+|[-*•]\s+)", "", part).strip() for part in parts]
         clean_lines = [line for line in raw_lines if len(line) >= 4][:8]
         if clean_lines:
