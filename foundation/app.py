@@ -123,6 +123,7 @@ from foundation.routes.monitoring import install_monitoring_routes
 from foundation.routes.project_overview import (
     GUIDE,
     TOOL_LABELS,
+    code_facts,
     correct_from_records,
     install_project_overview_routes,
     project_facts,
@@ -12538,7 +12539,8 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                     logger.warning("chat.open_pulls_unavailable error=%s", type(error).__name__)
             facts = project_facts(current, workspace_id, project_id, repo.name if repo else "", user_id, running, changes,
                                   [item.path for item in documents or []], pulls_now, repo.commit if repo else "",
-                                  DataVersions(app.state.check_apps.app(workspace_id, project_id).name.rsplit("-", 1)[-1]).summary())
+                                  DataVersions(app.state.check_apps.app(workspace_id, project_id).name.rsplit("-", 1)[-1]).summary()
+                                  ) + code_facts(documents)
             # Without the whole list no number is doubted.
             return facts, None if pulls_now is None or len(changes) == 50 or len(pulls_now) == 100 else {
                 item["number"] for item in changes if item["number"]} | {item["number"] for item in pulls_now}

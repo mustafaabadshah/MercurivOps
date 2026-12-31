@@ -8,7 +8,14 @@ from pathlib import Path
 from foundation.agent_runtime.runtime import SUPERVISOR_CORE_RULES
 from foundation.execution import project_tests
 from foundation.execution.data_versions import DataVersions
-from foundation.routes.project_overview import GUIDE, TOOL_LABELS, correct_from_records, project_facts, running_app_note
+from foundation.routes.project_overview import (
+    GUIDE,
+    TOOL_LABELS,
+    code_facts,
+    correct_from_records,
+    project_facts,
+    running_app_note,
+)
 from foundation.store import AuditEvent
 from tests.test_app_run import (  # noqa: F401
     _commit,
@@ -70,6 +77,12 @@ def test_chat_gets_the_merges_runs_and_tools_that_really_happened(world, fake): 
                               [{"number": 31, "title": "Old 31", "opened": "2026-12-30"}, {"number": 1, "title": "By hand", "opened": "2026-12-01"}])
     assert "right now (2), newest first: 31 Old 31 (opened 2026-12-30); 1 By hand (opened 2026-12-01)" in asked
     assert "pull request 31: Old 31: pull request open" in asked and "Old 20: closed on GitHub, not merged from here" in asked
+    with world.app.state.database() as db:
+        older = [{**change, "title": f"Merged {n}", "number": n, "merge_sha": ""} for n in range(40, 28, -1)]
+        dropped = {"status": "CANCELLED", "merged": False, "title": "Dropped", "number": None, "merge_sha": ""}
+        history = project_facts(db, run.workspace_id, project, repository, run.actor_id, commit, [*older, dropped], [], [])
+    # Seen live: only the newest eight were given, and the chat said that an older merge never happened.
+    assert "pull request 29: Merged 29: merged" in history and "1 older changes that were not merged are left out" in history
     assert "main branch that was read: ddddddd" in said and "Which one is not recorded" in said and "This is a chatbot" not in said
     assert "Files you can read here (2;" in said and "tests/test_app.py" in said
     assert "The app failed: The app stopped (exit code 137)." in said
@@ -103,6 +116,22 @@ def test_chat_gets_the_shape_of_the_data_but_never_its_rows(tmp_path):
     assert store.summary().startswith("1 lines in 3 columns.") and "ali" not in store.summary()
     store.data.write_text('a,"' + "x" * 200_000 + "\n1,2\n", encoding="utf-8")  # a quote that never ends
     assert store.summary() == ""
+
+
+def test_chat_gets_the_web_framework_and_the_rows_behind_the_accuracy():
+    from types import SimpleNamespace as Doc
+
+    train = "from sklearn.model_selection import train_test_split\nparts = train_test_split(rows, list(names), {}random_state=0)\n"
+    metrics = Doc(path="metrics.json", text='{"accuracy": 0.9737, "rows": 150}')
+    server = Doc(path="app.py", text="import json\nfrom http.server import HTTPServer\n")
+    said = code_facts([server, Doc(path="train.py", text=train.format("")), metrics, Doc(path="tests/test_app.py", text="import flask\n")])
+    assert "app.py serves its pages with Python's own http.server" in said and "Flask" not in said
+    assert "38 of the 150 rows. 0.9737 means 37 of 38 right" in said
+    assert "30 of the 150 rows." in code_facts([Doc(path="train.py", text=train.format("test_size=0.2, ")), metrics])
+    # What the files do not say is not worked out.
+    for size, numbers in (("test_size=SIZE, ", metrics), ("", Doc(path="metrics.json", text="broken"))):
+        assert "held back from training, not on all rows." in code_facts([Doc(path="train.py", text=train.format(size)), numbers])
+    assert code_facts([Doc(path="README.md", text="import flask")]) == ""
 
 
 def test_every_button_the_chat_names_is_on_the_page():

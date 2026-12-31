@@ -1,4 +1,6 @@
 """One project's history in plain words, read from the audit records. Nothing is stored here."""
+import json
+import math
 import re
 import shutil
 from collections.abc import Callable
@@ -111,7 +113,7 @@ def install_project_overview_routes(router: APIRouter, *, auth: Callable, get_db
             _event(row, actor_id, name) for row in _rows(db, workspace_id, project_id, name)]}
 
 
-def _rows(db, workspace_id: str, project_id: str, name: str) -> list[AuditEvent]:
+def _rows(db, workspace_id: str, project_id: str, name: str, most: int = 60) -> list[AuditEvent]:
     """This project's last recorded steps, newest first."""
     proposals = set()
     for table in (GitHubProposalRecord, IacProposalRecord):
@@ -133,7 +135,7 @@ def _rows(db, workspace_id: str, project_id: str, name: str) -> list[AuditEvent]
                 continue
             merged.add(row.target)
         rows.append(row)
-        if len(rows) == 60:
+        if len(rows) == most:
             break
     return rows
 
@@ -188,16 +190,17 @@ def project_facts(db, workspace_id: str, project_id: str, name: str, actor_id: s
 
     ``on_github`` is the list of open pull requests as GitHub has it now, or None when it was not read.
     """
-    rows = _rows(db, workspace_id, project_id, name)
+    rows = _rows(db, workspace_id, project_id, name, 2000)  # an older merge keeps its date, an older tool its place
     tools = [text for start, text in TOOLS.items() if any(row.action.startswith(start) for row in rows)]
     live = next((at for at, item in enumerate(changes) if item["merge_sha"] and running.startswith(item["merge_sha"])), None)  # the records keep 12 characters
     merges = {row.target: _event(row, actor_id, name) for row in rows
               if row.action == "github.pull.merge" and row.decision == "allowed"}
     open_now = [item for item in changes if item["status"] == "EXECUTED" and not item["merged"]
                 and (on_github is None or item["number"] in {pull["number"] for pull in on_github})]
-    lines = []
+    lines, left_out = [], 0
     for at, item in enumerate(changes):
-        if at >= 8 and item not in open_now:
+        if at >= 8 and not item["merged"] and item not in open_now:
+            left_out += 1
             continue
         if item["merged"]:
             pressed = merges.get(item.get("id"))
@@ -238,7 +241,10 @@ def project_facts(db, workspace_id: str, project_id: str, name: str, actor_id: s
     if tools:
         parts.append("Tools used here:\n" + "\n".join(f"- {text}" for text in tools))
     if lines:
-        parts.append("File changes, newest first:\n" + "\n".join(lines))
+        parts.append("File changes, newest first:\n" + "\n".join(lines)
+                     + (f"\n- {left_out} older changes that were not merged are left out here" if left_out else "")
+                     # shortcut: the caller reads the newest 50 changes, raise that when a project has many more.
+                     + ("\n- Changes before these are not listed here, so do not say that one never happened" if len(changes) >= 50 else ""))
     if on_github is None:
         parts.append(f"Pull requests opened from here and not merged from here: {len(open_now)}. GitHub was not asked now: some "
                      "may be closed there, so do not give this as the number of open ones.")
@@ -265,6 +271,37 @@ def project_facts(db, workspace_id: str, project_id: str, name: str, actor_id: s
                  "checks (if there is a workflow), user merges, Docker builds and starts it, MercurivOps asks "
                  "/health. If that fails, the version before runs again.")
     return "\n".join(parts)
+
+
+_WEB = {"flask": "Flask", "fastapi": "FastAPI", "django": "Django", "streamlit": "Streamlit", "gradio": "Gradio",
+        "http.server": "Python's own http.server, without a web framework"}
+_IMPORT = re.compile(r"^\s*(?:from|import)\s+(http\.server|\w+)", re.MULTILINE)
+_SPLIT = re.compile(r"\btrain_test_split\(((?:[^()]|\([^()]*\))*)\)")
+
+
+def code_facts(documents: list) -> str:
+    """What the files say about two things the model guessed wrong: the web framework, and which rows the accuracy is from."""
+    texts = {str(doc.path): str(doc.text or "") for doc in documents or []}
+    code = {path: text for path, text in texts.items() if path.endswith(".py") and "test" not in path.lower()}
+    said = []
+    for path, text in code.items():
+        if used := [_WEB[name] for name in dict.fromkeys(_IMPORT.findall(text)) if name in _WEB]:
+            said.append(f"{path} serves its pages with {' and '.join(used)}.")
+    split = next((found for text in code.values() if (found := _SPLIT.search(text))), None)
+    if split:
+        try:
+            measured = json.loads(texts.get("metrics.json") or "{}")
+            rows, accuracy = int(measured["rows"]), float(measured["accuracy"])
+        except (ValueError, TypeError, KeyError):
+            rows, accuracy = 0, 0.0
+        size = re.search(r"\btest_size\s*=\s*([^,\s]+)", split[1])
+        part = size[1] if size else "0.25"  # what scikit-learn takes when nothing is given
+        held = math.ceil(rows * float(part)) if rows and "train_size" not in split[1] and re.fullmatch(r"0?\.\d+", part) else 0
+        right = round(accuracy * held)
+        said.append("The accuracy is measured only on rows that were held back from training"
+                    + (f": {held} of the {rows} rows" if held else ", not on all rows")
+                    + (f". {accuracy} means {right} of {held} right" if held and abs(right / held - accuracy) < 0.001 else "") + ".")
+    return "\n[Read from the project's files]\n" + "\n".join(said[:6]) if said else ""
 
 
 _PULLS = re.compile(r"\bpull requests\s+((?:#?\d+(?!\d)(?:\s*,\s*(?:and\s+)?|\s+and\s+|\s+to\s+)?)+)(?!\s*(?:days?|hours?|minutes?|weeks?|times?|files?)\b)"
