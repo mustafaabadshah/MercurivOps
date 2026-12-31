@@ -68,7 +68,6 @@ def _configure_environment(tmp_path: Path, monkeypatch) -> None:
         monkeypatch.delenv(key, raising=False)
     for key in (
         "MERCURIVOPS_DATABASE",
-        "COMPOSIO_EXECUTION_MODE",
         "MERCURIVOPS_DESKTOP_ORIGIN",
     ):
         monkeypatch.delenv(key, raising=False)
@@ -1171,7 +1170,7 @@ print("M42B_B6_CHILD_RESULT " + json.dumps(result, default=str))
     env = {key: value for key, value in os.environ.items()}
     for key in PROVIDER_ENV_KEYS:
         env.pop(key, None)
-    for key in ("MERCURIVOPS_DATABASE", "COMPOSIO_EXECUTION_MODE"):
+    for key in ("MERCURIVOPS_DATABASE",):
         env.pop(key, None)
     env.update({
         "MERCURIVOPS_PERSISTENCE_MODE": "production",

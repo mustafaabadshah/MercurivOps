@@ -66,7 +66,7 @@ API_TOKEN_GENERIC_PROVIDERS = frozenset({"gitlab", "azure_devops", "container_re
 BROKER_ROTATION_AUTH_STRATEGIES = frozenset({"github_app", "api_token", "jenkins_api_token"})
 
 DEDICATED_PROVIDER_AUTH_STRATEGIES: dict[str, tuple[str, ...]] = {
-    "github": ("oauth2_pkce", "composio_managed"),
+    "github": ("oauth2_pkce",),
     "gitlab": ("oauth2_pkce",),
     "aws": ("aws_sts_external_id",),
     "azure_cloud": ("azure_workload_federation",),

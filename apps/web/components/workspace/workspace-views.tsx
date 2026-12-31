@@ -227,7 +227,6 @@ export function ConnectionsView({ base, repositories, projects, owner, userId, g
   const [authorization, setAuthorization] = useState<DirectProviderMetadata>();
   const [additionalAccount, setAdditionalAccount] = useState(false);
   const [authOptions, setAuthOptions] = useState<Record<string, boolean>>();
-  const [composioGithubReady, setComposioGithubReady] = useState(false);
   const [gitlabProjects, setGitlabProjects] = useState<{ id: number; name: string }[]>();
 
   const refreshAccounts = useCallback(async () => {
@@ -264,9 +263,6 @@ export function ConnectionsView({ base, repositories, projects, owner, userId, g
       .catch(error => { if (current) setConnectionError(failureMessage(error)); });
     load<Record<string, boolean>>(base + "/account-authorization").then(items => { if (current) setAuthOptions(items); })
       .catch(() => { if (current) setAuthOptions({}); });
-    load<{ toolkits?: { toolkit: string }[] }>(base + "/managed-integrations/catalog")
-      .then(data => { if (current) setComposioGithubReady(Boolean(data.toolkits?.some(t => t.toolkit === "github"))); })
-      .catch(() => { if (current) setComposioGithubReady(false); });
     load<{ providers: ResearchProvider[] }>(base + "/research/providers")
       .then(result => { if (current) setProviders(result.providers); })
       .catch(error => { if (current) setProviderError(failureMessage(error)); });
@@ -519,7 +515,7 @@ export function ConnectionsView({ base, repositories, projects, owner, userId, g
     {owner && <button type="button" className="ghost" aria-expanded={advancedOpen} aria-pressed={advancedOpen} onClick={() => setPopup("mcp")}><WorkspaceIcon name="plus" /> Custom app</button>}
     </div>
     {authorization && <AccountAuthorization key={`${authorization.provider_id}:${additionalAccount}`} base={base} provider={authorization.provider_id}
-      additional={additionalAccount} composioAvailable={composioGithubReady}
+      additional={additionalAccount}
       name={authorization.display_name} configured={authOptions ? Boolean(authOptions[authorization.provider_id]) : undefined}
       close={() => setAuthorization(undefined)} connected={authorized} />}
     {tab === "connected" && <section className="stack" aria-label="Connected accounts" aria-busy={!accountsReady && !connectionError}>
@@ -636,7 +632,7 @@ export function ConnectionsView({ base, repositories, projects, owner, userId, g
         <section className="card stack" aria-label="Active integration broker" data-testid="active-integration-broker">
       <div className="row" style={{ justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.5rem" }}>
         <div className="row">
-          <strong>{broker.provider === "openconnector" ? (broker.self_hosted ? "Open Connector (Self-Hosted)" : "Open Connector (Cloud)") : "Composio (Managed)"}</strong>
+          <strong>{broker.provider === "openconnector" ? (broker.self_hosted ? "Open Connector (Self-Hosted)" : "Open Connector (Cloud)") : "GitHub sign-in service"}</strong>
           <span className={`pill ${broker.status === "configured" ? "success" : "warn"}`}>{broker.status}</span>
           {broker.provider === "openconnector" && <span className="pill">{broker.self_hosted ? "self-hosted" : "cloud"}</span>}
           {broker.provider === "openconnector" && ocStatus && <span className={`pill ${ocStatus.github_connected ? "success" : ocStatus.github_ready ? "info" : "warn"}`}>
@@ -666,7 +662,7 @@ export function ConnectionsView({ base, repositories, projects, owner, userId, g
       : <section className="card stack" aria-label="Active integration broker" data-testid="active-integration-broker">
       <div className="row" style={{ justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.5rem" }}>
         <div className="row">
-          <strong>{broker.provider === "openconnector" ? (broker.self_hosted ? "Open Connector (Self-Hosted)" : "Open Connector (Cloud)") : "Composio (Managed)"}</strong>
+          <strong>{broker.provider === "openconnector" ? (broker.self_hosted ? "Open Connector (Self-Hosted)" : "Open Connector (Cloud)") : "GitHub sign-in service"}</strong>
           <span className={`pill ${broker.status === "configured" ? "success" : "warn"}`}>{broker.status}</span>
           {broker.provider === "openconnector" && <span className="pill">{broker.self_hosted ? "self-hosted" : "cloud"}</span>}
           {broker.provider === "openconnector" && ocStatus && <span className={`pill ${ocStatus.github_connected ? "success" : ocStatus.github_ready ? "info" : "warn"}`}>

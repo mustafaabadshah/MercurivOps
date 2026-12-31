@@ -2,7 +2,7 @@
 
 These tests exercise normal application startup composition from validated environment
 configuration with local persistence and explicitly labelled offline adapters. No live
-provider, Composio, or GitHub calls are made. Production validation remains fail-closed;
+provider or GitHub calls are made. Production validation remains fail-closed;
 tests that exercise validated-patch mechanics attach the explicitly test-only simulated
 isolation backend from ``tests/support_m40a_validation.py`` and never claim OS-enforced
 isolation.
@@ -21,20 +21,16 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
-from test_p7_3_ci_investigation import (
-    ACCOUNT_ID,
-    EXPECTED_EXCLUDED_META,
-    EXPECTED_TOOLS,
-    FAILED_RUN_ID,
+from support_m40a_validation import attach_test_only_validation_backend
+from test_p7_1_workflow_integration import (
     RAW_LOG_SECRET,
     _add_member,
+    _bind_repo,
     _bootstrap,
     _login_headers,
     _make_git_repo,
     _make_harness,
-    _seed_managed_binding,
     _wf_url,
-    build_p73_transport,
 )
 
 import foundation.app as app_module
@@ -48,19 +44,18 @@ from foundation.store import (
     Project,
     WorkingMemoryRecord,
 )
-from foundation.v3.composio_adapter import (
-    ALLOWED_GITHUB_READ_TOOLS,
-    EXCLUDED_META_TOOLS,
-    inspect_composio_tool_policy,
-)
 from foundation.v3.workflow_integration import WRITE_EXECUTION_DISABLED
+from foundation.v3.workflow_proposer import OfflineScriptedFixtureProposer
+
+FAILED_RUN_ID = 7001
+# Every GitHub call one investigation makes: all of them only read.
+READ_OPS = ["get_repo", "list_runs", "list_jobs", "read_logs", *["read_file_pinned"] * 4]
 
 
 @pytest.fixture(autouse=True)
 def _venv_scripts_on_path(monkeypatch):
     scripts = str(Path(sys.executable).parent)
     monkeypatch.setenv("PATH", scripts + os.pathsep + os.environ.get("PATH", ""))
-    monkeypatch.delenv("COMPOSIO_API_KEY", raising=False)
 
 
 def _make_e2e_app(
@@ -71,11 +66,9 @@ def _make_e2e_app(
     db_name: str,
     repo: Path,
     harness,
-    transport,
     extra_env: dict[str, str | None] | None = None,
 ):
     for key in (
-        "COMPOSIO_API_KEY",
         "MERCURIVOPS_WORKFLOW_LIVE_PROVIDER",
         "MERCURIVOPS_WORKFLOW_LIVE_MODEL",
         "MERCURIVOPS_WORKFLOW_LIVE_MAX_COST_USD",
@@ -88,7 +81,6 @@ def _make_e2e_app(
     env = {
         "MERCURIVOPS_LOCAL_VAULT_DIR": str(tmp_path / "vault"),
         "GITHUB_WEBHOOK_SECRET": "m40a-webhook-secret",
-        "MERCURIVOPS_WORKFLOW_EVIDENCE_MODE": "managed_investigation",
         "MERCURIVOPS_WORKFLOW_LEASE_SECONDS": "180",
         "MERCURIVOPS_WORKFLOW_PROPOSER_MODE": proposer_mode,
         "MERCURIVOPS_WORKFLOW_SOURCE_RESOLVER_MODE": "configured_roots",
@@ -108,7 +100,6 @@ def _make_e2e_app(
     # Offline connector adapters only; workflow proposer, source resolver, validation
     # contract and fail-closed isolation backend all come from normal startup composition.
     app.state.github_harness = harness
-    app.state.composio_transport = transport
     return app
 
 
@@ -130,9 +121,6 @@ def _audit_events(app, workspace_id: str) -> list[AuditEvent]:
 def test_normal_startup_offline_fail_closed_plan_approval_restart_and_security(tmp_path, monkeypatch):
     repo, head = _make_git_repo(tmp_path)
     harness = _make_harness(head)
-    transport, state = build_p73_transport(
-        repo_full_name=harness.full_name, repository_id=harness.repository_id, head=head
-    )
     app = _make_e2e_app(
         tmp_path,
         monkeypatch,
@@ -140,12 +128,10 @@ def test_normal_startup_offline_fail_closed_plan_approval_restart_and_security(t
         db_name="m40a-e2e.db",
         repo=repo,
         harness=harness,
-        transport=transport,
     )
     try:
         # AC-01: normal startup composed workflow dependencies; production isolation stays fail-closed.
         assert app.state.workflow_composition["contract_version"] == "m40a.composition.v1"
-        assert app.state.workflow_composition["evidence_mode"] == "managed_investigation"
         assert app.state.workflow_composition["proposer_mode"] == "offline_scripted_fixture"
         assert app.state.workflow_composition["offline_proposer"] is True
         assert app.state.workflow_composition["live_model_enabled"] is False
@@ -159,13 +145,25 @@ def test_normal_startup_offline_fail_closed_plan_approval_restart_and_security(t
 
         with TestClient(app) as client:
             ctx = _bootstrap(client)
-            _seed_managed_binding(app, state, ctx=ctx, harness=harness, head=head)
+            _bind_repo(app, ctx=ctx, harness=harness, head=head)
             base = _wf_url(ctx)
             request_body = {
                 "objective": "Scenario C: investigate the failing CI test and propose a minimal correction",
                 "run_id": str(FAILED_RUN_ID),
                 "evidence_paths": ["calculator.py", "test_calculator.py"],
             }
+            # Without an approved sandbox nothing runs and nothing is proposed.
+            refused = client.post(
+                base,
+                headers={**ctx.headers, "Idempotency-Key": "m40a-e2e-refused"},
+                json=request_body,
+            )
+            assert refused.status_code == 409, refused.text
+            assert "VALIDATION_ISOLATION_UNAVAILABLE" in refused.text
+            assert client.get(base).json()["workflows"][0]["status"] == "FAILED"
+            harness.requests.clear()
+
+            attach_test_only_validation_backend(app)
             started = client.post(
                 base,
                 headers={**ctx.headers, "Idempotency-Key": "m40a-e2e-main"},
@@ -176,59 +174,21 @@ def test_normal_startup_offline_fail_closed_plan_approval_restart_and_security(t
             wf_id = body["workflow_id"]
             assert isinstance(wf_id, str)
             assert body["status"] == "AWAITING_APPROVAL"
-            assert body["contract_version"] == "p7.3"
             assert body["write_execution_enabled"] is False
             assert body["write_execution"]["enabled"] is False
             assert body["write_execution"]["reason"] == "P7_1_WRITE_EXECUTION_DISABLED"
             assert body["failure"] is None
 
-            # Exact 64-bit run IDs remain decimal strings through persistence and origin.
-            assert body["result"]["failing_run_id"] == str(FAILED_RUN_ID)
-            assert body["evidence"]["failing_run"]["id"] == str(FAILED_RUN_ID)
-            assert body["investigation"]["failing_run_id"] == str(FAILED_RUN_ID)
-
-            # Offline model labelling and separate authorization decisions.
-            model_auth = body["model_authorization"]
-            assert model_auth["offline"] is True
-            assert model_auth["offline_quality_label"] == "OFFLINE_SCRIPTED_FIXTURE_NOT_LIVE_MODEL_QUALITY"
-            assert model_auth["live_calls"] is False
-            assert model_auth["authorization_mode"] == "offline_proposal_permission_only"
-            assert model_auth["proposal_permission"]["allowed"] is True
-            assert model_auth["proposal_permission"]["reason"] == "PROPOSAL_PERMISSION_GRANTED_OFFLINE"
-            assert model_auth["live_provider_authorization"]["allowed"] is False
-            assert model_auth["live_provider_authorization"]["requested"] is False
-            assert model_auth["live_provider_authorization"]["live_calls"] is False
-
-            # Grounded diagnosis, capability gap, and no fabricated patch output when validation is blocked.
             evidence = body["evidence"]
-            assert evidence["source"] == "composio_managed_github_read_only"
-            assert evidence["provenance"]["managed_execution_used"] is True
-            assert evidence["provenance"]["composio_managed"]["allowlist_unchanged"] is True
-            assert evidence["provenance"]["capability_gap_codes"] == ["CAPABILITY_GAP_CI_JOB_LOGS"]
-            assert body["capability_report"]["capability_gaps"][0]["code"] == "CAPABILITY_GAP_CI_JOB_LOGS"
-            proposed = body["proposed_changes"]
-            assert proposed["unexecuted"] is True
-            assert proposed["write_execution_enabled"] is False
-            assert proposed["diagnosis"]["validation"]["validated"] is True
-            assert proposed["diagnosis"]["supporting_evidence_ids"]
-            calc = next(i for i in evidence["items"] if i.get("path") == "calculator.py")
-            assert calc["commit_sha"] == head
-            assert calc["evidence_id"] in proposed["diagnosis"]["supporting_evidence_ids"]
-            patch_validation = proposed["patch_validation"]
-            assert patch_validation["status"] == "not_validated"
-            assert patch_validation["reason"] == "VALIDATION_ISOLATION_UNAVAILABLE"
-            assert patch_validation["validation_contract"]["contract_revision"] == contract_revision
-            assert patch_validation["baseline_validation_result"]["status"] == "blocked"
-            assert patch_validation["baseline_validation_result"]["executed"] is False
-            assert patch_validation["baseline_validation_result"]["code"] == "VALIDATION_ISOLATION_UNAVAILABLE"
-            isolation = patch_validation["baseline_validation_result"]["isolation"]
-            assert isolation["available"] is False
-            assert isolation["backend_id"] == "fail_closed_unconfigured"
-            assert isolation["enforced_controls"] == []
-            assert not proposed.get("unified_diff")
-            assert proposed["proposed_edits"] == []
-            assert body["proposal_id"] is None
-            assert body["proposal_digest"] is None
+            assert evidence["source"] == "m50_github_engine"
+            assert evidence["failing_run"]["id"] == FAILED_RUN_ID
+            assert {item["path"]: item["commit_sha"] for item in evidence["files"]} == {
+                "calculator.py": head,
+                "test_calculator.py": head,
+            }
+            assert body["proposed_changes"]["proposed_edits"][0]["path"] == "calculator.py"
+            assert body["proposal_id"] and body["proposal_digest"]
+            plan_operations = body["proposed_changes"]["approval_operations"]
 
             # AC-03: immutable persisted plan revision bound to evidence/diagnosis/validation contract.
             plan = body["execution_plan"]
@@ -247,19 +207,15 @@ def test_normal_startup_offline_fail_closed_plan_approval_restart_and_security(t
             assert plan["validation_contract_revision"] == contract_revision
             assert plan["evidence_digest"] and plan["diagnosis_digest"]
             assert plan["proposed_change_scope"]["unexecuted"] is True
-            assert plan["proposed_change_scope"]["files"] == []
+            assert plan["proposed_change_scope"]["files"] == [{"action": "modify", "path": "calculator.py"}]
             assert plan["validation"]["network_access"] == "denied"
             assert plan["validation"]["shell_allowed"] is False
             assert plan["validation"]["contract_revision"] == contract_revision
             assert plan["validation"]["required"] is True
-            assert plan["validation"]["result"] is None
-            assert (
-                plan["validation"]["patch_validation"]["reason"]
-                == "VALIDATION_ISOLATION_UNAVAILABLE"
-            )
+            assert plan["validation"]["result"]["status"] == "passed"
+            assert plan["validation"]["independent_verification"]["verified"] is True
             assert body["plan_revisions"] == [plan]
             assert plan["diagnosis"]["root_cause"]
-            assert plan["capability_gaps"] and plan["capability_gaps"][0]["code"] == "CAPABILITY_GAP_CI_JOB_LOGS"
 
             # AC-10: no secrets, credentials, or connected account ids in plan/view/audit payloads.
             serialized = json.dumps(
@@ -267,10 +223,8 @@ def test_normal_startup_offline_fail_closed_plan_approval_restart_and_security(t
             )
             assert RAW_LOG_SECRET not in serialized
             assert "connected_account_id" not in json.dumps(plan, ensure_ascii=False)
-            assert ACCOUNT_ID not in json.dumps(plan, ensure_ascii=False)
-            assert "ca_" not in json.dumps(plan, ensure_ascii=False)
 
-            # Audit chain, plan event, and separate model-authorization receipt.
+            # Audit chain and plan event.
             assert body["audit"]["chain_valid"] is True
             assert body["audit"]["workspace_chain_valid"] is True
             stages = [event["stage"] for event in body["audit_history"]]
@@ -281,24 +235,15 @@ def test_normal_startup_offline_fail_closed_plan_approval_restart_and_security(t
             assert plan_event["detail"]["plan_id"] == plan["plan_id"]
             assert plan_event["detail"]["plan_digest"] == plan["content_digest"]
             workspace_events = _audit_events(app, ctx.ws_id)
-            model_events = [e for e in workspace_events if e.action == "workflow.model_authorization"]
-            assert model_events
-            receipt = json.loads(model_events[-1].receipt_json)
-            assert receipt["proposal_permission"]["allowed"] is True
-            assert receipt["live_provider_authorization"]["allowed"] is False
-            assert receipt["live_calls"] is False
             plan_audit = [e for e in workspace_events if e.action == "workflow.plan_revision"]
             assert plan_audit and plan["content_digest"][:16] in plan_audit[-1].detail
 
             # Zero writes anywhere: harness read_logs only, no branches/commits/pulls, clean repo,
             # allowlisted read-only tools only, no direct tool execution endpoint.
-            assert [r["op"] for r in harness.requests] == ["read_logs"]
+            assert [r["op"] for r in harness.requests] == READ_OPS
             assert len(harness.branches) == 1
             assert harness.pulls == {}
             assert len(harness.commits) == 1
-            assert state["tool_calls"] == []
-            assert state["session_calls"]
-            assert {c["slug"] for c in state["session_calls"]} <= set(EXPECTED_TOOLS)
             assert (repo / "calculator.py").read_text(encoding="utf-8") == (
                 "def multiply(a, b):\n    return a + b\n"
             )
@@ -314,7 +259,6 @@ def test_normal_startup_offline_fail_closed_plan_approval_restart_and_security(t
             with TestClient(app) as member_client:
                 member_headers = _login_headers(member_client, "member-m40a@example.com")
                 assert member_client.get(f"{base}/{wf_id}", headers=member_headers).status_code == 200
-                assert member_client.get(f"{base}/runs", headers=member_headers).status_code in (403, 409)
                 assert member_client.post(
                     f"{base}/{wf_id}/approve", headers=member_headers, json={}
                 ).status_code in (403, 404)
@@ -407,7 +351,7 @@ def test_normal_startup_offline_fail_closed_plan_approval_restart_and_security(t
                 )
                 db.add(
                     Document(
-                        repository_id="repo_p73",
+                        repository_id="repo_p71",
                         path="docs/architecture.md",
                         blob_sha="b" * 40,
                         text="Architecture document retained separately from plans.",
@@ -423,8 +367,7 @@ def test_normal_startup_offline_fail_closed_plan_approval_restart_and_security(t
             db_name="m40a-e2e.db",
             repo=repo,
             harness=harness,
-            transport=transport,
-        )
+            )
         try:
             with TestClient(app2) as client2:
                 headers2 = _login_headers(client2, ctx.email)
@@ -436,11 +379,9 @@ def test_normal_startup_offline_fail_closed_plan_approval_restart_and_security(t
                 assert detail_body["execution_plan"]["content_digest"] == plan["content_digest"]
                 assert detail_body["latest_plan_revision"] == 1
                 assert len(detail_body["plan_revisions"]) == 1
-                assert detail_body["model_authorization"]["offline"] is True
-                assert detail_body["model_authorization"]["live_calls"] is False
                 assert detail_body["audit"]["chain_valid"] is True
                 assert detail_body["audit"]["workspace_chain_valid"] is True
-                assert detail_body["evidence"]["failing_run"]["id_text"] == str(FAILED_RUN_ID)
+                assert detail_body["evidence"]["failing_run"]["id"] == FAILED_RUN_ID
 
                 # Context stores survive reload without being overwritten by workflow activity.
                 conv = client2.get(f"/workspaces/{ctx.ws_id}/conversations/{conv_id}", headers=headers2)
@@ -451,7 +392,7 @@ def test_normal_startup_offline_fail_closed_plan_approval_restart_and_security(t
                 assert messages.status_code == 200, messages.text
                 assert any("Persisted question" in item["content"] for item in messages.json()["items"])
                 with app2.state.database() as db:
-                    doc = db.get(Document, ("repo_p73", "docs/architecture.md"))
+                    doc = db.get(Document, ("repo_p71", "docs/architecture.md"))
                     assert doc is not None and "Architecture document retained separately" in doc.text
                     mem_rows = db.scalars(select(WorkingMemoryRecord)).all()
                     assert mem_rows == []
@@ -486,18 +427,15 @@ def test_normal_startup_offline_fail_closed_plan_approval_restart_and_security(t
                 assert approved_body["write_execution_enabled"] is False
                 approval = approved_body["approval"]
                 assert approval["decision"] == "APPROVED"
-                assert approval["decision_scope"] == "diagnosis_decision_only"
-                assert approval["execution_permitted"] is False
                 assert approval["write_execution_enabled"] is False
-                assert approval["approved_operations"] == []
+                assert approval["approved_operations"] == plan_operations
                 assert approval["plan_id"] == plan["plan_id"]
                 assert approval["plan_revision"] == 1
                 assert approval["plan_digest"] == plan["content_digest"]
                 assert approval["approval_binds_plan"] is True
                 assert approved_body["audit"]["chain_valid"] is True
-                assert [r["op"] for r in harness.requests] == ["read_logs"]
+                assert [r["op"] for r in harness.requests] == READ_OPS
                 assert len(harness.branches) == 1 and harness.pulls == {} and len(harness.commits) == 1
-                assert state["tool_calls"] == []
                 assert client2.post(f"{base}/{wf_id}/approve", headers=headers2, json={}).status_code == 409
                 assert client2.post(f"{base}/{wf_id}/reject", headers=headers2, json={}).status_code == 409
                 assert client2.post(f"{base}/{wf_id}/execute", headers=headers2, json={}).status_code in (404, 405)
@@ -515,9 +453,6 @@ def test_test_only_simulated_validation_backend_mechanics_on_normal_startup(tmp_
     """
     repo, head = _make_git_repo(tmp_path)
     harness = _make_harness(head)
-    transport, state = build_p73_transport(
-        repo_full_name=harness.full_name, repository_id=harness.repository_id, head=head
-    )
     app = _make_e2e_app(
         tmp_path,
         monkeypatch,
@@ -525,11 +460,8 @@ def test_test_only_simulated_validation_backend_mechanics_on_normal_startup(tmp_
         db_name="m40a-e2e-sim.db",
         repo=repo,
         harness=harness,
-        transport=transport,
     )
     try:
-        from support_m40a_validation import attach_test_only_validation_backend
-
         attach_test_only_validation_backend(app)
         probe = app.state.workflow_validation_isolation_backend.probe()
         assert probe["test_only"] is True
@@ -538,7 +470,7 @@ def test_test_only_simulated_validation_backend_mechanics_on_normal_startup(tmp_
 
         with TestClient(app) as client:
             ctx = _bootstrap(client)
-            _seed_managed_binding(app, state, ctx=ctx, harness=harness, head=head)
+            _bind_repo(app, ctx=ctx, harness=harness, head=head)
             base = _wf_url(ctx)
             started = client.post(
                 base,
@@ -552,11 +484,7 @@ def test_test_only_simulated_validation_backend_mechanics_on_normal_startup(tmp_
             assert started.status_code == 201, started.text
             body = started.json()
             assert body["status"] == "AWAITING_APPROVAL"
-            assert body["investigation"]["approval_scope"] == "proposal_review_only"
             assert body["proposal_id"] and body["proposal_digest"]
-            assert body["proposed_changes"]["unexecuted"] is True
-            assert body["proposed_changes"]["patch_status"] == "validated"
-            assert body["proposed_changes"]["patch_validation"]["status"] == "validated"
             verification = body["test_verification"]
             assert verification["verification"]["verified"] is True
             assert verification["verification"]["original_preserved"] is True
@@ -592,15 +520,12 @@ def test_test_only_simulated_validation_backend_mechanics_on_normal_startup(tmp_
             assert approved.status_code == 200, approved.text
             approved_body = approved.json()
             approval = approved_body["approval"]
-            assert approval["decision_scope"] == "proposal_review_only"
-            assert approval["execution_permitted"] is False
             assert approval["write_execution_enabled"] is False
             assert approval["approval_binds_plan"] is True
             assert approval["plan_binding_digest"]
             assert approved_body["execution_plan"]["plan_id"] == plan["plan_id"]
-            assert [r["op"] for r in harness.requests] == ["read_logs"]
+            assert [r["op"] for r in harness.requests] == READ_OPS
             assert len(harness.branches) == 1 and harness.pulls == {} and len(harness.commits) == 1
-            assert state["tool_calls"] == []
             assert (repo / "calculator.py").read_text(encoding="utf-8").startswith("def multiply(a, b):\n    return a + b")
             status = subprocess.run(
                 ["git", "-C", str(repo), "status", "--porcelain"],
@@ -616,9 +541,6 @@ def test_test_only_simulated_validation_backend_mechanics_on_normal_startup(tmp_
 def test_live_model_start_denied_by_default_no_provider_call_and_separate_audit(tmp_path, monkeypatch):
     repo, head = _make_git_repo(tmp_path)
     harness = _make_harness(head)
-    transport, state = build_p73_transport(
-        repo_full_name=harness.full_name, repository_id=harness.repository_id, head=head
-    )
     import foundation.v3.engineering_workflow as ew
 
     def _forbidden(*args, **kwargs):  # pragma: no cover - must never run
@@ -632,14 +554,13 @@ def test_live_model_start_denied_by_default_no_provider_call_and_separate_audit(
         db_name="m40a-e2e-live.db",
         repo=repo,
         harness=harness,
-        transport=transport,
     )
     try:
         assert app.state.workflow_composition["proposer_mode"] == "live"
         assert app.state.workflow_composition["live_model_enabled"] is False
         with TestClient(app) as client:
             ctx = _bootstrap(client)
-            _seed_managed_binding(app, state, ctx=ctx, harness=harness, head=head)
+            _bind_repo(app, ctx=ctx, harness=harness, head=head)
             base = _wf_url(ctx)
             denied = client.post(
                 base,
@@ -670,7 +591,6 @@ def test_live_model_start_denied_by_default_no_provider_call_and_separate_audit(
             assert receipt["live_provider_authorization"]["live_calls"] is False
             assert receipt["live_provider_authorization"]["operator_live_enabled"] is False
             assert "API_KEY" not in model_event.receipt_json
-            assert state["tool_calls"] == [] and state["session_calls"] == []
             assert [r["op"] for r in harness.requests] == []
     finally:
         _dispose_app(app)
@@ -679,9 +599,6 @@ def test_live_model_start_denied_by_default_no_provider_call_and_separate_audit(
 def test_plan_revision_supersession_resume_recovery_and_stale_approval(tmp_path, monkeypatch):
     repo, head = _make_git_repo(tmp_path)
     harness = _make_harness(head)
-    transport, state = build_p73_transport(
-        repo_full_name=harness.full_name, repository_id=harness.repository_id, head=head
-    )
     app1 = _make_e2e_app(
         tmp_path,
         monkeypatch,
@@ -689,12 +606,12 @@ def test_plan_revision_supersession_resume_recovery_and_stale_approval(tmp_path,
         db_name="m40a-e2e-rev.db",
         repo=repo,
         harness=harness,
-        transport=transport,
     )
+    attach_test_only_validation_backend(app1)
     try:
         with TestClient(app1) as client:
             ctx = _bootstrap(client)
-            _seed_managed_binding(app1, state, ctx=ctx, harness=harness, head=head)
+            _bind_repo(app1, ctx=ctx, harness=harness, head=head)
             base = _wf_url(ctx)
             started = client.post(
                 base,
@@ -713,7 +630,7 @@ def test_plan_revision_supersession_resume_recovery_and_stale_approval(tmp_path,
             assert body["status"] == "AWAITING_APPROVAL"
 
         # Simulate a stale RUNNING lease from a crash after rev 1 was persisted; restart with a
-        # different configured offline proposer mode so the resumed diagnosis changes and must
+        # proposer that gives another cause, so the resumed diagnosis changes and must
         # create a new immutable revision instead of mutating rev 1.
         with app1.state.database() as db:
             row = db.get(EngineeringWorkflowRunRecord, wf_id)
@@ -725,11 +642,19 @@ def test_plan_revision_supersession_resume_recovery_and_stale_approval(tmp_path,
         app2 = _make_e2e_app(
             tmp_path,
             monkeypatch,
-            proposer_mode="offline_deterministic",
+            proposer_mode="offline_scripted_fixture",
             db_name="m40a-e2e-rev.db",
             repo=repo,
             harness=harness,
-            transport=transport,
+        )
+        attach_test_only_validation_backend(app2)
+        propose = OfflineScriptedFixtureProposer.propose
+        monkeypatch.setattr(
+            OfflineScriptedFixtureProposer,
+            "propose",
+            lambda self, **kwargs: propose(self, **kwargs).model_copy(
+                update={"root_cause": "Another cause found after the restart."}
+            ),
         )
         try:
             with TestClient(app2) as client2:
@@ -748,10 +673,6 @@ def test_plan_revision_supersession_resume_recovery_and_stale_approval(tmp_path,
                 resumed_body = resumed.json()
                 assert resumed_body["status"] == "AWAITING_APPROVAL"
                 assert resumed_body["attempt"] == 2
-                assert resumed_body["model_authorization"]["offline"] is True
-                assert resumed_body["model_authorization"]["offline_quality_label"] == (
-                    "OFFLINE_DETERMINISTIC_NOT_LIVE_MODEL_QUALITY"
-                )
                 rev2 = resumed_body["execution_plan"]
                 assert rev2["revision"] == 2
                 assert rev2["plan_id"] != rev1["plan_id"]
@@ -770,9 +691,8 @@ def test_plan_revision_supersession_resume_recovery_and_stale_approval(tmp_path,
                     event["stage"] == "plan_revision_created" and event["detail"]["plan_revision"] == 2
                     for event in resumed_body["audit_history"]
                 )
-                # The old rev1 diagnosis (scripted actionable) differs from deterministic diagnosis.
-                assert rev1["diagnosis"]["actionable"] is True
-                assert rev2["diagnosis"]["actionable"] is False
+                assert rev2["diagnosis"]["root_cause"] == "Another cause found after the restart."
+                assert rev1["diagnosis"]["root_cause"] != rev2["diagnosis"]["root_cause"]
                 assert rev2["proposed_change_scope"]["unexecuted"] is True
 
                 # Superseded revision binding fails closed; current revision approval succeeds.
@@ -799,37 +719,32 @@ def test_plan_revision_supersession_resume_recovery_and_stale_approval(tmp_path,
                 assert approved_body["status"] == "APPROVED"
                 assert approved_body["approval"]["plan_revision"] == 2
                 assert approved_body["approval"]["plan_id"] == rev2["plan_id"]
-                assert approved_body["approval"]["execution_permitted"] is False
                 assert approved_body["write_execution_enabled"] is False
-                assert [r["op"] for r in harness.requests] == ["read_logs", "read_logs"]
+                assert [r["op"] for r in harness.requests] == READ_OPS * 2
                 assert len(harness.branches) == 1 and harness.pulls == {} and len(harness.commits) == 1
-                assert state["tool_calls"] == []
         finally:
             _dispose_app(app2)
     finally:
         _dispose_app(app1)
 
 
-def test_offline_deterministic_product_journey_context_layers_and_tenant_isolation(tmp_path, monkeypatch):
-    """Offline deterministic (non-scripted) journey with separate context stores and isolation."""
+def test_offline_product_journey_context_layers_and_tenant_isolation(tmp_path, monkeypatch):
+    """Offline journey with separate context stores and isolation."""
     repo, head = _make_git_repo(tmp_path)
     harness = _make_harness(head)
-    transport, state = build_p73_transport(
-        repo_full_name=harness.full_name, repository_id=harness.repository_id, head=head
-    )
     app = _make_e2e_app(
         tmp_path,
         monkeypatch,
-        proposer_mode="offline_deterministic",
+        proposer_mode="offline_scripted_fixture",
         db_name="m40a-e2e-deterministic.db",
         repo=repo,
         harness=harness,
-        transport=transport,
     )
+    attach_test_only_validation_backend(app)
     try:
         with TestClient(app) as client:
             ctx = _bootstrap(client, workspace_name="M40-A Primary", project_name="M40-A Project")
-            _seed_managed_binding(app, state, ctx=ctx, harness=harness, head=head)
+            _bind_repo(app, ctx=ctx, harness=harness, head=head)
             base = _wf_url(ctx)
 
             # Separate context layers: conversation history, repository documents, and working memory.
@@ -840,16 +755,17 @@ def test_offline_deterministic_product_journey_context_layers_and_tenant_isolati
                         id=conv_id,
                         workspace_id=ctx.ws_id,
                         user_id=ctx.user_id,
-                        repository_id="repo_p73",
+                        repository_id="repo_p71",
                         project_id=ctx.project_id,
                         title="Scenario D conversation",
                         updated_at=int(time.time()),
                     )
                 )
+                db.flush()
                 message = ChatMessage(
                     workspace_id=ctx.ws_id,
                     user_id=ctx.user_id,
-                    repository_id="repo_p73",
+                    repository_id="repo_p71",
                     project_id=ctx.project_id,
                     conversation_id=conv_id,
                     role="user",
@@ -858,7 +774,7 @@ def test_offline_deterministic_product_journey_context_layers_and_tenant_isolati
                 db.add(message)
                 db.add(
                     Document(
-                        repository_id="repo_p73",
+                        repository_id="repo_p71",
                         path="docs/design.md",
                         blob_sha="d" * 40,
                         text="Uploaded architecture design document text.",
@@ -881,7 +797,7 @@ def test_offline_deterministic_product_journey_context_layers_and_tenant_isolati
             mem_before = memory_write.json()
             with app.state.database() as db:
                 conv_before = db.get(Conversation, conv_id)
-                doc_before = db.get(Document, ("repo_p73", "docs/design.md"))
+                doc_before = db.get(Document, ("repo_p71", "docs/design.md"))
                 mem_row_before = db.scalar(select(WorkingMemoryRecord))
                 snapshots_before = {
                     "conv_title": conv_before.title,
@@ -898,7 +814,7 @@ def test_offline_deterministic_product_journey_context_layers_and_tenant_isolati
                 base,
                 headers={**ctx.headers, "Idempotency-Key": "m40a-deterministic"},
                 json={
-                    "objective": "Scenario A/B/C: grounded investigation with offline deterministic proposer",
+                    "objective": "Scenario A/B/C: grounded investigation with the offline proposer",
                     "run_id": str(FAILED_RUN_ID),
                     "evidence_paths": ["calculator.py", "test_calculator.py"],
                 },
@@ -906,21 +822,6 @@ def test_offline_deterministic_product_journey_context_layers_and_tenant_isolati
             assert started.status_code == 201, started.text
             body = started.json()
             assert body["status"] == "AWAITING_APPROVAL"
-            assert body["model_authorization"]["offline"] is True
-            assert body["model_authorization"]["offline_quality_label"] == "OFFLINE_DETERMINISTIC_NOT_LIVE_MODEL_QUALITY"
-            assert body["model_authorization"]["live_calls"] is False
-            assert body["execution_plan"]["proposed_change_scope"]["unexecuted"] is True
-            assert body["execution_plan"]["proposed_change_scope"]["files"] == []
-            assert body["proposed_changes"]["patch_validation"]["status"] == "not_proposed"
-            assert body["proposed_changes"]["patch_validation"]["reason"] == "NO_PATCH_PROPOSED"
-            # Offline deterministic diagnosis is grounded in evidence and explicitly non-actionable.
-            diagnosis = body["proposed_changes"]["diagnosis"]
-            assert diagnosis["validation"]["validated"] is True
-            assert diagnosis["supporting_evidence_ids"]
-            assert diagnosis["limitations"]
-            assert any("Offline deterministic" in item for item in diagnosis["limitations"])
-            assert not body["proposed_changes"]["unified_diff"]
-            assert body["execution_plan"]["diagnosis"]["actionable"] is False
             assert body["execution_plan"]["proposed_change_scope"]["unexecuted"] is True
             assert body["write_execution_enabled"] is False
             assert body["audit"]["chain_valid"] is True
@@ -928,7 +829,7 @@ def test_offline_deterministic_product_journey_context_layers_and_tenant_isolati
             # Workflow activity did not modify conversation, documents, memory, or project context.
             with app.state.database() as db:
                 conv_after = db.get(Conversation, conv_id)
-                doc_after = db.get(Document, ("repo_p73", "docs/design.md"))
+                doc_after = db.get(Document, ("repo_p71", "docs/design.md"))
                 mem_row_after = db.scalar(select(WorkingMemoryRecord))
                 snapshots_after = {
                     "conv_title": conv_after.title,
@@ -966,6 +867,11 @@ def test_offline_deterministic_product_journey_context_layers_and_tenant_isolati
                 f"/workspaces/{other_ws_id}/projects/{ctx.project_id}/working-memory", headers=ctx.headers
             ).json().get("detail") != "Working memory entry"
 
+            assert client.get(
+                f"/workspaces/{other_ws_id}/projects/{ctx.project_id}/workflows/{body['workflow_id']}",
+                headers=ctx.headers,
+            ).status_code in (403, 404)
+
             # Reject path is decision-only and preserves plan binding on the rejection record.
             rejected = client.post(
                 f"{base}/{body['workflow_id']}/reject",
@@ -976,7 +882,6 @@ def test_offline_deterministic_product_journey_context_layers_and_tenant_isolati
             rejected_body = rejected.json()
             assert rejected_body["status"] == "REJECTED"
             assert rejected_body["approval"]["decision"] == "REJECTED"
-            assert rejected_body["approval"]["execution_permitted"] is False
             assert rejected_body["approval"]["write_execution_enabled"] is False
             assert rejected_body["approval"]["plan_binding"]["plan_id"] == body["execution_plan"]["plan_id"]
             assert rejected_body["approval"]["plan_binding"]["plan_revision"] == 1
@@ -984,21 +889,49 @@ def test_offline_deterministic_product_journey_context_layers_and_tenant_isolati
                 body["execution_plan"]["content_digest"]
             )
             assert rejected_body["audit"]["chain_valid"] is True
-            assert [r["op"] for r in harness.requests] == ["read_logs"]
+            assert [r["op"] for r in harness.requests] == READ_OPS
             assert len(harness.branches) == 1 and harness.pulls == {} and len(harness.commits) == 1
-            assert state["tool_calls"] == []
+    finally:
+        _dispose_app(app)
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"run_id": "not-a-number"},
+        {"evidence_paths": ["../../etc/passwd"]},
+        {"evidence_paths": ["calculator.py; rm -rf /"]},
+        {"base_branch": "main..evil"},
+    ],
+)
+def test_malformed_start_is_refused_and_writes_nothing(tmp_path, monkeypatch, bad):
+    repo, head = _make_git_repo(tmp_path)
+    harness = _make_harness(head)
+    app = _make_e2e_app(
+        tmp_path,
+        monkeypatch,
+        proposer_mode="offline_scripted_fixture",
+        db_name="m40a-e2e-bad.db",
+        repo=repo,
+        harness=harness,
+    )
+    attach_test_only_validation_backend(app)
+    try:
+        with TestClient(app) as client:
+            ctx = _bootstrap(client)
+            _bind_repo(app, ctx=ctx, harness=harness, head=head)
+            response = client.post(
+                _wf_url(ctx),
+                headers={**ctx.headers, "Idempotency-Key": "m40a-bad"},
+                json={"objective": "Investigate", "run_id": str(FAILED_RUN_ID), **bad},
+            )
+            assert response.status_code in (400, 409, 422), response.text
+            assert len(harness.branches) == 1 and harness.pulls == {} and len(harness.commits) == 1
     finally:
         _dispose_app(app)
 
 
 def test_static_no_write_allowlist_and_production_isolation_boundary():
-    # Frozen read-only allowlist and excluded meta-tools remain unchanged.
-    assert set(ALLOWED_GITHUB_READ_TOOLS) == set(EXPECTED_TOOLS)
-    assert set(EXCLUDED_META_TOOLS) == set(EXPECTED_EXCLUDED_META)
-    policy = inspect_composio_tool_policy()
-    assert policy["server_policy_aligned"] is True
-    assert set(policy["server_allowlist"]) == set(EXPECTED_TOOLS)
-    assert policy["meta_overlap"] == []
     assert WRITE_EXECUTION_DISABLED["enabled"] is False
     assert WRITE_EXECUTION_DISABLED["reason"] == "P7_1_WRITE_EXECUTION_DISABLED"
 

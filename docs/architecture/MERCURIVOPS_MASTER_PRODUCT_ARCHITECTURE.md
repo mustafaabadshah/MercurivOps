@@ -108,6 +108,8 @@ Workspace
 
 ### Remaining Composio Coupling (Observed in Audit)
 
+**Resolved on 2026-12-31:** all of the files below that belong to Composio were removed.
+
 `foundation/v3/composio_adapter.py` is still imported in:
 - `foundation/app.py` (lines `385`, `3806`, `15320`)
 - `foundation/v3/ci_investigation.py` (lines `37`, `509`)

@@ -26,7 +26,6 @@ from foundation.store import (
     Workspace,
     WorkspaceControl,
 )
-from foundation.v3.composio_adapter import build_stateful_composio_harness
 
 API = "/api/v1"
 ORIGIN = {"Origin": application.ORIGIN}
@@ -162,7 +161,6 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setenv("MERCURIVOPS_LOCAL_VAULT_DIR", str(tmp_path / "vault"))
     monkeypatch.delenv("MERCURIVOPS_PERSISTENCE_MODE", raising=False)
     monkeypatch.delenv("MERCURIVOPS_DATABASE", raising=False)
-    monkeypatch.delenv("COMPOSIO_API_KEY", raising=False)
 
     tokens = {"alice-code": "fixture-token-alice", "bob-code": "fixture-token-bob"}
     users = {
@@ -256,9 +254,7 @@ def test_legacy_run_and_resume_use_structured_governed_context(env, monkeypatch)
     assert callable(run_ctx.audit_fn)
     assert callable(run_ctx.consume_plan_fn)
     assert run_ctx.working_memory is not None
-    assert run_ctx.managed_execute_fn is None
     assert run_ctx.ci_investigation_fn is None
-    assert "invoke_managed_tool" not in build_governed_tools(run_ctx)
 
     resume = env.alice.post(
         env.base + "/agent/resume",
@@ -282,9 +278,7 @@ def test_legacy_run_and_resume_use_structured_governed_context(env, monkeypatch)
     assert callable(resume_ctx.audit_fn)
     assert callable(resume_ctx.consume_plan_fn)
     assert resume_ctx.working_memory is not None
-    assert resume_ctx.managed_execute_fn is None
     assert resume_ctx.ci_investigation_fn is None
-    assert "invoke_managed_tool" not in build_governed_tools(resume_ctx)
 
     with env.app.state.database() as db:
         actions = {
@@ -474,58 +468,3 @@ def test_legacy_routes_still_enforce_kill_switch_and_cancelled_runs(env, monkeyp
     )
     assert cancelled.status_code == 409, cancelled.text
     assert not calls
-
-
-def test_legacy_routes_fail_closed_without_managed_or_workflow_callbacks(tmp_path, monkeypatch):
-    for key in ["GITHUB_APP", "GITLAB_OAUTH"]:
-        monkeypatch.setenv(f"{key}_CLIENT_ID", "fixture-registration")
-        monkeypatch.setenv(f"{key}_CLIENT_SECRET", "fixture-client-secret")
-    monkeypatch.setenv("MERCURIVOPS_PUBLIC_API", "http://127.0.0.1:8100")
-    monkeypatch.setenv("MERCURIVOPS_ENCRYPTION_KEY", Fernet.generate_key().decode())
-    monkeypatch.setenv("MERCURIVOPS_LOCAL_VAULT_DIR", str(tmp_path / "vault"))
-    monkeypatch.setenv("COMPOSIO_EXECUTION_MODE", "session")
-    monkeypatch.delenv("MERCURIVOPS_PERSISTENCE_MODE", raising=False)
-    monkeypatch.delenv("MERCURIVOPS_DATABASE", raising=False)
-    monkeypatch.delenv("COMPOSIO_API_KEY", raising=False)
-
-    app = application.create_app(f"sqlite:///{(tmp_path / 'wp1-managed.sqlite3').as_posix()}")
-    transport, state = build_stateful_composio_harness()
-    app.state.composio_transport = transport
-    calls = _install_fake_runtime(monkeypatch)
-    with TestClient(app, headers=ORIGIN, follow_redirects=False) as owner:
-        assert owner.post(
-            API + "/auth/register",
-            json={"email": "wp1-managed@example.test", "password": "fixture-local-password"},
-        ).status_code == 201
-        wid = owner.post(API + "/workspaces", json={"name": "WP-1 Managed"}).json()["id"]
-        assert owner.put(f"{API}/workspaces/{wid}/model", json={"provider": "local"}).status_code == 200
-        link = owner.post(
-            f"{API}/workspaces/{wid}/managed-integrations/github/connect-link",
-            json={"callback_url": "http://127.0.0.1:8100/api/v1/managed-integrations/callback"},
-        )
-        assert link.status_code == 201, link.text
-        comp = owner.post(
-            f"{API}/workspaces/{wid}/managed-integrations/attempts/{link.json()['attempt_id']}/complete"
-        )
-        assert comp.status_code == 200, comp.text
-        with app.state.database.begin() as db:
-            db.add(application.Project(
-                id="managed-project", workspace_id=wid, name="Managed Project",
-                active_source_id=None, created_at=int(time.time()), updated_at=int(time.time()),
-            ))
-        run = owner.post(
-            f"{API}/workspaces/{wid}/agent/run",
-            json={"question": "Inspect managed project", "project_id": "managed-project"},
-        )
-        assert run.status_code == 200, run.text
-        ctx = calls["run"]["ctx"]
-        assert ctx.managed_read_only is True
-        assert ctx.execution_profile == "managed_read_only"
-        assert ctx.managed_execute_fn is None
-        assert ctx.managed_discovery_fn is None
-        assert ctx.managed_auth_fn is None
-        assert ctx.ci_investigation_fn is None
-        tools = build_governed_tools(ctx)
-        assert "invoke_managed_tool" not in tools
-        assert "run_ci_investigation_workflow" not in tools
-        assert state["tool_calls"] == []

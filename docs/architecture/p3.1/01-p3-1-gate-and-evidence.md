@@ -1,5 +1,7 @@
 # P3.1 Managed Integration Platform Adoption — Evidence & Roadmap
 
+> **Removed on 2026-12-31.** The Composio code described here is no longer in MercurivOps. GitHub goes through Open Connector only. This page stays as a record ([why](../CORRECTION_PLAN.md)).
+
 **Verdict:** `P3_1_MANAGED_INTEGRATION_CONTROLLED_VERIFIED_LIVE_GATE_OPEN`
 **Status reconciliation (2026-12-15):** P4 and P5 have since started: P4 evaluation harness is ready, live model authorization is required, free-tier Groq attempts were not qualified (baseline 1/8, adaptive 0/8) and there is no P4 acceptance verdict; P5 has local focused evidence (34 passed 2026-12-15T08:36:08Z before HEAD `b66fb1f`; `tests/test_p5_postgres_concurrency.py` 7 postgres-marked tests **NOT EVIDENCED**; no formal verdict). P3-L has functional live staging evidence (`5ab1ded`, staging repo `mustafaabadshah/mercurivops-p3l-staging`, run `49274835764`); production Path B remains `BLOCKED — EXTERNAL`. P3.1 latest focused backend run: **46 passed** (2026-12-14T08:54:52Z); live vendor gates remain open. The historical browser claim of 4 passed is backed only by PNG screenshots (no log artifact present). [P4](../p4/00-agent-intelligence-and-economics.md) · [P5](../p5/00-governed-execution-recovery.md) · [CURRENT](../../CURRENT.md)
 

@@ -116,7 +116,7 @@ def test_capability_preflight_and_auth_required_contract():
     assert payload["provider"] == "github"
     assert payload["repository"] == "org/private-app"
     assert payload["read_only"] is True
-    assert payload["connection_route"] == "/workspaces/ws_123/managed-integrations/github/connect-link"
+    assert payload["connection_route"] == "Connectors"
     assert payload["run_id"] == "run_abc"
 
 

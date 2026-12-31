@@ -6,6 +6,8 @@
 
 ## Active status (reconciled 2026-12-15)
 
+> **2026-12-31:** Composio was removed. The P3.1 and P3.2 lines below are history ([correction plan](../architecture/CORRECTION_PLAN.md), part 2, step 1).
+
 > **Reconciliation (2026-12-15):** Repository state is branch `codex/product-recovery`, HEAD `b66fb1f5f1cb1152894b1e12375286ce18e3da52` (2026-12-15 08:41:03Z), `main` at `a7a3ef7` (2026-12-11 sanitized recovery baseline), 41 commits, working tree clean, and **no configured remote**. Hosted GitHub Actions is **NOT RUN** because no remote exists. Current architecture authority is [ADR-030 v4.1](../architecture/adr/ADR-030-v4-1-agent-native-product-consolidation.md) and [CURRENT.md](../CURRENT.md). **Final full acceptance on HEAD is NOT RUN**; no complete uninterrupted `verify.ps1 -Mode acceptance` exists after the latest commits. Latest preflight (2026-12-15T08:40:33Z) recorded Ruff PASS and `tsc` clean.
 
 - **P5 — Governed execution recovery (local focused evidence; no formal verdict):** Mage leases, monotonic fencing, renewal, late finalize rejection, no duplicate trigger, ambiguous dispatch manual reconciliation, revocation-preserving receipts and concurrent restart claim were committed through `a071675`, `cc2d408`, and `b66fb1f` (HEAD). Latest focused run: **34 passed** at 2026-12-15T08:36:08Z (before HEAD commit), covering stale recovery plus Mage worker/restart/execution. `tests/test_p5_postgres_concurrency.py` (7 `postgres`-marked tests) was added at HEAD but is **NOT EVIDENCED** (no artifact/log proves execution). No formal P5 verdict exists. [P5 scope and evidence](../architecture/p5/00-governed-execution-recovery.md)

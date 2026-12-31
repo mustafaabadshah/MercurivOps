@@ -1,7 +1,7 @@
 """Offline fixtures and helpers for M41 Unified Chat Execution Harness tests.
 
 Everything here is local, deterministic and fixture-only. No live model,
-Composio, GitHub or other provider is contacted.
+GitHub or other provider is contacted.
 """
 
 from __future__ import annotations
@@ -20,7 +20,6 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 
 RAW_LOG_SECRET = "ghp_supersecrettest1234567890"
 PROVIDER_ENV_KEYS = (
-    "COMPOSIO_API_KEY",
     "OPENAI_API_KEY",
     "ANTHROPIC_API_KEY",
     "GEMINI_API_KEY",
@@ -40,14 +39,6 @@ PROVIDER_ENV_KEYS = (
     "GITHUB_APP_ID",
 )
 
-MANAGED_GITHUB_READ_SLUGS = {
-    "GITHUB_GET_A_REPOSITORY",
-    "GITHUB_LIST_WORKFLOW_RUNS_FOR_A_REPOSITORY",
-    "GITHUB_LIST_JOBS_FOR_A_WORKFLOW_RUN",
-    "GITHUB_GET_A_COMMIT",
-    "GITHUB_GET_REPOSITORY_CONTENT",
-    "GITHUB_LIST_PULL_REQUESTS",
-}
 WRITE_OPS = {
     "create_branch",
     "create_commit",
@@ -70,7 +61,7 @@ def write_lf(path: Path, text: str) -> None:
 
 
 def make_git_repo(root: Path, *, email: str = "m41@example.test") -> tuple[Path, str]:
-    from p7_3_closure_server import BUGGY_CALCULATOR, TEST_CALCULATOR
+    from p7_2_server import BUGGY_CALCULATOR, TEST_CALCULATOR
 
     repo = root / "repo"
     repo.mkdir(parents=True, exist_ok=True)
@@ -85,58 +76,6 @@ def make_git_repo(root: Path, *, email: str = "m41@example.test") -> tuple[Path,
         ["git", "-C", str(repo), "rev-parse", "HEAD"], check=True, capture_output=True, text=True
     ).stdout.strip()
     return repo, head
-
-
-def wrap_transport(transport, state: dict[str, Any], *, repo_full_name: str, repository_id: int):
-    """Wrap the P7.3 fixture transport with managed link/revoke endpoints."""
-    import httpx
-
-    base_handler = transport.handler
-    state.setdefault("revoked_accounts", set())
-    state.setdefault("link_calls", [])
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        path = request.url.path
-        method = request.method
-        if method == "POST" and path.endswith("/connected_accounts/link"):
-            body = json.loads(request.read().decode("utf-8") or "{}")
-            acc_id = f"ca_m41_{len(state['accounts']) + 1}"
-            state["accounts"][acc_id] = {
-                "connected_account_id": acc_id,
-                "user_id": body.get("user_id"),
-                "toolkit": {"slug": body.get("toolkit") or "github"},
-                "status": "ACTIVE",
-                "external_account_id": "gh_acct_p73",
-                "display_name": "m41-fixture-account",
-                "repositories": [{"repository_id": repository_id, "full_name": repo_full_name}],
-            }
-            state["link_calls"].append({"account_id": acc_id, "callback_url": body.get("callback_url")})
-            return httpx.Response(200, json={
-                "connected_account_id": acc_id,
-                "redirect_url": f"https://backend.composio.dev/connect/{acc_id}?callback={body.get('callback_url')}",
-            })
-        if method == "POST" and "/connected_accounts/" in path and path.endswith("/revoke"):
-            acc_id = path.rsplit("/", 2)[-2]
-            state["revoked_accounts"].add(acc_id)
-            if acc_id in state["accounts"]:
-                state["accounts"][acc_id]["status"] = "REVOKED"
-            return httpx.Response(200, json={"status": "REVOKED", "connected_account_id": acc_id})
-        if method == "DELETE" and "/connected_accounts/" in path:
-            acc_id = path.rsplit("/", 1)[-1]
-            state["revoked_accounts"].add(acc_id)
-            if acc_id in state["accounts"]:
-                state["accounts"][acc_id]["status"] = "REVOKED"
-            return httpx.Response(204)
-        if method == "GET" and "/connected_accounts/" in path:
-            acc_id = path.rsplit("/", 1)[-1]
-            acc = state["accounts"].get(acc_id)
-            if acc is not None and acc_id in state["revoked_accounts"]:
-                return httpx.Response(200, json={**acc, "status": "REVOKED"})
-        return base_handler(request)
-
-    from foundation.v3.composio_adapter import register_approved_fixture_transport
-
-    return register_approved_fixture_transport(httpx.MockTransport(handler))
 
 
 def clean_env(monkeypatch, tmp_path: Path) -> None:
@@ -155,37 +94,29 @@ def clean_env(monkeypatch, tmp_path: Path) -> None:
 
 
 def _apply_state(env: Any, app: Any) -> None:
-    app.state.workflow_evidence_mode = "managed_investigation"
     app.state.github_harness = env.harness
     app.state.workflow_proposer_factory = lambda **kwargs: env.proposer
     app.state.workflow_source_resolver = lambda **kwargs: env.repo
     app.state.workflow_workspace_base_dir = env.tmp_path / "ws"
     app.state.workflow_lease_seconds = 300
-    app.state.composio_transport = env.transport
 
 
 def make_m41_env(tmp_path: Path, monkeypatch) -> SimpleNamespace:
-    """Create a complete offline app + fixture repository + transport."""
+    """Create a complete offline app + fixture repository."""
     if str(REPO_ROOT) not in sys.path:
         sys.path.insert(0, str(REPO_ROOT))
     if str(REPO_ROOT / "tests") not in sys.path:
         sys.path.insert(0, str(REPO_ROOT / "tests"))
     clean_env(monkeypatch, tmp_path)
-    from p7_3_closure_server import P73ScriptedProposer, build_p73_transport, make_harness
+    from p7_2_server import P72ScriptedProposer, make_harness
     from support_m40a_validation import attach_test_only_validation_backend
 
     from foundation import app as application
 
     repo, head = make_git_repo(tmp_path)
     harness = make_harness(head)
-    raw_transport, state = build_p73_transport(
-        repo_full_name=harness.full_name, repository_id=harness.repository_id, head=head
-    )
-    transport = wrap_transport(
-        raw_transport, state, repo_full_name=harness.full_name, repository_id=harness.repository_id
-    )
     control = {"fail_next": False, "proposer_delay_seconds": 0.0, "include_edits": True}
-    proposer = P73ScriptedProposer(control)
+    proposer = P72ScriptedProposer(control)
     db_path = tmp_path / "m41.sqlite3"
     app = application.create_app(database_url=f"sqlite:///{db_path.as_posix()}")
     attach_test_only_validation_backend(app)
@@ -197,8 +128,6 @@ def make_m41_env(tmp_path: Path, monkeypatch) -> SimpleNamespace:
         repo=repo,
         head=head,
         harness=harness,
-        transport=transport,
-        state=state,
         control=control,
         proposer=proposer,
     )
@@ -279,116 +208,44 @@ def deterministic_thread_id(workspace_id: str, user_id: str, conversation_id: st
     return hashlib.sha256(f"{workspace_id}:{user_id}:{conversation_id}".encode()).hexdigest()
 
 
-def managed_connection_id(workspace_id: str, user_id: str, external_account_id: str = "gh_acct_p73",
-                          toolkit: str = "github") -> str:
-    return "conn_cmp_" + hashlib.sha256(
-        f"{workspace_id}:{user_id}:{toolkit}:{external_account_id}".encode()
-    ).hexdigest()[:20]
-
-
-def seed_managed_project(
+def seed_github_project(
     app: Any,
     *,
     workspace_id: str,
     project_id: str,
     user_id: str,
     env: SimpleNamespace,
-    connected: bool = True,
-    granted: bool = True,
-    commit_sha: str | None = None,
-    external_account_id: str = "gh_acct_p73",
-    transport_account: str = "ca_seeded_account",
-    connection_id: str | None = None,
-    grant_id: str | None = None,
     source_id: str = "src_uch",
     repo_record_id: str = "repo_uch",
-    label: str | None = None,
 ) -> dict[str, Any]:
-    """Seed a managed GitHub project source (optionally pending/connected/granted)."""
-    from foundation.store import (
-        Project,
-        ProjectSourceRecord,
-        Repository,
-        ResourceGrantRecord,
-        SelfServiceConnectionRecord,
-    )
-    from foundation.v3.composio_adapter import composio_user_id
-    from foundation.v3.connection_broker import ResourceGrantView, SelfServiceConnectionView
+    """Attach the fixture's GitHub repository to a project."""
+    from foundation.store import Project, ProjectSourceRecord, Repository
 
     harness = env.harness
-    head = commit_sha or env.head
-    full_name = label or harness.full_name
-    res_id = f"github-repository:managed:{harness.repository_id}"
-    conn_id = connection_id or managed_connection_id(
-        workspace_id, user_id, external_account_id=external_account_id
-    )
-    grant_id = grant_id or f"rg_uch_{harness.repository_id}"
     now_ts = int(time.time())
     with app.state.database.begin() as db:
-        if connected:
-            view = SelfServiceConnectionView(
-                connection_id=conn_id, workspace_id=workspace_id, owner_id=user_id,
-                provider_id="github", ownership_scope="PERSONAL",
-                auth_strategy="composio_managed", display_name="GitHub (m41 fixture)",
-                external_account_id=external_account_id, credential_ref=transport_account,
-                status="CONNECTED", health_status="healthy", verified_at=str(now_ts), revision=1,
-            )
-            db.add(SelfServiceConnectionRecord(
-                id=conn_id, workspace_id=workspace_id, owner_id=user_id, provider_id="github",
-                ownership_scope="PERSONAL", credential_ref=transport_account, status="CONNECTED",
-                revision=1, connection_json=view.model_dump_json(), updated_at=now_ts,
-            ))
-            db.flush()
-        if connected and granted:
-            gview = ResourceGrantView(
-                grant_id=grant_id, connection_id=conn_id, workspace_id=workspace_id,
-                actor_id=user_id, provider_id="github", resource_id=res_id,
-                resource_label=full_name, permitted_operations=["github.account.repository.read"],
-                status="ACTIVE", subject_scope="USER", granted_by=user_id,
-            )
-            db.add(ResourceGrantRecord(
-                id=gview.grant_id, connection_id=conn_id, workspace_id=workspace_id,
-                actor_id=user_id, resource_id=res_id, status="ACTIVE",
-                grant_json=gview.model_dump_json(), updated_at=now_ts,
-            ))
-            db.flush()
         db.add(Repository(
             id=repo_record_id, workspace_id=workspace_id, connected_by=user_id,
             github_id=harness.repository_id, installation_id=harness.installation_id,
-            name=full_name, revoked=False, commit=head, head_epoch=0,
+            name=harness.full_name, revoked=False, commit=env.head, head_epoch=0,
             needs_index=False, partial_index=False,
         ))
         db.flush()
         db.add(ProjectSourceRecord(
             id=source_id, project_id=project_id, workspace_id=workspace_id,
-            source_type="github_account_repository", label=full_name, provider="github",
-            commit_sha=head, connection_id=conn_id, resource_id=res_id,
+            source_type="git_repository", label=harness.full_name, provider="github",
+            commit_sha=env.head, connection_id=None, resource_id=None,
             snapshot_json="[]", maturity="T3", stale=False, created_at=now_ts, updated_at=now_ts,
         ))
         db.flush()
         project = db.get(Project, project_id)
         project.active_source_id = source_id
         project.updated_at = now_ts
-    if connected:
-        env.state["accounts"][transport_account] = {
-            "connected_account_id": transport_account,
-            "user_id": composio_user_id(workspace_id, user_id),
-            "toolkit": {"slug": "github"},
-            "status": "ACTIVE",
-            "external_account_id": external_account_id,
-            "display_name": "m41-seeded-account",
-            "repositories": [{"repository_id": harness.repository_id, "full_name": full_name}],
-        }
     return {
-        "connection_id": conn_id,
-        "resource_id": res_id,
-        "grant_id": grant_id if (connected and granted) else None,
         "source_id": source_id,
         "repo_record_id": repo_record_id,
-        "full_name": full_name,
-        "head": head,
-        "external_account_id": external_account_id,
-        "transport_account": transport_account,
+        "full_name": harness.full_name,
+        "head": env.head,
     }
 
 

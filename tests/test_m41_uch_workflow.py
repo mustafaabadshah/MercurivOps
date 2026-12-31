@@ -1,7 +1,7 @@
 """M41 UCH workflow tests: governed P7 CI investigation from chat (offline fixture).
 
 Verifies the UCH-4 boundary end to end: chat tool -> existing workflow
-integration -> six read-only managed GitHub tools / M50 log evidence ->
+integration -> read-only GitHub evidence ->
 validated diagnosis/correction -> decision-only plan -> explicit approval with
 execution and GitHub writes remaining disabled.
 """
@@ -13,7 +13,6 @@ import json
 import pytest
 from m41_uch_fixture import (
     CI_QUESTION,
-    MANAGED_GITHUB_READ_SLUGS,
     RAW_LOG_SECRET,
     WRITE_OPS,
     checks_by_name,
@@ -26,12 +25,12 @@ from m41_uch_fixture import (
     restart_app,
     run_chat,
     runtime_types,
-    seed_managed_project,
+    seed_github_project,
 )
 from pydantic import ValidationError
 
-FAILED_RUN_ID = 9_007_199_254_741_001
-JOB_ID = 9_007_199_254_742_001
+FAILED_RUN_ID = 7001
+JOB_ID = 70011
 CONTRACT_VERSION = "m41.chat.v1"
 
 
@@ -39,7 +38,7 @@ def _run_ci_chat(env, client, *, email: str):
     owner = register(client, email=email, workspace_name="UCH4 Workflow")
     wid, uid = owner["workspace_id"], owner["user_id"]
     pid = create_project(client, wid, "UCH4 Project")
-    seed = seed_managed_project(
+    seed = seed_github_project(
         env.app, workspace_id=wid, project_id=pid, user_id=uid, env=env
     )
     result = run_chat(
@@ -63,10 +62,6 @@ def _assert_no_writes(env, *, proposer_calls: int = 1):
     assert harness.pulls == {}
     assert len(harness.commits) == 1
     assert harness.revoked is False
-    for call in env.state["session_calls"]:
-        assert call["slug"] in MANAGED_GITHUB_READ_SLUGS, call["slug"]
-    for call in env.state["tool_calls"]:
-        assert call["slug"] in MANAGED_GITHUB_READ_SLUGS, call["slug"]
     assert len(env.proposer.calls) == proposer_calls
     return ops
 
@@ -229,10 +224,8 @@ def test_uch4_chat_ci_workflow_end_to_end_read_only(tmp_path, monkeypatch):
         assert wf["proposed_correction"]["write_execution_enabled"] is False
         assert wf["proposed_correction"]["proposed_edits"]
         validation = wf["validation"]
-        assert str(validation["patch"].get("status") or validation["patch_status"]).lower() == "validated"
-        assert validation["diagnosis"]["validated"] is True
-        assert validation["diagnosis"]["diagnosis_digest"]
-        assert wf["diagnosis"]["validation"]["validated"] is True
+        assert validation["verification"]["verified"] is True
+        assert validation["verification"]["original_preserved"] is True
         assert wf["plan_id"]
         assert isinstance(wf["plan_revision"], int) and wf["plan_revision"] >= 1
         assert wf["plan_digest"]
@@ -243,10 +236,7 @@ def test_uch4_chat_ci_workflow_end_to_end_read_only(tmp_path, monkeypatch):
         assert "FAILED test_calculator.py::test_multiply" in blob
         assert "[REDACTED]" in blob
         assert RAW_LOG_SECRET not in blob
-        assert "CAPABILITY_GAP_CI_JOB_LOGS" in blob
-        assert wf["evidence"]["source"] == "composio_managed_github_read_only"
-        assert wf["evidence"]["log_retrieval_source"] == "m50_github_engine"
-        assert wf["evidence"]["log_available"] is True
+        assert wf["evidence"]["source"] == "m50_github_engine"
         assert wf["evidence"]["log_excerpt"]
         assert "[REDACTED]" in wf["evidence"]["log_excerpt"]
         assert wf["evidence"]["provenance"]
@@ -276,7 +266,6 @@ def test_uch4_chat_ci_workflow_end_to_end_read_only(tmp_path, monkeypatch):
         assert "Run pytest" in answer
         assert "Diagnosis" in answer and "multiply" in answer
         assert "Proposed correction (not executed):" in answer
-        assert "Isolated validation: validated (write_execution_enabled=false)." in answer
         assert f"Plan id={wf['plan_id']} revision={wf['plan_revision']} digest={wf['plan_digest']}" in answer
         assert "decision-only review; execution_permitted=false." in answer
         assert "Next action: review the decision-only plan in chat." in answer
@@ -286,18 +275,9 @@ def test_uch4_chat_ci_workflow_end_to_end_read_only(tmp_path, monkeypatch):
         assert RAW_LOG_SECRET not in answer
         assert RAW_LOG_SECRET not in result["raw_json"]
 
-        # Read-only invariants: six-tool allowlist only, M50 read_logs used, no writes.
+        # Read-only invariants: M50 read_logs used, no writes.
         ops = _assert_no_writes(env, proposer_calls=1)
         assert "read_logs" in ops
-        slugs = {call["slug"] for call in env.state["session_calls"]}
-        assert slugs, "expected managed read tool calls"
-        assert {
-            "GITHUB_GET_A_REPOSITORY",
-            "GITHUB_LIST_WORKFLOW_RUNS_FOR_A_REPOSITORY",
-            "GITHUB_LIST_JOBS_FOR_A_WORKFLOW_RUN",
-            "GITHUB_GET_A_COMMIT",
-            "GITHUB_GET_REPOSITORY_CONTENT",
-        } <= slugs
         assert len(env.proposer.calls) == 1
         provenance = result["meta"]["provenance"]
         assert provenance["commit_sha"] == env.head
@@ -365,7 +345,6 @@ def test_uch4_chat_ci_workflow_end_to_end_read_only(tmp_path, monkeypatch):
         )
         assert detail_resp.status_code == 200, detail_resp.text
         detail = detail_resp.json()
-        assert detail["contract_version"] == "p7.3"
         assert detail["status"] == "AWAITING_APPROVAL"
         assert detail["write_execution_enabled"] is False
         assert detail["audit"]["chain_valid"] is True
@@ -472,10 +451,8 @@ def test_uch4_decision_only_approval_and_no_execute_boundary(tmp_path, monkeypat
         approval = view["approval"]
         assert approval is not None
         assert approval["decision"] == "APPROVED"
-        assert approval["decision_scope"] == "proposal_review_only"
         assert approval["approval_binds_plan"] is True
         assert isinstance(approval["approved_operations"], list)
-        assert approval["execution_permitted"] is False
         assert approval["write_execution_enabled"] is False
         assert approval["plan_id"] == wf["plan_id"]
         assert approval["plan_revision"] == wf["plan_revision"]
@@ -487,7 +464,6 @@ def test_uch4_decision_only_approval_and_no_execute_boundary(tmp_path, monkeypat
         assert view["audit"]["chain_valid"] is True
         assert view["audit_history"][-1]["stage"] == "human_approval_recorded"
         assert view["audit_history"][-1]["status"] == "APPROVED"
-        assert view["audit_history"][-1]["detail"]["execution_permitted"] is False
         assert view["audit_history"][-1]["detail"]["write_execution_enabled"] is False
         assert RAW_LOG_SECRET not in approved.text
 
@@ -663,8 +639,8 @@ def test_uch4_proposer_failure_fails_closed_without_plan_or_claims(tmp_path, mon
             assert row.status == "FAILED"
             wf_id = row.id
             failure = json.loads(row.failure_json or "{}")
-            assert failure.get("stage") == "model_diagnosis"
-            assert "MODEL_DIAGNOSIS_FAILED" in str(failure.get("code") or failure.get("reason") or "")
+            assert failure.get("stage") == "model_proposal"
+            assert "MODEL_PROPOSAL_FAILED" in str(failure.get("code") or failure.get("reason") or "")
         detail = client.get(
             f"/api/v1/workspaces/{wid}/projects/{pid}/workflows/{wf_id}"
         )

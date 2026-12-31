@@ -39,7 +39,7 @@ _RESERVED_BARE_OWNERS = RESERVED_OWNERS | frozenset({
     "terraform", "ansible", "http", "https", "read", "write", "and", "build",
     "dev", "prod", "staging", "public", "private", "github", "gitlab", "bitbucket",
     "var", "etc", "usr", "opt", "tmp", "home", "workspaces", "managed-integrations",
-    "integrations", "openconnector", "composio", "backend", "frontend", "server",
+    "integrations", "openconnector", "backend", "frontend", "server",
     "client", "local", "remote", "cloud", "aws", "gcp", "azure", "node", "python",
 })
 _FILE_EXT_SUFFIX_RE = re.compile(
@@ -106,10 +106,6 @@ _INTEGRATION_DISCOVERY_SIGNALS = (
     "available connectors",
 )
 _INTEGRATION_STATUS_SIGNALS = (
-    "is composio",
-    "composio connected",
-    "composio configured",
-    "composio status",
     "is open connector",
     "is openconnector",
     "open connector connected",
@@ -144,7 +140,6 @@ _INTEGRATION_CONNECT_SIGNALS = (
     "link github",
     "link my github",
     "disconnect github",
-    "connect composio",
     "connect my repo",
     "connect repository",
 )
@@ -173,8 +168,6 @@ def _normalize_platform_typos(text: str) -> str:
         ("conected", "connected"),
         ("githb", "github"),
         ("guthub", "github"),
-        ("compoiso", "composio"),
-        ("composo", "composio"),
         ("sign-in", "sign in"),
         ("signin", "sign in"),
         ("integratons", "integrations"),
@@ -321,7 +314,6 @@ def classify_repository_intent(
     qn = _normalize_platform_typos(q)
     target_provider = (
         "openconnector" if ("open connector" in qn or "openconnector" in qn)
-        else "composio" if "composio" in qn
         else "github" if "github" in qn
         else None
     )
@@ -454,10 +446,10 @@ def build_github_auth_required_payload(
         ),
         "message": reason or (
             f"GitHub access is required to inspect {repository_full_name}. "
-            "Connect GitHub through the managed integration flow to continue this analysis."
+            "Connect GitHub on the Connectors page, then ask again."
         ),
-        "next_action": "connect_github_managed",
-        "connection_route": f"/workspaces/{workspace_id}/managed-integrations/github/connect-link",
+        "next_action": "connect_github",
+        "connection_route": "Connectors",
         "read_only": True,
         "http_status": http_status,
         "run_id": run_id,
@@ -560,7 +552,6 @@ def resolve_integration_state(
     *,
     provider: str,
     process_key_configured: bool,
-    dotenv_key_present: bool = False,
     connection_records: Iterable[dict[str, Any]] = (),
     capability_entries: Iterable[dict[str, Any]] = (),
     lookup_error: str | None = None,
@@ -572,7 +563,7 @@ def resolve_integration_state(
     States: not_configured, configured, connection_required, pending, connected,
     disconnected, expired, error, unsupported, unknown.
     """
-    prov = (provider or "composio").strip().lower()
+    prov = (provider or "github").strip().lower()
     records = [r for r in connection_records if isinstance(r, dict)]
     caps = [c for c in capability_entries if isinstance(c, dict)]
 
@@ -625,8 +616,6 @@ def resolve_integration_state(
             user_conn_state = "revoked"
         elif "error" in statuses:
             user_conn_state = "error"
-        elif not process_key_configured and prov == "composio":
-            user_conn_state = "not_configured"
         elif records:
             user_conn_state = "disconnected"
         else:
@@ -646,8 +635,6 @@ def resolve_integration_state(
         "provider_configuration": {
             "state": provider_state,
             "process_env_configured": bool(process_key_configured),
-            "dotenv_key_present_unloaded": bool(dotenv_key_present and not process_key_configured),
-            "opt_in_requires_managed_mode": bool(dotenv_key_present and not process_key_configured and (execution_mode or "").lower() != "session"),
             "execution_mode": execution_mode or "unknown",
         },
         "user_connection": {
@@ -856,7 +843,6 @@ def enforce_managed_connection_response(
     conn_state = user_conn.get("state", "unknown")
     exec_mode = str(prov_cfg.get("execution_mode") or "")
     is_openconnector = "openconnector" in exec_mode or bool(prov_cfg.get("base_url") and "openconnector" in str(prov_cfg.get("base_url")).lower())
-    dotenv_unloaded = bool(prov_cfg.get("dotenv_key_present_unloaded"))
     if is_openconnector:
         label = "Open Connector (Self-Hosted)" if prov_cfg.get("self_hosted") else "Open Connector Cloud"
         lines = [
@@ -868,16 +854,11 @@ def enforce_managed_connection_response(
         ]
     else:
         lines = [
-            f"MercurivOps uses its managed integration flow for **{prov}** (manual PAT, SSH, or `GITHUB_TOKEN` setup is not used here).",
+            f"No sign-in service is set up on this MercurivOps server for **{prov}** (manual PAT, SSH, or `GITHUB_TOKEN` setup is not used here).",
             "",
-            f"- **Provider configuration (`composio`):** `{prov_state}`"
-            + (
-                " (`COMPOSIO_API_KEY` is present in `.env` and intentionally kept opt-in until `COMPOSIO_EXECUTION_MODE=session` is explicitly set—restarting alone will not load it)."
-                if dotenv_unloaded
-                else "."
-            ),
+            f"- **Provider configuration:** `{prov_state}`.",
             f"- **User connection (`{prov}` in this workspace):** `{conn_state}` (`active_connection_count`: `{user_conn.get('active_connection_count', 0)}`).",
-            f"- **Managed connection flow:** `{connection_flow_route}` (available once the backend process is configured with Composio credentials and an authorized execution mode).",
+            f"- **How to connect:** {connection_flow_route}",
         ]
     if conn_state == "revoked":
         lines.append("- **Note:** Your prior connection in this workspace is `revoked` and must be re-authorized through the managed flow before it can be used.")

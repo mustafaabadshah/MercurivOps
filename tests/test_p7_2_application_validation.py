@@ -59,7 +59,6 @@ from foundation.v3.engineering_workflow import (
     ProposedEdit,
 )
 from foundation.v3.github_engineering import StatefulGitHubHarness
-from foundation.v3.workflow_integration import CAPABILITY_GAP_CI_JOB_LOGS
 from services.migrate_database import upgrade
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -500,20 +499,10 @@ def _assert_ready_view(view: dict) -> None:
     assert view["write_execution_enabled"] is False
     evidence = view["evidence"]
     assert evidence["source"] == "m50_github_engine"
-    assert evidence["provenance"]["managed_capability_used"] is False
-    assert evidence["provenance"]["managed_execute_called"] is False
     assert evidence["failing_run"]["id"] == 7001
     assert RAW_LOG_SECRET not in json.dumps(view)
     assert "[REDACTED]" in evidence["log_excerpt"]
     assert evidence["log_redacted_count"] >= 1
-    gap = next(
-        item
-        for item in view["capability_gaps"]
-        if item["code"] == CAPABILITY_GAP_CI_JOB_LOGS
-    )
-    assert gap["available"] is False
-    assert gap["fallback_allowed"] is False
-    assert gap["bypass_allowed"] is False
     proposed = view["proposed_changes"]
     assert "-    return a + b" in proposed["unified_diff"]
     assert "+    return a * b" in proposed["unified_diff"]
@@ -671,8 +660,6 @@ def test_p7_2_gate2_postgres_migration_schema_and_production_startup(
 
     # Production persistence mode startup smoke on the migrated + checkpointed DB.
     for key in (
-        "COMPOSIO_API_KEY",
-        "COMPOSIO_EXECUTION_MODE",
         "MERCURIVOPS_CUSTOM_CHAT_ENDPOINT",
     ):
         monkeypatch.delenv(key, raising=False)
@@ -1069,8 +1056,6 @@ def test_p7_2_gate2_postgres_approval_audit_transaction_consistency(
     harness = _make_harness(head)
     proposer = FakeProposer()
     for key in (
-        "COMPOSIO_API_KEY",
-        "COMPOSIO_EXECUTION_MODE",
         "MERCURIVOPS_CUSTOM_CHAT_ENDPOINT",
     ):
         monkeypatch.delenv(key, raising=False)

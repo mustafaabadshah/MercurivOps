@@ -150,8 +150,6 @@ def _expand_query_tokens(query: str) -> set[str]:
 def _tool_kind(name: str) -> str:
     if name == "task":
         return "delegation"
-    if name == "invoke_managed_tool":
-        return "managed_integration"
     if name == "run_ci_investigation_workflow":
         return "workflow"
     if name == "verify_task_evidence":

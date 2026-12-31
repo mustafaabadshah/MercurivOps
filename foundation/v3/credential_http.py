@@ -12,7 +12,7 @@ from foundation import github
 
 _protected = ContextVar("credential_http", default=False)
 
-# Connected-account references (Composio uses ``ca_`` prefixed identifiers).
+# Connected-account references (``ca_`` prefixed identifiers).
 # Common TLS/CA field names are excluded so unrelated safe identifiers stay readable.
 _CONNECTED_ACCOUNT_SAFE_NAMES = (
     "certificates|certificate|certs|cert|bundles|bundle|chains|chain|files|file|"

@@ -1,5 +1,7 @@
 # P3.1 Managed Integration Platform Evaluation & Decision
 
+> **Removed on 2026-12-31.** The Composio code described here is no longer in MercurivOps. GitHub goes through Open Connector only. This page stays as a record ([why](../CORRECTION_PLAN.md)).
+
 > **Status reconciliation (2026-12-15):** P3-L now has functional live staging evidence (`5ab1ded`: Composio-hosted GitHub OAuth, CI read, continuation and disconnect on `mustafaabadshah/mercurivops-p3l-staging`, run `49274835764`). Production Path B remains `BLOCKED — EXTERNAL` (least privilege, managed KMS/recovery, PostgreSQL/HTTPS/OIDC, independent review, signing, telemetry); staging used a personal account and did not independently prove upstream token invalidation. P4 (harness ready, live model authorization required, no acceptance verdict) and P5 (local focused evidence, PostgreSQL concurrency NOT EVIDENCED, no formal verdict) have since occurred. See [P4](../p4/00-agent-intelligence-and-economics.md), [P5](../p5/00-governed-execution-recovery.md) and [CURRENT](../../CURRENT.md).
 
 ## 1. Vendor Evaluation: Composio (Primary) vs Nango (Fallback)

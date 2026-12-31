@@ -317,7 +317,7 @@ def test_factory_live_authorized_returns_gateway_model_without_live_call(db):
     assert model.authorization_decision["live_provider_authorization"]["live_calls"] is False
 
 
-def test_offline_proposer_diagnoses_only_available_evidence_and_labels_limits():
+def test_offline_deterministic_proposer_never_makes_a_patch():
     proposer = OfflineDeterministicProposer(
         evaluate_proposer_authorization(
             None,
@@ -334,32 +334,6 @@ def test_offline_proposer_diagnoses_only_available_evidence_and_labels_limits():
             "live_provider_authorization": {"allowed": False, "reason": "LIVE_MODEL_NOT_REQUESTED"},
         }
     )
-    with pytest.raises(ValueError):
-        proposer.diagnose(evidence_items=[])
-    diag = proposer.diagnose(
-        objective="Investigate calculator failure",
-        evidence_items=[
-            {
-                "evidence_id": "ev_file_1",
-                "evidence_type": "repository_file",
-                "path": "calculator.py",
-                "availability": "available",
-                "details": {"content": "def multiply(a, b):\n    return a + b\n"},
-            },
-            {
-                "evidence_id": "ev_log_missing",
-                "evidence_type": "ci_log",
-                "availability": "unavailable",
-                "failure_code": "CAPABILITY_GAP_CI_JOB_LOGS",
-            },
-        ],
-    )
-    assert diag["actionable"] is False
-    assert diag["edits"] == []
-    assert "ev_file_1" in diag["supporting_evidence_ids"]
-    assert "ev_log_missing" not in diag["supporting_evidence_ids"]
-    assert any("Offline deterministic" in item for item in diag["limitations"])
-    assert any("ev_log_missing" in item for item in diag["missing_evidence"])
     with pytest.raises(ValueError, match="OFFLINE_PROPOSAL_UNSUPPORTED"):
         proposer.propose(evidence_files=[])
 
@@ -371,21 +345,7 @@ def test_offline_scripted_fixture_is_deterministic_and_labelled():
             "live_provider_authorization": {"allowed": False, "reason": "LIVE_MODEL_NOT_REQUESTED"},
         }
     )
-    evidence_items = [
-        {
-            "evidence_id": "ev_file_calc",
-            "evidence_type": "repository_file",
-            "path": "calculator.py",
-            "availability": "available",
-            "details": {"content": "def multiply(a, b):\n    return a + b\n"},
-        }
-    ]
-    diag = proposer.diagnose(objective="Fix multiply", evidence_items=evidence_items)
-    assert diag["actionable"] is True
-    assert diag["confidence"] == 1.0
-    assert diag["edits"][0]["path"] == "calculator.py"
-    assert "return a * b" in diag["edits"][0]["content"]
-    assert "scripted fixture" in " ".join(diag["limitations"]).lower()
+    assert proposer.describe()["offline_quality_label"] == "OFFLINE_SCRIPTED_FIXTURE_NOT_LIVE_MODEL_QUALITY"
     proposal = proposer.propose(
         evidence_files=[
             {"path": "calculator.py", "content": "def multiply(a, b):\n    return a + b\n"}

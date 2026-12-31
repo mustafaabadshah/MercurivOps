@@ -87,7 +87,6 @@ def _setup_app(tmp_path, monkeypatch):
     monkeypatch.setenv("MERCURIVOPS_LOCAL_VAULT_DIR", str(tmp_path / "vault"))
     monkeypatch.delenv("MERCURIVOPS_PERSISTENCE_MODE", raising=False)
     monkeypatch.delenv("MERCURIVOPS_DATABASE", raising=False)
-    monkeypatch.delenv("COMPOSIO_API_KEY", raising=False)
     app = application.create_app(f"sqlite:///{(tmp_path / 'wp9_gateway.sqlite3').as_posix()}")
     return app
 

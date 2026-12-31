@@ -40,7 +40,6 @@ def clean_env(monkeypatch):
 
 def test_runtime_config_defaults_are_safe(clean_env):
     cfg = WorkflowRuntimeConfig.from_env({})
-    assert cfg.evidence_mode == "m50"
     assert cfg.lease_seconds == 300
     assert cfg.proposer.mode == "disabled"
     assert cfg.proposer.operator_live_enabled is False
@@ -53,7 +52,6 @@ def test_runtime_config_defaults_are_safe(clean_env):
 
 def test_invalid_environment_configuration_fails_closed(tmp_path: Path):
     bad_envs = [
-        {"MERCURIVOPS_WORKFLOW_EVIDENCE_MODE": "live_magic"},
         {"MERCURIVOPS_WORKFLOW_LEASE_SECONDS": "0"},
         {"MERCURIVOPS_WORKFLOW_LEASE_SECONDS": "3601"},
         {"MERCURIVOPS_WORKFLOW_LEASE_SECONDS": "abc"},
@@ -106,7 +104,6 @@ def test_compose_workflow_runtime_sets_all_production_dependencies(tmp_path: Pat
     root.mkdir()
     base = tmp_path / "wf_base"
     env = {
-        "MERCURIVOPS_WORKFLOW_EVIDENCE_MODE": "managed_investigation",
         "MERCURIVOPS_WORKFLOW_LEASE_SECONDS": "120",
         "MERCURIVOPS_WORKFLOW_PROPOSER_MODE": "offline_deterministic",
         "MERCURIVOPS_WORKFLOW_SOURCE_RESOLVER_MODE": "configured_roots",
@@ -116,7 +113,6 @@ def test_compose_workflow_runtime_sets_all_production_dependencies(tmp_path: Pat
     state = SimpleNamespace()
     composition = compose_workflow_runtime(state, env=env)
     assert composition["contract_version"] == "m40a.composition.v1"
-    assert composition["evidence_mode"] == "managed_investigation"
     assert composition["lease_seconds"] == 120
     assert composition["proposer_mode"] == "offline_deterministic"
     assert composition["offline_proposer"] is True
@@ -128,7 +124,6 @@ def test_compose_workflow_runtime_sets_all_production_dependencies(tmp_path: Pat
     assert composition["validation_isolation"]["mode"] == "fail_closed"
     assert composition["write_execution_enabled"] is False
     assert composition["github_writes_disabled"] is True
-    assert state.workflow_evidence_mode == "managed_investigation"
     assert state.workflow_lease_seconds == 120
     assert state.workflow_validation_contract.tool("python-pytest")
     assert isinstance(state.workflow_validation_isolation_backend, FailClosedIsolationBackend)
@@ -144,7 +139,6 @@ def test_create_app_composes_from_env_at_normal_startup(tmp_path: Path, monkeypa
     root = tmp_path / "repo"
     root.mkdir()
     base = tmp_path / "wf_base"
-    monkeypatch.setenv("MERCURIVOPS_WORKFLOW_EVIDENCE_MODE", "managed_investigation")
     monkeypatch.setenv("MERCURIVOPS_WORKFLOW_LEASE_SECONDS", "180")
     monkeypatch.setenv("MERCURIVOPS_WORKFLOW_PROPOSER_MODE", "offline_scripted_fixture")
     monkeypatch.setenv("MERCURIVOPS_WORKFLOW_SOURCE_RESOLVER_MODE", "configured_roots")
@@ -155,7 +149,6 @@ def test_create_app_composes_from_env_at_normal_startup(tmp_path: Path, monkeypa
     monkeypatch.setenv("MERCURIVOPS_LOCAL_VAULT_DIR", str(tmp_path / "vault"))
     app = app_module.create_app(database_url=f"sqlite:///{tmp_path / 'm40a.db'}")
     try:
-        assert app.state.workflow_evidence_mode == "managed_investigation"
         assert app.state.workflow_lease_seconds == 180
         assert app.state.workflow_validation_contract.contract_revision.startswith("vc_")
         assert app.state.workflow_validation_isolation_backend.probe()["available"] is False
@@ -172,8 +165,8 @@ def test_create_app_composes_from_env_at_normal_startup(tmp_path: Path, monkeypa
 def test_create_app_fails_closed_on_invalid_workflow_env(tmp_path: Path, monkeypatch):
     import foundation.app as app_module
 
-    monkeypatch.setenv("MERCURIVOPS_WORKFLOW_EVIDENCE_MODE", "invalid_mode")
     monkeypatch.setenv("MERCURIVOPS_LOCAL_VAULT_DIR", str(tmp_path / "vault"))
+    monkeypatch.setenv("MERCURIVOPS_WORKFLOW_PROPOSER_MODE", "invalid_mode")
     with pytest.raises(WorkflowConfigurationError):
         app_module.create_app(database_url=f"sqlite:///{tmp_path / 'bad.db'}")
 

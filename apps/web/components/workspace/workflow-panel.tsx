@@ -5,18 +5,14 @@ import { UnifiedApprovalCard } from "./unified-approval-card";
 import { failureMessage } from "../../lib/workspace-api";
 import {
   WorkflowApiError,
-  WorkflowCandidateRunsResponse,
   WorkflowDecisionPayload,
   WorkflowDetail,
   WorkflowListResponse,
   WorkflowStartPayload,
   WorkflowSummary,
   approveProjectWorkflow,
-  formatWorkflowAllowlistUnchanged,
   formatWorkflowProvenanceFlag,
-  formatWorkflowProvenanceKey,
   getProjectWorkflow,
-  listCandidateWorkflowRuns,
   listProjectWorkflows,
   normalizeWorkflowRunId,
   rejectProjectWorkflow,
@@ -27,9 +23,6 @@ import {
 
 const DISABLED_WRITE_BANNER =
   "GitHub write execution is disabled in P7.1 — approval records the human decision only; no branch, commit, or pull request is created.";
-const CAPABILITY_GAP_NOTICE =
-  "CI job logs are not available through Composio's managed read-only tools; no direct API fallback is used.";
-
 function formatTimestamp(value: string | number | null | undefined) {
   if (value === null || value === undefined || value === "") return "—";
   const date = typeof value === "number" ? new Date(value * 1000) : new Date(value);
@@ -93,12 +86,8 @@ export function WorkflowPanel({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [candidateRuns, setCandidateRuns] = useState<WorkflowCandidateRunsResponse | null>(null);
-  const [runsLoading, setRunsLoading] = useState(false);
-  const [runsError, setRunsError] = useState("");
   const detailGenRef = useRef(0);
   const listGenRef = useRef(0);
-  const runsGenRef = useRef(0);
 
   const loadDetail = useCallback(
     async (workflowId: string) => {
@@ -140,43 +129,15 @@ export function WorkflowPanel({
     [base, projectId, loadDetail, selectedId],
   );
 
-  const loadCandidateRuns = useCallback(async () => {
-    const gen = ++runsGenRef.current;
-    setRunsLoading(true);
-    setRunsError("");
-    try {
-      const res = await listCandidateWorkflowRuns(base, projectId, { limit: 20 });
-      if (gen !== runsGenRef.current) return;
-      setCandidateRuns(res);
-    } catch (err) {
-      if (gen !== runsGenRef.current) return;
-      setCandidateRuns(null);
-      if (err instanceof WorkflowApiError && err.status === 409) {
-        const code = err.code ? ` (${err.code})` : "";
-        setRunsError(
-          `Failed CI run discovery is unavailable in the current evidence mode${code}. P7.3 requires managed_investigation mode with an authorized managed GitHub connection; no direct API fallback is used.`,
-        );
-      } else {
-        setRunsError(errorDetail(err));
-      }
-    } finally {
-      if (gen === runsGenRef.current) setRunsLoading(false);
-    }
-  }, [base, projectId]);
-
   useEffect(() => {
     detailGenRef.current += 1;
     listGenRef.current += 1;
-    runsGenRef.current += 1;
     setDetail(null);
     setSelectedId("");
-    setCandidateRuns(null);
     void refresh("");
-    void loadCandidateRuns();
     return () => {
       detailGenRef.current += 1;
       listGenRef.current += 1;
-      runsGenRef.current += 1;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [base, projectId]);
@@ -273,8 +234,6 @@ export function WorkflowPanel({
     }
   }
 
-  const gaps = detail?.capability_gaps ?? list?.capability_report.capability_gaps ?? [];
-  const gapCodes = gaps.map((gap) => gap.code).join(", ") || "CAPABILITY_GAP_CI_JOB_LOGS";
   const evidence = detail?.evidence;
   const changes = detail?.proposed_changes;
   const tests = detail?.test_verification;
@@ -294,7 +253,7 @@ export function WorkflowPanel({
             Approval decision only · write execution disabled
           </span>
         </div>
-        <button type="button" className="mv-btn-ghost" disabled={loading || busy} onClick={() => { void refresh(selectedId); void loadCandidateRuns(); }}>
+        <button type="button" className="mv-btn-ghost" disabled={loading || busy} onClick={() => void refresh(selectedId)}>
           {loading ? "Refreshing..." : "Refresh workflows"}
         </button>
       </div>
@@ -313,94 +272,6 @@ export function WorkflowPanel({
         }}
       >
         {DISABLED_WRITE_BANNER}
-      </div>
-
-      <div
-        role="note"
-        data-testid="workflow-capability-gap"
-        style={{
-          marginTop: 8,
-          padding: "8px 10px",
-          borderRadius: 6,
-          border: "1px dashed var(--mv-border)",
-          fontSize: 12,
-        }}
-      >
-        <strong>Capability gap: {gapCodes}</strong>
-        <div>{CAPABILITY_GAP_NOTICE}</div>
-        <div style={{ fontSize: 11, opacity: 0.85, marginTop: 4 }}>
-          fallback_allowed: false · bypass_allowed: false · managed read-only allowlist unchanged
-        </div>
-        {gaps.map((gap) => (
-          <div key={`${gap.code}-${gap.need}`} style={{ fontSize: 11, opacity: 0.85, marginTop: 2 }}>
-            {gap.need}: {gap.code} (available: {String(gap.available)}, fallback_allowed: {String(gap.fallback_allowed)},
-            bypass_allowed: {String(gap.bypass_allowed)})
-          </div>
-        ))}
-      </div>
-
-      <div
-        role="note"
-        data-testid="workflow-p73-readonly-note"
-        style={{ marginTop: 8, fontSize: 11, opacity: 0.9 }}
-      >
-        P7.3 read-only CI investigation: authorized Composio managed read-only evidence (frozen allowlist), M50 redacted
-        CI logs, evidence-grounded diagnosis, and an optional unexecuted patch. Approval records a decision only; no
-        GitHub write execution path exists.
-      </div>
-
-      <div data-testid="workflow-candidate-runs" style={{ marginTop: 10, fontSize: 11 }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-          <strong>Failed CI runs (read-only discovery)</strong>
-          <span style={{ opacity: 0.85 }}>
-            {runsLoading
-              ? "Loading failed CI runs..."
-              : candidateRuns
-                ? `${candidateRuns.total_failed_runs} failed run(s) via ${resolveWorkflowProvenanceSource(candidateRuns.provenance, candidateRuns.source)}`
-                : "Run discovery not available"}
-          </span>
-        </div>
-        {runsError && (
-          <div role="note" data-testid="workflow-runs-unavailable" style={{ marginTop: 4, opacity: 0.9 }}>
-            {runsError}
-          </div>
-        )}
-        {candidateRuns && candidateRuns.runs.length === 0 && (
-          <div style={{ marginTop: 4, opacity: 0.85 }}>No failed workflow runs were found for the authorized repository.</div>
-        )}
-        {candidateRuns && candidateRuns.runs.length > 0 && (
-          <div role="list" style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>
-            {candidateRuns.runs.map((run) => (
-              <button
-                key={run.id_text}
-                type="button"
-                role="listitem"
-                aria-pressed={runId === run.id_text}
-                className={runId === run.id_text ? "mv-btn-primary" : "mv-btn-ghost"}
-                disabled={busy}
-                onClick={() => setRunId(run.id_text)}
-                style={{ fontSize: 11, textAlign: "left" }}
-              >
-                <span>#{run.id_text}</span> · {run.name ?? "workflow"} · {run.conclusion ?? run.status ?? "unknown"}
-                <div style={{ fontSize: 10, opacity: 0.8 }}>
-                  {run.head_branch ?? "—"} @ {(run.head_sha ?? "—").slice(0, 12)} · id_text {run.id_text}
-                </div>
-              </button>
-            ))}
-          </div>
-        )}
-        {candidateRuns && (
-          <div style={{ fontSize: 10, opacity: 0.85, marginTop: 4 }}>
-            source: {resolveWorkflowProvenanceSource(candidateRuns.provenance, candidateRuns.source)} · evidence_mode:{" "}
-            {candidateRuns.evidence_mode ?? "—"} · provenance_status:{" "}
-            {String(candidateRuns.provenance?.provenance_status ?? "unknown")} · managed capability used:{" "}
-            {formatWorkflowProvenanceKey(candidateRuns.provenance, ["managed_capability_used", "managed_execution_used"])} · managed
-            execute called:{" "}
-            {formatWorkflowProvenanceKey(candidateRuns.provenance, ["managed_execute_called", "managed_execution_used"])} ·
-            allowlist unchanged: {formatWorkflowAllowlistUnchanged(candidateRuns.provenance)} · fallback_allowed: false · bypass_allowed: false ·
-            write_execution_enabled: {String(Boolean(candidateRuns.write_execution_enabled))}
-          </div>
-        )}
       </div>
 
       <div style={{ marginTop: 10, display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end" }}>
@@ -653,20 +524,11 @@ export function WorkflowPanel({
               <strong>Evidence</strong>
               <div style={{ fontSize: 11, opacity: 0.85, marginTop: 2 }}>
                 Evidence source: {resolveWorkflowProvenanceSource(evidence.provenance, evidence.source)}
-                {" · "}managed capability used:{" "}
-                {formatWorkflowProvenanceKey(evidence.provenance, ["managed_capability_used", "managed_execution_used"])}
-                {" · "}managed execute called:{" "}
-                {formatWorkflowProvenanceKey(evidence.provenance, ["managed_execute_called", "managed_execution_used"])}
               </div>
               <div data-testid="workflow-evidence-provenance" style={{ fontSize: 10, opacity: 0.85, marginTop: 2 }}>
                 retrieval_source: {resolveWorkflowProvenanceSource(evidence.provenance, evidence.retrieval_source ?? evidence.source)} · evidence_mode:{" "}
                 {String(evidence.provenance?.evidence_mode ?? "—")} · provenance_status:{" "}
-                {String(evidence.provenance?.provenance_status ?? "unknown")} · managed execution mode:{" "}
-                {String(evidence.provenance?.composio_managed?.execution_mode ?? "—")} · allowlist unchanged:{" "}
-                {formatWorkflowAllowlistUnchanged(evidence.provenance)} · fallback_allowed: false · bypass_allowed: false
-                {Array.isArray(evidence.provenance?.composio_managed?.tools_used) &&
-                  evidence.provenance?.composio_managed?.tools_used.length > 0 &&
-                  ` · tools: ${evidence.provenance.composio_managed.tools_used.join(", ")}`}
+                {String(evidence.provenance?.provenance_status ?? "unknown")} · fallback_allowed: false · bypass_allowed: false
               </div>
               {evidence.provenance?.m50_github_engine && (
                 <div data-testid="workflow-m50-provenance" style={{ fontSize: 10, opacity: 0.85, marginTop: 2 }}>
@@ -704,8 +566,7 @@ export function WorkflowPanel({
               )}
               <div data-testid="workflow-m50-log-provenance" style={{ fontSize: 10, opacity: 0.85, marginTop: 4 }}>
                 CI log provenance: retrieved_via{" "}
-                {String(evidence.log_retrieval_source ?? "unavailable")} (source tool read_logs; M50 GitHub evidence engine only —
-                managed Composio log capability unavailable, no direct API fallback) · log_available:{" "}
+                {String(evidence.log_retrieval_source ?? "unavailable")} (source tool read_logs; M50 GitHub evidence engine only) · log_available:{" "}
                 {formatWorkflowProvenanceFlag(evidence.log_available)}
               </div>
               {evidence.log_available === false && (
@@ -753,7 +614,7 @@ export function WorkflowPanel({
                   {evidence.files
                     .map(
                       (file) =>
-                        `${String(file.path ?? "file")} (retrieved_via: ${String(file.retrieved_via ?? "unknown")}; managed_capability_available: ${formatWorkflowProvenanceFlag(file.managed_capability_available)})`,
+                        `${String(file.path ?? "file")} (retrieved_via: ${String(file.retrieved_via ?? "unknown")})`,
                     )
                     .join(" · ")}
                 </div>
@@ -801,19 +662,6 @@ export function WorkflowPanel({
                     .map((gap) => `${String(gap.code ?? "GAP")}${gap.message ? ` — ${String(gap.message)}` : ""}`)
                     .join(" · ")}
                 </div>
-              )}
-              {Array.isArray(evidence.managed_capabilities) && evidence.managed_capabilities.length > 0 && (
-                <details style={{ marginTop: 4, fontSize: 11 }}>
-                  <summary>Managed read-only capability availability (Composio allowlist; not used for retrieved evidence)</summary>
-                  <div style={{ marginTop: 4 }}>
-                    {evidence.managed_capabilities
-                      .map(
-                        (capability) =>
-                          `${capability.need} → ${capability.tool_slug}: ${capability.available ? "available" : "unavailable"}`,
-                      )
-                      .join(" · ")}
-                  </div>
-                </details>
               )}
             </section>
           )}

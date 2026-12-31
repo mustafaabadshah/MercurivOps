@@ -39,8 +39,6 @@ from foundation.store import (
     Project,
     ProjectSourceRecord,
     Repository,
-    ResourceGrantRecord,
-    SelfServiceConnectionRecord,
     WorkspaceControl,
 )
 from foundation.trusted_principal import (
@@ -49,26 +47,6 @@ from foundation.trusted_principal import (
     require_verified_human_principal,
     verify_human_principal,
 )
-from foundation.v3.ci_investigation import (
-    COMPOSIO_SOURCE,
-    M50_SOURCE,
-    MANAGED_EVIDENCE_MODE,
-    P73_CONTRACT_VERSION,
-    CIInvestigationError,
-    compute_investigation_digest,
-    derive_p73_view_fields,
-    discover_candidate_workflow_runs,
-    resolve_managed_investigation_binding,
-    run_ci_investigation,
-    serialize_investigation_result_ids,
-)
-from foundation.v3.composio_adapter import (
-    ALLOWED_GITHUB_READ_TOOLS,
-    EXCLUDED_META_TOOLS,
-    MANAGED_GITHUB_TOOL_SCHEMAS,
-    ComposioDenied,
-)
-from foundation.v3.composio_routes import READ_OP
 from foundation.v3.engineering_workflow import (
     DEFAULT_APPROVAL_OPERATIONS,
     EngineeringWorkflowError,
@@ -100,8 +78,7 @@ WRITE_EXECUTION_DISABLED: dict[str, Any] = {
 DEFAULT_OBJECTIVE = "Investigate the failing CI run and prepare a minimal verified fix."
 DEFAULT_LEASE_SECONDS = 300
 CAPABILITY_GAP_CI_JOB_LOGS = "CAPABILITY_GAP_CI_JOB_LOGS"
-MANAGED_REPO_PREFIX = "github-repository:managed:"
-_MANAGED_REPO_RE = re.compile(r"^github-repository:managed:([1-9][0-9]*)$")
+READ_OP = "github.account.repository.read"
 _BRANCH_RE = re.compile(r"^[A-Za-z0-9._/-]{1,256}$")
 # JSON clients lose precision above 2^53 - 1; 64-bit GitHub run IDs must remain decimal strings.
 MAX_SAFE_JSON_INTEGER = 9_007_199_254_740_991
@@ -170,20 +147,6 @@ class WorkflowIntegrationError(RuntimeError):
         self.details = dict(details or {})
 
 
-def _from_ci_error(
-    exc: CIInvestigationError, *, workflow_id: str | None = None
-) -> WorkflowIntegrationError:
-    return WorkflowIntegrationError(
-        exc.message,
-        status_code=exc.status_code,
-        code=exc.code,
-        workflow_id=workflow_id,
-        failure_stage=exc.failure_stage,
-        details=dict(exc.details),
-    )
-
-
-
 def _now_iso() -> str:
     return datetime.now(UTC).isoformat()
 
@@ -220,138 +183,6 @@ def _sanitize_detail(detail: Any) -> Any:
     return _redact(str(detail))
 
 
-class WorkflowManagedEvidenceBridge:
-    """Narrow bridge between the P7.1 workflow and Composio managed read-only tools.
-
-    Capabilities are derived from the existing allowlist/schema constants. No raw HTTP,
-    meta-tool, or direct API fallback exists in this bridge.
-    """
-
-    CAPABILITY_NEEDS: tuple[tuple[str, str], ...] = (
-        ("repository_metadata", "GITHUB_GET_A_REPOSITORY"),
-        ("workflow_runs", "GITHUB_LIST_WORKFLOW_RUNS_FOR_A_REPOSITORY"),
-        ("workflow_jobs", "GITHUB_LIST_JOBS_FOR_A_WORKFLOW_RUN"),
-        ("commit_read", "GITHUB_GET_A_COMMIT"),
-        ("repository_content", "GITHUB_GET_REPOSITORY_CONTENT"),
-        ("pull_requests", "GITHUB_LIST_PULL_REQUESTS"),
-    )
-
-    def capability_report(self) -> dict[str, Any]:
-        capabilities: list[dict[str, Any]] = []
-        for need, slug in self.CAPABILITY_NEEDS:
-            capabilities.append(
-                {
-                    "need": need,
-                    "tool_slug": slug,
-                    "available": bool(
-                        slug in ALLOWED_GITHUB_READ_TOOLS and slug in MANAGED_GITHUB_TOOL_SCHEMAS
-                    ),
-                    "managed_capability_available": bool(
-                        slug in ALLOWED_GITHUB_READ_TOOLS and slug in MANAGED_GITHUB_TOOL_SCHEMAS
-                    ),
-                    "fallback_allowed": False,
-                    "bypass_allowed": False,
-                }
-            )
-        gaps = [
-            {
-                "need": "ci_job_logs",
-                "code": CAPABILITY_GAP_CI_JOB_LOGS,
-                "available": False,
-                "managed_capability_available": False,
-                "tool_slug": None,
-                "fallback_allowed": False,
-                "bypass_allowed": False,
-                "message": (
-                    "Composio managed read-only GitHub tools do not provide CI job logs. "
-                    "Raw HTTP, meta-tools, and direct API fallback are forbidden."
-                ),
-            }
-        ]
-        return {
-            "source": "composio_managed_github_read_only",
-            "evidence_retrieval_source": "m50_github_engine",
-            "managed_execution_used": False,
-            "allowlist": sorted(ALLOWED_GITHUB_READ_TOOLS),
-            "schema_tools": sorted(MANAGED_GITHUB_TOOL_SCHEMAS.keys()),
-            "excluded_meta_tools": sorted(EXCLUDED_META_TOOLS),
-            "policy_aligned": bool(
-                set(ALLOWED_GITHUB_READ_TOOLS) == set(MANAGED_GITHUB_TOOL_SCHEMAS.keys())
-                and not (set(ALLOWED_GITHUB_READ_TOOLS) & set(EXCLUDED_META_TOOLS))
-            ),
-            "capabilities": capabilities,
-            "capability_gaps": gaps,
-        }
-
-    def authorize_tool(self, tool_slug: Any) -> str:
-        if (
-            not isinstance(tool_slug, str)
-            or tool_slug in EXCLUDED_META_TOOLS
-            or tool_slug not in ALLOWED_GITHUB_READ_TOOLS
-            or tool_slug not in MANAGED_GITHUB_TOOL_SCHEMAS
-        ):
-            raise WorkflowIntegrationError(
-                f"Managed tool '{tool_slug}' is blocked by MercurivOps governance.",
-                status_code=403,
-                code="COMPOSIO_TOOL_DENIED",
-                details={"fallback_allowed": False, "bypass_allowed": False},
-            )
-        return tool_slug
-
-    def execute_managed_read(
-        self,
-        adapter: Any,
-        *,
-        workspace_id: str,
-        user_id: str,
-        connected_account_id: str,
-        tool_slug: str,
-        arguments: dict[str, Any],
-        authorized_repository_full_name: str,
-        expected_repository_id: int,
-        bound_identity: Any = None,
-        repo_revoked: bool = False,
-        kill_switch_state: str = "normal",
-        authorization_epoch_valid: bool = True,
-    ) -> dict[str, Any]:
-        self.authorize_tool(tool_slug)
-        if repo_revoked:
-            raise WorkflowIntegrationError(
-                "Repository grant is revoked.",
-                status_code=403,
-                code="REPOSITORY_REVOKED",
-            )
-        if kill_switch_state == "emergency_halt":
-            raise WorkflowIntegrationError(
-                "Global emergency halt is active; managed reads are blocked.",
-                status_code=403,
-                code="WORKSPACE_EMERGENCY_HALT",
-            )
-        if not authorization_epoch_valid:
-            raise WorkflowIntegrationError(
-                "Authorization state epoch is stale; cached session use is denied.",
-                status_code=409,
-                code="AUTHORIZATION_STATE_EPOCH_MISMATCH",
-            )
-        try:
-            return adapter.execute_governed_tool(
-                workspace_id=workspace_id,
-                user_id=user_id,
-                connected_account_id=connected_account_id,
-                tool_slug=tool_slug,
-                arguments=arguments,
-                authorized_repository_full_name=authorized_repository_full_name,
-                expected_repository_id=expected_repository_id,
-                bound_identity=bound_identity,
-            )
-        except ComposioDenied as exc:
-            raise WorkflowIntegrationError(
-                _redact(str(exc), max_bytes=300),
-                status_code=403,
-                code="COMPOSIO_TOOL_DENIED",
-            ) from None
-
-
 @dataclass
 class WorkflowDependencies:
     github_engine_for: Callable[..., tuple[Any, int, int, str, str | None]]
@@ -371,8 +202,6 @@ class ResolvedWorkflowContext:
     base_commit: str | None
     source_root: Path
     proposer: Any
-    managed: Any = None
-    evidence_mode: str = "m50"
 
 
 def _workspace_control(db, workspace_id: str) -> dict[str, str]:
@@ -582,7 +411,6 @@ def build_workflow_view(
     db: Any = None,
     path: Path | None = None,
 ) -> dict[str, Any]:
-    capability = WorkflowManagedEvidenceBridge().capability_report()
     result: dict[str, Any] = {}
     if row.result_json:
         try:
@@ -615,7 +443,6 @@ def build_workflow_view(
                 {
                     **item,
                     "retrieved_via": "m50_github_engine",
-                    "managed_capability_available": False,
                 }
             )
     jobs = []
@@ -629,9 +456,6 @@ def build_workflow_view(
         "provenance": {
             "evidence_retrieved_via": "m50_github_engine",
             "evidence_retrieval_source": "m50_github_engine",
-            "managed_execution_used": False,
-            "managed_capability_used": False,
-            "managed_execute_called": False,
             "provenance_status": "available",
         },
         "repository": result.get("repository"),
@@ -642,8 +466,6 @@ def build_workflow_view(
         "log_truncated": result.get("log_truncated"),
         "triage": result.get("triage"),
         "files": evidence_files,
-        "managed_capabilities": capability["capabilities"],
-        "capability_gaps": capability["capability_gaps"],
     }
     proposal = result.get("github_proposal") if isinstance(result.get("github_proposal"), dict) else None
     proposed_changes = None
@@ -716,71 +538,6 @@ def build_workflow_view(
         "installation_id": row.installation_id,
         "full_name": row.repository_full_name,
     }
-    if result.get("contract_version") == P73_CONTRACT_VERSION:
-        base_p73_fields = derive_p73_view_fields(result, row=row, capability=capability)
-        p73_provenance = base_p73_fields["evidence"]["provenance"]
-        m50_block = p73_provenance.get("m50_github_engine")
-        log_source = None
-        if isinstance(m50_block, dict) and m50_block.get("used") is True:
-            log_source = m50_block.get("source") or M50_SOURCE
-        else:
-            evidence_log_source = base_p73_fields["evidence"].get("log_retrieval_source")
-            if isinstance(evidence_log_source, str) and evidence_log_source in {M50_SOURCE, COMPOSIO_SOURCE, "unavailable"}:
-                log_source = evidence_log_source
-        p73_capability = {
-            **capability,
-            "evidence_retrieval_source": p73_provenance.get("evidence_retrieved_via"),
-            "log_retrieval_source": log_source,
-            "managed_execution_used": p73_provenance.get("managed_execution_used"),
-            "provenance_status": p73_provenance.get("provenance_status"),
-            "p7_3_investigation": True,
-        }
-        p73_fields = derive_p73_view_fields(result, row=row, capability=p73_capability)
-        return {
-            "workflow_id": row.id,
-            "workspace_id": row.workspace_id,
-            "project_id": row.project_id,
-            "status": row.status,
-            "objective": row.objective,
-            "repository": {
-                **repository,
-                "base_commit": result.get("commit_sha"),
-                "base_branch": result.get("base_branch"),
-            },
-            "created_by": row.created_by,
-            "created_by_role": row.created_by_role,
-            "created_at": row.created_at,
-            "updated_at": row.updated_at,
-            "attempt": row.attempt,
-            "state_revision": int(getattr(row, "state_revision", 1) or 1),
-            "resumed_at": row.resumed_at,
-            "lease_expires_at": row.lease_expires_at,
-            "write_execution": dict(WRITE_EXECUTION_DISABLED),
-            "write_execution_enabled": False,
-            "proposal_id": row.proposal_id,
-            "proposal_digest": row.proposal_digest,
-            "approval_digest": row.approval_digest,
-            "approval": approval,
-            "evidence": p73_fields["evidence"],
-            "proposed_changes": p73_fields["proposed_changes"],
-            "test_verification": p73_fields["test_verification"],
-            "capability_report": p73_capability,
-            "capability_gaps": p73_capability["capability_gaps"],
-            "managed_capabilities": p73_capability["capabilities"],
-            "failure": failure,
-            "audit_history": audit_history,
-            "audit": {
-                "events": audit_history,
-                "chain_valid": chain_valid,
-                "workspace_chain_valid": workspace_valid,
-            },
-            "result": serialize_investigation_result_ids(result),
-            "contract_version": P73_CONTRACT_VERSION,
-            "investigation": p73_fields["investigation"],
-            "evidence_gaps": p73_fields["evidence_gaps"],
-            "model_authorization": model_authorization,
-            **plan_fields,
-        }
     return {
         "workflow_id": row.id,
         "workspace_id": row.workspace_id,
@@ -805,9 +562,6 @@ def build_workflow_view(
         "evidence": evidence,
         "proposed_changes": proposed_changes,
         "test_verification": test_verification,
-        "capability_report": capability,
-        "capability_gaps": capability["capability_gaps"],
-        "managed_capabilities": capability["capabilities"],
         "failure": failure,
         "audit_history": audit_history,
         "audit": {
@@ -822,7 +576,6 @@ def build_workflow_view(
 
 
 def _summary_view(row: EngineeringWorkflowRunRecord) -> dict[str, Any]:
-    capability = WorkflowManagedEvidenceBridge().capability_report()
     return {
         "workflow_id": row.id,
         "workspace_id": row.workspace_id,
@@ -847,7 +600,6 @@ def _summary_view(row: EngineeringWorkflowRunRecord) -> dict[str, Any]:
         "failure": json.loads(row.failure_json) if row.failure_json else None,
         "write_execution": dict(WRITE_EXECUTION_DISABLED),
         "write_execution_enabled": False,
-        "capability_gaps": capability["capability_gaps"],
     }
 
 
@@ -931,11 +683,6 @@ def _repository_sources(db, workspace_id: str, project_id: str) -> list[ProjectS
 def _source_matches_repo(source: ProjectSourceRecord, repo: Repository) -> bool:
     if source.stale:
         return False
-    if source.source_type == "github_account_repository":
-        match = _MANAGED_REPO_RE.match(source.resource_id or "")
-        if match:
-            return int(match.group(1)) == int(repo.github_id)
-        return False
     if source.source_type == "git_repository":
         label = (source.label or "").strip().lower()
         return bool(label and label == repo.name.strip().lower())
@@ -973,55 +720,6 @@ def _project_repo_candidates(
             if repo.name.strip().lower() == label:
                 candidate_map[repo.id] = repo
     return list(candidate_map.values()), active, sources
-
-
-def _validate_source_grant(
-    db, workspace_id: str, source: ProjectSourceRecord | None, repo: Repository
-) -> None:
-    if source is None or source.source_type != "github_account_repository":
-        return
-    if source.stale:
-        raise WorkflowIntegrationError(
-            "Project repository source is stale.",
-            status_code=409,
-            code="PROJECT_SOURCE_STALE",
-        )
-    match = _MANAGED_REPO_RE.match(source.resource_id or "")
-    if match is None or int(match.group(1)) != int(repo.github_id):
-        raise WorkflowIntegrationError(
-            "Managed repository source does not match the selected repository.",
-            status_code=409,
-            code="REPOSITORY_IDENTITY_MISMATCH",
-        )
-    connection = (
-        db.get(SelfServiceConnectionRecord, source.connection_id, populate_existing=True)
-        if source.connection_id
-        else None
-    )
-    if (
-        connection is None
-        or connection.workspace_id != workspace_id
-        or connection.status != "CONNECTED"
-    ):
-        raise WorkflowIntegrationError(
-            "Managed connection is revoked or unavailable.",
-            status_code=403,
-            code="MANAGED_CONNECTION_REVOKED",
-        )
-    grant = db.scalar(
-        select(ResourceGrantRecord).where(
-            ResourceGrantRecord.workspace_id == workspace_id,
-            ResourceGrantRecord.connection_id == source.connection_id,
-            ResourceGrantRecord.resource_id == source.resource_id,
-            ResourceGrantRecord.status == "ACTIVE",
-        )
-    )
-    if grant is None:
-        raise WorkflowIntegrationError(
-            "Managed repository grant is revoked or unavailable.",
-            status_code=403,
-            code="MANAGED_GRANT_REVOKED",
-        )
 
 
 def _git_identity_check(source_root: Path, full_name: str, base_commit: str | None) -> None:
@@ -1180,23 +878,6 @@ def resolve_workflow_context(
             status_code=403,
             code="WORKSPACE_EMERGENCY_HALT",
         )
-    evidence_mode = str(getattr(app_state, "workflow_evidence_mode", "m50") or "m50").lower()
-    if evidence_mode not in {"m50", "managed_only", MANAGED_EVIDENCE_MODE}:
-        raise WorkflowIntegrationError(
-            "Configured workflow evidence mode is invalid.",
-            status_code=409,
-            code="EVIDENCE_MODE_INVALID",
-        )
-    if evidence_mode == "managed_only":
-        report = WorkflowManagedEvidenceBridge().capability_report()
-        gap = report["capability_gaps"][0]
-        raise WorkflowIntegrationError(
-            "CI job logs are required but unavailable through Composio managed read-only tools.",
-            status_code=409,
-            code=CAPABILITY_GAP_CI_JOB_LOGS,
-            details={"capability_gap": gap, "fallback_allowed": False, "bypass_allowed": False},
-        )
-
     candidates, active_source, sources = _project_repo_candidates(db, workspace_id, project_id)
     if repository_id:
         repo = db.get(Repository, repository_id)
@@ -1234,21 +915,6 @@ def resolve_workflow_context(
                 "Repository grant is revoked.", status_code=403, code="REPOSITORY_REVOKED"
             )
         source_row = next((item for item in sources if _source_matches_repo(item, repo)), None)
-    if evidence_mode == MANAGED_EVIDENCE_MODE:
-        managed_sources = [
-            item
-            for item in sources
-            if item.source_type == "github_account_repository" and _source_matches_repo(item, repo)
-        ]
-        if len(managed_sources) > 1:
-            raise WorkflowIntegrationError(
-                "Multiple managed repository sources match this repository; explicit resolution required.",
-                status_code=409,
-                code="REPOSITORY_AMBIGUOUS",
-            )
-        source_row = managed_sources[0] if managed_sources else None
-    _validate_source_grant(db, workspace_id, source_row, repo)
-
     harness = getattr(app_state, "github_harness", None)
     if harness is not None and getattr(harness, "revoked", False):
         raise WorkflowIntegrationError(
@@ -1256,9 +922,7 @@ def resolve_workflow_context(
         )
     try:
         # The controlled in-process GitHub harness is an explicit offline provider used by
-        # local/test validation. Resolve it directly without routing through v31 brokered
-        # provider credentials (Composio-managed connections store an account reference,
-        # not a vaulted GitHub token). Production paths without the harness still require
+        # local/test validation. Production paths without the harness still require
         # explicit project/account authorization through the existing dependency.
         if harness is not None:
             engine, inst_id, rid, full_name, base_commit = deps.github_engine_for(repo)
@@ -1326,22 +990,6 @@ def resolve_workflow_context(
         db, app_state, workspace_id=workspace_id, project_id=project_id, repo=repo
     )
     _git_identity_check(source_root, str(full_name), str(base_commit) if base_commit else None)
-    managed_binding = None
-    if evidence_mode == MANAGED_EVIDENCE_MODE:
-        try:
-            managed_binding = resolve_managed_investigation_binding(
-                db,
-                app_state,
-                workspace_id=workspace_id,
-                project_id=project_id,
-                source=source_row,
-                repo=repo,
-                actor_id=actor_id,
-                actor_role=actor_role,
-                require_adapter=True,
-            )
-        except CIInvestigationError as exc:
-            raise _from_ci_error(exc) from None
     proposer = _resolve_proposer(
         app_state,
         db=db,
@@ -1361,8 +1009,6 @@ def resolve_workflow_context(
         base_commit=str(base_commit) if base_commit else None,
         source_root=source_root,
         proposer=proposer,
-        managed=managed_binding,
-        evidence_mode=evidence_mode,
     )
 
 
@@ -1398,7 +1044,7 @@ def _recheck_persisted_repository(
         raise WorkflowIntegrationError(
             "Repository grant is revoked.", status_code=403, code="REPOSITORY_REVOKED"
         )
-    candidates, _active_source, sources = _project_repo_candidates(
+    candidates, _active_source, _sources = _project_repo_candidates(
         db, row.workspace_id, row.project_id
     )
     if candidates and repo.id not in {item.id for item in candidates}:
@@ -1407,8 +1053,6 @@ def _recheck_persisted_repository(
             status_code=409,
             code="REPOSITORY_IDENTITY_MISMATCH",
         )
-    source_row = next((item for item in sources if _source_matches_repo(item, repo)), None)
-    _validate_source_grant(db, row.workspace_id, source_row, repo)
     return repo
 
 
@@ -1494,42 +1138,6 @@ def _orchestrate(
             workflow_id=row.id,
         )
     validation_isolation_backend = getattr(app_state, "workflow_validation_isolation_backend", None)
-    if context.evidence_mode == MANAGED_EVIDENCE_MODE:
-        if context.managed is None:
-            raise WorkflowIntegrationError(
-                "Managed investigation binding is unavailable; no fallback is permitted.",
-                status_code=409,
-                code="MANAGED_INTEGRATION_UNAVAILABLE",
-                workflow_id=row.id,
-                details={"fallback_allowed": False, "bypass_allowed": False},
-            )
-        orchestrator = (
-            getattr(app_state, "workflow_investigation_orchestrator", None)
-            or run_ci_investigation
-        )
-        kwargs = {
-            "workspace_id": row.workspace_id,
-            "project_id": row.project_id,
-            "engine": context.engine,
-            "installation_id": context.installation_id,
-            "repository_id": context.github_repository_id,
-            "repository_full_name": context.repository_full_name,
-            "source_root": context.source_root,
-            "proposer": context.proposer,
-            "binding": context.managed,
-            "objective": request_data.get("objective") or row.objective,
-            "base_branch": request_data.get("base_branch"),
-            "run_id": request_data.get("run_id"),
-            "evidence_paths": request_data.get("evidence_paths"),
-            "target_branch": None,
-            "validation_contract": validation_contract,
-            "validation_isolation_backend": validation_isolation_backend,
-            "context_base_commit": context.base_commit,
-        }
-        workspace_base = getattr(app_state, "workflow_workspace_base_dir", None)
-        if workspace_base:
-            kwargs["workspace_base_dir"] = workspace_base
-        return orchestrator(**kwargs)
     orchestrator = getattr(app_state, "workflow_orchestrator", None) or run_first_engineering_workflow
     kwargs = {
         "workspace_id": row.workspace_id,
@@ -1669,224 +1277,6 @@ def _persist_plan_and_record(
     return binding
 
 
-def _persist_p73_success(
-    db,
-    app_state: Any,
-    deps: WorkflowDependencies,
-    row: EngineeringWorkflowRunRecord,
-    context: ResolvedWorkflowContext,
-    result: Any,
-    lease_token: str,
-) -> dict[str, Any]:
-    try:
-        result_data = result.model_dump(mode="json")
-        result_data["workflow_id"] = row.id
-        result_data["audit_events"] = []
-        result_data["write_execution_enabled"] = False
-        investigation_digest = compute_investigation_digest(result_data)
-        result_data["investigation_digest"] = investigation_digest
-        proposal = getattr(result, "github_proposal", None)
-        if proposal is not None:
-            if (
-                proposal.workspace_id != row.workspace_id
-                or proposal.project_id != row.project_id
-                or int(proposal.repository_id) != int(row.github_repository_id)
-                or int(proposal.installation_id) != int(row.installation_id)
-                or proposal.repository_name.lower() != row.repository_full_name.lower()
-            ):
-                raise WorkflowIntegrationError(
-                    "Orchestrator proposal identity does not match workflow repository identity.",
-                    status_code=409,
-                    code="REPOSITORY_IDENTITY_MISMATCH",
-                    workflow_id=row.id,
-                    failure_stage="proposal_identity",
-                )
-            proposal_id: str | None = proposal.proposal_id
-            proposal_digest: str | None = proposal.proposal_digest
-        else:
-            proposal_id = None
-            proposal_digest = None
-            if list(getattr(result, "approval_operations", []) or []):
-                raise WorkflowIntegrationError(
-                    "Diagnosis-only investigation must not carry approval operations.",
-                    status_code=409,
-                    code="INVESTIGATION_INTEGRITY_FAILED",
-                    workflow_id=row.id,
-                    failure_stage="persistence",
-                )
-            if list(getattr(result, "proposed_edits", []) or []):
-                raise WorkflowIntegrationError(
-                    "Unvalidated proposed edits must not be surfaced without a validated proposal.",
-                    status_code=409,
-                    code="INVESTIGATION_INTEGRITY_FAILED",
-                    workflow_id=row.id,
-                    failure_stage="persistence",
-                )
-        fresh_events = list(result.audit_events)
-        if not fresh_events or not verify_workflow_audit_chain(fresh_events):
-            raise EngineeringWorkflowError(
-                "proposal_prepare",
-                "Orchestrator returned an invalid workflow audit chain.",
-                audit_events=fresh_events,
-            )
-        now_ts = _now_ts()
-        updated = db.execute(
-            update(EngineeringWorkflowRunRecord)
-            .where(
-                EngineeringWorkflowRunRecord.id == row.id,
-                EngineeringWorkflowRunRecord.workspace_id == row.workspace_id,
-                EngineeringWorkflowRunRecord.project_id == row.project_id,
-                EngineeringWorkflowRunRecord.status == "RUNNING",
-                EngineeringWorkflowRunRecord.lease_token == lease_token,
-            )
-            .values(
-                status="AWAITING_APPROVAL",
-                result_json=json.dumps(result_data, ensure_ascii=False, separators=(",", ":")),
-                failure_json=None,
-                proposal_id=proposal_id,
-                proposal_digest=proposal_digest,
-                approval_digest=None,
-                approval_json=None,
-                lease_token=None,
-                lease_owner=None,
-                lease_expires_at=None,
-                state_revision=EngineeringWorkflowRunRecord.state_revision + 1,
-                updated_at=now_ts,
-            )
-        )
-        if not updated.rowcount:
-            db.rollback()
-            raise WorkflowIntegrationError(
-                "Workflow lease was lost before result persistence.",
-                status_code=409,
-                code="WORKFLOW_LEASE_LOST",
-                workflow_id=row.id,
-            )
-        patch_validation = dict(getattr(result, "patch_validation", {}) or {})
-        approval_scope = "proposal_review_only" if proposal is not None else "diagnosis_decision_only"
-        events = _load_events(db, row.id)
-        _append_orchestrator_events(db, row, events, fresh_events)
-        _record_model_authorization(db, deps, row, result_data)
-        plan_binding = _persist_plan_and_record(db, deps, row, events, result_data, now_ts)
-        raw_provenance = result_data.get("provenance")
-        provenance = raw_provenance if isinstance(raw_provenance, dict) else {}
-        composio_block = provenance.get("composio_managed")
-        composio_block = composio_block if isinstance(composio_block, dict) else {}
-        m50_block = provenance.get("m50_github_engine")
-        m50_block = m50_block if isinstance(m50_block, dict) else {}
-        actual_managed_used = provenance.get("managed_execution_used")
-        if not isinstance(actual_managed_used, bool):
-            actual_managed_used = provenance.get("managed_capability_used")
-        if not isinstance(actual_managed_used, bool):
-            actual_managed_used = provenance.get("managed_execute_called")
-        if not isinstance(actual_managed_used, bool):
-            actual_managed_used = composio_block.get("used") if isinstance(composio_block.get("used"), bool) else None
-        actual_evidence_source = provenance.get("evidence_retrieved_via")
-        if not isinstance(actual_evidence_source, str) or not actual_evidence_source:
-            actual_evidence_source = provenance.get("evidence_retrieval_source")
-        if not isinstance(actual_evidence_source, str) or not actual_evidence_source:
-            actual_evidence_source = None
-        actual_log_source = None
-        if m50_block.get("used") is True:
-            actual_log_source = m50_block.get("source") or M50_SOURCE
-        if actual_log_source is None:
-            for raw_item in result_data.get("evidence_items") or []:
-                if isinstance(raw_item, dict) and raw_item.get("evidence_type") == "ci_log":
-                    candidate_source = raw_item.get("retrieval_source")
-                    if isinstance(candidate_source, str) and candidate_source:
-                        actual_log_source = candidate_source
-                    break
-        raw_gap_codes = provenance.get("capability_gap_codes")
-        actual_gap_codes = (
-            [str(code) for code in raw_gap_codes if isinstance(code, str)]
-            if isinstance(raw_gap_codes, list)
-            else ([CAPABILITY_GAP_CI_JOB_LOGS] if actual_log_source == M50_SOURCE else [])
-        )
-        _append_event_row(
-            db,
-            row,
-            events,
-            stage="workflow_persisted",
-            status="AWAITING_APPROVAL",
-            detail={
-                "contract_version": P73_CONTRACT_VERSION,
-                "investigation_digest": investigation_digest,
-                "diagnosis_digest": getattr(result, "diagnosis_digest", None),
-                "proposal_id": proposal_id,
-                "proposal_digest": proposal_digest,
-                "approval_scope": approval_scope,
-                "patch_status": patch_validation.get("status"),
-                "unexecuted": True,
-                "write_execution_enabled": False,
-                "evidence_retrieval_source": actual_evidence_source,
-                "log_retrieval_source": actual_log_source,
-                "managed_execution_used": actual_managed_used,
-                "provenance_status": provenance.get("provenance_status"),
-                "capability_gap_codes": actual_gap_codes,
-                **plan_binding,
-            },
-        )
-        receipt = {
-            "workflow_id": row.id,
-            "contract_version": P73_CONTRACT_VERSION,
-            "investigation_digest": investigation_digest,
-            "diagnosis_digest": getattr(result, "diagnosis_digest", None),
-            "proposal_id": proposal_id,
-            "proposal_digest": proposal_digest,
-            "approval_scope": approval_scope,
-            "write_execution_enabled": False,
-            **plan_binding,
-        }
-        _record_audit(
-            deps,
-            db,
-            row.workspace_id,
-            row.created_by,
-            "workflow.awaiting_approval",
-            row.id,
-            "allowed",
-            f"investigation_digest={investigation_digest[:16]},proposal={proposal_id or 'none'},write_execution=disabled",
-            receipt_json=json.dumps(receipt, sort_keys=True),
-        )
-        db.commit()
-    except WorkflowIntegrationError:
-        db.rollback()
-        raise
-    except EngineeringWorkflowError as exc:
-        db.rollback()
-        return _persist_failure(
-            db,
-            app_state,
-            deps,
-            row,
-            context,
-            lease_token,
-            exc.stage,
-            _failure_code(exc.stage, exc.reason),
-            exc.reason,
-            list(exc.audit_events),
-        )
-    except Exception:
-        db.rollback()
-        raise WorkflowIntegrationError(
-            "Workflow result or audit persistence failed; no approvable result was exposed.",
-            status_code=503,
-            code="WORKFLOW_PERSISTENCE_FAILED",
-            workflow_id=row.id,
-        ) from None
-    db.expire_all()
-    refreshed = db.get(EngineeringWorkflowRunRecord, row.id)
-    if refreshed is None:  # pragma: no cover - defensive
-        raise WorkflowIntegrationError(
-            "Workflow disappeared after persistence.",
-            status_code=503,
-            code="WORKFLOW_PERSISTENCE_FAILED",
-            workflow_id=row.id,
-        )
-    events = _load_events(db, row.id)
-    return build_workflow_view(refreshed, events, deps=deps, db=db)
-
-
 def _persist_success(
     db,
     app_state: Any,
@@ -1896,8 +1286,6 @@ def _persist_success(
     result: FirstEngineeringWorkflowResult,
     lease_token: str,
 ) -> dict[str, Any]:
-    if getattr(result, "contract_version", None) == P73_CONTRACT_VERSION:
-        return _persist_p73_success(db, app_state, deps, row, context, result, lease_token)
     try:
         result_data = result.model_dump(mode="json")
         result_data["workflow_id"] = row.id
@@ -1972,8 +1360,6 @@ def _persist_success(
                 "proposal_digest": proposal.proposal_digest,
                 "write_execution_enabled": False,
                 "evidence_retrieval_source": "m50_github_engine",
-                "managed_execution_used": False,
-                "capability_gap_codes": [CAPABILITY_GAP_CI_JOB_LOGS],
                 **plan_binding,
             },
         )
@@ -2402,7 +1788,6 @@ def list_workflows(
     return {
         "workflows": workflows,
         "write_execution": dict(WRITE_EXECUTION_DISABLED),
-        "capability_report": WorkflowManagedEvidenceBridge().capability_report(),
     }
 
 
@@ -2468,223 +1853,6 @@ def _verify_approval_plan_or_deny(
             code=denial_code,
             workflow_id=row.id,
         ) from None
-
-
-def _approve_p73_diagnosis_only(
-    db,
-    deps: WorkflowDependencies,
-    row: EngineeringWorkflowRunRecord,
-    *,
-    result_data: dict[str, Any],
-    actor_id: str,
-    actor_role: str,
-    reason: str | None,
-    approved_operations: list[str] | None,
-    investigation_digest: str,
-    plan_id: str | None = None,
-    plan_revision: int | None = None,
-    plan_digest: str | None = None,
-) -> dict[str, Any]:
-    workspace_id = row.workspace_id
-    project_id = row.project_id
-    workflow_id = row.id
-    try:
-        validate_approval_actor(
-            actor_id,
-            actor_role,
-            human_required_message=(
-                "Only a human workspace owner or admin may record an approval decision; "
-                "model/agent identities are denied."
-            ),
-        )
-    except ApprovalBindingError:
-        _record_denial(
-            deps,
-            db,
-            workspace_id,
-            actor_id,
-            "workflow.approve",
-            workflow_id,
-            "code=APPROVAL_DENIED,reason=diagnosis_decision_only",
-        )
-        raise WorkflowIntegrationError(
-            "Only a human workspace owner or admin may record an approval decision; model/agent identities are denied.",
-            status_code=403,
-            code="APPROVAL_DENIED",
-            workflow_id=workflow_id,
-        ) from None
-    stored_ops = list(result_data.get("approval_operations") or [])
-    if stored_ops:
-        raise WorkflowIntegrationError(
-            "Diagnosis-only investigation carries unexpected approval operations.",
-            status_code=409,
-            code="INVESTIGATION_INTEGRITY_FAILED",
-            workflow_id=workflow_id,
-        )
-    operations = list(approved_operations) if approved_operations is not None else []
-    if operations:
-        _record_denial(
-            deps,
-            db,
-            workspace_id,
-            actor_id,
-            "workflow.approve",
-            workflow_id,
-            "code=APPROVAL_SCOPE_MISMATCH",
-        )
-        raise WorkflowIntegrationError(
-            "Diagnosis-only approval has no execution operation scope; approved_operations must be empty.",
-            status_code=409,
-            code="APPROVAL_SCOPE_MISMATCH",
-            workflow_id=workflow_id,
-        )
-    plan_binding = _verify_approval_plan_or_deny(
-        db,
-        deps,
-        row,
-        result_data,
-        actor_id=actor_id,
-        actor_role=actor_role,
-        action="workflow.approve",
-        plan_id=plan_id,
-        plan_revision=plan_revision,
-        plan_digest=plan_digest,
-    )
-    safe_reason = _redact(reason, max_bytes=1000) if reason else None
-    decision_payload = {
-        "decision_id": f"wfd_{uuid.uuid4().hex[:16]}",
-        "decision": "APPROVED",
-        "decision_scope": "diagnosis_decision_only",
-        "contract_version": P73_CONTRACT_VERSION,
-        "workflow_id": workflow_id,
-        "workspace_id": workspace_id,
-        "project_id": project_id,
-        "repository_id": int(row.github_repository_id),
-        "actor_id": actor_id,
-        "actor_role": actor_role,
-        "reason": safe_reason,
-        "recorded_at": _now_iso(),
-        "investigation_digest": investigation_digest,
-        "diagnosis_digest": result_data.get("diagnosis_digest"),
-        "plan_id": plan_binding["plan_id"],
-        "plan_revision": plan_binding["plan_revision"],
-        "plan_digest": plan_binding["plan_digest"],
-        "evidence_digest": plan_binding["evidence_digest"],
-        "patch_digest": plan_binding["patch_digest"],
-        "validation_contract_revision": plan_binding["validation_contract_revision"],
-        "approval_binds_plan": True,
-        "proposal_id": None,
-        "proposal_digest": None,
-        "approved_operations": [],
-        "execution_permitted": False,
-        "write_execution_enabled": False,
-    }
-    approval_digest = _sha256_text(_canonical_json(decision_payload))
-    decision_record = {**decision_payload, "approval_digest": approval_digest}
-    approval_json = json.dumps(decision_record, ensure_ascii=False, separators=(",", ":"))
-    now_ts = _now_ts()
-    try:
-        updated = db.execute(
-            update(EngineeringWorkflowRunRecord)
-            .where(
-                EngineeringWorkflowRunRecord.id == workflow_id,
-                EngineeringWorkflowRunRecord.workspace_id == workspace_id,
-                EngineeringWorkflowRunRecord.project_id == project_id,
-                EngineeringWorkflowRunRecord.status == "AWAITING_APPROVAL",
-            )
-            .values(
-                status="APPROVED",
-                approval_json=approval_json,
-                approval_digest=approval_digest,
-                state_revision=EngineeringWorkflowRunRecord.state_revision + 1,
-                updated_at=now_ts,
-            )
-        )
-        if not updated.rowcount:
-            db.rollback()
-            raise WorkflowIntegrationError(
-                "Workflow state changed before approval could be recorded.",
-                status_code=409,
-                code="WORKFLOW_NOT_APPROVABLE",
-                workflow_id=workflow_id,
-            )
-        events = _load_events(db, workflow_id)
-        _append_event_row(
-            db,
-            row,
-            events,
-            stage="human_approval_recorded",
-            status="APPROVED",
-            detail={
-                "actor_id": actor_id,
-                "actor_role": actor_role,
-                "contract_version": P73_CONTRACT_VERSION,
-                "decision_scope": "diagnosis_decision_only",
-                "investigation_digest": investigation_digest,
-                "diagnosis_digest": result_data.get("diagnosis_digest"),
-                "plan_id": plan_binding["plan_id"],
-                "plan_revision": plan_binding["plan_revision"],
-                "plan_digest": plan_binding["plan_digest"],
-                "evidence_digest": plan_binding["evidence_digest"],
-                "patch_digest": plan_binding["patch_digest"],
-                "validation_contract_revision": plan_binding["validation_contract_revision"],
-                "approval_binds_plan": True,
-                "proposal_digest": None,
-                "approval_digest": approval_digest,
-                "approved_operations": [],
-                "execution_permitted": False,
-                "write_execution_enabled": False,
-                "reason_sha256": _sha256_text(safe_reason) if safe_reason else None,
-            },
-        )
-        _record_audit(
-            deps,
-            db,
-            workspace_id,
-            actor_id,
-            "workflow.approve",
-            workflow_id,
-            "allowed",
-            f"scope=diagnosis_decision_only,investigation_digest={investigation_digest[:16]},"
-            f"plan_revision={plan_binding['plan_revision']},plan_digest={plan_binding['plan_digest'][:16]},"
-            f"approval_digest={approval_digest[:16]},write_execution=disabled",
-            receipt_json=json.dumps(
-                {
-                    "workflow_id": workflow_id,
-                    "contract_version": P73_CONTRACT_VERSION,
-                    "decision_scope": "diagnosis_decision_only",
-                    "approval_digest": approval_digest,
-                    "investigation_digest": investigation_digest,
-                    "diagnosis_digest": result_data.get("diagnosis_digest"),
-                    "plan_id": plan_binding["plan_id"],
-                    "plan_revision": plan_binding["plan_revision"],
-                    "plan_digest": plan_binding["plan_digest"],
-                    "evidence_digest": plan_binding["evidence_digest"],
-                    "patch_digest": plan_binding["patch_digest"],
-                    "validation_contract_revision": plan_binding["validation_contract_revision"],
-                    "approval_binds_plan": True,
-                    "approved_operations": [],
-                    "execution_permitted": False,
-                    "write_execution_enabled": False,
-                },
-                sort_keys=True,
-            ),
-        )
-        db.commit()
-    except WorkflowIntegrationError:
-        db.rollback()
-        raise
-    except Exception:
-        db.rollback()
-        raise WorkflowIntegrationError(
-            "Approval or audit persistence failed; decision was not recorded.",
-            status_code=503,
-            code="APPROVAL_PERSISTENCE_FAILED",
-            workflow_id=workflow_id,
-        ) from None
-    db.expire_all()
-    refreshed = db.get(EngineeringWorkflowRunRecord, workflow_id)
-    return build_workflow_view(refreshed, _load_events(db, workflow_id), deps=deps, db=db)
 
 
 def _authorize_workflow_decision_actor(
@@ -2825,7 +1993,7 @@ def approve_workflow(
             workflow_id=workflow_id,
         ) from None
     try:
-        repository = _recheck_persisted_repository(db, app_state, row)
+        _recheck_persisted_repository(db, app_state, row)
     except WorkflowIntegrationError as exc:
         _record_denial(
             deps,
@@ -2853,75 +2021,6 @@ def approve_workflow(
         result_data = json.loads(row.result_json or "{}")
     except ValueError:
         result_data = {}
-    is_p73 = result_data.get("contract_version") == P73_CONTRACT_VERSION
-    p73_investigation_digest: str | None = None
-    if is_p73:
-        p73_investigation_digest = str(result_data.get("investigation_digest") or "")
-        if not p73_investigation_digest or compute_investigation_digest(result_data) != p73_investigation_digest:
-            _record_denial(
-                deps,
-                db,
-                workspace_id,
-                actor_id,
-                "workflow.approve",
-                workflow_id,
-                "code=INVESTIGATION_INTEGRITY_FAILED",
-            )
-            raise WorkflowIntegrationError(
-                "Persisted investigation digest does not match its contents; approval is blocked.",
-                status_code=409,
-                code="INVESTIGATION_INTEGRITY_FAILED",
-                workflow_id=workflow_id,
-            )
-        try:
-            managed_sources = [
-                item
-                for item in _repository_sources(db, workspace_id, project_id)
-                if item.source_type == "github_account_repository" and _source_matches_repo(item, repository)
-            ]
-            if len(managed_sources) != 1:
-                raise CIInvestigationError(
-                    "Managed repository source binding is missing or ambiguous.",
-                    status_code=409,
-                    code="REPOSITORY_IDENTITY_MISMATCH" if not managed_sources else "REPOSITORY_AMBIGUOUS",
-                )
-            resolve_managed_investigation_binding(
-                db,
-                app_state,
-                workspace_id=workspace_id,
-                project_id=project_id,
-                source=managed_sources[0],
-                repo=repository,
-                actor_id=row.created_by,
-                actor_role=row.created_by_role,
-                require_adapter=False,
-            )
-        except CIInvestigationError as exc:
-            _record_denial(
-                deps,
-                db,
-                workspace_id,
-                actor_id,
-                "workflow.approve",
-                workflow_id,
-                f"code={exc.code}",
-            )
-            raise _from_ci_error(exc, workflow_id=workflow_id) from None
-        if not (row.proposal_id or isinstance(result_data.get("github_proposal"), dict)):
-            return _approve_p73_diagnosis_only(
-                db,
-                deps,
-                row,
-                result_data=result_data,
-                actor_id=actor_id,
-                actor_role=actor_role,
-                reason=reason,
-                approved_operations=approved_operations,
-                investigation_digest=p73_investigation_digest,
-                plan_id=plan_id,
-                plan_revision=plan_revision,
-                plan_digest=plan_digest,
-            )
     try:
         proposal = _verify_persisted_proposal(row, result_data)
     except WorkflowIntegrationError as exc:
@@ -3001,16 +2100,6 @@ def approve_workflow(
         "plan_binding_digest": plan_binding_digest,
         "approval_binds_plan": True,
     }
-    if is_p73:
-        decision_record.update(
-            {
-                "contract_version": P73_CONTRACT_VERSION,
-                "decision_scope": "proposal_review_only",
-                "investigation_digest": p73_investigation_digest,
-                "diagnosis_digest": result_data.get("diagnosis_digest"),
-                "execution_permitted": False,
-            }
-        )
     approval_json = json.dumps(decision_record, ensure_ascii=False, separators=(",", ":"))
     now_ts = _now_ts()
     try:
@@ -3071,26 +2160,6 @@ def approve_workflow(
             "approval_binds_plan": True,
         }
         approval_detail_message = f"proposal_digest={proposal.proposal_digest[:16]},approval_digest={envelope.approval_digest[:16]},plan_revision={plan_binding['plan_revision']},plan_digest={plan_binding['plan_digest'][:16]},write_execution=disabled"
-        if is_p73:
-            approval_event_detail.update(
-                {
-                    "contract_version": P73_CONTRACT_VERSION,
-                    "decision_scope": "proposal_review_only",
-                    "investigation_digest": p73_investigation_digest,
-                    "diagnosis_digest": result_data.get("diagnosis_digest"),
-                    "execution_permitted": False,
-                }
-            )
-            approval_receipt.update(
-                {
-                    "contract_version": P73_CONTRACT_VERSION,
-                    "decision_scope": "proposal_review_only",
-                    "investigation_digest": p73_investigation_digest,
-                    "diagnosis_digest": result_data.get("diagnosis_digest"),
-                    "execution_permitted": False,
-                }
-            )
-            approval_detail_message += f",investigation_digest={(p73_investigation_digest or '')[:16]}"
         _append_event_row(
             db,
             row,
@@ -3245,8 +2314,6 @@ def reject_workflow(
             }
     except PlanIntegrityError:
         rejection_plan_binding = None
-    is_p73 = result_data.get("contract_version") == P73_CONTRACT_VERSION
-    p73_scope = "proposal_review_only" if row.proposal_id else "diagnosis_decision_only"
     decision_record = {
         "decision": "REJECTED",
         "workflow_id": workflow_id,
@@ -3259,16 +2326,6 @@ def reject_workflow(
         "write_execution_enabled": False,
         "plan_binding": rejection_plan_binding,
     }
-    if is_p73:
-        decision_record.update(
-            {
-                "contract_version": P73_CONTRACT_VERSION,
-                "decision_scope": p73_scope,
-                "investigation_digest": result_data.get("investigation_digest"),
-                "diagnosis_digest": result_data.get("diagnosis_digest"),
-                "execution_permitted": False,
-            }
-        )
     now_ts = _now_ts()
     try:
         updated = db.execute(
@@ -3310,25 +2367,6 @@ def reject_workflow(
             "write_execution_enabled": False,
             "plan_binding": rejection_plan_binding,
         }
-        if is_p73:
-            rejection_event_detail.update(
-                {
-                    "contract_version": P73_CONTRACT_VERSION,
-                    "decision_scope": p73_scope,
-                    "investigation_digest": result_data.get("investigation_digest"),
-                    "diagnosis_digest": result_data.get("diagnosis_digest"),
-                    "execution_permitted": False,
-                }
-            )
-            rejection_receipt.update(
-                {
-                    "contract_version": P73_CONTRACT_VERSION,
-                    "decision_scope": p73_scope,
-                    "investigation_digest": result_data.get("investigation_digest"),
-                    "diagnosis_digest": result_data.get("diagnosis_digest"),
-                    "execution_permitted": False,
-                }
-            )
         _append_event_row(
             db,
             row,
@@ -3579,134 +2617,6 @@ def resume_workflow(
         )
         raise RuntimeError("unreachable") from exc  # pragma: no cover
     return _persist_success(db, app_state, deps, refreshed, context, result, lease_token)
-
-
-def list_candidate_workflow_runs(
-    db,
-    app_state: Any,
-    deps: WorkflowDependencies,
-    *,
-    workspace_id: str,
-    project_id: str,
-    actor_id: str,
-    actor_role: str,
-    repository_id: str | None = None,
-    limit: int = 20,
-) -> dict[str, Any]:
-    """List authorized failed workflow runs via the frozen managed read-only tool.
-
-    Server-side resolution binds the project/repository to an active managed
-    connection and actor-scoped grant; no client-supplied connection or account
-    identifier is trusted.
-    """
-    ctrl = _workspace_control(db, workspace_id)
-    if ctrl["kill_switch_state"] == "emergency_halt":
-        raise WorkflowIntegrationError(
-            "Workspace emergency halt is active; workflows are blocked.",
-            status_code=403,
-            code="WORKSPACE_EMERGENCY_HALT",
-        )
-    evidence_mode = str(getattr(app_state, "workflow_evidence_mode", "m50") or "m50").lower()
-    if evidence_mode not in {"m50", "managed_only", MANAGED_EVIDENCE_MODE}:
-        raise WorkflowIntegrationError(
-            "Configured workflow evidence mode is invalid.",
-            status_code=409,
-            code="EVIDENCE_MODE_INVALID",
-        )
-    if evidence_mode != MANAGED_EVIDENCE_MODE:
-        raise WorkflowIntegrationError(
-            "Candidate CI run discovery requires managed investigation evidence mode.",
-            status_code=409,
-            code="MANAGED_EVIDENCE_MODE_REQUIRED",
-            details={
-                "evidence_mode": evidence_mode,
-                "required_mode": MANAGED_EVIDENCE_MODE,
-                "fallback_allowed": False,
-                "bypass_allowed": False,
-            },
-        )
-    candidates, _active_source, sources = _project_repo_candidates(db, workspace_id, project_id)
-    if repository_id:
-        repo = db.get(Repository, repository_id)
-        if repo is None or repo.workspace_id != workspace_id:
-            raise WorkflowIntegrationError(
-                "Repository not found.", status_code=404, code="REPOSITORY_NOT_FOUND"
-            )
-        if repo.revoked:
-            raise WorkflowIntegrationError(
-                "Repository grant is revoked.", status_code=403, code="REPOSITORY_REVOKED"
-            )
-        if candidates and repo.id not in {item.id for item in candidates}:
-            raise WorkflowIntegrationError(
-                "Selected repository is not bound to this project.",
-                status_code=409,
-                code="REPOSITORY_NOT_BOUND_TO_PROJECT",
-            )
-    else:
-        if not candidates:
-            raise WorkflowIntegrationError(
-                "No unambiguous repository is bound to this project.",
-                status_code=409,
-                code="REPOSITORY_UNAVAILABLE",
-            )
-        if len(candidates) > 1:
-            raise WorkflowIntegrationError(
-                "Multiple repositories are bound to this project; select one explicitly.",
-                status_code=409,
-                code="REPOSITORY_AMBIGUOUS",
-            )
-        repo = candidates[0]
-        if repo.revoked:
-            raise WorkflowIntegrationError(
-                "Repository grant is revoked.", status_code=403, code="REPOSITORY_REVOKED"
-            )
-    managed_sources = [
-        item
-        for item in sources
-        if item.source_type == "github_account_repository" and _source_matches_repo(item, repo)
-    ]
-    if len(managed_sources) > 1:
-        raise WorkflowIntegrationError(
-            "Multiple managed repository sources match this repository; explicit resolution required.",
-            status_code=409,
-            code="REPOSITORY_AMBIGUOUS",
-        )
-    source_row = managed_sources[0] if managed_sources else None
-    try:
-        _validate_source_grant(db, workspace_id, source_row, repo)
-        binding = resolve_managed_investigation_binding(
-            db,
-            app_state,
-            workspace_id=workspace_id,
-            project_id=project_id,
-            source=source_row,
-            repo=repo,
-            actor_id=actor_id,
-            actor_role=actor_role,
-            require_adapter=True,
-        )
-        discovery = discover_candidate_workflow_runs(binding, limit=limit)
-    except WorkflowIntegrationError:
-        raise
-    except CIInvestigationError as exc:
-        _record_denial(
-            deps,
-            db,
-            workspace_id,
-            actor_id,
-            "workflow.runs",
-            project_id,
-            f"code={exc.code}",
-        )
-        raise _from_ci_error(exc) from None
-    return {
-        **discovery,
-        "workspace_id": workspace_id,
-        "project_id": project_id,
-        "evidence_mode": MANAGED_EVIDENCE_MODE,
-        "write_execution": dict(WRITE_EXECUTION_DISABLED),
-        "write_execution_enabled": False,
-    }
 
 
 def _serialize_conversation_workflow_link(

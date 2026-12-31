@@ -3,7 +3,7 @@
 This is a test-only loopback FastAPI process. It runs the real application
 (`foundation.app.create_app`) against an explicit isolated PostgreSQL database,
 with offline GitHub and model-proposal providers injected into `app.state`.
-It never contacts live GitHub, Composio, or model providers and never invokes
+It never contacts live GitHub or model providers and never invokes
 GitHub write-execution helpers.
 
 Fixture routes under `/__p7_2_fixture/*` are enabled only when
@@ -63,7 +63,7 @@ def _clean_provider_environment() -> None:
     os.environ.pop("MERCURIVOPS_CUSTOM_CHAT_ENDPOINT", None)
     for key in list(os.environ):
         upper = key.upper()
-        if upper.startswith("COMPOSIO_") or upper in {
+        if upper in {
             "OPENAI_API_KEY",
             "ANTHROPIC_API_KEY",
             "GEMINI_API_KEY",

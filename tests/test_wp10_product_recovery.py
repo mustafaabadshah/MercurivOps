@@ -507,7 +507,7 @@ def test_project_onboarding_idempotency_conflict_and_retry(tmp_path, monkeypatch
 def test_p73_workflow_routes_count_preserved():
     src = Path("foundation/v3/workflow_routes.py").read_text(encoding="utf-8")
     # Static invariant: do not add routes to workflow_routes.py.
-    assert src.count("@router.") == 7
+    assert src.count("@router.") == 6
 
 
 def test_ensure_schema_columns_adds_state_revision(tmp_path):

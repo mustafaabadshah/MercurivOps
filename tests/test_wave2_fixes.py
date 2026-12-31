@@ -3,36 +3,12 @@ from __future__ import annotations
 import httpx
 import pytest
 
-from foundation import env_loader, models
+from foundation import models
 from foundation.agent_runtime.repository_intent import (
     classify_repository_intent,
     enforce_managed_connection_response,
     parse_github_repo_ref,
 )
-
-
-def test_load_local_env_keeps_composio_key_opt_in(tmp_path) -> None:
-    (tmp_path / ".env").write_text("COMPOSIO_API_KEY=dummy-not-real\nLLM_BASE_URL=http://localhost:20128/v1\n", encoding="utf-8")
-    target: dict[str, str] = {}
-    res = env_loader.load_local_env(
-        tmp_path,
-        env=target,
-        allow_in_tests=True,
-        require_explicit_managed_mode_for_composio=True,
-    )
-    assert "LLM_BASE_URL" in target
-    assert "COMPOSIO_API_KEY" not in target
-    assert "COMPOSIO_API_KEY" in res["skipped_opt_in_keys"]
-
-    target_explicit: dict[str, str] = {"COMPOSIO_EXECUTION_MODE": "session"}
-    res2 = env_loader.load_local_env(
-        tmp_path,
-        env=target_explicit,
-        allow_in_tests=True,
-        require_explicit_managed_mode_for_composio=True,
-    )
-    assert target_explicit["COMPOSIO_API_KEY"] == "dummy-not-real"
-    assert res2["skipped_opt_in_keys"] == []
 
 
 def test_check_http_status_preserves_structured_metadata() -> None:
@@ -61,7 +37,7 @@ def test_parse_github_repo_ref_rejects_reserved_owners() -> None:
 
 def test_intent_precedence_with_prior_repo_context() -> None:
     prior = ["Analyze https://github.com/mustafaabadshah/Multi-Agent-AI-Chess-Arena"]
-    status_res = classify_repository_intent("is composio connected?", prior_messages=prior)
+    status_res = classify_repository_intent("is github connected?", prior_messages=prior)
     assert status_res.intent == "integration_status"
     assert status_res.is_platform_task is True
 
@@ -73,7 +49,7 @@ def test_intent_precedence_with_prior_repo_context() -> None:
 def test_enforce_managed_connection_covers_status_intents() -> None:
     state = {
         "provider": "github",
-        "provider_configuration": {"state": "not_configured", "dotenv_key_present_unloaded": True},
+        "provider_configuration": {"state": "not_configured"},
         "user_connection": {"state": "not_configured", "active_connection_count": 0},
     }
     bad = "You can create a Personal Access Token (PAT) and export GITHUB_TOKEN."
@@ -82,6 +58,7 @@ def test_enforce_managed_connection_covers_status_intents() -> None:
             bad,
             intent=intent,
             integration_state=state,
-            connection_flow_route="/workspaces/ws1/managed-integrations/github/connect-link",
+            connection_flow_route="Use the 'Connectors' page.",
         )
-        assert "managed integration flow" in fixed.lower()
+        assert "Personal Access Token" not in fixed
+        assert "Use the 'Connectors' page." in fixed

@@ -1,7 +1,7 @@
 """Provider-neutral IntegrationBroker protocol for MercurivOps.
 
 Decouples orchestration, preflight, and routes from vendor-specific adapters
-(Open Connector Cloud/self-hosted active default; Composio legacy opt-in).
+(Open Connector, cloud or self-hosted).
 MercurivOps always retains identity, tenancy, resource grants, approvals,
 audit, and verification ownership.
 """
@@ -303,7 +303,7 @@ class OpenConnectorBroker:
 
 
 def get_active_integration_broker(*, environ: Mapping[str, str] | None = None) -> OpenConnectorBroker | None:
-    """Return the active provider-neutral broker when Open Connector is selected, or None for legacy Composio path."""
+    """Return the active provider-neutral broker when Open Connector is selected, or None when no provider is set."""
     cfg = resolve_integration_broker_config(environ=environ)
     if cfg.provider == "openconnector":
         return OpenConnectorBroker(environ=environ)

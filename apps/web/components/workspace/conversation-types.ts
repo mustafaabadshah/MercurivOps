@@ -91,23 +91,3 @@ export type RunSnapshot = {
   re_grounding_applied?: boolean;
   result?: Record<string, unknown> | null;
 };
-
-export type ResumeResult = {
-  answer: string;
-  status: string;
-  thread_id?: string;
-  run_id?: string;
-  runtime_engine?: string;
-  model_mode?: string;
-  model_resolution?: Record<string, unknown> | null;
-  verification_status?: string | null;
-  verification_reasons?: string[];
-  verification_checks?: unknown[];
-  unverified_claims?: string[];
-  workflow_results?: Record<string, unknown>[];
-  drafted_plans?: Record<string, unknown>[];
-  delegations?: unknown[];
-  delegation_records?: unknown[];
-  provenance?: Record<string, unknown> | null;
-  re_grounding_applied?: boolean;
-};

@@ -5,7 +5,7 @@ import { ApiError, ChatMeta, ChatVerification, LocalDirectoryGrantRequired } fro
 import { Conversation, Context, Evidence, failureMessage, generalContext, load, Message, post, Project, put } from "../../lib/workspace-api";
 import { webClient } from "../../lib/web-client";
 import { ConversationWorkflowItem, listConversationWorkflows } from "../../lib/workflow-api";
-import type { Activity, BudgetInterrupt, MessagePage, PlanSummary, ResumeResult, RunEvent, RunSnapshot } from "./conversation-types";
+import type { Activity, BudgetInterrupt, MessagePage, PlanSummary, RunEvent, RunSnapshot } from "./conversation-types";
 import { activityFromEvent, budgetInterruptFromPayload, buildManagedInterrupt, mergePlanSummary, planFromPayload, plainText } from "./conversation-helpers";
 
 export function useConversation(base: string, onProject: (project: Project) => void, userId?: string) {
@@ -49,18 +49,10 @@ export function useConversation(base: string, onProject: (project: Project) => v
   const [managedInterrupt, setManagedInterrupt] = useState<{
     thread_id: string;
     payload: {
-      requirement: string; provider_id: string; toolkit: string; authorize_url?: string; attempt_id?: string;
-      message: string; repository_name?: string; resource_id?: string; connection_id?: string;
+      requirement: string; provider_id: string; message: string; repository_name?: string;
     };
   } | null>(null);
-  const [managedAuthStatus, setManagedAuthStatus] = useState<{
-    status: string;
-    connection_id?: string | null;
-    grant_ready: boolean;
-    can_auto_resume: boolean;
-  } | null>(null);
   const [budgetInterrupt, setBudgetInterrupt] = useState<BudgetInterrupt | null>(null);
-  const [resumePhase, setResumePhase] = useState("");
   const [verification, setVerification] = useState<ChatVerification | null>(null);
   const [workflowResults, setWorkflowResults] = useState<Record<string, unknown>[]>([]);
   const [plans, setPlans] = useState<PlanSummary[]>([]);
@@ -87,7 +79,6 @@ export function useConversation(base: string, onProject: (project: Project) => v
   const repositoryId = context.repository_id;
   const projectId = context.project_id;
   const transcriptPath = (id: string) => base + "/conversations/" + encodeURIComponent(id) + "/messages";
-  const autoResumedAttempt = useRef("");
   useEffect(() => () => stream.current?.abort(), []);
 
   function applyResultMeta(result: Record<string, unknown>, appendActivity = false) {
@@ -258,65 +249,9 @@ export function useConversation(base: string, onProject: (project: Project) => v
       const builtInterrupt = buildManagedInterrupt(snapshot.thread_id, payload);
       if (builtInterrupt) {
         setManagedInterrupt(builtInterrupt);
-        setResumePhase("waiting_for_authorization");
       }
     }
   }
-
-  useEffect(() => {
-    const attemptId = managedInterrupt?.payload?.attempt_id;
-    if (!active || !managedInterrupt || !attemptId || busy) return;
-    const aid = attemptId;
-    if (autoResumedAttempt.current === aid) return;
-    let cancelled = false;
-    let checks = 0;
-
-    async function checkAttempt() {
-      if (cancelled || autoResumedAttempt.current === aid) return;
-      checks += 1;
-      try {
-        const res = await load<{
-          status: string;
-          connection_id?: string | null;
-          grant_ready: boolean;
-          can_auto_resume: boolean;
-        }>(`${base}/managed-integrations/attempts/${encodeURIComponent(aid)}/status`);
-        if (cancelled) return;
-        setManagedAuthStatus(res);
-        if (res.status === "connected" && !res.grant_ready) setResumePhase("repository_grant_required");
-        else if (res.can_auto_resume && res.connection_id) setResumePhase("resuming");
-        else if (res.status === "cancelled" || res.status === "expired") setResumePhase("cancelled_or_expired");
-        else if (res.status) setResumePhase(String(res.status));
-        if (res.status === "cancelled" || res.status === "expired") {
-          autoResumedAttempt.current = aid;
-          return;
-        }
-        if (res.can_auto_resume && res.connection_id) {
-          autoResumedAttempt.current = aid;
-          await resumeManaged(res.connection_id);
-        }
-      } catch {
-        // Manual Continue investigation remains available as recovery fallback.
-      }
-    }
-
-    const onFocus = () => { void checkAttempt(); };
-    window.addEventListener("focus", onFocus);
-    const timer = window.setInterval(() => {
-      if (checks >= 90) {
-        window.clearInterval(timer);
-        return;
-      }
-      void checkAttempt();
-    }, 2000);
-    void checkAttempt();
-
-    return () => {
-      cancelled = true;
-      window.removeEventListener("focus", onFocus);
-      window.clearInterval(timer);
-    };
-  }, [active, base, busy, managedInterrupt]);
 
   useEffect(() => {
     let current = true;
@@ -504,8 +439,6 @@ export function useConversation(base: string, onProject: (project: Project) => v
     setError("");
     setManagedInterrupt(null);
     setBudgetInterrupt(null);
-    setManagedAuthStatus(null);
-    setResumePhase("");
     setVerification(null);
     setWorkflowResults([]);
     setWorkflowHistory([]);
@@ -568,7 +501,6 @@ export function useConversation(base: string, onProject: (project: Project) => v
     setAnswer("");
     setManagedInterrupt(null);
     setBudgetInterrupt(null);
-    setManagedAuthStatus(null);
     setDelegations([]);
     setProvenance(null);
     setModelResolution(null);
@@ -702,8 +634,6 @@ export function useConversation(base: string, onProject: (project: Project) => v
     setLocalDirectoryGrantRequired(null);
     setManagedInterrupt(null);
     setBudgetInterrupt(null);
-    setManagedAuthStatus(null);
-    setResumePhase("");
     setRecoveredRunId("");
     setWasRecovered(false);
     setActiveRun(""); setCancelRequested(false);
@@ -763,21 +693,6 @@ export function useConversation(base: string, onProject: (project: Project) => v
               setActiveRun(""); setCancelRequested(false);
             } else if (event.kind === "run_failed") {
               setActiveRun("");
-            }
-            const phaseEvent = ["auth_required", "auth_pending", "account_selection_required", "grant_required", "granted", "connected", "resumed", "completed", "cancelled", "approval_required", "interrupt", "managed_phase", "failed"].includes(event.kind);
-            if (phaseEvent) {
-              const phase = typeof event.payload.phase === "string" ? event.payload.phase : event.kind;
-              if (phase === "auth_required" || phase === "auth_pending" || phase === "account_selection_required" || phase === "grant_required") {
-                setResumePhase(phase === "auth_required" ? "waiting_for_authorization" : phase);
-              } else if (phase === "granted" || phase === "connected" || phase === "resumed") {
-                setResumePhase("resuming");
-              } else if (phase === "completed") {
-                setResumePhase("resumed");
-              } else if (phase === "cancelled") {
-                setResumePhase("cancelled");
-              } else if (phase === "failed") {
-                setResumePhase("failed");
-              }
             }
             const act = activityFromEvent(event.kind, event.payload);
             if (act) {
@@ -851,8 +766,7 @@ export function useConversation(base: string, onProject: (project: Project) => v
             setActiveRun("");
             setCancelRequested(false);
             const payload = event.payload as {
-              requirement?: string; provider_id?: string; toolkit?: string; authorize_url?: string; attempt_id?: string;
-              message?: string; repository_name?: string; resource_id?: string; connection_id?: string;
+              requirement?: string; provider_id?: string; message?: string; repository_name?: string;
               reason?: string; kind?: string; resumable?: boolean; resume_from?: string | null;
               completed_stages?: string[]; incomplete_stages?: string[]; stages?: unknown[];
             } | undefined;
@@ -861,13 +775,10 @@ export function useConversation(base: string, onProject: (project: Project) => v
             if (budget) {
               setBudgetInterrupt(budget);
               setManagedInterrupt(null);
-              setManagedAuthStatus(null);
-              setResumePhase("");
             }
             const built = payload && threadId && !budget ? buildManagedInterrupt(threadId, payload as Record<string, unknown>) : null;
             if (built) {
               setManagedInterrupt(built);
-              setResumePhase("waiting_for_authorization");
             }
             const text = budget ? "Run paused — resource limit reached"
               : typeof payload?.message === "string" && payload.message ? payload.message
@@ -985,116 +896,6 @@ export function useConversation(base: string, onProject: (project: Project) => v
     } catch (error) { setError(failureMessage(error)); }
   }
 
-  function applyResumeResult(result: ResumeResult) {
-    applyResultMeta({
-      runtime_engine: result.runtime_engine,
-      model_mode: result.model_mode,
-      model_resolution: result.model_resolution,
-      verification_status: result.verification_status,
-      verification_reasons: result.verification_reasons,
-      verification_checks: result.verification_checks,
-      unverified_claims: result.unverified_claims,
-      workflow_results: result.workflow_results,
-      drafted_plans: result.drafted_plans,
-      delegations: result.delegations ?? result.delegation_records,
-      provenance: result.provenance,
-      re_grounding_applied: result.re_grounding_applied,
-    }, true);
-    if (result.run_id) setRecoveredRunId(String(result.run_id));
-  }
-
-  async function resumeManaged(connectionId?: string, resourceId?: string, cancel = false) {
-    if (!active || !managedInterrupt || busy) return;
-    setBusy(true);
-    setError("");
-    setResumePhase(cancel ? "cancelling" : "resuming");
-    try {
-      const result = await post<ResumeResult & { interrupted?: boolean }>(
-        `${base}/conversations/${encodeURIComponent(active)}/resume-managed`,
-        {
-          thread_id: managedInterrupt.thread_id,
-          cancel,
-          ...(connectionId ? { connection_id: connectionId } : {}),
-          ...(resourceId ? { resource_id: resourceId } : {}),
-        },
-      );
-      applyResumeResult(result);
-      const stillInterrupted = Boolean(result.interrupted) || result.status === "INTERRUPTED";
-      if (!stillInterrupted) {
-        setManagedInterrupt(null);
-        setManagedAuthStatus(null);
-      }
-      setResumePhase(cancel ? "cancelled" : stillInterrupted ? "waiting_for_authorization" : "resumed");
-      setActiveRun("");
-      setCancelRequested(false);
-      if (result.answer) setMessages(items => [...items, { role: "assistant", content: result.answer }]);
-    } catch (failure) {
-      const msg = failureMessage(failure);
-      if (msg.includes("No interrupted run") || msg.includes("already being resumed")) {
-        setManagedInterrupt(null);
-        setManagedAuthStatus(null);
-        setActiveRun("");
-        setCancelRequested(false);
-        setResumePhase("");
-      } else {
-        setResumePhase("failed");
-      }
-      setError(msg);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function grantManagedRepo(repositoryFullName: string) {
-    const connId = managedAuthStatus?.connection_id;
-    const trimmed = repositoryFullName.trim();
-    if (!active || !connId || !trimmed || busy) return;
-    setBusy(true);
-    setError("");
-    setResumePhase("granting_repository");
-    try {
-      const granted = await post<{ resource_id: string }>(
-        `${base}/managed-integrations/${encodeURIComponent(connId)}/repositories/grant`,
-        { repository_full_name: trimmed },
-      );
-      setManagedAuthStatus(prev => prev ? { ...prev, grant_ready: true, can_auto_resume: true } : prev);
-      setResumePhase("resuming");
-      const result = await post<ResumeResult & { interrupted?: boolean }>(
-        `${base}/conversations/${encodeURIComponent(active)}/resume-managed`,
-        {
-          thread_id: managedInterrupt?.thread_id || "",
-          cancel: false,
-          connection_id: connId,
-          resource_id: granted.resource_id,
-        },
-      );
-      applyResumeResult(result);
-      const stillInterrupted = Boolean(result.interrupted) || result.status === "INTERRUPTED";
-      if (!stillInterrupted) {
-        setManagedInterrupt(null);
-        setManagedAuthStatus(null);
-      }
-      setResumePhase(stillInterrupted ? "waiting_for_authorization" : "resumed");
-      setActiveRun("");
-      setCancelRequested(false);
-      if (result.answer) setMessages(items => [...items, { role: "assistant", content: result.answer }]);
-    } catch (failure) {
-      const msg = failureMessage(failure);
-      if (msg.includes("No interrupted run") || msg.includes("already being resumed")) {
-        setManagedInterrupt(null);
-        setManagedAuthStatus(null);
-        setActiveRun("");
-        setCancelRequested(false);
-        setResumePhase("");
-      } else {
-        setResumePhase("failed");
-      }
-      setError(msg);
-    } finally {
-      setBusy(false);
-    }
-  }
-
   async function resumeInterrupted(mode = "plan", taskType = "planning") {
     if (busy) return false;
     const effectiveMode = ["plan", "execute", "autopilot"].includes(mode) ? mode : "plan";
@@ -1109,13 +910,13 @@ export function useConversation(base: string, onProject: (project: Project) => v
   return {
     recent, renamed, active, navigationVersion, title: activeTitle.current, context, messages, pendingQuestion, answer, evidence, activity, model, error, ready, busy, open, send, draft, setDraft,
     activeRun, cancelRequested, stop, verification, workflowResults, provenance, modelResolution, modelMode,
-    runtimeEngine, delegations, reGroundingApplied, localDirectoryGrantRequired, resumePhase, structuredError, recoveredRunId, wasRecovered, plans,
+    runtimeEngine, delegations, reGroundingApplied, localDirectoryGrantRequired, structuredError, recoveredRunId, wasRecovered, plans,
     savedRunStatus, progressRefresh, refreshSavedProgress,
     awsConnection, chooseAwsConnection, azureConnection, chooseAzureConnection, gcpConnection, chooseGcpConnection,
     kubeConnection, chooseKubeConnection,
     excluded, setConnectionEnabled, reconcileInventory,
     loadEarlier, loadingEarlier, hasEarlier: messageCursor !== null,
-    updateContext, workflowHistory, recordWorkflowUpdate, managedInterrupt, managedAuthStatus, grantManagedRepo, resumeManaged,
+    updateContext, workflowHistory, recordWorkflowUpdate, managedInterrupt,
     budgetInterrupt, resumeInterrupted,
     reset: (next = generalContext) => clear(next, null, false),
     showEarlier: () => clear(context, null, true),

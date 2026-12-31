@@ -40,7 +40,7 @@ def _configure_env(tmp_path, monkeypatch):
     monkeypatch.setenv("MERCURIVOPS_ENCRYPTION_KEY", Fernet.generate_key().decode())
     vault = tmp_path / "vault"
     monkeypatch.setenv("MERCURIVOPS_LOCAL_VAULT_DIR", str(vault))
-    for key in ("MERCURIVOPS_PERSISTENCE_MODE", "MERCURIVOPS_DATABASE", "COMPOSIO_API_KEY"):
+    for key in ("MERCURIVOPS_PERSISTENCE_MODE", "MERCURIVOPS_DATABASE"):
         monkeypatch.delenv(key, raising=False)
     db_url = f"sqlite:///{(tmp_path / 'p6_02b.sqlite3').as_posix()}"
     return vault, db_url
@@ -77,7 +77,7 @@ def pg_env(pg, tmp_path, monkeypatch):
     monkeypatch.setenv("MERCURIVOPS_ENCRYPTION_KEY", Fernet.generate_key().decode())
     vault = tmp_path / "vault"
     monkeypatch.setenv("MERCURIVOPS_LOCAL_VAULT_DIR", str(vault))
-    for key in ("MERCURIVOPS_DATABASE", "COMPOSIO_API_KEY"):
+    for key in ("MERCURIVOPS_DATABASE",):
         monkeypatch.delenv(key, raising=False)
     upgrade(engine)
     initialize(engine)
@@ -259,7 +259,6 @@ def test_rotation_eligibility_rejects_revoked_non_broker_and_non_connected(env):
     assert after.view.rotation_pending is None
 
     seeded = [
-        ("conn_composio", "github", "composio_managed", "ca_connected_account"),
         ("conn_oauth", "github", "oauth2_pkce", "cred_oauth_fixture"),
         ("conn_device", "local_agent", "device_enrollment", "cred_device_fixture"),
     ]

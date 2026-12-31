@@ -312,24 +312,11 @@ test("validates the authenticated P7.1 engineering workflow in the browser again
     const banner = workflow.getByTestId("workflow-write-disabled-banner");
     await expect(banner).toBeVisible();
     await expect(banner).toContainText(DISABLED_WRITE_BANNER);
-    await expect(workflow.getByTestId("workflow-runs-unavailable")).toContainText(
-      "unavailable in the current evidence mode (MANAGED_EVIDENCE_MODE_REQUIRED)");
-    const gapPanel = workflow.getByTestId("workflow-capability-gap");
-    await expect(gapPanel).toBeVisible();
-    await expect(gapPanel).toContainText("Capability gap: CAPABILITY_GAP_CI_JOB_LOGS");
-    await expect(gapPanel).toContainText(
-      "CI job logs are not available through Composio's managed read-only tools; no direct API fallback is used.",
-    );
-    await expect(gapPanel).toContainText(
-      "fallback_allowed: false · bypass_allowed: false · managed read-only allowlist unchanged",
-    );
     await expect(workflow.getByRole("button", { name: /execute/i })).toHaveCount(0);
     await expect(workflow.getByRole("button", { name: "Start workflow", exact: true })).toBeVisible();
     await capture(page, "01-initial");
     evidence.browser_ui = {
       write_disabled_banner_visible: true,
-      capability_gap_visible: true,
-      capability_gap_code: "CAPABILITY_GAP_CI_JOB_LOGS",
       no_execute_control: true,
     };
 
@@ -353,8 +340,6 @@ test("validates the authenticated P7.1 engineering workflow in the browser again
 
     const evidenceRegion = workflow.getByRole("region", { name: "Workflow evidence" });
     await expect(evidenceRegion).toContainText("Evidence source: m50_github_engine");
-    await expect(evidenceRegion).toContainText("managed capability used: false");
-    await expect(evidenceRegion).toContainText("managed execute called: false");
     await expect(evidenceRegion).toContainText("Failing run: #7001");
     await expect(evidenceRegion).toContainText("Redacted CI log excerpt");
     const logExcerpt = workflow.getByTestId("workflow-log-excerpt");
@@ -403,7 +388,6 @@ test("validates the authenticated P7.1 engineering workflow in the browser again
           original_preserved: firstBefore.test_verification.verification.original_preserved,
           workspace_mode: firstBefore.test_verification.workspace_mode,
         },
-        capability_gap: firstBefore.capability_gaps.find((gap: any) => gap.code === "CAPABILITY_GAP_CI_JOB_LOGS"),
         audit_chain_valid: firstBefore.audit.chain_valid,
         workspace_chain_valid: firstBefore.audit.workspace_chain_valid,
       },

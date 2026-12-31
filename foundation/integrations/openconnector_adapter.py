@@ -1,11 +1,9 @@
 """Open Connector (openconnector.dev) drop-in self-hosted integration broker adapter.
 
 Official contract:
-- Open Connector is Composio SDK compatible: override `base_url` and pass your
-  `OPEN_CONNECTOR_PROJECT_KEY` as `api_key`.
 - Keeps OAuth tokens inside your own self-hosted AES-256-GCM vault.
 - Never logs, prints, or returns API key values.
-- Zero breaking change: `INTEGRATION_PROVIDER` defaults to `"composio"`.
+- It is used only when `INTEGRATION_PROVIDER=openconnector` is set.
 """
 from __future__ import annotations
 
@@ -23,8 +21,6 @@ from urllib.parse import urlsplit
 import httpx
 
 from foundation.observability.metrics import record_broker_call
-
-SUPPORTED_INTEGRATION_PROVIDERS = frozenset({"composio", "openconnector"})
 
 
 @dataclass(frozen=True)
@@ -62,32 +58,18 @@ def resolve_integration_broker_config(
     *,
     environ: Mapping[str, str] | None = None,
 ) -> IntegrationBrokerConfig:
-    """Lazily resolve the active integration broker (`composio` default or `openconnector`)."""
+    """Lazily resolve the active integration broker (`openconnector`, or none when it is not set)."""
     env = os.environ if environ is None else environ
-    raw_provider = str(env.get("INTEGRATION_PROVIDER", "composio") or "composio").strip().lower()
-    if raw_provider not in SUPPORTED_INTEGRATION_PROVIDERS:
+    provider = str(env.get("INTEGRATION_PROVIDER") or "").strip().lower()
+    if provider != "openconnector":
         return IntegrationBrokerConfig(
-            provider=raw_provider,
+            provider=provider or "none",
             base_url="",
             credential_configured=False,
             self_hosted=False,
-            status="unsupported",
-            reason=f"Unsupported INTEGRATION_PROVIDER '{raw_provider}'. Use 'composio' or 'openconnector'.",
-        )
-
-    if raw_provider == "composio":
-        configured = bool(str(env.get("COMPOSIO_API_KEY", "") or "").strip())
-        return IntegrationBrokerConfig(
-            provider="composio",
-            base_url="",
-            credential_configured=configured,
-            self_hosted=False,
-            status="configured" if configured else "not_configured",
-            reason=(
-                "Composio API key is loaded in the process environment."
-                if configured
-                else "COMPOSIO_API_KEY is not loaded in the process environment."
-            ),
+            status="unsupported" if provider else "not_configured",
+            reason=(f"Unsupported INTEGRATION_PROVIDER '{provider}'. Use 'openconnector'." if provider
+                    else "INTEGRATION_PROVIDER is not set. Use 'openconnector'."),
         )
 
     raw_base = str(env.get("OPEN_CONNECTOR_BASE_URL") or env.get("OPENCONNECTOR_BASE_URL") or "").strip()

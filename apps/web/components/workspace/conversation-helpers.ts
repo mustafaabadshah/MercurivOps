@@ -12,13 +12,8 @@ export function buildManagedInterrupt(threadId: string, rawPayload: Record<strin
     payload: {
       requirement: rawPayload.requirement,
       provider_id: typeof rawPayload.provider_id === "string" ? rawPayload.provider_id : "github",
-      toolkit: typeof rawPayload.toolkit === "string" ? rawPayload.toolkit : "github",
-      authorize_url: typeof rawPayload.authorize_url === "string" ? rawPayload.authorize_url : undefined,
-      attempt_id: typeof rawPayload.attempt_id === "string" ? rawPayload.attempt_id : undefined,
       message: typeof rawPayload.message === "string" ? rawPayload.message : "Authorization required.",
       repository_name: typeof rawPayload.repository_name === "string" ? rawPayload.repository_name : undefined,
-      resource_id: typeof rawPayload.resource_id === "string" ? rawPayload.resource_id : undefined,
-      connection_id: typeof rawPayload.connection_id === "string" ? rawPayload.connection_id : undefined,
     },
   };
 }
@@ -153,6 +148,7 @@ export function activityFromEvent(type: string, payload: Record<string, unknown>
       };
     }
     case "interrupt":
+    case "approval_required":
     case "run_interrupted": {
       const budget = budgetInterruptFromPayload(payload);
       if (budget) {
@@ -169,22 +165,6 @@ export function activityFromEvent(type: string, payload: Record<string, unknown>
       }
       const reason = textOf(payload.reason);
       return { kind: "interrupt", text: `Run paused${reason ? ": " + reason : " for review"}` };
-    }
-    case "auth_required":
-    case "auth_pending":
-    case "account_selection_required":
-    case "grant_required":
-    case "granted":
-    case "connected":
-    case "resumed":
-    case "completed":
-    case "cancelled":
-    case "failed":
-    case "approval_required":
-    case "managed_phase": {
-      const phase = textOf(payload.phase) || type;
-      const toolkit = textOf(payload.toolkit);
-      return { kind: "interrupt", text: `Authorization phase: ${phase}${toolkit ? " · " + toolkit : ""}` };
     }
     case "run_started": return { kind: "status", text: "Waiting for the model to answer" };
     case "run_resumed": return { kind: "status", text: "Agent run resumed" };

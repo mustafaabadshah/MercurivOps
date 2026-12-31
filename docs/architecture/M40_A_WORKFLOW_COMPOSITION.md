@@ -26,7 +26,6 @@ validation isolation probe result, `write_execution_enabled: false`, and
 
 | Variable | Values / default | Notes |
 | --- | --- | --- |
-| `MERCURIVOPS_WORKFLOW_EVIDENCE_MODE` | `m50` (default), `managed_only`, `managed_investigation` | Invalid values fail closed. |
 | `MERCURIVOPS_WORKFLOW_LEASE_SECONDS` | integer `300` (default), range `1..3600` | Invalid values fail closed. |
 | `MERCURIVOPS_WORKFLOW_WORKSPACE_BASE_DIR` | absolute path; default `<temp>/mercurivops-workflow-workspaces` | Must be an existing directory; symlinks and reparse points are rejected component-by-component. |
 | `MERCURIVOPS_WORKFLOW_PROPOSER_MODE` | `disabled` (default), `offline_deterministic`, `offline_scripted_fixture`, `live` | Offline modes are explicitly labelled `OFFLINE_DETERMINISTIC_MODEL` / `OFFLINE_SCRIPTED_MODEL`. |
@@ -115,14 +114,13 @@ runner.
 
 ## 5. Decision-only approval and no-write boundary
 
-- Workflow routes expose start/list/run-list/get/resume/approve/reject only;
+- Workflow routes expose start/list/get/resume/approve/reject only;
   there is no `/execute` route in `foundation/v3/workflow_routes.py`.
 - `execute_approved_github_change` is not wired into the workflow integration
   or routes. `P7_1_WRITE_EXECUTION_DISABLED` and
   `P7_3_WRITE_EXECUTION_DISABLED` are preserved.
-- Managed Composio GitHub execution remains restricted to the six-tool
-  read-only allowlist (`ALLOWED_GITHUB_READ_TOOLS`) with `EXCLUDED_META_TOOLS`
-  denied by server-side policy. The sentinel/allowlist behavior is unchanged.
+- The Composio read path that this page used to describe was removed on 2026-12-31. Evidence comes from the
+  GitHub engine (`m50`).
 - The workflow UI shows plans, validation status, model authorization, approval
   binding, and the write-disabled banner; it exposes no execute action.
 

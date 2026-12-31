@@ -1,5 +1,7 @@
 # P3.2 Autonomous Managed Tool Harness — Evidence & Checklist
 
+> **Removed on 2026-12-31.** The Composio code described here is no longer in MercurivOps. GitHub goes through Open Connector only. This page stays as a record ([why](../CORRECTION_PLAN.md)).
+
 **Verdict:** `P3_2_AUTONOMOUS_MANAGED_HARNESS_LOCAL_VERIFIED_LIVE_GATE_OPEN`
 **Status reconciliation (2026-12-15):** P4 evaluation harness is ready, live model authorization is required, free-tier Groq attempts were not qualified (baseline 1/8 scenarios, adaptive 0/8; rate/quota limits and malformed tool JSON) and there is no P4 acceptance verdict. P5 has local focused evidence (34 passed 2026-12-15T08:36:08Z before HEAD `b66fb1f`; `tests/test_p5_postgres_concurrency.py` 7 postgres-marked tests **NOT EVIDENCED**; no formal verdict). P3-L has functional live staging evidence (`5ab1ded`, run `49274835764`); production remains external. Latest focused P3.2 backend run: **52 passed**; live gate open. [P4](../p4/00-agent-intelligence-and-economics.md) · [P5](../p5/00-governed-execution-recovery.md) · [CURRENT](../../CURRENT.md)
 

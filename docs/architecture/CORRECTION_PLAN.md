@@ -1,7 +1,7 @@
 # What to correct in MercurivOps (2026-12-31)
 
 Measured on this computer: the code after `c6ae0ab` with the three chat fixes, the real database, Docker, and 90 live chat answers
-([QWEN_ROUND.md](../evaluations/QWEN_ROUND.md)). **Part 1 is done, results in [PART1_ROUND.md](../evaluations/PART1_ROUND.md). Parts 2 and 3 are not started.** The table shows the state before part 1.
+([QWEN_ROUND.md](../evaluations/QWEN_ROUND.md)). **Part 1 is done, results in [PART1_ROUND.md](../evaluations/PART1_ROUND.md). In part 2, step 1 is done. Part 3 is not started.** The table shows the state before part 1.
 
 ## What works
 
@@ -42,7 +42,7 @@ the chat got the missing facts, 8 of 8 wrong answers became right.
 
 **Part 2. Structure (no change in what the user sees)**
 
-1. Remove Composio.
+1. Remove Composio. **Done on 2026-12-31**, together with the CI investigation mode (P7.3) that only worked through it.
 2. Remove addresses without a caller, a group at a time, each checked by hand first.
 3. Move the chat and the GitHub code out of `create_app` into files of their own, one move per commit.
 4. One place decides what a question means, with the questions file as its test.

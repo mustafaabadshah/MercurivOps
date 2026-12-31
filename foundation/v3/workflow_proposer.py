@@ -30,7 +30,7 @@ from foundation.store import (
     WorkspaceModel,
     WorkspaceProviderKey,
 )
-from foundation.v3.github_engineering import redact_ci_logs, validate_safe_repo_path
+from foundation.v3.github_engineering import redact_ci_logs
 
 PROPOSER_MODES = ("disabled", "offline_deterministic", "offline_scripted_fixture", "live")
 TRUTHY = {"1", "true", "yes", "on"}
@@ -269,164 +269,6 @@ def _offline_describe(model: str, label: str, decision: dict[str, Any]) -> dict[
     }
 
 
-def _collect_offline_evidence(kwargs: dict[str, Any]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    items = [item for item in (kwargs.get("evidence_items") or []) if isinstance(item, dict)]
-    if not items:
-        for raw in kwargs.get("evidence_files") or []:
-            if isinstance(raw, dict):
-                items.append(
-                    {
-                        "evidence_id": raw.get("evidence_id") or f"ev_file_{raw.get('path')}",
-                        "evidence_type": "repository_file",
-                        "path": raw.get("path"),
-                        "availability": raw.get("availability", "available"),
-                        "details": {
-                            "content": raw.get("content"),
-                            "sha256": raw.get("sha256"),
-                        },
-                    }
-                )
-    available = [item for item in items if item.get("availability", "available") == "available"]
-    unavailable = [item for item in items if item.get("availability") != "available"]
-    return available, unavailable
-
-
-def _base_diagnosis(kwargs: dict[str, Any], decision: dict[str, Any], *, scripted: bool) -> dict[str, Any]:
-    available, unavailable = _collect_offline_evidence(kwargs)
-    if not available:
-        raise ValueError("OFFLINE_DIAGNOSIS_NO_AVAILABLE_EVIDENCE: no available evidence to ground a diagnosis.")
-    objective = str(kwargs.get("objective") or "").strip()
-    failing_run = kwargs.get("failing_run") if isinstance(kwargs.get("failing_run"), dict) else {}
-    log_items = [item for item in available if item.get("evidence_type") == "ci_log"]
-    file_items = [item for item in available if item.get("evidence_type") == "repository_file" and item.get("path")]
-    supporting: list[str] = []
-    for item in [*log_items[:1], *file_items[:2], *available]:
-        eid = str(item.get("evidence_id") or "")
-        if eid and eid not in supporting:
-            supporting.append(eid)
-        if len(supporting) >= 3:
-            break
-    if not supporting:
-        raise ValueError("OFFLINE_DIAGNOSIS_NO_AVAILABLE_EVIDENCE: evidence items have no identifiers.")
-
-    log_excerpt = ""
-    if log_items:
-        details = log_items[0].get("details") if isinstance(log_items[0].get("details"), dict) else {}
-        log_excerpt = str(details.get("excerpt") or details.get("content") or "").strip()
-    if log_excerpt:
-        summary_source = " ".join(log_excerpt.split())[:900]
-        failure_summary = f"CI log evidence excerpt: {summary_source}"[:1000]
-        likely_root_cause = (
-            "Offline deterministic extraction summarized the supplied CI log; no semantic model "
-            "reasoning was performed to confirm a specific code defect."
-        )
-    else:
-        run_text = " ".join(str(objective or failing_run.get("name") or "CI workflow investigation").split())
-        failure_summary = (run_text or "Workflow investigation evidence available.")[:1000]
-        likely_root_cause = (
-            "Available workflow evidence does not include an available CI log; an offline "
-            "deterministic proposer cannot infer a code-level root cause beyond the cited evidence."
-        )
-    limitations = [
-        "Offline deterministic proposer: no live model call or semantic code reasoning was performed.",
-    ]
-    if scripted:
-        limitations = [
-            "Offline scripted fixture proposer: deterministic pattern substitution for offline tests only; not live-model quality evidence.",
-        ]
-    missing_evidence: list[str] = []
-    for raw in kwargs.get("missing_evidence") or []:
-        text = _bounded(str(raw), 480)
-        if text and text not in missing_evidence:
-            missing_evidence.append(text)
-    for gap in kwargs.get("capability_gaps") or []:
-        text = _bounded(str(gap), 480)
-        if text and text not in missing_evidence and len(missing_evidence) < 20:
-            missing_evidence.append(f"Capability gap: {text}")
-    for item in unavailable[:10]:
-        note = _bounded(
-            f"Evidence {item.get('evidence_id')} was unavailable: {item.get('failure_code') or item.get('failure_reason') or 'not retrieved'}.",
-            480,
-        )
-        if len(limitations) < 20:
-            limitations.append(note)
-        if len(missing_evidence) < 20:
-            missing_evidence.append(note)
-
-    evidence_summary = ", ".join(
-        f"{item.get('evidence_type')}:{item.get('evidence_id')}" for item in available[:6]
-    )
-    diagnosis: dict[str, Any] = {
-        "failure_summary": _bounded(failure_summary, 1000),
-        "likely_root_cause": _bounded(likely_root_cause, 2000),
-        "supporting_evidence_ids": supporting,
-        "reasoning": _bounded(
-            f"Offline analysis used only available evidence ({evidence_summary}). "
-            + ("No live model call was made. " if not scripted else "Scripted deterministic fixture logic was applied. ")
-            + "Unavailable evidence was recorded as a limitation and is not used to support claims.",
-            8000,
-        ),
-        "confidence": None,
-        "uncertainty": "Offline deterministic mode does not establish code-level causality or live-model answer quality.",
-        "missing_evidence": missing_evidence[:20] or [],
-        "limitations": limitations[:20] or ["Offline deterministic proposer."],
-        "remediation": [
-            "Review the cited CI log and repository evidence manually.",
-            "Request an explicitly authorized live model or scripted fixture proposal if code edits are required.",
-        ],
-        "affected_locations": [],
-        "actionable": False,
-        "edits": [],
-    }
-    if scripted:
-        diagnosis.update(_scripted_calculator_fix(available, file_items))
-    return diagnosis
-
-
-def _scripted_calculator_fix(
-    available: list[dict[str, Any]], file_items: list[dict[str, Any]]
-) -> dict[str, Any]:
-    for item in file_items:
-        path = str(item.get("path") or "")
-        try:
-            safe_path = validate_safe_repo_path(path)
-        except ValueError:
-            continue
-        if safe_path != "calculator.py":
-            continue
-        details = item.get("details") if isinstance(item.get("details"), dict) else {}
-        content = str(details.get("content") or "")
-        if "return a + b" not in content:
-            continue
-        fixed = content.replace("return a + b", "return a * b", 1)
-        eid = str(item.get("evidence_id") or "")
-        if not eid:
-            continue
-        supporting = [eid]
-        for log_item in available:
-            if log_item.get("evidence_type") == "ci_log" and log_item.get("evidence_id"):
-                supporting.insert(0, str(log_item["evidence_id"]))
-                break
-        return {
-            "failure_summary": "Offline scripted fixture: test_calculator expects multiply(3, 4) == 12 but calculator.py returns a + b.",
-            "likely_root_cause": "Offline scripted fixture detected calculator.py returns a + b where multiplication (a * b) is expected.",
-            "supporting_evidence_ids": supporting[:3],
-            "reasoning": (
-                f"Offline scripted fixture matched the known pinned file {safe_path} containing 'return a + b' "
-                "and produced a minimal substitution. No live model call was made."
-            ),
-            "confidence": 1.0,
-            "uncertainty": "Scripted fixture behavior is deterministic for offline journey testing and does not measure model quality.",
-            "missing_evidence": ["No live-model diagnosis was requested in offline scripted fixture mode."],
-            "limitations": ["Offline scripted fixture proposer: not live-model quality evidence."],
-            "remediation": ["Replace addition with multiplication in calculator.py and rerun tests."],
-            "affected_locations": [{"path": safe_path, "evidence_id": eid}],
-            "actionable": True,
-            "edits": [{"path": safe_path, "action": "modify", "content": fixed}],
-        }
-    return {}
-
-
 class OfflineDeterministicProposer:
     """Grounded deterministic proposer that never claims live-model reasoning."""
 
@@ -440,9 +282,6 @@ class OfflineDeterministicProposer:
 
     def describe(self) -> dict[str, Any]:
         return dict(self._describe)
-
-    def diagnose(self, **kwargs: Any) -> dict[str, Any]:
-        return _base_diagnosis(kwargs, self.authorization_decision, scripted=False)
 
     def propose(self, **kwargs: Any) -> Any:
         raise ValueError(
@@ -461,9 +300,6 @@ class OfflineScriptedFixtureProposer(OfflineDeterministicProposer):
             "OFFLINE_SCRIPTED_FIXTURE_NOT_LIVE_MODEL_QUALITY",
             decision,
         )
-
-    def diagnose(self, **kwargs: Any) -> dict[str, Any]:
-        return _base_diagnosis(kwargs, self.authorization_decision, scripted=True)
 
     def propose(self, **kwargs: Any) -> Any:
         from foundation.v3.engineering_workflow import (

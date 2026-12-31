@@ -55,12 +55,10 @@ INVALID_GENERIC_COMBOS = [
     ("github", "kubernetes_token"),
     ("github", "reviewed_mcp_stdio"),
     ("github", "oauth2_pkce"),
-    ("github", "composio_managed"),
     ("github", "api_token"),
     ("github", "device_enrollment"),
     ("github", "unknown_strategy"),
     ("gitlab", "oauth2_pkce"),
-    ("gitlab", "composio_managed"),
     ("gitlab", "jenkins_api_token"),
     ("gitlab", "reviewed_mcp_stdio"),
     ("gitlab", "unknown_strategy"),
@@ -73,7 +71,6 @@ INVALID_GENERIC_COMBOS = [
     ("container_registry", "aws_sts_external_id"),
     ("local_agent", "api_token"),
     ("local_agent", "aws_sts_external_id"),
-    ("local_agent", "composio_managed"),
     ("mcp", "api_token"),
     ("mcp", "device_enrollment"),
     ("mcp", "kubernetes_token"),
@@ -88,7 +85,7 @@ INVALID_GENERIC_COMBOS = [
 
 @pytest.fixture
 def env(tmp_path, monkeypatch):
-    for key in ("MERCURIVOPS_PERSISTENCE_MODE", "MERCURIVOPS_DATABASE", "COMPOSIO_API_KEY"):
+    for key in ("MERCURIVOPS_PERSISTENCE_MODE", "MERCURIVOPS_DATABASE"):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setenv("MERCURIVOPS_ENCRYPTION_KEY", Fernet.generate_key().decode())
     monkeypatch.setenv("MERCURIVOPS_LOCAL_VAULT_DIR", str(tmp_path / "vault"))
@@ -247,7 +244,7 @@ def test_metadata_endpoint_returns_authoritative_contract_and_checks_membership(
         registry = AUTH_STRATEGY_REGISTRY.get(item["canonical_auth_strategy"])
         if registry is not None:
             assert registry["provider"] == provider_id
-        for reserved in ("oauth2_pkce", "composio_managed", "aws_sts_external_id", "unknown_strategy"):
+        for reserved in ("oauth2_pkce", "aws_sts_external_id", "unknown_strategy"):
             with pytest.raises(ValueError):
                 resolve_generic_auth_strategy(provider_id, reserved)
 
@@ -282,7 +279,7 @@ def test_metadata_endpoint_returns_authoritative_contract_and_checks_membership(
 
 
 def test_reserved_and_dedicated_strategies_are_not_generically_creatable(env):
-    assert set(DEDICATED_PROVIDER_AUTH_STRATEGIES["github"]) == {"oauth2_pkce", "composio_managed"}
+    assert set(DEDICATED_PROVIDER_AUTH_STRATEGIES["github"]) == {"oauth2_pkce"}
     assert set(DEDICATED_PROVIDER_AUTH_STRATEGIES["gitlab"]) == {"oauth2_pkce"}
     assert set(DEDICATED_PROVIDER_AUTH_STRATEGIES["aws"]) == {"aws_sts_external_id"}
     assert set(DEDICATED_PROVIDER_AUTH_STRATEGIES["azure_cloud"]) == {"azure_workload_federation"}
@@ -293,7 +290,7 @@ def test_reserved_and_dedicated_strategies_are_not_generically_creatable(env):
         "private_key_brokered", "device_local_key", "password_brokered",
     }
     for provider_id, meta in GENERIC_SELF_SERVICE_PROVIDER_METADATA.items():
-        for strategy in ("oauth2_pkce", "composio_managed"):
+        for strategy in ("oauth2_pkce",):
             response = _create(env, provider_id, strategy, display_name="P6-04 reserved")
             assert response.status_code == 422, f"{provider_id}/{strategy}: {response.text}"
         for dedicated in DEDICATED_PROVIDER_AUTH_STRATEGIES.get(provider_id, ()):

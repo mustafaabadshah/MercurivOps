@@ -14,7 +14,6 @@ from foundation.v3.workflow_integration import (
     WorkflowIntegrationError,
     approve_workflow,
     get_workflow_detail,
-    list_candidate_workflow_runs,
     list_workflows,
     normalize_workflow_run_id,
     reject_workflow,
@@ -132,29 +131,6 @@ def install_engineering_workflow_routes(
             _deps(),
             workspace_id=workspace_id,
             project_id=project_id,
-            limit=limit,
-        )
-
-    @router.get("/workspaces/{workspace_id}/projects/{project_id}/workflows/runs")
-    def list_project_workflow_runs(
-        workspace_id: str,
-        project_id: str,
-        session: Annotated[Any, Depends(auth)],
-        db: Annotated[Any, Depends(get_db)],
-        limit: int = Query(default=20, ge=1, le=50),
-        repository_id: str | None = Query(default=None, max_length=64),
-    ):
-        member = membership(db, session, workspace_id)
-        project_in_workspace(db, workspace_id, project_id)
-        return list_candidate_workflow_runs(
-            db,
-            app.state,
-            _deps(),
-            workspace_id=workspace_id,
-            project_id=project_id,
-            actor_id=session.user_id,
-            actor_role=member.role,
-            repository_id=repository_id,
             limit=limit,
         )
 

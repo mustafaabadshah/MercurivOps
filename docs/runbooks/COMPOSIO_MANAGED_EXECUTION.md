@@ -1,5 +1,7 @@
 # Composio Managed Execution — Configuration, Operations & Break-Glass Runbook
 
+> **Removed on 2026-12-31.** The Composio code described here is no longer in MercurivOps. GitHub goes through Open Connector only. This page stays as a record ([why](../architecture/CORRECTION_PLAN.md)).
+
 Status: P6.7L production guardrails, observability, and audit closure.
 
 This runbook covers the managed GitHub read-only execution path (Composio Tool Router Sessions API) used by MercurivOps. It documents configuration, production guardrails, diagnostics, alerting, secret rotation, approved break-glass procedure, rollback, and incident response.

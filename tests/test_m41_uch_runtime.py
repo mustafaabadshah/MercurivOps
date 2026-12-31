@@ -245,7 +245,7 @@ def _valid_ci_workflow() -> dict:
             }],
             "log_excerpt": "FAILED test_calculator.py::test_multiply - AssertionError: assert 7 == 12",
             "log_available": True,
-            "provenance": {"source": "composio_managed_github_read_only"},
+            "provenance": {"source": "m50_github_engine"},
         },
         "proposed_changes": {
             "root_cause": "calculator.py multiply() returns a + b instead of a * b.",

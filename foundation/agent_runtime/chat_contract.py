@@ -38,21 +38,14 @@ TOOL_EVENTS = {
 }
 # Verification
 VERIFICATION_EVENTS = {"verification_started", "verification_completed"}
-# Interrupts / managed authentication phases
+# Interrupts
 INTERRUPT_EVENTS = {
     "interrupt",
     "approval_required",
-    "auth_required",
-    "auth_pending",
-    "connected",
-    "grant_required",
-    "granted",
-    "account_selection_required",
     "resumed",
     "completed",
     "cancelled",
     "failed",
-    "managed_phase",
 }
 # Workflow / P7 investigation results
 WORKFLOW_EVENTS = {

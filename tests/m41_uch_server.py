@@ -1,8 +1,8 @@
 """Offline fixture backend for the M41 Unified Chat Execution Harness browser journey.
 
 Runs the real FastAPI application on an isolated local SQLite database with a
-deterministic fixture repository, managed GitHub read transport and scripted
-diagnoser. No live model, Composio or GitHub provider is contacted and no
+deterministic fixture repository and scripted proposer. No live model or
+GitHub provider is contacted and no
 external write is enabled.
 """
 
@@ -17,7 +17,6 @@ from types import SimpleNamespace
 from typing import Any
 
 PROVIDER_ENV_KEYS = (
-    "COMPOSIO_API_KEY",
     "OPENAI_API_KEY",
     "ANTHROPIC_API_KEY",
     "GEMINI_API_KEY",
@@ -58,7 +57,6 @@ def _install_fixture_routes(
     *,
     harness: Any,
     proposer: Any,
-    transport_state: dict[str, Any],
     control: dict[str, Any],
     label: str,
     port: int,
@@ -66,7 +64,7 @@ def _install_fixture_routes(
     source_root: Path,
 ) -> None:
     from fastapi import Body, HTTPException
-    from m41_uch_fixture import seed_managed_project
+    from m41_uch_fixture import seed_github_project
     from sqlalchemy import select, text
 
     from foundation.store import (
@@ -77,8 +75,6 @@ def _install_fixture_routes(
         GraphRunEvent,
         Member,
         Project,
-        ResourceGrantRecord,
-        SelfServiceConnectionRecord,
         Workspace,
     )
 
@@ -98,7 +94,6 @@ def _install_fixture_routes(
             "label": label,
             "pid": os.getpid(),
             "port": port,
-            "evidence_mode": getattr(app.state, "workflow_evidence_mode", None),
             "source_root": str(source_root),
             "harness": {
                 "repository_id": harness.repository_id,
@@ -122,26 +117,6 @@ def _install_fixture_routes(
                 "call_count": len(proposer.calls),
                 "calls": list(proposer.calls),
             },
-            "managed_transport": {
-                "account_count": len(transport_state["accounts"]),
-                "accounts": [
-                    {
-                        "connected_account_id": acct_id,
-                        "status": acct.get("status"),
-                        "toolkit": acct.get("toolkit"),
-                        "external_account_id": acct.get("external_account_id"),
-                    }
-                    for acct_id, acct in sorted(transport_state["accounts"].items())
-                ],
-                "link_calls": list(transport_state.get("link_calls") or []),
-                "revoked_accounts": sorted(transport_state.get("revoked_accounts") or []),
-                "session_count": len(transport_state["sessions"]),
-                "session_call_count": len(transport_state["session_calls"]),
-                "session_calls": list(transport_state["session_calls"]),
-                "tool_call_count": len(transport_state["tool_calls"]),
-                "tool_calls": list(transport_state["tool_calls"]),
-                "request_count": len(transport_state["requests"]),
-            },
             "control": dict(control),
             "schema_revisions": revisions,
         }
@@ -152,8 +127,6 @@ def _install_fixture_routes(
             workflows = list(db.query(EngineeringWorkflowRunRecord).all())
             messages = list(db.query(ChatMessage).order_by(ChatMessage.id.asc()))
             audit = list(db.query(AuditEvent).all())
-            grants = list(db.query(ResourceGrantRecord).all())
-            connections = list(db.query(SelfServiceConnectionRecord).all())
             events = list(db.query(GraphRunEvent).order_by(GraphRunEvent.sequence.asc()))
             event_counts = dict(Counter(str(e.run_id) for e in events))
             return {
@@ -193,19 +166,6 @@ def _install_fixture_routes(
                 "audit_count": len(audit),
                 "audit_chain_head": audit[-1].event_hash if audit else None,
                 "audit_actions": [a.action for a in audit],
-                "resource_grants": [
-                    {"id": g.id, "resource_id": g.resource_id, "status": g.status}
-                    for g in grants
-                ],
-                "connections": [
-                    {
-                        "id": c.id,
-                        "provider_id": c.provider_id,
-                        "status": c.status,
-                        "owner_id": c.owner_id,
-                    }
-                    for c in connections
-                ],
             }
 
     @app.get("/__m41_fixture/state")
@@ -222,12 +182,10 @@ def _install_fixture_routes(
             control["fail_next"] = bool(body["fail_next"])
         if "proposer_delay_seconds" in body:
             control["proposer_delay_seconds"] = max(0.0, float(body["proposer_delay_seconds"]))
-        if "include_edits" in body:
-            control["include_edits"] = bool(body["include_edits"])
         return {"control": dict(control)}
 
-    @app.post("/__m41_fixture/seed-managed-project")
-    def fixture_seed_managed_project(body: dict[str, Any] = Body(default_factory=dict)):  # noqa: B008
+    @app.post("/__m41_fixture/seed-project")
+    def fixture_seed_project(body: dict[str, Any] = Body(default_factory=dict)):  # noqa: B008
         workspace_id = str(body.get("workspace_id") or "").strip()
         project_id = str(body.get("project_id") or "").strip()
         if not workspace_id or not project_id:
@@ -247,35 +205,23 @@ def _install_fixture_routes(
             )
             if not owner_id:
                 raise HTTPException(409, "Workspace owner membership is required.")
-            existing = db.scalar(
-                select(SelfServiceConnectionRecord.id).where(
-                    SelfServiceConnectionRecord.workspace_id == workspace_id,
-                    SelfServiceConnectionRecord.provider_id == "github",
-                )
-            )
-            if existing:
-                raise HTTPException(409, "Fixture connection already seeded for workspace.")
             existing_source = db.scalar(
                 select(Project.id).where(Project.id == project_id, Project.active_source_id.is_not(None))
             )
             if existing_source:
                 raise HTTPException(409, "Fixture project source already seeded.")
-        seed = seed_managed_project(
+        seed = seed_github_project(
             app,
             workspace_id=workspace_id,
             project_id=project_id,
             user_id=str(owner_id),
-            env=SimpleNamespace(harness=harness, state=transport_state, head=head),
-            connected=False,
-            granted=False,
+            env=SimpleNamespace(harness=harness, head=head),
         )
         return {
             "workspace_id": workspace_id,
             "project_id": project_id,
             "owner_id": str(owner_id),
             "fixture_only": True,
-            "connected": False,
-            "granted": False,
             **seed,
         }
 
@@ -360,47 +306,31 @@ def main() -> None:
         sys.path.insert(0, tests_dir)
 
     import uvicorn
-    from m41_uch_fixture import wrap_transport
-    from p7_3_closure_server import P73ScriptedProposer, build_p73_transport, make_harness
+    from p7_2_server import P72ScriptedProposer, make_harness
     from support_m40a_validation import attach_test_only_validation_backend
 
     from foundation import app as application
 
     harness = make_harness(head)
-    raw_transport, transport_state = build_p73_transport(
-        repo_full_name=harness.full_name,
-        repository_id=harness.repository_id,
-        head=head,
-    )
-    transport = wrap_transport(
-        raw_transport,
-        transport_state,
-        repo_full_name=harness.full_name,
-        repository_id=harness.repository_id,
-    )
     control: dict[str, Any] = {
         "fail_next": False,
         "proposer_delay_seconds": 0.0,
-        "include_edits": True,
     }
-    proposer = P73ScriptedProposer(control)
+    proposer = P72ScriptedProposer(control)
 
     app = application.create_app(database_url=database_url)
     attach_test_only_validation_backend(app)
-    app.state.workflow_evidence_mode = "managed_investigation"
     app.state.github_harness = harness
     app.state.workflow_proposer_factory = lambda **kwargs: proposer
     app.state.workflow_source_resolver = lambda **kwargs: Path(repo_path)
     app.state.workflow_workspace_base_dir = Path(workspace_base)
     app.state.workflow_lease_seconds = 300
-    app.state.composio_transport = transport
 
     if fixtures_enabled:
         _install_fixture_routes(
             app,
             harness=harness,
             proposer=proposer,
-            transport_state=transport_state,
             control=control,
             label=label,
             port=port,
@@ -417,7 +347,6 @@ def main() -> None:
                 "port": port,
                 "database_backend": "sqlite",
                 "fixtures_enabled": fixtures_enabled,
-                "evidence_mode": "managed_investigation",
                 "fixture_only": True,
                 "live_provider_calls": False,
                 "write_execution_enabled": False,

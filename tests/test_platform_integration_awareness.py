@@ -6,7 +6,7 @@ from foundation.agent_runtime.repository_intent import (
     resolve_integration_state,
 )
 from foundation.agent_runtime.runtime import SUPERVISOR_SYSTEM_PROMPT
-from foundation.env_loader import dotenv_key_presence, load_local_env
+from foundation.env_loader import load_local_env
 
 
 def test_platform_and_integration_intent_classification():
@@ -17,12 +17,12 @@ def test_platform_and_integration_intent_classification():
     assert c1.intent == "integration_connection"
     assert c1.target_provider == "github"
 
-    # Misspelled Composio status question.
-    c2 = classify_repository_intent("is composio conncected?")
+    # Misspelled Open Connector status question.
+    c2 = classify_repository_intent("is openconnector conncected?")
     assert c2.is_platform_task is True
     assert c2.should_run_preflight is True
     assert c2.intent == "integration_status"
-    assert c2.target_provider == "composio"
+    assert c2.target_provider == "openconnector"
 
     # GitHub connection / disconnection requests.
     c3 = classify_repository_intent("Connect my GitHub.")
@@ -51,15 +51,10 @@ def test_platform_and_integration_intent_classification():
 
 
 def test_resolve_integration_state_separates_config_from_connection():
-    # 1. Missing API key in process, present only in .env.
-    s_unloaded = resolve_integration_state(
-        provider="composio",
-        process_key_configured=False,
-        dotenv_key_present=True,
-    )
-    assert s_unloaded["provider_configuration"]["state"] == "not_configured"
-    assert s_unloaded["provider_configuration"]["dotenv_key_present_unloaded"] is True
-    assert s_unloaded["user_connection"]["state"] == "not_configured"
+    # 1. Missing API key.
+    s_missing = resolve_integration_state(provider="github", process_key_configured=False)
+    assert s_missing["provider_configuration"]["state"] == "not_configured"
+    assert s_missing["user_connection"]["active_connection_count"] == 0
 
     # 2. Configured API key MUST NOT be reported as a connected GitHub account.
     s_cfg_no_conn = resolve_integration_state(
@@ -78,7 +73,7 @@ def test_resolve_integration_state_separates_config_from_connection():
         connection_records=[
             {"connection_id": "conn_1", "provider_id": "github", "status": "CONNECTED", "account_label": "octocat"}
         ],
-        capability_entries=[{"capability_id": "composio.github.read", "availability": "AVAILABLE"}],
+        capability_entries=[{"capability_id": "mercurivops.github.read", "availability": "AVAILABLE"}],
     )
     assert s_conn["user_connection"]["state"] == "connected"
     assert s_conn["user_connection"]["active_connection_count"] == 1
@@ -95,7 +90,7 @@ def test_resolve_integration_state_separates_config_from_connection():
 
     # 5. Failed provider lookup -> error/unknown, never connected.
     s_err = resolve_integration_state(
-        provider="composio",
+        provider="openconnector",
         process_key_configured=True,
         lookup_error="TimeoutError",
     )
@@ -115,33 +110,29 @@ def test_resolve_integration_state_separates_config_from_connection():
 def test_env_loader_precedence_and_secret_safety(tmp_path):
     secret_val = "sk_fake_do_not_expose_12345"
     (tmp_path / ".env").write_text(
-        f"# comment\nCOMPOSIO_API_KEY={secret_val}\nEMPTY_VAR=\nQUOTED_VAR=\"hello\"\n",
+        f"# comment\nOPEN_CONNECTOR_PROJECT_KEY={secret_val}\nEMPTY_VAR=\nQUOTED_VAR=\"hello\"\n",
         encoding="utf-8",
     )
-    assert dotenv_key_presence("COMPOSIO_API_KEY", repo_root=tmp_path) is True
-    assert dotenv_key_presence("EMPTY_VAR", repo_root=tmp_path) is False
-    assert dotenv_key_presence("MISSING_VAR", repo_root=tmp_path) is False
-
     # Loads when absent; never returns secret values in report.
     env: dict[str, str] = {}
     res = load_local_env(repo_root=tmp_path, env=env, allow_in_tests=True)
     assert res["loaded"] is True
-    assert env["COMPOSIO_API_KEY"] == secret_val
+    assert env["OPEN_CONNECTOR_PROJECT_KEY"] == secret_val
     assert env["QUOTED_VAR"] == "hello"
     assert secret_val not in str(res)
 
     # Explicit process env ALWAYS takes precedence (including empty string).
-    env2 = {"COMPOSIO_API_KEY": "explicit_override"}
+    env2 = {"OPEN_CONNECTOR_PROJECT_KEY": "explicit_override"}
     res2 = load_local_env(repo_root=tmp_path, env=env2, allow_in_tests=True)
-    assert env2["COMPOSIO_API_KEY"] == "explicit_override"
-    assert "COMPOSIO_API_KEY" not in res2["loaded_keys"]
+    assert env2["OPEN_CONNECTOR_PROJECT_KEY"] == "explicit_override"
+    assert "OPEN_CONNECTOR_PROJECT_KEY" not in res2["loaded_keys"]
 
     # Skipped in production mode.
     env3 = {"MERCURIVOPS_PERSISTENCE_MODE": "production"}
     res3 = load_local_env(repo_root=tmp_path, env=env3, allow_in_tests=True)
     assert res3["loaded"] is False
     assert res3["reason"] == "skipped_in_production"
-    assert "COMPOSIO_API_KEY" not in env3
+    assert "OPEN_CONNECTOR_PROJECT_KEY" not in env3
 
 
 def test_supervisor_prompt_forbids_generic_tutorials_for_platform_questions():
@@ -163,13 +154,11 @@ def test_revoked_connection_state_and_owner_id_column():
     state = resolve_integration_state(
         provider="github",
         process_key_configured=False,
-        dotenv_key_present=True,
         connection_records=[
             {"connection_id": "conn_rev", "provider_id": "github", "status": "REVOKED", "account_label": "octocat"}
         ],
     )
     assert state["provider_configuration"]["state"] == "not_configured"
-    assert state["provider_configuration"]["dotenv_key_present_unloaded"] is True
     assert state["user_connection"]["state"] == "revoked"
     assert state["user_connection"]["active_connection_count"] == 0
     assert state["user_connection"]["connections"][0]["status"] == "revoked"
@@ -213,7 +202,6 @@ def test_wp1_enforce_managed_connection_response_blocks_pat_ssh_fallback():
     state = resolve_integration_state(
         provider="github",
         process_key_configured=False,
-        dotenv_key_present=True,
         connection_records=[],
     )
     pat_prose = (
@@ -224,13 +212,13 @@ def test_wp1_enforce_managed_connection_response_blocks_pat_ssh_fallback():
         pat_prose,
         intent="integration_connection",
         integration_state=state,
-        connection_flow_route="/workspaces/ws_1/managed-integrations/github/connect-link",
+        connection_flow_route="Use the 'Connectors' page.",
     )
     assert "Personal Access Token" not in out
     assert "ssh-keygen" not in out
     assert "not_configured" in out
     assert "connection_required" in out or "disconnected" in out
-    assert "/workspaces/ws_1/managed-integrations/github/connect-link" in out
+    assert "Use the 'Connectors' page." in out
 
     # General educational answer is NOT rewritten.
     edu = "OAuth uses a Personal Access Token comparison for learning."
@@ -238,7 +226,7 @@ def test_wp1_enforce_managed_connection_response_blocks_pat_ssh_fallback():
         edu,
         intent="general_knowledge",
         integration_state=state,
-        connection_flow_route="/workspaces/ws_1/managed-integrations/github/connect-link",
+        connection_flow_route="Use the 'Connectors' page.",
     ) == edu
 
 

@@ -4,7 +4,6 @@ Sources are merged with explicit attribution:
 * seed capability registry (foundation/v3/capability_registry.py)
 * scoped connector read offers (contract operations)
 * reviewed MCP manifest operations (connector definitions / extras)
-* managed Composio capabilities and connection/grant status
 * P7 deterministic CI investigation workflow capability
 * model/tool readiness contract
 
@@ -38,7 +37,7 @@ def _specialist_for_capability(cap_id: str, domain: str = "", kind: str = "") ->
         return "independent_verifier"
     if "ci." in cid or "ci_" in cid or "workflow" in kind.lower() or dom == "ci_cd":
         return "cicd_engineer"
-    if cid.startswith("mercurivops.github") or dom == "source_control" or "composio.github" in cid:
+    if cid.startswith("mercurivops.github") or dom == "source_control":
         return "github_ops"
     if "plan" in cid or "architecture" in cid or "pipeline" in cid or "cost" in cid:
         return "solution_architect"
@@ -49,8 +48,6 @@ def _specialist_for_capability(cap_id: str, domain: str = "", kind: str = "") ->
 
 def _tool_for_capability(cap_id: str, *, kind: str = "", mutates: bool = False) -> str:
     cid = (cap_id or "").lower()
-    if cid.startswith("composio."):
-        return "invoke_managed_tool"
     if "verify" in cid:
         return "verify_task_evidence"
     if "investigate" in cid or "workflow" in cid:
@@ -120,19 +117,6 @@ def normalize_capability_entry(
         if key not in entry:
             entry[key] = value
     return entry
-
-
-def _managed_status_to_availability(status: str) -> tuple[str, str, str]:
-    s = (status or "").strip().lower()
-    if s in {"connected", "ready", "available"}:
-        return "AVAILABLE", "connected", "granted"
-    if s in {"grant_required", "resource_grant_required", "needs_grant"}:
-        return "RESOURCE_GRANT_REQUIRED", "connected", "required"
-    if s in {"auth_required", "account_selection_required", "reauth_required"}:
-        return "AUTH_REQUIRED", "required", "required"
-    if s in {"revoked", "disabled"}:
-        return "REVOKED", "revoked", "revoked"
-    return "UNAVAILABLE", "unknown", "unknown"
 
 
 def build_runtime_catalog(
@@ -245,46 +229,7 @@ def build_runtime_catalog(
             raw = {**raw, "availability": "REVOKED"}
         entries.append(normalize_capability_entry(**{**raw, "capability_id": cid}))
 
-    # 4. Managed Composio capabilities + connection/grant status
-    managed_discovery_fn = getattr(ctx, "managed_discovery_fn", None)
-    if managed_discovery_fn is not None:
-        try:
-            managed_items = managed_discovery_fn(filt_tech) or []
-        except Exception:  # pragma: no cover - discovery must not crash turn
-            managed_items = []
-        for raw in managed_items:
-            if not isinstance(raw, dict):
-                continue
-            cid = str(raw.get("capability_id") or raw.get("id") or "")
-            if not cid or ctx.is_excluded(capability_id=cid, connector_id=raw.get("toolkit") or "github"):
-                continue
-            availability, auth_status, grant_status = _managed_status_to_availability(str(raw.get("status") or ""))
-            entries.append(
-                normalize_capability_entry(
-                    capability_id=cid,
-                    label=raw.get("label") or str(raw.get("tool_slug") or cid).replace("_", " ").title(),
-                    domain="source_control",
-                    kind="managed_tool",
-                    technology=str(raw.get("technology") or raw.get("toolkit") or "github"),
-                    mechanism=str(raw.get("mechanism") or "composio_managed"),
-                    maturity="T4",
-                    risk="R0",
-                    mutates_state=bool(raw.get("mutates_state", False)),
-                    approval_required=False,
-                    availability=availability,
-                    auth_status=auth_status,
-                    grant_status=grant_status,
-                    governing_tool="invoke_managed_tool",
-                    governing_specialist="github_ops",
-                    evidence_source="composio_managed:managed_discovery_for_user",
-                    source="composio_managed",
-                    toolkit=raw.get("toolkit") or "github",
-                    tool_slug=raw.get("tool_slug"),
-                    status=raw.get("status"),
-                )
-            )
-
-    # 5. P7 deterministic CI investigation workflow capability
+    # 4. P7 deterministic CI investigation workflow capability
     workflow_available = getattr(ctx, "ci_investigation_fn", None) is not None
     has_project = bool(getattr(ctx, "workflow_project_id", None) or getattr(ctx, "project_id", None))
     if workflow_available and has_project:
@@ -306,7 +251,7 @@ def build_runtime_catalog(
             mutates_state=False,
             approval_required=True,
             availability=ci_availability,
-            auth_status="managed_or_native",
+            auth_status="native",
             grant_status="revalidated_at_execution",
             governing_tool="run_ci_investigation_workflow",
             governing_specialist="cicd_engineer",
@@ -315,8 +260,8 @@ def build_runtime_catalog(
             decision_only_approval=True,
             write_execution_enabled=False,
             description=(
-                "Deterministic CI failure investigation using the six-tool managed GitHub read "
-                "allowlist, evidence-backed diagnosis, isolated validation and decision-only approval."
+                "Deterministic CI failure investigation from the repository's own CI logs and files, "
+                "with a diagnosis, isolated validation and decision-only approval."
             ),
         )
     )
@@ -419,12 +364,11 @@ def build_workspace_catalog(
     db: Any = None,
     workspace_id: str,
     actor_id: str | None = None,
-    managed_items: list[dict[str, Any]] | None = None,
     connector_definitions: list[dict[str, Any]] | None = None,
     model_resolution: dict[str, Any] | None = None,
     include_p7: bool = True,
 ) -> list[dict[str, Any]]:
-    """API/UI catalog builder that merges seed + connectors + managed + reviewed MCP + readiness."""
+    """API/UI catalog builder that merges seed + connectors + reviewed MCP + readiness."""
     from foundation.v3.capability_registry import build_default_capability_registry
 
     entries: list[dict[str, Any]] = []
@@ -474,37 +418,6 @@ def build_workspace_catalog(
                     reviewed_mcp=bool(definition.get("reviewed_mcp")),
                 )
             )
-    for raw in managed_items or []:
-        if not isinstance(raw, dict):
-            continue
-        cid = str(raw.get("capability_id") or raw.get("id") or "")
-        if not cid:
-            continue
-        availability, auth_status, grant_status = _managed_status_to_availability(str(raw.get("status") or ""))
-        entries.append(
-            normalize_capability_entry(
-                capability_id=cid,
-                label=raw.get("label") or str(raw.get("tool_slug") or cid).replace("_", " ").title(),
-                domain="source_control",
-                kind="managed_tool",
-                technology=str(raw.get("technology") or raw.get("toolkit") or "github"),
-                mechanism=str(raw.get("mechanism") or "composio_managed"),
-                maturity="T4",
-                risk="R0",
-                mutates_state=bool(raw.get("mutates_state", False)),
-                approval_required=False,
-                availability=availability,
-                auth_status=auth_status,
-                grant_status=grant_status,
-                governing_tool="invoke_managed_tool",
-                governing_specialist="github_ops",
-                evidence_source="composio_managed:managed_discovery_for_user",
-                source="composio_managed",
-                toolkit=raw.get("toolkit") or "github",
-                tool_slug=raw.get("tool_slug"),
-                status=raw.get("status"),
-            )
-        )
     if include_p7:
         entries.append(
             normalize_capability_entry(

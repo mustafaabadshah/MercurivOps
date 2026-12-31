@@ -96,7 +96,7 @@ Copy `.env.example` to `.env` outside source control. For Open Connector Cloud, 
 
 | Variable | Purpose |
 | --- | --- |
-| `INTEGRATION_PROVIDER` | `openconnector` (active default) or `composio` (legacy opt-in) |
+| `INTEGRATION_PROVIDER` | `openconnector` |
 | `OPEN_CONNECTOR_BASE_URL` | `https://api.openconnector.dev` (or self-hosted URL) |
 | `OPEN_CONNECTOR_PROJECT_KEY` | Project API key (never committed or exposed to browser/model) |
 | `MERCURIVOPS_ENCRYPTION_KEY` | Fernet key for local encrypted secret storage |

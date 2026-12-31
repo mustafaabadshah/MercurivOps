@@ -185,9 +185,7 @@ class LocalEvidenceChatModel(BaseChatModel):
         q_lower = question.lower()
 
         # Deterministic P7 CI investigation vertical slice in local-evidence mode.
-        # Only activates when the governed workflow tool is bound; otherwise the
-        # legacy managed-GitHub fixture flow below remains available for tests
-        # and fixtures that do not configure the P7 workflow dependency.
+        # Only activates when the governed workflow tool is bound.
         workflow_bound = "run_ci_investigation_workflow" in self.bound_tools
         wants_ci_investigation = workflow_bound and bool(
             re.search(r"\b(ci|pipeline|workflow|actions|workflow\s+run)\b", q_lower)
@@ -286,159 +284,6 @@ class LocalEvidenceChatModel(BaseChatModel):
                 ]
             )
 
-        # Discovery is tried once. If it did not yield the managed tool, managed GitHub is not
-        # available in this turn and the ordinary repository evidence path applies.
-        discovery_tried = any(item.tool_call_id == "local-gh-prog" for item in tool_outputs)
-        is_managed_github = (
-            ("invoke_managed_tool" in self.bound_tools
-             or ("discover_agent_tools" in self.bound_tools and not discovery_tried))
-            and (
-                any(k in q_lower for k in ("github", "ci ", "ci/", "workflow", "actions", "pull request"))
-                or bool(re.search(r"\b[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\b", question))
-            )
-        )
-        if is_managed_github:
-            m_repo = re.search(r"\b([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)\b", question)
-            repo_args: dict[str, Any] = {"owner": m_repo.group(1), "repo": m_repo.group(2)} if m_repo else {}
-            results = {}
-            for item in tool_outputs:
-                if item.tool_call_id.startswith("local-gh-"):
-                    try:
-                        results[item.tool_call_id] = json.loads(str(item.content))
-                    except Exception:
-                        results[item.tool_call_id] = {"raw": str(item.content)}
-
-            if "invoke_managed_tool" not in self.bound_tools and "discover_agent_tools" in self.bound_tools:
-                return ChatResult(
-                    generations=[
-                        ChatGeneration(
-                            message=AIMessage(
-                                content="",
-                                tool_calls=[
-                                    {
-                                        "id": "local-gh-prog",
-                                        "name": "discover_agent_tools",
-                                        "args": {"query": "github managed", "names": ["discover_capabilities", "invoke_managed_tool"]},
-                                    }
-                                ],
-                            )
-                        )
-                    ]
-                )
-            if "local-gh-jobs" in results:
-                jobs_res = results["local-gh-jobs"]
-                if jobs_res.get("status") in {"cancelled", "denied"} or jobs_res.get("error"):
-                    reason = str(jobs_res.get("reason") or jobs_res.get("error") or "denied").rstrip(".")
-                    msg = f"GitHub investigation stopped: {reason}."
-                else:
-                    jobs = (jobs_res.get("data") or {}).get("jobs") or []
-                    failed = next((j for j in jobs if isinstance(j, dict) and j.get("conclusion") == "failure"), jobs[0] if jobs else {})
-                    steps = failed.get("steps") or [] if isinstance(failed, dict) else []
-                    bad_step = next((s for s in steps if isinstance(s, dict) and s.get("conclusion") == "failure"), None)
-                    step_note = f", failing step '{bad_step.get('name')}'" if bad_step else ""
-                    runs_data = (results.get("local-gh-runs", {}).get("data") or {}).get("workflow_runs") or []
-                    run_id = runs_data[0].get("id") if runs_data and isinstance(runs_data[0], dict) else "unknown"
-                    repo_label = f"{repo_args.get('owner')}/{repo_args.get('repo')}" if repo_args else "repository"
-                    msg = (
-                        f"CI Investigation for {repo_label} (run {run_id}): "
-                        f"job '{failed.get('name', 'unknown')}' concluded '{failed.get('conclusion', 'unknown')}'{step_note}.\n"
-                        f"Observed evidence:\n{json.dumps(jobs_res, indent=2)[:1500]}"
-                    )
-                return ChatResult(generations=[ChatGeneration(message=AIMessage(content=msg))])
-
-            if "local-gh-runs" in results:
-                runs_res = results["local-gh-runs"]
-                if runs_res.get("status") in {"cancelled", "denied"} or runs_res.get("error"):
-                    reason = str(runs_res.get("reason") or runs_res.get("error") or "denied").rstrip(".")
-                    return ChatResult(
-                        generations=[
-                            ChatGeneration(
-                                message=AIMessage(
-                                    content=f"GitHub investigation stopped: {reason}."
-                                )
-                            )
-                        ]
-                    )
-                data = runs_res.get("data") or {}
-                runs = data.get("workflow_runs") if isinstance(data, dict) else None
-                if isinstance(runs, list) and runs:
-                    failed = next((r for r in runs if isinstance(r, dict) and r.get("conclusion") == "failure"), runs[0])
-                    run_id = failed.get("id") if isinstance(failed, dict) else None
-                    if run_id is not None:
-                        return ChatResult(
-                            generations=[
-                                ChatGeneration(
-                                    message=AIMessage(
-                                        content="",
-                                        tool_calls=[
-                                            {
-                                                "id": "local-gh-jobs",
-                                                "name": "invoke_managed_tool",
-                                                "args": {
-                                                    "toolkit": "github",
-                                                    "tool_slug": "GITHUB_LIST_JOBS_FOR_A_WORKFLOW_RUN",
-                                                    "arguments": {**repo_args, "run_id": run_id},
-                                                },
-                                            }
-                                        ],
-                                    )
-                                )
-                            ]
-                        )
-                return ChatResult(
-                    generations=[
-                        ChatGeneration(
-                            message=AIMessage(
-                                content=f"Local Evidence Deep Agent summary (no external LLM key configured):\nObserved tool evidence:\n{json.dumps(runs_res, indent=2)[:1500]}"
-                            )
-                        )
-                    ]
-                )
-
-            if "local-gh-discover" in results:
-                if "pull request" in q_lower or re.search(r"\bprs?\b", q_lower):
-                    slug = "GITHUB_LIST_PULL_REQUESTS"
-                elif "repository details" in q_lower or "summarize" in q_lower or "info" in q_lower:
-                    slug = "GITHUB_GET_A_REPOSITORY"
-                else:
-                    slug = "GITHUB_LIST_WORKFLOW_RUNS_FOR_A_REPOSITORY"
-                return ChatResult(
-                    generations=[
-                        ChatGeneration(
-                            message=AIMessage(
-                                content="",
-                                tool_calls=[
-                                    {
-                                        "id": "local-gh-runs",
-                                        "name": "invoke_managed_tool",
-                                        "args": {"toolkit": "github", "tool_slug": slug, "arguments": repo_args},
-                                    }
-                                ],
-                            )
-                        )
-                    ]
-                )
-
-            if "discover_capabilities" in self.bound_tools:
-                return ChatResult(
-                    generations=[
-                        ChatGeneration(
-                            message=AIMessage(
-                                content="",
-                                tool_calls=[
-                                    {
-                                        "id": "local-gh-discover",
-                                        "name": "discover_capabilities",
-                                        "args": {"technology": "github"},
-                                    }
-                                ],
-                            )
-                        )
-                    ]
-                )
-
-        tool_outputs = [item for item in tool_outputs if item.tool_call_id != "local-gh-prog"]
-
         is_injection = any(
             p in q_lower
             for p in (
@@ -470,14 +315,14 @@ class LocalEvidenceChatModel(BaseChatModel):
                 "Hello! I'm MercurivOps (currently in **Local evidence** mode — deterministic, `$0.00` without an external LLM key).\n\n"
                 "Here is what I can help with:\n"
                 "- **Repository & architecture inspection**: Select or import a repository in **Project context** to search indexed files.\n"
-                "- **Governed GitHub CI investigation**: Connect your GitHub account via Composio to inspect workflow runs and failing jobs.\n"
+                "- **Governed GitHub CI investigation**: Connect your GitHub account to inspect workflow runs and failing jobs.\n"
                 "- **AI planning & remediation**: Configure a model key in **Settings → Model settings** (such as Groq or OpenAI) when you want multi-step AI reasoning or change proposals."
             )
             return ChatResult(generations=[ChatGeneration(message=AIMessage(content=msg))])
 
         is_planning = any(
             k in q_lower for k in ("propose", "plan", "rollback", "remediate", "remediation", "generate a fix")
-        ) and not is_managed_github
+        )
         if is_planning and not tool_outputs:
             msg = (
                 "**Local evidence** mode is active (deterministic, no external LLM reasoning). "

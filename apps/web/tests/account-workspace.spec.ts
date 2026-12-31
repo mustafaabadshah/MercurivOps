@@ -168,10 +168,10 @@ test("uses connected GitHub repository context in Chat, shares, creates optional
   }
 });
 
-test("triggers in-chat AUTH_REQUIRED interrupt for unconnected GitHub CI and resumes after authorization", async ({ page }) => {
+test("lists a chat run in Activity, and a repository it cannot read leads to the Connectors page", async ({ page }) => {
   expect((await page.request.post(api + "/auth/register", { headers,
-    data: { email: "browser-composio@example.test", password: "disposable-browser-account-password" } })).status()).toBe(201);
-  const workspace = await page.request.post(api + "/workspaces", { headers, data: { name: "Composio CI fixture" } });
+    data: { email: "browser-connect@example.test", password: "disposable-browser-account-password" } })).status()).toBe(201);
+  const workspace = await page.request.post(api + "/workspaces", { headers, data: { name: "Connect CI fixture" } });
   expect(workspace.status()).toBe(201);
   const workspaceId = (await workspace.json()).id;
   expect((await page.request.put(api + "/workspaces/" + workspaceId + "/model", {
@@ -181,32 +181,9 @@ test("triggers in-chat AUTH_REQUIRED interrupt for unconnected GitHub CI and res
   await selectWorkspace(page, workspaceId);
 
   await page.getByRole("textbox", { name: "Message" }).fill("Investigate why my latest GitHub CI run failed");
-  const chatResponsePromise = page.waitForResponse(r => r.url().endsWith("/chat") && r.request().method() === "POST");
   await page.getByRole("button", { name: "Send", exact: true }).click();
-  const chatSse = await (await chatResponsePromise).text();
-  const attemptMatch = chatSse.match(/"attempt_id":\s*"([^"]+)"/);
-  expect(attemptMatch).toBeTruthy();
-  const attemptId = attemptMatch![1];
-
-  const authCard = page.getByRole("region", { name: "In-chat authorization required" });
-  await expect(authCard).toBeVisible();
+  await expect(page.getByRole("log").getByText("CI/CD review")).toBeVisible({ timeout: 20_000 });
   await expect(page.getByRole("button", { name: "Stop run" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Send", exact: true })).toBeVisible();
-  const authHref = await authCard.getByRole("link", { name: "Authorize github" }).getAttribute("href");
-  expect(authHref).toContain("https://backend.composio.dev/connect/");
-
-  const comp = await page.request.post(`${api}/workspaces/${workspaceId}/managed-integrations/attempts/${attemptId}/complete`, { headers });
-  expect(comp.status()).toBe(200);
-  const connId = (await comp.json()).connection_id;
-  const grant = await page.request.post(`${api}/workspaces/${workspaceId}/managed-integrations/${connId}/repositories/grant`, {
-    headers,
-    data: { repository_full_name: "fixture/repository" },
-  });
-  expect(grant.status()).toBe(201);
-
-  // Automatic continuation resumes the suspended LangGraph checkpoint without clicking Continue investigation
-  await expect(page.getByRole("log").getByText(/CI Investigation for fixture\/repository/)).toBeVisible({ timeout: 10000 });
-  await expect(authCard).toBeHidden();
 
   // Executions view shows recent Chat runs without requiring an indexed repository
   await page.getByRole("link", { name: /^Activity/ }).click();
@@ -214,4 +191,20 @@ test("triggers in-chat AUTH_REQUIRED interrupt for unconnected GitHub CI and res
   // The chat is listed under its short title, and the run is in the history.
   await expect(page.getByRole("link", { name: "Investigate why my latest GitHub CI", exact: true })).toBeVisible();
   await expect(page.getByRole("region", { name: "Recent Chat executions" }).getByRole("listitem").first()).toBeVisible();
+
+  // What the server sends for a repository link it cannot read (build_github_auth_required_payload).
+  await page.route("**/chat", route => route.request().method() !== "POST" ? route.fallback() : route.fulfill({
+    status: 200, contentType: "text/event-stream",
+    headers: { "Access-Control-Allow-Origin": headers.Origin, "Access-Control-Allow-Credentials": "true" },
+    body: `event: interrupt\ndata: ${JSON.stringify({ thread_id: "thread-1", payload: {
+      requirement: "AUTH_REQUIRED", provider_id: "github", repository_name: "owner/private",
+      message: "GitHub access is required to inspect owner/private." } })}\n\nevent: done\ndata: {}\n\n`,
+  }));
+  await page.getByRole("button", { name: "New chat" }).click();
+  await page.getByRole("textbox", { name: "Message" }).fill("Look at https://github.com/owner/private");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  const card = page.getByTestId("chat-managed-interrupt");
+  await expect(card).toContainText("owner/private");
+  await card.getByRole("button", { name: "Open Connectors" }).click();
+  await expect(page).toHaveURL(/view=connectors/);
 });

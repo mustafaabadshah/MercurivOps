@@ -15,9 +15,9 @@ export function configureAccountBrowser(open: (url: string) => Promise<void>) {
   nativeOpen = open;
 }
 
-export function AccountAuthorization({ base, provider, name, configured, composioAvailable = false, close, connected, additional = false }: {
+export function AccountAuthorization({ base, provider, name, configured, close, connected, additional = false }: {
   base: string; provider: string; name: string; configured: boolean | undefined;
-  composioAvailable?: boolean; close: () => void; connected: () => Promise<void>;
+  close: () => void; connected: () => Promise<void>;
   additional?: boolean;
 }) {
   const [attempt, setAttempt] = useState<Attempt>();
@@ -88,9 +88,7 @@ export function AccountAuthorization({ base, provider, name, configured, composi
     <h2>Connect {name}</h2>
     {configured === undefined ? <p role="status">Checking availability…</p>
       : !configured ? (
-        provider === "github" && composioAvailable
-          ? <p>GitHub is available via Composio-managed in-chat authorization. Ask a GitHub question in Chat to connect your account automatically, or ask an administrator to configure direct GitHub App OAuth.</p>
-          : <p>Sign-in will be available after your platform administrator registers the {name} app.</p>
+        <p>Sign-in will be available after your platform administrator registers the {name} app.</p>
       )
         : <p>Sign in to {name} and review the requested permissions. Your account is private to you.</p>}
     {error && <p role="alert">{error}</p>}

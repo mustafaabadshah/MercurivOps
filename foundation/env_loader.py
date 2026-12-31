@@ -36,28 +36,12 @@ def _parse_env_line(raw: str) -> tuple[str, str] | None:
     return key, value
 
 
-def dotenv_key_presence(key: str, *, repo_root: Path | None = None) -> bool:
-    """Return True if ``key`` is assigned a non-empty value in repo-root ``.env`` (never returns value)."""
-    env_path = (repo_root or REPO_ROOT) / ".env"
-    if not env_path.is_file():
-        return False
-    try:
-        for raw in env_path.read_text(encoding="utf-8", errors="ignore").splitlines():
-            parsed = _parse_env_line(raw)
-            if parsed and parsed[0] == key:
-                return bool(parsed[1].strip())
-    except OSError:
-        return False
-    return False
-
-
 def load_local_env(
     repo_root: Path | None = None,
     *,
     env: MutableMapping[str, str] | None = None,
     allow_in_production: bool = False,
     allow_in_tests: bool = False,
-    require_explicit_managed_mode_for_composio: bool = False,
 ) -> dict[str, Any]:
     """Load repo-root ``.env`` into ``env`` (default ``os.environ``) without overwriting existing vars."""
     target = os.environ if env is None else env
@@ -80,18 +64,8 @@ def load_local_env(
     except OSError:
         return {"loaded": False, "reason": "dotenv_read_error", "loaded_keys": []}
 
-    explicit_managed_mode = bool(
-        str(target.get("COMPOSIO_EXECUTION_MODE", "") or "").strip()
-        or any(k == "COMPOSIO_EXECUTION_MODE" and v.strip() for k, v in parsed_entries)
-    )
     loaded_keys: list[str] = []
-    skipped_opt_in: list[str] = []
     for key, value in parsed_entries:
-        # Optionally keep COMPOSIO_API_KEY opt-in unless managed execution mode is explicitly configured,
-        # so dev startup never silently triggers the live_execution direct_execution_blocked guard.
-        if require_explicit_managed_mode_for_composio and key == "COMPOSIO_API_KEY" and not explicit_managed_mode:
-            skipped_opt_in.append(key)
-            continue
         # Explicit process environment always takes precedence (even if empty string).
         if key in target:
             continue
@@ -102,6 +76,5 @@ def load_local_env(
         "loaded": bool(loaded_keys),
         "reason": "loaded" if loaded_keys else "no_new_keys",
         "loaded_keys": sorted(loaded_keys),
-        "skipped_opt_in_keys": sorted(skipped_opt_in),
         "loaded_count": len(loaded_keys),
     }

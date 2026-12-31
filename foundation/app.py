@@ -428,22 +428,6 @@ from foundation.v3.cloud_governance import (
     price_reviewed_stop,
     require_native_ownership,
 )
-from foundation.v3.composio_adapter import (
-    EXECUTION_MODE_DIRECT,
-    ComposioDenied,
-    create_composio_adapter_for_app,
-    effective_execution_mode_label,
-    get_app_composio_session_manager,
-    managed_provider_available,
-    resolve_managed_provider_config,
-    validate_managed_execution_startup,
-)
-from foundation.v3.composio_routes import (
-    READ_OP,
-    canonical_managed_grant_identity,
-    install_composio_routes,
-    parse_managed_resource_id,
-)
 from foundation.v3.connection_broker import BROKER_ROTATION_AUTH_STRATEGIES
 from foundation.v3.connector_contract import (
     ConnectionView,
@@ -545,8 +529,6 @@ from foundation.v3.mage_execution import (
     issue_mage_approval,
     prepare_mage_execution_proposal,
 )
-from foundation.v3.managed_observability import get_app_managed_metrics
-from foundation.v3.managed_readonly import ManagedComposioReadOnlyEngine as _ManagedComposioReadOnlyEngine
 from foundation.v3.mcp_manifest_connector import (
     MCPMutationEvidence,
     MCPMutationIntent,
@@ -643,34 +625,6 @@ def _documents_evidence_revision(documents):
             blob_val = digest(str(getattr(doc_item, "text", "") or ""))[:16]
         tokens.append(f"{path_val}:{blob_val}")
     return digest("|".join(sorted(tokens)))[:24]
-
-
-def _workspace_has_managed_github_connection(db, workspace_id: str, project_id: str | None) -> bool:
-    try:
-        conditions = [
-            SelfServiceConnectionRecord.project_id.is_(None),
-            SelfServiceConnectionRecord.ownership_scope == "ORGANIZATION",
-        ]
-        if project_id:
-            conditions.append(SelfServiceConnectionRecord.project_id == project_id)
-        rows = db.scalars(
-            select(SelfServiceConnectionRecord).where(
-                SelfServiceConnectionRecord.workspace_id == workspace_id,
-                SelfServiceConnectionRecord.provider_id == "github",
-                or_(*conditions),
-            )
-        ).all()
-        for row in rows:
-            try:
-                view = SelfServiceConnectionView.model_validate_json(row.connection_json)
-            except (ValueError, ValidationError):
-                return True
-            if getattr(view, "auth_strategy", None) == "composio_managed":
-                return True
-        return False
-    except Exception:
-        logger.warning("m41.managed_connection_detection_failed workspace_id=%s", workspace_id)
-        return True
 
 
 def connection_allows_execution(row, *, actor_id, project_id):
@@ -1090,7 +1044,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                mage_adapter: MageAdapter | None = None,
                controlled_cloud: ControlledCloudAuthority | None = None,
                production_cloud: ProductionCloudAuthority | None = None):
-    load_local_env(require_explicit_managed_mode_for_composio=True)
+    load_local_env()
     if production_cloud is not None and (controlled_cloud is not None or aws_read_adapter is None):
         raise ValueError("Production cloud authority requires an explicit AWS adapter and excludes fixture authority.")
     if azure_authority is not None and azure_arm is None:
@@ -1104,39 +1058,6 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
     production_persistence = persistence_mode() == "production"
     if production_persistence and not (database_url or os.getenv("MERCURIVOPS_DATABASE")):
         raise PersistenceUnavailable("Production database configuration is required.")
-    live_managed_execution = resolve_managed_provider_config(
-        environ=os.environ,
-        production=production_persistence,
-    ).requires_live_mode
-    try:
-        managed_startup_state = validate_managed_execution_startup(
-            production=production_persistence,
-            live=live_managed_execution,
-        )
-    except ComposioDenied:
-        startup_reason = (
-            "invalid_execution_mode"
-            if effective_execution_mode_label() == "invalid"
-            else "direct_execution_blocked"
-        )
-        scope_label = "production" if production_persistence else "live_execution"
-        guard_code = (
-            "managed_execution_production_guard"
-            if production_persistence
-            else "managed_execution_live_guard"
-        )
-        logger.critical(
-            "managed_execution_startup_blocked %s",
-            json.dumps({
-                "event": "managed_execution_startup_blocked",
-                "code": guard_code,
-                "persistence": scope_label,
-                "reason": startup_reason,
-            }, sort_keys=True),
-        )
-        raise PersistenceUnavailable(
-            f"Managed execution configuration is incompatible with {scope_label}: {startup_reason}."
-        ) from None
     engine, factory = database(database_url)
     if engine.dialect.name == "postgresql" and not os.getenv("MERCURIVOPS_PERSISTENCE_MODE"):
         engine.dispose()
@@ -1202,9 +1123,6 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
     app.state.prepare_database = prepare_database
     app.state.authentication_methods = authentication_methods
     app.state.aws_read_adapter = aws_read_adapter
-    app.state.managed_execution_startup = managed_startup_state
-    app.state.managed_execution_mode = managed_startup_state.execution_mode
-    app.state.managed_execution_configured = managed_startup_state.composio_configured
     try:
         compose_workflow_runtime(
             app.state,
@@ -1213,29 +1131,6 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
     except WorkflowConfigurationError:
         engine.dispose()
         raise
-    managed_startup_metrics = get_app_managed_metrics(app.state)
-    logger.info(
-        "managed_execution_startup %s",
-        json.dumps({
-            "event": "managed_execution_startup",
-            "persistence": "production" if production_persistence else "local",
-            "mode": managed_startup_state.execution_mode,
-            "configured": managed_startup_state.composio_configured,
-            "explicitly_configured": managed_startup_state.explicitly_configured,
-            "production_guard_active": managed_startup_state.production_guard_active,
-            "break_glass_direct": bool(managed_startup_state.break_glass_ack),
-            "invalid_mode": managed_startup_state.invalid_mode,
-        }, sort_keys=True),
-    )
-    if managed_startup_state.break_glass_ack:
-        managed_startup_metrics.emit_alert(
-            "managed_break_glass_direct_active",
-            severity="critical",
-            detail=f"break_glass_ack={managed_startup_state.break_glass_ack}",
-            mode=managed_startup_state.execution_mode,
-        )
-    elif production_persistence and managed_startup_state.execution_mode == EXECUTION_MODE_DIRECT:
-        logger.warning("managed_execution_disabled_in_production configured=false mode=direct")
     DESKTOP_ORIGIN = os.getenv("MERCURIVOPS_DESKTOP_ORIGIN", "http://tauri.localhost")
     if production_persistence and DESKTOP_ORIGIN not in {"http://tauri.localhost", "https://tauri.localhost", "tauri://localhost"}:
         raise PersistenceUnavailable("Configure the exact supported desktop origin.")
@@ -2667,12 +2562,6 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             "allowed", f"kill_switch={body.kill_switch_state},max_autonomy={body.max_autonomy}",
         )
         db.commit()
-        if body.kill_switch_state == "emergency_halt":
-            removed = get_app_composio_session_manager(app.state).invalidate(workspace_id=workspace_id)
-            get_app_managed_metrics(app.state).increment(
-                "mercurivops_managed_session_evictions_total",
-                amount=removed, reason="emergency_halt",
-            )
         return workspace_control(db, workspace_id)
 
     def build_mage_agent_tool_callbacks(db, session, workspace_id, project_id, *, _isolated=False):
@@ -2919,20 +2808,6 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         source = db.get(ProjectSourceRecord, project.active_source_id)
         if source is None or source.workspace_id != workspace_id:
             return None
-        if source.source_type == "github_account_repository":
-            resource_id = source.resource_id or ""
-            prefix = "github-repository:managed:"
-            if resource_id.startswith(prefix):
-                raw = resource_id[len(prefix):]
-                if raw.isdigit():
-                    return db.scalars(
-                        select(Repository).where(
-                            Repository.workspace_id == workspace_id,
-                            Repository.github_id == int(raw),
-                            Repository.connected_by == session.user_id,
-                        ).order_by(Repository.revoked.asc()).limit(1)
-                    ).first()
-            return None
         if source.source_type == "git_repository":
             label = (source.label or "").strip().lower()
             if not label:
@@ -2961,153 +2836,6 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         source = db.get(ProjectSourceRecord, project.active_source_id) if project and project.active_source_id else None
         return not (source is not None and source.source_type == "git_repository" and not source.stale
                     and source.commit_sha == repo_record.commit and source.snapshot_json not in ("", "[]"))
-
-    def _managed_source_repo_binding(db, session, workspace_id, project):
-        if project is None or project.workspace_id != workspace_id:
-            return None
-        if not getattr(project, "active_source_id", None):
-            return None
-        source = db.get(ProjectSourceRecord, project.active_source_id)
-        if (
-            source is None
-            or source.workspace_id != workspace_id
-            or source.project_id != project.id
-            or source.source_type != "github_account_repository"
-            or source.stale
-            or not source.connection_id
-            or not source.resource_id
-        ):
-            return None
-        prefix = "github-repository:managed:"
-        if not isinstance(source.resource_id, str) or not source.resource_id.startswith(prefix):
-            return None
-        raw_id = source.resource_id[len(prefix):]
-        if not raw_id.isdigit() or int(raw_id) <= 0:
-            return None
-        repo = db.scalars(
-            select(Repository).where(
-                Repository.workspace_id == workspace_id,
-                Repository.github_id == int(raw_id),
-                Repository.connected_by == session.user_id,
-            ).order_by(Repository.revoked.asc()).limit(1)
-        ).first()
-        if repo is None or repo.revoked:
-            return None
-        connection_row = db.get(SelfServiceConnectionRecord, source.connection_id, populate_existing=True)
-        return {
-            "project": project,
-            "source": source,
-            "repository": repo,
-            "connection": connection_row,
-        }
-
-    def _managed_connection_valid(connection_row, workspace_id: str, actor_id: str) -> bool:
-        if connection_row is None:
-            return False
-        if (
-            connection_row.workspace_id != workspace_id
-            or connection_row.owner_id != actor_id
-            or connection_row.provider_id != "github"
-            or connection_row.status != "CONNECTED"
-        ):
-            return False
-        try:
-            view = SelfServiceConnectionView.model_validate_json(connection_row.connection_json)
-        except (ValueError, ValidationError):
-            return False
-        if (
-            view.connection_id != connection_row.id
-            or view.workspace_id != workspace_id
-            or view.owner_id != actor_id
-            or view.provider_id != "github"
-            or view.auth_strategy != "composio_managed"
-            or view.status != "CONNECTED"
-            or view.health_status in {"revoked", "degraded"}
-            or view.rotation_pending is not None
-            or view.revocation_pending
-        ):
-            return False
-        if not str(connection_row.credential_ref or "").strip() or not str(view.credential_ref or "").strip():
-            return False
-        return str(connection_row.credential_ref) == str(view.credential_ref)
-
-    def _pending_managed_project_source(db, session, workspace_id: str, project) -> bool:
-        """Allow chat context while a managed repository binding awaits OAuth connect or grant."""
-        binding = _managed_source_repo_binding(db, session, workspace_id, project)
-        if binding is None:
-            return False
-        source = binding["source"]
-        connection_row = binding["connection"]
-        if connection_row is None:
-            return True
-        if not _managed_connection_valid(connection_row, workspace_id, session.user_id):
-            return False
-        grants = db.scalars(
-            select(ResourceGrantRecord).where(
-                ResourceGrantRecord.workspace_id == workspace_id,
-                ResourceGrantRecord.connection_id == source.connection_id,
-                ResourceGrantRecord.resource_id == source.resource_id,
-                ResourceGrantRecord.status == "ACTIVE",
-            ).execution_options(populate_existing=True)
-        ).all()
-        return not bool(grants)
-
-    def _workflow_managed_preflight(wf_db, session, *, workspace_id: str, project_id: str, repository_id: str | None):
-        """Return a structured authorization requirement when managed connection or grant is missing."""
-        try:
-            project = project_in_workspace(wf_db, workspace_id, project_id)
-        except HTTPException:
-            return None
-        binding = _managed_source_repo_binding(wf_db, session, workspace_id, project)
-        if binding is None:
-            return None
-        source = binding["source"]
-        repo = binding["repository"]
-        if repository_id and str(repository_id) != str(repo.id):
-            return None
-        details = {
-            "toolkit": "github",
-            "resource_id": source.resource_id,
-            "repository_name": source.label or repo.name,
-            "repository_id": str(repo.github_id),
-            "project_id": project_id,
-        }
-        connection_row = binding["connection"]
-        if connection_row is None:
-            return {
-                "status": "blocked",
-                "message": "Connect your GitHub account to continue this CI investigation.",
-                "code": "AUTH_REQUIRED",
-                "requirement": "AUTH_REQUIRED",
-                "status_code": 403,
-                "details": details,
-            }
-        if not _managed_connection_valid(connection_row, workspace_id, session.user_id):
-            return {
-                "status": "blocked",
-                "message": "Managed connection is revoked or unavailable.",
-                "code": "MANAGED_CONNECTION_REVOKED",
-                "status_code": 403,
-                "details": {**details, "connection_id": connection_row.id},
-            }
-        grants = wf_db.scalars(
-            select(ResourceGrantRecord).where(
-                ResourceGrantRecord.workspace_id == workspace_id,
-                ResourceGrantRecord.connection_id == connection_row.id,
-                ResourceGrantRecord.resource_id == source.resource_id,
-                ResourceGrantRecord.status == "ACTIVE",
-            ).execution_options(populate_existing=True)
-        ).all()
-        if not grants:
-            return {
-                "status": "blocked",
-                "message": "Grant repository access to continue this CI investigation.",
-                "code": "RESOURCE_GRANT_REQUIRED",
-                "requirement": "RESOURCE_GRANT_REQUIRED",
-                "status_code": 403,
-                "details": {**details, "connection_id": connection_row.id},
-            }
-        return None
 
     def _resume_context_for_conversation(db, session, workspace_id, conversation):
         result = {
@@ -3168,10 +2896,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             result["source_record"] = source
             result["context_kind"] = "project"
             if source and source.source_type == "github_account_repository":
-                if not (
-                    project_source_access(db, source, workspace_id, project.id, actor_id=session.user_id)
-                    or _pending_managed_project_source(db, session, workspace_id, project)
-                ):
+                if not project_source_access(db, source, workspace_id, project.id, actor_id=session.user_id):
                     raise HTTPException(403, "Project repository access is unavailable or revoked.")
                 commit_raw = source.commit_sha or "HEAD"
                 repo_record = _repository_for_project_source(db, session, workspace_id, project)
@@ -3228,7 +2953,6 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         resolution,
         control,
         allow_mutation,
-        managed_available,
         connector_reads,
         excluded_tool_keys,
         may_propose=False,
@@ -3244,17 +2968,6 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             evidence_revision if evidence_revision is not None
             else _documents_evidence_revision(documents)
         )
-        managed_read_only = False
-        if not sdk_chat:
-            try:
-                with factory() as managed_db:
-                    managed_read_only = _workspace_has_managed_github_connection(
-                        managed_db, workspace_id, project_id,
-                    )
-            except Exception:
-                logger.warning("m41.managed_profile_detection_failed workspace_id=%s", workspace_id)
-                managed_read_only = True
-        execution_profile = "managed_read_only" if managed_read_only else None
         authority_fn = runtime_model_authority(
             session, workspace_id, effective_task, provider, model, credential,
             endpoint=getattr(resolution.adapter, "endpoint", None),
@@ -3406,7 +3119,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
 
         propose_changes_fn = None
         # Saving a proposal writes nothing to GitHub, so a typed follow-up in Auto mode may do it too.
-        if chat_plan_digests and (allow_mutation or may_propose) and project_id and conversation_id and not managed_read_only:
+        if chat_plan_digests and (allow_mutation or may_propose) and project_id and conversation_id:
             sent_back = []
             sent_back_dropped = []
             sent_back_tests = []
@@ -3558,62 +3271,24 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                             and not repo_row.needs_index):
                         gh_ctrl = workspace_control(current, workspace_id)
                         if gh_ctrl["kill_switch_state"] != "emergency_halt":
-                            if managed_read_only:
-                                managed_res = _resolve_v31_managed_github_engine(
-                                    current,
-                                    workspace_id=workspace_id,
-                                    project_id=project_id,
-                                    actor_id=actor_id,
-                                    actor_role=actor_role,
-                                    operation_id=READ_OP,
-                                    kill_switch_state=gh_ctrl["kill_switch_state"],
-                                    repo_row=repo_row,
-                                )
-                                if managed_res is not None:
-                                    engine, inst_id, rid, _full_name, _head = managed_res
-                                    github_engine = engine
-                                    github_installation_id = inst_id
-                                    github_repo_numeric_id = rid
-                            else:
-                                engine, inst_id, rid, _full_name, _head = _github_engine_for(
-                                    repo_row, db=current, workspace_id=workspace_id, project_id=project_id,
-                                    actor_id=actor_id, actor_role=actor_role, operation_id="chat.read",
-                                )
-                                if (getattr(engine, "managed_read_only", False)
-                                        or getattr(engine, "provider", None) == "composio_managed"):
-                                    managed_read_only = True
-                                    execution_profile = "managed_read_only"
-                                    github_engine = engine
-                                    github_installation_id = inst_id
-                                    github_repo_numeric_id = rid
-                                elif engine is not None and hasattr(engine, "inspect_repo"):
-                                    github_engine = engine
-                                    github_installation_id = inst_id
-                                    github_repo_numeric_id = rid
+                            engine, inst_id, rid, _full_name, _head = _github_engine_for(
+                                repo_row, db=current, workspace_id=workspace_id, project_id=project_id,
+                                actor_id=actor_id, actor_role=actor_role, operation_id="chat.read",
+                            )
+                            if engine is not None and hasattr(engine, "inspect_repo"):
+                                github_engine = engine
+                                github_installation_id = inst_id
+                                github_repo_numeric_id = rid
             except HTTPException:
                 github_engine = None
             except Exception:
                 logger.warning("m41.github_engine_unavailable workspace_id=%s", workspace_id)
                 github_engine = None
 
-        managed_cbs = {}
-        if managed_available and not sdk_chat:
-            try:
-                managed_cbs = _managed_callbacks(
-                    session, workspace_id, thread_id, conversation_id,
-                    run_id=run_id, repository_name=repository_name,
-                    project_id=project_id,
-                )
-            except Exception:
-                logger.warning("m41.managed_callbacks_unavailable workspace_id=%s", workspace_id)
-                managed_cbs = {}
-
         ci_investigation_fn = None
         workflow_project_id = None
         workflow_repository_id = None
-        if not sdk_chat and project_id and not (
-            managed_read_only and managed_cbs.get("managed_execute_fn") is None
-        ):
+        if not sdk_chat and project_id:
             workflow_project_id = project_id
             workflow_repository_id = repo_record_id
 
@@ -3636,14 +3311,6 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 )
                 try:
                     with factory() as wf_db:
-                        preflight = _workflow_managed_preflight(
-                            wf_db, session,
-                            workspace_id=workspace_id,
-                            project_id=workflow_project_id,
-                            repository_id=workflow_repository_id,
-                        )
-                        if preflight is not None:
-                            return {"error": preflight}
                         view, status_code = start_workflow(
                             wf_db, app.state, deps,
                             workspace_id=workspace_id,
@@ -3700,8 +3367,6 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             repository_name=repository_name,
             commit_sha=commit_sha,
             evidence_revision=effective_evidence_revision,
-            execution_profile=execution_profile,
-            managed_read_only=managed_read_only,
             documents=list(documents or []),
             kill_switch_state=ctrl["kill_switch_state"],
             max_autonomy=ctrl["max_autonomy"],
@@ -3730,7 +3395,6 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             workflow_project_id=workflow_project_id,
             workflow_repository_id=workflow_repository_id,
             workflow_repository_name=repository_name if ci_investigation_fn else None,
-            **managed_cbs,
             **build_mage_agent_tool_callbacks(db, session, workspace_id, project_id or ""),
         )
         if control is not None and authority_fn is not None:
@@ -3903,10 +3567,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             source = db.get(ProjectSourceRecord, project.active_source_id) if project.active_source_id else None
             context_kind = "project"
             if source and source.source_type == "github_account_repository":
-                if not (
-                    project_source_access(db, source, workspace_id, project.id, actor_id=session.user_id)
-                    or _pending_managed_project_source(db, session, workspace_id, project)
-                ):
+                if not project_source_access(db, source, workspace_id, project.id, actor_id=session.user_id):
                     raise HTTPException(403, "Project repository access is unavailable or revoked.")
                 repo = SimpleNamespace(name=source.label, commit=source.commit_sha or "HEAD")
                 repo_record = _repository_for_project_source(db, session, workspace_id, project)
@@ -4220,7 +3881,6 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         def event(label, data):
             return f"event: {label}\ndata: {json.dumps(data)}\n\n"
 
-        managed_available = managed_provider_available(app.state)
         allow_mutation = (
             member.role == "owner"
             and effective_mode in {"execute", "autopilot"}
@@ -4290,7 +3950,6 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                     allow_mutation=allow_mutation,
                     may_propose=(body.mode == "auto" and member.role == "owner"
                                  and ctrl["kill_switch_state"] == "normal"),
-                    managed_available=managed_available,
                     connector_reads=connector_reads,
                     excluded_tool_keys={item for item in body.exclude_connection_ids if item} | excluded_connectors,
                     sdk_chat=sdk_chat,
@@ -4382,8 +4041,6 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                     build_capability_preflight,
                     resolve_integration_state,
                 )
-                from foundation.env_loader import dotenv_key_presence
-                from foundation.v3.composio_adapter import resolve_managed_provider_config
 
                 catalog_tech = repo_intent_for_turn.target_provider or (
                     "github" if repo_intent_for_turn.is_repository_task else ""
@@ -4398,8 +4055,6 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 from foundation.integrations.openconnector_adapter import resolve_integration_broker_config
 
                 broker_cfg = resolve_integration_broker_config()
-                managed_cfg = resolve_managed_provider_config(app_state=app.state)
-                dotenv_composio = dotenv_key_presence("COMPOSIO_API_KEY")
                 conn_records: list[dict[str, Any]] = []
                 conn_lookup_error = catalog_lookup_error
                 try:
@@ -4514,7 +4169,6 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                     integration_state = resolve_integration_state(
                         provider=repo_intent_for_turn.target_provider or "openconnector",
                         process_key_configured=bool(broker_cfg.credential_configured),
-                        dotenv_key_present=False,
                         connection_records=conn_records,
                         capability_entries=runtime_caps,
                         lookup_error=conn_lookup_error,
@@ -4529,13 +4183,11 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                     })
                 else:
                     integration_state = resolve_integration_state(
-                        provider=repo_intent_for_turn.target_provider or "composio",
-                        process_key_configured=bool(managed_cfg.credential_configured),
-                        dotenv_key_present=dotenv_composio,
+                        provider=repo_intent_for_turn.target_provider or "github",
+                        process_key_configured=False,
                         connection_records=conn_records,
                         capability_entries=runtime_caps,
                         lookup_error=conn_lookup_error,
-                        execution_mode=getattr(managed_cfg, "execution_mode", None),
                         kill_switch_state=ctrl["kill_switch_state"],
                     )
                 has_gh_conn = any(
@@ -4548,7 +4200,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                      "'Your repositories'. No sign-in is needed." if has_gh_conn else
                      "Click the inline 'Connect GitHub' button directly below this message (never combine base_url with internal workspace routes).")
                     if broker_cfg.provider == "openconnector"
-                    else f"/workspaces/{workspace_id}/managed-integrations/{(repo_intent_for_turn.target_provider or 'github')}/connect-link"
+                    else "Set INTEGRATION_PROVIDER=openconnector for this server, then use the 'Connectors' page."
                 )
                 capability_preflight_result = {
                     "intent": repo_intent_for_turn.intent,
@@ -4691,7 +4343,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                                 integration_state=capability_preflight_result.get("integration_state"),
                                 connection_flow_route=str(
                                     capability_preflight_result.get("connection_flow_route")
-                                    or f"/workspaces/{workspace_id}/managed-integrations/github/connect-link"
+                                    or "Use the 'Connectors' page."
                                 ),
                             )
                             res.answer = annotate_planning_evidence_status(
@@ -5105,10 +4757,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         elif project_record is not None:
             source = db.get(ProjectSourceRecord, project_record.active_source_id) if project_record.active_source_id else None
             if source and source.source_type == "github_account_repository":
-                if not (
-                    project_source_access(db, source, workspace_id, project_record.id, actor_id=session.user_id)
-                    or _pending_managed_project_source(db, session, workspace_id, project_record)
-                ):
+                if not project_source_access(db, source, workspace_id, project_record.id, actor_id=session.user_id):
                     raise HTTPException(403, "Project repository access is unavailable or revoked.")
                 repo_record = _repository_for_project_source(db, session, workspace_id, project_record)
                 if repo_record is not None and not repo_record.revoked:
@@ -5148,10 +4797,6 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         kill_switch_state = ctrl["kill_switch_state"]
         max_autonomy = ctrl["max_autonomy"]
         db.rollback()
-        # Legacy JSON execution routes intentionally exclude managed Composio
-        # callbacks (P6.7L F3 fail-closed contract): managed capabilities are
-        # exposed only by the canonical chat-first route, never bypassed here.
-        managed_available = False
         allow_mutation = (
             actor_role == "owner"
             and body.mode in {"execute", "autopilot"}
@@ -5212,7 +4857,6 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             control=control,
             allow_mutation=allow_mutation,
             may_propose=body.mode == "auto" and actor_role == "owner" and kill_switch_state == "normal",
-            managed_available=managed_available,
             connector_reads=connector_reads,
             excluded_tool_keys={item for item in body.exclude_connection_ids if item} | excluded_connectors,
             sdk_chat=False,
@@ -5351,10 +4995,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         elif project_record is not None:
             source = db.get(ProjectSourceRecord, project_record.active_source_id) if project_record.active_source_id else None
             if source and source.source_type == "github_account_repository":
-                if not (
-                    project_source_access(db, source, workspace_id, project_record.id, actor_id=session.user_id)
-                    or _pending_managed_project_source(db, session, workspace_id, project_record)
-                ):
+                if not project_source_access(db, source, workspace_id, project_record.id, actor_id=session.user_id):
                     raise HTTPException(403, "Project repository access is unavailable or revoked.")
                 repo_record = _repository_for_project_source(db, session, workspace_id, project_record)
                 if repo_record is not None and not repo_record.revoked:
@@ -5416,10 +5057,6 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             and bool(approved_digests)
             and ctrl["kill_switch_state"] == "normal"
         )
-        # Legacy JSON execution routes intentionally exclude managed Composio
-        # callbacks (P6.7L F3 fail-closed contract): managed capabilities are
-        # exposed only by the canonical chat-first route, never bypassed here.
-        managed_available = False
         is_pg = getattr(deep_runtime, "execution_store", None) is not None
         control = RunControl()
         if not is_pg:
@@ -5474,7 +5111,6 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             resolution=resolution,
             control=control,
             allow_mutation=allow_mutation,
-            managed_available=managed_available,
             connector_reads=connector_reads,
             excluded_tool_keys={item for item in body.exclude_connection_ids if item} | excluded_connectors,
             sdk_chat=False,
@@ -9252,19 +8888,12 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         membership(db, session, workspace_id)
         legacy = [c.model_dump() for c in v3_capabilities.list_all(technology=technology)]
         try:
-            managed_items = composio_routes.managed_discovery_for_user(
-                workspace_id, session.user_id, technology or ""
-            )
-        except Exception:
-            managed_items = []
-        try:
             resolution, _key = workspace_model_resolution(db, workspace_id, "chat", agent=True, required=False)
             readiness = resolution.public()
         except Exception:
             readiness = None
         catalog = build_workspace_catalog(
             db=db, workspace_id=workspace_id, actor_id=session.user_id,
-            managed_items=managed_items,
             connector_definitions=connector_registry.list_definitions(),
             model_resolution=readiness,
         )
@@ -11494,210 +11123,6 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
     github_accounts = install_github_account_routes(router, app=app, factory=factory, broker=credential_broker, auth=auth,
                           membership=membership, get_db=get_db, enforce_control=enforce_control, audit=record_audit)
 
-    def _managed_callbacks(session, workspace_id: str, thread_id: str | None, conversation_id: str | None, *,
-                          run_id: str | None = None, repository_name: str | None = None,
-                          project_id: str | None = None):
-        def _auth_fn(toolkit: str, req_kind: str, resource_id: str | None):
-            with factory.begin() as writer:
-                if req_kind == "RESOURCE_GRANT_REQUIRED":
-                    req = composio_routes.create_in_chat_grant_requirement(
-                        writer,
-                        workspace_id=workspace_id,
-                        user_id=session.user_id,
-                        session_id=session.id,
-                        toolkit=toolkit,
-                        resource_id=resource_id,
-                        thread_id=thread_id,
-                        conversation_id=conversation_id,
-                        run_id=run_id,
-                    )
-                else:
-                    req = composio_routes.create_in_chat_auth_requirement(
-                        writer,
-                        workspace_id=workspace_id,
-                        user_id=session.user_id,
-                        session_id=session.id,
-                        toolkit=toolkit,
-                        thread_id=thread_id,
-                        conversation_id=conversation_id,
-                        run_id=run_id,
-                    )
-                data = req.model_dump(mode="json")
-                data["requirement"] = req_kind
-                if resource_id:
-                    data["resource_id"] = resource_id
-                data["workspace_id"] = workspace_id
-                if run_id:
-                    data["run_id"] = run_id
-                if thread_id:
-                    data["thread_id"] = thread_id
-                if conversation_id:
-                    data["conversation_id"] = conversation_id
-                if repository_name:
-                    data["repository_name"] = repository_name
-                if project_id:
-                    data["project_id"] = project_id
-                return data
-
-        return {
-            "managed_discovery_fn": lambda tech="": composio_routes.managed_discovery_for_user(
-                workspace_id, session.user_id, tech
-            ),
-            "managed_auth_fn": _auth_fn,
-            "managed_execute_fn": lambda toolkit, slug, args, conn_id=None, res_id=None: composio_routes.managed_execute_for_user(
-                workspace_id, session.user_id, toolkit, slug, args, conn_id, res_id
-            ),
-        }
-
-    def _resume_managed_graph(db, *, session, workspace_id: str, conversation, thread_id: str, resume_value: dict,
-                              run_id: str | None = None):
-        member = membership(db, session, workspace_id)
-        ctrl = workspace_control(db, workspace_id)
-        resolution, key = workspace_model_resolution(db, workspace_id, "chat", agent=True)
-        provider = resolution.effective_provider or "local"
-        model = resolution.effective_model or "mercurivops-local-evidence"
-        context = _resume_context_for_conversation(db, session, workspace_id, conversation)
-        prior_requirement = None
-        if run_id:
-            try:
-                parent_run = db.get(AgentRun, run_id, populate_existing=True)
-                if parent_run is not None and parent_run.result_json:
-                    parent_meta = json.loads(parent_run.result_json)
-                    if isinstance(parent_meta, dict):
-                        interrupt_payload = parent_meta.get("interrupt_payload")
-                        if isinstance(interrupt_payload, dict):
-                            prior_requirement = (
-                                interrupt_payload.get("requirement")
-                                or interrupt_payload.get("type")
-                            )
-            except Exception:
-                prior_requirement = None
-        project_id = conversation.project_id or (
-            context["project"].id if context.get("project") is not None else None
-        )
-        repo_record = context.get("repo_record")
-        repo_record_id = repo_record.id if repo_record is not None else None
-        connector_reads, excluded_connectors = agent_connector_reads(
-            session.id, workspace_id, conversation.repository_id, project_id,
-            proposal_mode="ask", cloud_conversation_id=conversation.id,
-        )
-        db.rollback()
-        allow_mutation = False
-        managed_available = managed_provider_available(app.state)
-        is_pg = getattr(deep_runtime, "execution_store", None) is not None
-        control = RunControl()
-        if not is_pg:
-            try:
-                with factory.begin() as writer:
-                    if writer.get(AgentRun, control.run_id) is None:
-                        writer.add(AgentRun(
-                            id=control.run_id,
-                            workspace_id=workspace_id,
-                            user_id=session.user_id,
-                            conversation_id=conversation.id,
-                            thread_id=thread_id,
-                            use_case_id="DX-01",
-                            agent_role="supervisor",
-                            autonomy_level=ctrl["max_autonomy"],
-                            status="ACTIVE",
-                            summary="deepagents active",
-                            created_at=now(),
-                        ))
-            except Exception:
-                logger.warning("m41.resume.run_preinsert_failed workspace_id=%s", workspace_id)
-            control.persist = lambda evt, _rid=control.run_id: _persist_graph_event(_rid, evt)
-        ctx = _build_runtime_tool_context(
-            db=db,
-            session=session,
-            workspace_id=workspace_id,
-            actor_id=session.user_id,
-            actor_role=member.role,
-            conversation_id=conversation.id,
-            thread_id=thread_id,
-            run_id=control.run_id,
-            project_id=project_id,
-            explicit_repository_id=conversation.repository_id,
-            repo_record_id=repo_record_id,
-            repository_name=context.get("repository_name"),
-            commit_sha=context.get("commit_sha"),
-            documents=context.get("docs_list") or [],
-            evidence_revision=_documents_evidence_revision(context.get("docs_list") or []),
-            effective_task="chat",
-            provider=provider,
-            model=model,
-            credential=key,
-            resolution=resolution,
-            control=control,
-            allow_mutation=allow_mutation,
-            managed_available=managed_available,
-            connector_reads=connector_reads,
-            excluded_tool_keys=excluded_connectors,
-            sdk_chat=False,
-            repo_revoked=context.get("repo_revoked", False),
-            needs_index=context.get("needs_index", False),
-        )
-        if isinstance(resume_value, dict):
-            ctx.managed_resume_value = dict(resume_value)
-            ctx.managed_prior_requirement = str(prior_requirement) if prior_requirement else None
-        try:
-            agent_res = deep_runtime.resume_turn(
-                thread_id=thread_id,
-                ctx=ctx,
-                resume_value=resume_value,
-                provider=provider,
-                model=model,
-                api_key=key,
-                **own_server(resolution),
-                harness_profile="STRUCTURED",
-            )
-        except Exception:
-            if not is_pg:
-                try:
-                    with factory.begin() as writer:
-                        child = writer.get(AgentRun, control.run_id)
-                        if child is not None and child.status == "ACTIVE":
-                            child.status = "FAILED"
-                            child.summary = "deepagents failed"
-                            child.result_json = json.dumps({
-                                "contract_version": chat_contract.CHAT_EVENT_CONTRACT_VERSION,
-                                "run_id": control.run_id,
-                                "thread_id": thread_id,
-                                "status": "FAILED",
-                                "error_type": "ResumeError",
-                            }, sort_keys=True)
-                except Exception as hidden:
-                    logger.warning("chat.failure_not_saved error=%s", type(hidden).__name__)
-            raise
-        try:
-            agent_res.model_resolution = resolution.public()
-        except Exception:
-            pass
-        if not is_pg:
-            try:
-                final_status = "CANCELLED" if agent_res.cancelled else "INTERRUPTED" if agent_res.interrupted else "COMPLETED"
-                with factory.begin() as writer:
-                    child = writer.get(AgentRun, control.run_id)
-                    if child is not None:
-                        child.status = final_status
-                        child.summary = f"deepagents {final_status.lower()}"
-                        child.result_json = json.dumps(chat_contract.serialize_turn_result(agent_res, extra={
-                            "run_id": agent_res.run_id or control.run_id,
-                            "thread_id": agent_res.thread_id,
-                            "runtime_engine": agent_res.runtime_engine,
-                            "conversation_id": conversation.id,
-                            "resumed": True,
-                            "status": final_status,
-                            "model_resolution": resolution.public(),
-                        }), sort_keys=True)
-            except Exception as hidden:
-                logger.warning("chat.result_not_saved error=%s", type(hidden).__name__)
-        return agent_res
-
-    composio_routes = install_composio_routes(router, app=app, factory=factory, auth=auth,
-                          membership=membership, get_db=get_db, enforce_control=enforce_control,
-                          audit=record_audit, owned_conversation=owned_conversation,
-                          resume_graph_fn=_resume_managed_graph)
-
     def scoped_operation(db, model, operation_id, workspace_id, project_id):
         row = db.get(model, operation_id)
         if row is not None and (row.workspace_id != workspace_id or row.project_id != project_id):
@@ -11778,16 +11203,6 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             if not allowed:
                 last_reason = reason
                 continue
-            if conn_view.auth_strategy == "composio_managed":
-                logger.warning(
-                    "v31.credential.composio_broker_guard workspace_id=%s project_id=%s provider_id=%s "
-                    "connection_id=%s outcome=managed_session_required",
-                    workspace_id, project_id, provider_id, conn_view.connection_id,
-                )
-                raise HTTPException(
-                    409,
-                    "Composio-managed connections use the managed session path; no vaulted credential is stored.",
-                )
             if not conn_view.credential_ref:
                 logger.warning(
                     "v31.credential.missing_ref workspace_id=%s project_id=%s provider_id=%s "
@@ -11884,162 +11299,6 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
     app.state.run_mage_pipeline_run = _mage_run
 
 
-    def _resolve_v31_managed_github_engine(
-        db,
-        *,
-        workspace_id: str,
-        project_id: str | None,
-        actor_id: str | None,
-        actor_role: str,
-        operation_id: str,
-        kill_switch_state: str,
-        repo_row: Repository | None,
-    ):
-        conn_rows = db.scalars(
-            select(SelfServiceConnectionRecord).where(
-                SelfServiceConnectionRecord.workspace_id == workspace_id,
-                SelfServiceConnectionRecord.provider_id == "github",
-                or_(
-                    SelfServiceConnectionRecord.project_id.is_(None),
-                    SelfServiceConnectionRecord.project_id == project_id,
-                    SelfServiceConnectionRecord.ownership_scope == "ORGANIZATION",
-                ),
-            ).order_by(SelfServiceConnectionRecord.updated_at.desc())
-        ).all()
-        if not conn_rows:
-            return None
-        managed_rows: list[tuple[object, SelfServiceConnectionView]] = []
-        for conn_row in conn_rows:
-            try:
-                conn_view = SelfServiceConnectionView.model_validate_json(conn_row.connection_json)
-            except ValueError:
-                logger.warning(
-                    "v31.credential.connection_state_invalid workspace_id=%s project_id=%s "
-                    "provider_id=github connection_id=%s outcome=failed_closed error_class=ValueError",
-                    workspace_id, project_id, conn_row.id,
-                )
-                raise HTTPException(403, "Credential state requires reconciliation before execution.") from None
-            if conn_view.auth_strategy == "composio_managed":
-                managed_rows.append((conn_row, conn_view))
-        if not managed_rows:
-            return None
-        if operation_id != READ_OP:
-            logger.warning(
-                "v31.credential.composio_operation_denied workspace_id=%s project_id=%s "
-                "provider_id=github connection_id=%s operation_id=%s outcome=denied",
-                workspace_id, project_id, managed_rows[0][0].id, operation_id,
-            )
-            raise HTTPException(403, "Managed connection authority is limited to read-only repository investigation.")
-        if not actor_id:
-            raise HTTPException(403, "An authenticated requesting actor is required.")
-        last_reason = "No active resource grant covers this operation."
-        ts = int(time.time())
-        for conn_row, conn_view in managed_rows:
-            if conn_row.ownership_scope != "ORGANIZATION" and conn_row.project_id not in (None, project_id):
-                continue
-            if not (
-                conn_view.connection_id == conn_row.id
-                and conn_view.workspace_id == workspace_id
-                and conn_view.owner_id == conn_row.owner_id
-                and conn_view.provider_id == "github"
-                and conn_row.provider_id == "github"
-                and conn_view.auth_strategy == "composio_managed"
-                and conn_view.status == "CONNECTED"
-                and conn_row.status == "CONNECTED"
-                and conn_view.health_status not in {"revoked", "degraded"}
-                and conn_view.rotation_pending is None
-                and not conn_view.revocation_pending
-                and bool(str(conn_row.credential_ref or "").strip())
-                and bool(str(conn_view.credential_ref or "").strip())
-                and str(conn_row.credential_ref) == str(conn_view.credential_ref)
-            ):
-                logger.warning(
-                    "v31.credential.composio_connection_invalid workspace_id=%s project_id=%s "
-                    "provider_id=github connection_id=%s outcome=failed_closed",
-                    workspace_id, project_id, conn_row.id,
-                )
-                raise HTTPException(403, "Managed connection state requires reconciliation before execution.")
-            grant_rows = db.scalars(
-                select(ResourceGrantRecord).where(
-                    ResourceGrantRecord.workspace_id == workspace_id,
-                    ResourceGrantRecord.connection_id == conn_row.id,
-                    ResourceGrantRecord.actor_id == actor_id,
-                    ResourceGrantRecord.status == "ACTIVE",
-                ).order_by(ResourceGrantRecord.updated_at.desc())
-            ).all()
-            grant_view = None
-            for gr in grant_rows:
-                try:
-                    gv = ResourceGrantView.model_validate_json(gr.grant_json)
-                except ValueError:
-                    logger.warning(
-                        "v31.credential.composio_grant_invalid workspace_id=%s project_id=%s "
-                        "provider_id=github connection_id=%s outcome=failed_closed error_class=ValueError",
-                        workspace_id, project_id, conn_row.id,
-                    )
-                    raise HTTPException(403, "Managed grant state requires reconciliation before execution.") from None
-                if (
-                    gv.grant_id != gr.id
-                    or gv.connection_id != conn_row.id
-                    or gv.workspace_id != workspace_id
-                    or gv.actor_id != actor_id
-                    or gv.resource_id != gr.resource_id
-                    or gv.status != "ACTIVE"
-                    or gv.provider_id != "github"
-                ):
-                    last_reason = "Managed grant identity does not match stored authorization state."
-                    continue
-                if gv.project_id not in (None, project_id):
-                    continue
-                if operation_id not in gv.permitted_operations:
-                    last_reason = f"Resource grant does not permit '{operation_id}'."
-                    continue
-                if gv.expires_at is not None and ts >= gv.expires_at:
-                    last_reason = "Resource grant expired."
-                    continue
-                identity = canonical_managed_grant_identity(gv)
-                if identity is None or parse_managed_resource_id(gv.resource_id) != identity[0]:
-                    last_reason = "Managed grant resource identity is invalid."
-                    continue
-                if repo_row is not None:
-                    if int(identity[0]) != int(repo_row.github_id):
-                        last_reason = "Managed grant does not match the selected repository."
-                        continue
-                    if identity[1].lower() != repo_row.name.lower():
-                        last_reason = "Managed grant label does not match the selected repository."
-                        continue
-                grant_view = gv
-                break
-            allowed, reason = check_resource_authority(
-                db,
-                actor_id=actor_id,
-                actor_role=actor_role,
-                workspace_id=workspace_id,
-                connection=conn_view,
-                grant=grant_view,
-                operation_id=operation_id,
-                kill_switch_state=kill_switch_state,
-            )
-            if not allowed:
-                last_reason = reason
-                continue
-            logger.info(
-                "v31.credential.composio_managed_resolved workspace_id=%s project_id=%s "
-                "provider_id=github connection_id=%s operation_id=%s outcome=managed_session_path",
-                workspace_id, project_id, conn_row.id, operation_id,
-            )
-            inst_id = repo_row.installation_id if repo_row is not None else 1
-            rid = repo_row.github_id if repo_row is not None else 1
-            rname = repo_row.name if repo_row is not None else "v31/github-repo"
-            rcommit = repo_row.commit if repo_row is not None else "0" * 40
-            return _ManagedComposioReadOnlyEngine(), inst_id, rid, rname, rcommit
-        logger.warning(
-            "v31.credential.composio_authority_denied workspace_id=%s project_id=%s provider_id=github "
-            "actor_present=%s operation_id=%s outcome=denied",
-            workspace_id, project_id, bool(actor_id), operation_id,
-        )
-        raise HTTPException(403, last_reason)
-
     def _github_engine_for(
         repo_row: Repository | None,
         *,
@@ -12066,18 +11325,6 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             return engine, repo_row.installation_id, repo_row.github_id, repo_row.name, repo_row.commit
         if db is not None and workspace_id and project_id:
             ctrl = workspace_control(db, workspace_id)
-            managed_res = _resolve_v31_managed_github_engine(
-                db,
-                workspace_id=workspace_id,
-                project_id=project_id,
-                actor_id=actor_id,
-                actor_role=actor_role,
-                operation_id=operation_id,
-                kill_switch_state=ctrl["kill_switch_state"],
-                repo_row=repo_row,
-            )
-            if managed_res is not None:
-                return managed_res
             v31_res = _resolve_v31_provider_credentials(
                 db,
                 workspace_id=workspace_id,
@@ -16839,55 +16086,6 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 ResourceGrantRecord.connection_id == connection_id
             ).values(status="REVOKED", updated_at=now()))
 
-        def _upstream_composio_revoke(old_cred_ref: str) -> str:
-            upstream_status = "not_applicable"
-            if old_cred_ref:
-                from foundation.v3.composio_adapter import (
-                    ComposioUnavailable,
-                )
-                mgr = get_app_composio_session_manager(app.state)
-                removed = mgr.invalidate(workspace_id=workspace_id, connected_account_id=old_cred_ref)
-                get_app_managed_metrics(app.state).increment(
-                    "mercurivops_managed_session_evictions_total",
-                    amount=removed, reason="connection_revoke",
-                )
-                try:
-                    adapter = create_composio_adapter_for_app(
-                        app.state,
-                        session_manager=mgr,
-                        metrics=get_app_managed_metrics(app.state),
-                    )
-                    up_res = adapter.disconnect_account(
-                        workspace_id=workspace_id,
-                        user_id=actor_id,
-                        connected_account_id=old_cred_ref,
-                    )
-                    upstream_status = str(up_res.get("status") or "revoked")
-                    record_audit(
-                        db, workspace_id, actor_id, "connection.v31.upstream_revoke",
-                        connection_id, "allowed", upstream_status,
-                    )
-                except ComposioUnavailable:
-                    upstream_status = "unavailable"
-                    record_audit(
-                        db, workspace_id, actor_id, "connection.v31.upstream_revoke",
-                        connection_id, "unavailable", "upstream_unavailable",
-                    )
-                except ComposioDenied:
-                    upstream_status = "unavailable"
-                    get_app_managed_metrics(app.state).emit_alert(
-                        "managed_upstream_revoke_denied",
-                        severity="warning",
-                        detail="Upstream revocation skipped due to execution configuration.",
-                        mode=effective_execution_mode_label(),
-                    )
-                    record_audit(
-                        db, workspace_id, actor_id, "connection.v31.upstream_revoke",
-                        connection_id, "unavailable", "upstream_blocked_configuration",
-                    )
-                db.commit()
-            return upstream_status
-
         def _is_revoked_state(row, view) -> bool:
             return (
                 row.status == "REVOKED"
@@ -16895,20 +16093,17 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 or view.health_status == "revoked"
             )
 
-        def _idempotent_revoked_response(*, composio_old_cred_ref: str | None = None) -> dict[str, str]:
+        def _idempotent_revoked_response() -> dict[str, str]:
             try:
                 _ensure_grants_revoked()
                 db.commit()
             except Exception:
                 db.rollback()
                 raise HTTPException(503, "Connection revocation state could not be verified.") from None
-            upstream_status = "not_applicable"
-            if composio_old_cred_ref is not None:
-                upstream_status = _upstream_composio_revoke(composio_old_cred_ref)
             return {
                 "connection_id": connection_id,
                 "status": "REVOKED",
-                "upstream_revocation": upstream_status,
+                "upstream_revocation": "not_applicable",
             }
 
         probe = _v31_connection_row_for_update(db, connection_id, workspace_id=workspace_id)
@@ -16918,7 +16113,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             db.rollback()
             raise HTTPException(403, "Only connection owner may revoke personal or owned connections.")
         try:
-            probe_view = SelfServiceConnectionView.model_validate_json(probe.connection_json)
+            SelfServiceConnectionView.model_validate_json(probe.connection_json)
         except ValueError:
             db.rollback()
             raise HTTPException(409, "Connection state could not be revoked safely.") from None
@@ -16926,75 +16121,6 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             db.rollback()
         except Exception:
             pass
-
-        if probe_view.auth_strategy == "composio_managed":
-            composio_revoked = False
-            old_cred_ref = probe.credential_ref
-            for _attempt in range(3):
-                try:
-                    db.rollback()
-                except Exception:
-                    pass
-                row = _v31_connection_row_for_update(db, connection_id, workspace_id=workspace_id)
-                if not row or row.workspace_id != workspace_id:
-                    raise HTTPException(404, "Connection not found.")
-                if row.owner_id != actor_id:
-                    db.rollback()
-                    raise HTTPException(403, "Only connection owner may revoke personal or owned connections.")
-                try:
-                    view = SelfServiceConnectionView.model_validate_json(row.connection_json)
-                except ValueError:
-                    db.rollback()
-                    raise HTTPException(409, "Connection state could not be revoked safely.") from None
-                old_cred_ref = row.credential_ref
-                if _is_revoked_state(row, view):
-                    db.rollback()
-                    return _idempotent_revoked_response(composio_old_cred_ref=old_cred_ref or "")
-                revoke_view = view.model_copy(deep=True)
-                revoke_view.credential_ref = ""
-                revoke_view.status = "REVOKED"
-                revoke_view.health_status = "revoked"
-                revoke_view.rotation_pending = None
-                revoke_view.revocation_pending = False
-                revoke_view.revision = row.revision + 1
-                try:
-                    ok = _v31_cas_connection(
-                        db,
-                        connection_id=connection_id,
-                        workspace_id=workspace_id,
-                        expected_revision=row.revision,
-                        expected_status=row.status,
-                        new_status="REVOKED",
-                        connection_json=revoke_view.model_dump_json(),
-                        row=row,
-                        extra_columns={"credential_ref": ""},
-                    )
-                except Exception:
-                    db.rollback()
-                    raise HTTPException(503, "Connection could not be revoked safely.") from None
-                if not ok:
-                    continue
-                try:
-                    _ensure_grants_revoked()
-                    record_audit(
-                        db, workspace_id, actor_id, "connection.v31.revoke",
-                        connection_id, "allowed", "revoked",
-                    )
-                    db.commit()
-                except Exception:
-                    db.rollback()
-                    raise HTTPException(503, "Connection could not be revoked safely.") from None
-                composio_revoked = True
-                break
-            if not composio_revoked:
-                _record_revoke_audit("denied", "revocation_finalize_conflict")
-                raise HTTPException(409, "Connection state changed during revocation; retry.")
-            upstream_status = _upstream_composio_revoke(old_cred_ref or "")
-            return {
-                "connection_id": connection_id,
-                "status": "REVOKED",
-                "upstream_revocation": upstream_status,
-            }
 
         credential_ref = None
         pending_ready = False
@@ -17305,14 +16431,6 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             record_audit(db, workspace_id, session.user_id, "connection.v31.share.revoke", grant_id,
                          "allowed", grant.resource_id)
             db.commit()
-            removed = get_app_composio_session_manager(app.state).invalidate(
-                workspace_id=workspace_id,
-                connected_account_id=row.credential_ref or None,
-            )
-            get_app_managed_metrics(app.state).increment(
-                "mercurivops_managed_session_evictions_total",
-                amount=removed, reason="share_revoke",
-            )
         return grant.model_dump(mode="json")
 
     @router.get("/workspaces/{workspace_id}/connections/v31/mcp")

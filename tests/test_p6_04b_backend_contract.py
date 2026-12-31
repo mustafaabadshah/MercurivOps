@@ -30,7 +30,7 @@ INVALID_RESPONSE = {"detail": "One or more request fields are invalid."}
 
 @pytest.fixture
 def env(tmp_path, monkeypatch):
-    for key in ("MERCURIVOPS_PERSISTENCE_MODE", "MERCURIVOPS_DATABASE", "COMPOSIO_API_KEY"):
+    for key in ("MERCURIVOPS_PERSISTENCE_MODE", "MERCURIVOPS_DATABASE"):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setenv("MERCURIVOPS_ENCRYPTION_KEY", Fernet.generate_key().decode())
     vault = tmp_path / "vault"

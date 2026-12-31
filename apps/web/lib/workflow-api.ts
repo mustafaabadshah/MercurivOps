@@ -2,13 +2,10 @@ import { apiOrigin, workspaceFetch } from "./workspace-api";
 
 export type WorkflowProvenanceFlag = "true" | "false" | "unknown" | "unavailable";
 export type WorkflowProvenanceSource =
-  | "composio_managed_github_read_only"
   | "m50_github_engine"
-  | "mixed"
   | "unknown"
   | "unavailable";
 
-const COMPOSIO_SOURCE = "composio_managed_github_read_only";
 const M50_SOURCE = "m50_github_engine";
 
 export function formatWorkflowProvenanceFlag(
@@ -22,43 +19,6 @@ export function formatWorkflowProvenanceFlag(
   return "unknown";
 }
 
-export function formatWorkflowProvenanceKey(
-  provenance: Record<string, unknown> | null | undefined,
-  keys: string[],
-  provenanceStatus?: string | null,
-): WorkflowProvenanceFlag {
-  const status =
-    typeof provenanceStatus === "string"
-      ? provenanceStatus
-      : provenance && typeof provenance.provenance_status === "string"
-        ? provenance.provenance_status
-        : undefined;
-  if (provenance && typeof provenance === "object") {
-    for (const key of keys) {
-      const value = provenance[key];
-      if (value === true || value === false) return formatWorkflowProvenanceFlag(value, status);
-    }
-  }
-  return formatWorkflowProvenanceFlag(undefined, status);
-}
-
-export function formatWorkflowAllowlistUnchanged(
-  provenance: Record<string, unknown> | null | undefined,
-): WorkflowProvenanceFlag {
-  const status =
-    provenance && typeof provenance.provenance_status === "string" ? provenance.provenance_status : undefined;
-  if (provenance && typeof provenance === "object") {
-    if (typeof provenance.allowlist_unchanged === "boolean") {
-      return formatWorkflowProvenanceFlag(provenance.allowlist_unchanged, status);
-    }
-    const nested = provenance.composio_managed;
-    if (nested && typeof nested === "object" && typeof (nested as Record<string, unknown>).allowlist_unchanged === "boolean") {
-      return formatWorkflowProvenanceFlag((nested as Record<string, unknown>).allowlist_unchanged, status);
-    }
-  }
-  return formatWorkflowProvenanceFlag(undefined, status);
-}
-
 export function resolveWorkflowProvenanceSource(
   provenance: Record<string, unknown> | null | undefined,
   fallbackSource?: string | null,
@@ -68,9 +28,7 @@ export function resolveWorkflowProvenanceSource(
   const normalize = (value: unknown): WorkflowProvenanceSource | null => {
     if (typeof value !== "string") return null;
     const text = value.trim();
-    if (text === COMPOSIO_SOURCE) return COMPOSIO_SOURCE;
     if (text === M50_SOURCE) return M50_SOURCE;
-    if (text === "mixed") return "mixed";
     if (text === "unavailable") return "unavailable";
     if (text === "unknown") return "unknown";
     return null;
@@ -83,18 +41,10 @@ export function resolveWorkflowProvenanceSource(
     const sources = provenance.evidence_sources;
     if (sources && typeof sources === "object") {
       const map = sources as Record<string, unknown>;
-      const composioCount = typeof map[COMPOSIO_SOURCE] === "number" ? (map[COMPOSIO_SOURCE] as number) : 0;
-      const m50Count = typeof map[M50_SOURCE] === "number" ? (map[M50_SOURCE] as number) : 0;
-      if (composioCount > 0 && m50Count > 0) return "mixed";
-      if (composioCount > 0) return COMPOSIO_SOURCE;
-      if (m50Count > 0) return M50_SOURCE;
+      if (typeof map[M50_SOURCE] === "number" && (map[M50_SOURCE] as number) > 0) return M50_SOURCE;
     }
-    const composio = provenance.composio_managed;
     const m50 = provenance.m50_github_engine;
-    const composioUsed = composio && typeof composio === "object" ? (composio as Record<string, unknown>).used : undefined;
     const m50Used = m50 && typeof m50 === "object" ? (m50 as Record<string, unknown>).used : undefined;
-    if (composioUsed === true && m50Used === true) return "mixed";
-    if (composioUsed === true) return COMPOSIO_SOURCE;
     if (m50Used === true) return M50_SOURCE;
   }
   if (status === "unavailable") return "unavailable";
@@ -121,34 +71,10 @@ export type WorkflowCapabilityGap = {
   need: string;
   code: string;
   available: boolean;
-  managed_capability_available?: boolean;
   tool_slug?: string | null;
   fallback_allowed: boolean;
   bypass_allowed: boolean;
   message?: string;
-};
-
-export type WorkflowCapability = {
-  need: string;
-  tool_slug: string;
-  available: boolean;
-  managed_capability_available?: boolean;
-  fallback_allowed?: boolean;
-  bypass_allowed?: boolean;
-};
-
-export type WorkflowCapabilityReport = {
-  source: string;
-  evidence_retrieval_source?: string | null;
-  log_retrieval_source?: string | null;
-  managed_execution_used?: boolean | null;
-  provenance_status?: string | null;
-  allowlist?: string[];
-  schema_tools?: string[];
-  excluded_meta_tools?: string[];
-  policy_aligned?: boolean;
-  capabilities: WorkflowCapability[];
-  capability_gaps: WorkflowCapabilityGap[];
 };
 
 export type WorkflowSummary = {
@@ -174,7 +100,6 @@ export type WorkflowSummary = {
   failure: { stage: string; code: string; reason: string } | null;
   write_execution: WorkflowWriteExecution;
   write_execution_enabled: boolean;
-  capability_gaps: WorkflowCapabilityGap[];
   latest_plan_revision?: number;
   latest_plan_digest?: string | null;
 };
@@ -184,16 +109,12 @@ export type WorkflowEvidenceFile = {
   blob?: string;
   content?: string;
   retrieved_via?: string;
-  managed_capability_available?: boolean;
   [key: string]: unknown;
 };
 
 export type WorkflowEvidenceItemProvenance = {
   used?: boolean | null;
   source?: string | null;
-  managed_execution_used?: boolean | null;
-  managed_capability_used?: boolean | null;
-  managed_execute_called?: boolean | null;
   evidence_retrieved_via?: string | null;
   evidence_retrieval_source?: string | null;
   provenance_status?: string | null;
@@ -242,13 +163,9 @@ export type WorkflowEvidence = {
   provenance?: {
     evidence_retrieved_via?: string | null;
     evidence_retrieval_source?: string | null;
-    managed_execution_used?: boolean | null;
-    managed_capability_used?: boolean | null;
-    managed_execute_called?: boolean | null;
     provenance_status?: string | null;
     evidence_mode?: string;
     evidence_sources?: Record<string, number>;
-    composio_managed?: WorkflowEvidenceItemProvenance;
     m50_github_engine?: WorkflowEvidenceItemProvenance & { used?: boolean | null; source?: string | null; operations_used?: string[]; log_available?: boolean; capability_gap_code?: string };
     capability_gap_codes?: string[];
     write_execution_enabled?: boolean;
@@ -269,7 +186,6 @@ export type WorkflowEvidence = {
   items?: WorkflowEvidenceItem[];
   evidence_gaps?: WorkflowEvidenceGap[];
   runtime_gaps?: string[];
-  managed_capabilities?: WorkflowCapability[];
   capability_gaps?: WorkflowCapabilityGap[];
   [key: string]: unknown;
 };
@@ -347,37 +263,6 @@ export type WorkflowInvestigation = {
   diagnosis?: WorkflowDiagnosis | null;
   patch_validation?: WorkflowPatchValidation | null;
   approval_scope?: string;
-  [key: string]: unknown;
-};
-
-export type WorkflowCandidateRun = {
-  id: string;
-  id_text: string;
-  workflow_id?: string | null;
-  name?: string | null;
-  status?: string | null;
-  conclusion?: string | null;
-  head_branch?: string | null;
-  head_sha?: string | null;
-  event?: string | null;
-  attempt?: number | null;
-  created_at?: string | null;
-  updated_at?: string | null;
-  html_url?: string | null;
-  [key: string]: unknown;
-};
-
-export type WorkflowCandidateRunsResponse = {
-  workspace_id?: string;
-  project_id?: string;
-  evidence_mode?: string;
-  source: string;
-  repository?: Record<string, unknown> | null;
-  runs: WorkflowCandidateRun[];
-  total_failed_runs: number;
-  provenance?: WorkflowEvidenceItemProvenance;
-  write_execution?: WorkflowWriteExecution;
-  write_execution_enabled?: boolean;
   [key: string]: unknown;
 };
 
@@ -522,10 +407,7 @@ export type WorkflowDetail = {
   evidence: WorkflowEvidence;
   proposed_changes: WorkflowProposedChanges | null;
   test_verification: WorkflowTestVerification;
-  capability_report: WorkflowCapabilityReport;
-  capability_gaps: WorkflowCapabilityGap[];
   evidence_gaps?: WorkflowEvidenceGap[];
-  managed_capabilities: WorkflowCapability[];
   contract_version?: string;
   investigation?: WorkflowInvestigation | null;
   failure: { stage: string; code: string; reason: string } | null;
@@ -546,7 +428,6 @@ export type WorkflowDetail = {
 export type WorkflowListResponse = {
   workflows: WorkflowSummary[];
   write_execution: WorkflowWriteExecution;
-  capability_report: WorkflowCapabilityReport;
 };
 
 export type WorkflowStartPayload = {
@@ -619,23 +500,6 @@ export function listProjectWorkflows(
   signal?: AbortSignal,
 ): Promise<WorkflowListResponse> {
   return workflowRequest<WorkflowListResponse>(`${workflowsPath(base, projectId)}?limit=50`, { method: "GET" }, signal);
-}
-
-export function listCandidateWorkflowRuns(
-  base: string,
-  projectId: string,
-  options: { repositoryId?: string; limit?: number } = {},
-  signal?: AbortSignal,
-): Promise<WorkflowCandidateRunsResponse> {
-  const params: string[] = [];
-  if (options.limit !== undefined) params.push(`limit=${encodeURIComponent(String(options.limit))}`);
-  if (options.repositoryId) params.push(`repository_id=${encodeURIComponent(options.repositoryId)}`);
-  const query = params.length > 0 ? `?${params.join("&")}` : "";
-  return workflowRequest<WorkflowCandidateRunsResponse>(
-    `${workflowsPath(base, projectId)}/runs${query}`,
-    { method: "GET" },
-    signal,
-  );
 }
 
 export function getProjectWorkflow(

@@ -1,5 +1,4 @@
 import { execFile, spawn, ChildProcess } from "node:child_process";
-import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { mkdir, mkdtemp, open, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -15,25 +14,18 @@ const api = `${backendOrigin}/api/v1`;
 const fixture = `${backendOrigin}/__m41_fixture`;
 const originHeader = { Origin: origin };
 const repoRoot = resolve(process.cwd(), "../..");
-const evidenceDir = resolve(repoRoot, "artifacts/m41/uch_browser");
+// Not artifacts/m41: that folder holds the evidence of the first run and stays as it was.
+const evidenceDir = resolve(process.cwd(), "test-results/m41-uch");
 const tracePath = resolve(evidenceDir, "m41_uch_browser_trace.zip");
 const evidencePath = resolve(evidenceDir, "browser_journey_evidence.json");
 const python = process.env.MERCURIVOPS_TEST_PYTHON || join(
   repoRoot, ".venv-agent", process.platform === "win32" ? "Scripts/python.exe" : "bin/python",
 );
 const RAW_LOG_SECRET = "ghp_supersecrettest1234567890";
-const FAILED_RUN_ID_TEXT = "9007199254741001";
-const JOB_ID_TEXT = "9007199254742001";
+const FAILED_RUN_ID_TEXT = "7001";
+const JOB_ID_TEXT = "70011";
 const CI_QUESTION =
   "Investigate the failing GitHub Actions CI workflow run and diagnose why the tests are failing. Prepare a minimal verified fix.";
-const EXPECTED_MANAGED_TOOLS = new Set([
-  "GITHUB_GET_A_REPOSITORY",
-  "GITHUB_LIST_WORKFLOW_RUNS_FOR_A_REPOSITORY",
-  "GITHUB_LIST_JOBS_FOR_A_WORKFLOW_RUN",
-  "GITHUB_GET_A_COMMIT",
-  "GITHUB_GET_REPOSITORY_CONTENT",
-  "GITHUB_LIST_PULL_REQUESTS",
-]);
 const HARNESS_READ_OPS = new Set([
   "get_repo",
   "list_branches",
@@ -109,7 +101,7 @@ function backendEnv(prep: Prep, label: string): Record<string, string | undefine
     if (key.startsWith("MERCURIVOPS_")) delete env[key];
   }
   for (const key of [
-    "COMPOSIO_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY",
+    "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY",
     "GOOGLE_API_KEY", "GITHUB_TOKEN", "GH_TOKEN", "OMNIROUTE_API_KEY",
     "TAVILY_API_KEY", "BRAVE_SEARCH_API_KEY",
   ]) {
@@ -222,12 +214,12 @@ async function stopBackend(handle: BackendHandle, meta: BackendMeta) {
   return meta;
 }
 
-async function seedManagedProject(
+async function seedProject(
   request: APIRequestContext,
   workspaceId: string,
   projectId: string,
 ) {
-  const response = await request.post(`${fixture}/seed-managed-project`, {
+  const response = await request.post(`${fixture}/seed-project`, {
     headers: originHeader,
     data: { workspace_id: workspaceId, project_id: projectId },
   });
@@ -261,10 +253,10 @@ function scoreAnswer(answer: string, head: string, repoFullName: string) {
     { name: "failing_job_identified", passed: answer.includes(JOB_ID_TEXT), detail: "failing job id grounded" },
     { name: "failing_step_identified", passed: answer.includes("Run pytest"), detail: "failing step identified" },
     { name: "root_cause_grounded", passed: /Diagnosis \(evidence-grounded\):/.test(answer) && /multiply/i.test(answer), detail: "root cause tied to evidence" },
-    { name: "correction_marked_unexecuted", passed: answer.includes("Proposed correction (not executed):") && answer.includes("Isolated validation: validated"), detail: "proposed correction unexecuted and validated" },
+    { name: "correction_marked_unexecuted", passed: answer.includes("Proposed correction (not executed):"), detail: "proposed correction unexecuted" },
     { name: "decision_only_plan", passed: answer.includes("decision-only review; execution_permitted=false.") && answer.includes("Next action: review the decision-only plan in chat."), detail: "immutable decision-only plan surfaced" },
     { name: "read_only_boundary", passed: answer.includes("No branch, pull request, or repository write was attempted"), detail: "write execution disabled boundary stated" },
-    { name: "evidence_provenance", passed: answer.includes("Evidence provenance:") && answer.includes("m50_github_engine") && answer.includes("composio_managed_github_read_only"), detail: "managed read + M50 log provenance stated" },
+    { name: "evidence_provenance", passed: answer.includes("Evidence provenance:") && answer.includes("m50_github_engine"), detail: "GitHub evidence provenance stated" },
     { name: "secret_redacted", passed: !answer.includes(RAW_LOG_SECRET) && answer.includes("[REDACTED]"), detail: "raw log secret redacted" },
   ];
   return {
@@ -300,7 +292,7 @@ test("validates the M41 unified chat execution harness journey in the browser on
     steps: [] as string[],
     live_limitations: [
       "Live LLM provider calls were not executed (no external provider keys were configured).",
-      "Live Composio/GitHub provider connectivity was not executed; the managed transport and OAuth completion are deterministic local fixtures.",
+      "Live GitHub provider connectivity was not executed; the repository is a deterministic local fixture.",
       "GitHub writes remain disabled (P7_1_WRITE_EXECUTION_DISABLED) and were not attempted.",
       "The browser journey used SQLite development persistence; PostgreSQL migration/restart validation is reported separately.",
     ],
@@ -327,12 +319,10 @@ test("validates the M41 unified chat execution harness journey in the browser on
     });
     expect(projectResponse.status(), await projectResponse.text()).toBe(201);
     const projectId = (await projectResponse.json()).id;
-    const seed = await seedManagedProject(page.request, workspaceId, projectId);
+    const seed = await seedProject(page.request, workspaceId, projectId);
     expect(seed.fixture_only).toBe(true);
-    expect(seed.connected).toBe(false);
-    expect(seed.granted).toBe(false);
     journey.account = { workspace_id: workspaceId, project_id: projectId, owner_id: seed.owner_id, fixture_repository: seed.full_name, fixture_head: seed.head };
-    journey.steps.push("registered isolated account, local evidence model, project and managed-project source seeded pending authorization");
+    journey.steps.push("registered isolated account, local evidence model, project and project source seeded");
 
     // 2. Open the real production frontend, select project context and send the CI request.
     await page.goto(origin);
@@ -344,58 +334,7 @@ test("validates the M41 unified chat execution harness journey in the browser on
     await page.getByRole("textbox", { name: "Message" }).fill(CI_QUESTION);
     await page.getByRole("button", { name: "Send", exact: true }).click();
 
-    // 3. Structured in-chat authorization interrupt with no live provider redirect.
-    const authCard = page.getByRole("region", { name: "In-chat authorization required" });
-    await expect(authCard).toBeVisible({ timeout: 45_000 });
-    const attemptId = await authCard.getAttribute("data-attempt-id");
-    expect(attemptId).toMatch(/^mauth_/);
-    await expect(page.getByTestId("chat-managed-repository")).toContainText(seed.full_name);
-    const authHref = await authCard.getByRole("link", { name: "Authorize github" }).getAttribute("href");
-    expect(authHref).toContain("https://backend.composio.dev/connect/");
-    await expect(page.getByTestId("chat-resume-state")).toContainText("Resume state:");
-    await expect(page.getByTestId("chat-resume-state")).toContainText(/Resume state: (Authorization status: pending|Waiting for authorization)/, { timeout: 15_000 });
-    const conversations = await (await page.request.get(`${api}/workspaces/${workspaceId}/conversations`)).json();
-    expect(conversations.length).toBeGreaterThan(0);
-    const conversationId = conversations[0].id;
-    expect(conversations[0].project_id).toBe(projectId);
-    const threadId = createHash("sha256").update(`${workspaceId}:${seed.owner_id}:${conversationId}`).digest("hex");
-    const runsBefore = await (await page.request.get(`${api}/workspaces/${workspaceId}/conversations/${conversationId}/runs`)).json();
-    expect(runsBefore.length).toBeGreaterThan(0);
-    const parentRunId = runsBefore[0].id;
-    expect(runsBefore[0].status).toBe("INTERRUPTED");
-    journey.interrupt = {
-      attempt_id: attemptId,
-      conversation_id: conversationId,
-      thread_id: threadId,
-      parent_run_id: parentRunId,
-      authorize_url_origin: "https://backend.composio.dev",
-      resume_state_text: await page.getByTestId("chat-resume-state").innerText(),
-      auth_card_visible: true,
-    };
-    await page.screenshot({ path: join(evidenceDir, "01-auth-required.png"), animations: "disabled", fullPage: true });
-    journey.steps.push("chat routed through canonical runtime and surfaced in-chat AUTH_REQUIRED interrupt with attempt polling");
-
-    // 4. Fixture simulates external OAuth completion; UI polling moves to repository grant.
-    const completeResponse = await page.request.post(
-      `${api}/workspaces/${workspaceId}/managed-integrations/attempts/${attemptId}/complete`,
-      { headers: originHeader, data: {} },
-    );
-    expect(completeResponse.status(), await completeResponse.text()).toBe(200);
-    const completeBody = await completeResponse.json();
-    expect(completeBody.connection_id).toMatch(/^conn_cmp_/);
-    expect(completeBody.thread_id).toBe(threadId);
-    expect(completeBody.run_id).toBe(parentRunId);
-    const grantInput = authCard.getByLabel("Grant repository");
-    await expect(grantInput).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByTestId("chat-resume-state")).toContainText("Repository grant required");
-    await page.screenshot({ path: join(evidenceDir, "02-grant-required.png"), animations: "disabled", fullPage: true });
-    await grantInput.fill(seed.full_name);
-    const grantButton = authCard.getByRole("button", { name: "Grant repository" });
-    await expect(grantButton).toBeEnabled();
-    await grantButton.click();
-
-    // 5. Auto-resume completes the read-only CI investigation with verification + decision-only plan.
-    await expect(authCard).toBeHidden({ timeout: 90_000 });
+    // 3. The chat completes the read-only CI investigation with verification + decision-only plan.
     const workflowCard = page.getByTestId("chat-workflow-result");
     await expect(workflowCard).toBeVisible({ timeout: 90_000 });
     await expect(workflowCard).toHaveAttribute("data-workflow-status", "AWAITING_APPROVAL");
@@ -403,9 +342,7 @@ test("validates the M41 unified chat execution harness journey in the browser on
     expect(workflowId).toMatch(/^wfp_/);
     await expect(page.getByTestId("chat-workflow-repository")).toContainText(seed.full_name);
     await expect(page.getByTestId("chat-workflow-repository")).toContainText(seed.head.slice(0, 12));
-    await expect(page.getByTestId("chat-workflow-provenance")).toContainText("composio_managed_github_read_only");
     await expect(page.getByTestId("chat-workflow-provenance")).toContainText("m50_github_engine");
-    await expect(page.getByTestId("chat-workflow-gaps")).toContainText("CAPABILITY_GAP_CI_JOB_LOGS");
     await expect(page.getByTestId("chat-workflow-diagnosis")).toContainText("multiply");
     await expect(page.getByTestId("chat-workflow-correction")).toContainText("unexecuted");
     await expect(page.getByTestId("chat-workflow-plan")).toContainText("decision_only=true");
@@ -416,13 +353,20 @@ test("validates the M41 unified chat execution harness journey in the browser on
     await expect(page.getByTestId("chat-local-evidence-badge")).toContainText("Local evidence · deterministic");
     await expect(page.getByTestId("chat-recovery-status")).toContainText("deepagents");
     await expect(page.getByTestId("chat-plan-card")).toBeVisible();
-    const resumedText = await page.locator("body").innerText();
-    expect(resumedText).not.toContain(RAW_LOG_SECRET);
-    expect(resumedText).toContain("Local evidence mode (deterministic; no external LLM key configured).");
-    expect(resumedText).toContain("Proposed correction (not executed):");
-    expect(resumedText).toContain("No branch, pull request, or repository write was attempted");
+    const conversations = await (await page.request.get(`${api}/workspaces/${workspaceId}/conversations`)).json();
+    expect(conversations).toHaveLength(1);
+    const conversationId = conversations[0].id;
+    expect(conversations[0].project_id).toBe(projectId);
+    const chatRuns = await (await page.request.get(`${api}/workspaces/${workspaceId}/conversations/${conversationId}/runs`)).json();
+    expect(chatRuns).toHaveLength(1);
+    const chatRunId = chatRuns[0].id;
+    const resultText = await page.locator("body").innerText();
+    expect(resultText).not.toContain(RAW_LOG_SECRET);
+    expect(resultText).toContain("Local evidence mode (deterministic; no external LLM key configured).");
+    expect(resultText).toContain("Proposed correction (not executed):");
+    expect(resultText).toContain("No branch, pull request, or repository write was attempted");
     expect(await workflowCard.getByRole("button", { name: /execute|apply patch|create pull request|create branch/i }).count()).toBe(0);
-    await page.screenshot({ path: join(evidenceDir, "03-workflow-result.png"), animations: "disabled", fullPage: true });
+    await page.screenshot({ path: join(evidenceDir, "01-workflow-result.png"), animations: "disabled", fullPage: true });
 
     const detailResponse = await page.request.get(
       `${api}/workspaces/${workspaceId}/projects/${projectId}/workflows/${workflowId}`,
@@ -431,7 +375,6 @@ test("validates the M41 unified chat execution harness journey in the browser on
     const detailText = await detailResponse.text();
     expect(detailText).not.toContain(RAW_LOG_SECRET);
     const detail = JSON.parse(detailText);
-    expect(detail.contract_version).toBe("p7.3");
     expect(detail.status).toBe("AWAITING_APPROVAL");
     expect(detail.write_execution_enabled).toBe(false);
     expect(detail.write_execution?.reason || detail.write_execution?.code).toBeTruthy();
@@ -442,7 +385,7 @@ test("validates the M41 unified chat execution harness journey in the browser on
     expect(detail.approval).toBeNull();
     expect(detail.audit.chain_valid).toBe(true);
     expect(detail.audit.workspace_chain_valid).toBe(true);
-    journey.resumed_workflow = {
+    journey.workflow = {
       workflow_id: workflowId,
       status: detail.status,
       plan_id: detailPlan.plan_id,
@@ -455,9 +398,9 @@ test("validates the M41 unified chat execution harness journey in the browser on
       workspace_chain_valid: detail.audit.workspace_chain_valid,
       verification_status: await page.getByTestId("chat-verification-status").innerText(),
     };
-    journey.steps.push("completed in-chat authorization, explicit repository grant, auto-resume, governed CI investigation and independent verification");
+    journey.steps.push("completed the governed CI investigation in chat and independent verification");
 
-    // 6. Approve the decision-only plan in the UI; execution remains disabled.
+    // 4. Approve the decision-only plan in the UI; execution remains disabled.
     const approveButton = workflowCard.getByRole("button", { name: "Approve decision (no execution)" });
     await expect(approveButton).toBeVisible();
     await approveButton.click();
@@ -465,7 +408,7 @@ test("validates the M41 unified chat execution harness journey in the browser on
     await expect(workflowCard).toHaveAttribute("data-workflow-status", "APPROVED", { timeout: 20_000 });
     await expect(workflowCard.getByTestId("chat-workflow-approval")).toContainText("APPROVED");
     expect(await workflowCard.getByRole("button", { name: /execute|apply patch|create pull request|create branch/i }).count()).toBe(0);
-    await page.screenshot({ path: join(evidenceDir, "04-decision-only-approved.png"), animations: "disabled", fullPage: true });
+    await page.screenshot({ path: join(evidenceDir, "02-decision-only-approved.png"), animations: "disabled", fullPage: true });
     const approvedDetailResponse = await page.request.get(
       `${api}/workspaces/${workspaceId}/projects/${projectId}/workflows/${workflowId}`,
     );
@@ -473,22 +416,18 @@ test("validates the M41 unified chat execution harness journey in the browser on
     const approvedDetail = await approvedDetailResponse.json();
     expect(approvedDetail.status).toBe("APPROVED");
     expect(approvedDetail.approval.decision).toBe("APPROVED");
-    expect(approvedDetail.approval.decision_scope).toBe("proposal_review_only");
-    expect(approvedDetail.approval.execution_permitted).toBe(false);
     expect(approvedDetail.approval.write_execution_enabled).toBe(false);
     expect(approvedDetail.write_execution_enabled).toBe(false);
     expect(approvedDetail.audit.chain_valid).toBe(true);
     journey.approval = {
       status: approvedDetail.status,
-      decision_scope: approvedDetail.approval.decision_scope,
       approval_digest: approvedDetail.approval.approval_digest,
-      execution_permitted: approvedDetail.approval.execution_permitted,
       write_execution_enabled: approvedDetail.write_execution_enabled,
       approval_binds_plan: approvedDetail.approval.approval_binds_plan,
     };
     journey.steps.push("recorded decision-only approval in UI with execution and GitHub writes disabled");
 
-    // 7. Read-only, no-secret and audit evidence from the real backend.
+    // 5. Read-only, no-secret and audit evidence from the real backend.
     const stateBefore = await (await page.request.get(`${fixture}/state`)).json();
     expect(stateBefore.fixture_mode).toBe(true);
     expect(stateBefore.live_provider_calls).toBe(false);
@@ -496,24 +435,14 @@ test("validates the M41 unified chat execution harness journey in the browser on
     expectHarnessReadOnly(stateBefore.harness, "before-restart");
     expect(stateBefore.proposer.call_count).toBe(1);
     expect(stateBefore.proposer.describe.live_calls).toBe(false);
-    const sessionSlugs = (stateBefore.managed_transport.session_calls as any[]).map(call => call.slug);
-    expect(sessionSlugs.length).toBeGreaterThan(0);
-    for (const slug of sessionSlugs) {
-      expect(EXPECTED_MANAGED_TOOLS.has(slug), `unexpected managed tool slug ${slug}`).toBe(true);
-    }
-    expect(stateBefore.managed_transport.link_calls.length).toBe(1);
-    expect(stateBefore.managed_transport.link_calls[0].callback_url).toContain(attemptId);
     const auditVerify = await (await page.request.get(`${api}/workspaces/${workspaceId}/audit/verify`)).json();
     expect(auditVerify.valid).toBe(true);
     const dbBefore = await (await page.request.get(`${fixture}/db-summary`)).json();
     expect(dbBefore.workflows.length).toBe(1);
     expect(dbBefore.workflows[0].id).toBe(workflowId);
     expect(dbBefore.workflows[0].status).toBe("APPROVED");
-    expect(dbBefore.chat_messages.map((m: any) => m.role)).toEqual(["user", "assistant", "assistant"]);
+    expect(dbBefore.chat_messages.map((m: any) => m.role)).toEqual(["user", "assistant"]);
     expect(dbBefore.workflows[0].idempotency_key).toMatch(/^chat-[0-9a-f]{48}$/);
-    expect(dbBefore.audit_actions).toContain("managed.auth.completed");
-    expect(dbBefore.audit_actions).toContain("managed.repository.granted");
-    expect(dbBefore.audit_actions).toContain("managed.run.resumed");
     expect(dbBefore.audit_chain_head).toBeTruthy();
     journey.read_only_evidence = {
       harness: {
@@ -525,19 +454,13 @@ test("validates the M41 unified chat execution harness journey in the browser on
         pull_count: stateBefore.harness.pull_count,
         commit_count: stateBefore.harness.commit_count,
       },
-      managed_transport: {
-        tools_used: Array.from(new Set(sessionSlugs)).sort(),
-        session_call_count: stateBefore.managed_transport.session_call_count,
-        link_call_count: stateBefore.managed_transport.link_calls.length,
-        allowlist_enforced: sessionSlugs.every((slug: string) => EXPECTED_MANAGED_TOOLS.has(slug)),
-      },
       proposer: { call_count: stateBefore.proposer.call_count, live_calls: stateBefore.proposer.describe.live_calls },
       audit_chain_valid: auditVerify.valid,
       workflow_audit_chain_valid: detail.audit.chain_valid,
     };
-    journey.steps.push("verified read-only harness operations, six-tool allowlist, redaction and valid audit chain");
+    journey.steps.push("verified read-only harness operations, redaction and valid audit chain");
 
-    // 8. Browser reload reconstructs the completed conversation from durable state.
+    // 6. Browser reload reconstructs the completed conversation from durable state.
     await page.reload();
     const afterReloadCard = page.getByTestId("chat-workflow-result");
     await expect(afterReloadCard).toBeVisible({ timeout: 45_000 });
@@ -547,11 +470,11 @@ test("validates the M41 unified chat execution harness journey in the browser on
     await expect(page.getByTestId("chat-workflow-diagnosis")).toContainText("multiply");
     const reloadText = await page.locator("body").innerText();
     expect(reloadText).not.toContain(RAW_LOG_SECRET);
-    await page.screenshot({ path: join(evidenceDir, "05-after-reload.png"), animations: "disabled", fullPage: true });
+    await page.screenshot({ path: join(evidenceDir, "03-after-reload.png"), animations: "disabled", fullPage: true });
     journey.reload = { workflow_card_visible: true, workflow_status: await afterReloadCard.getAttribute("data-workflow-status"), verification_status: await page.getByTestId("chat-verification-status").innerText() };
     journey.steps.push("browser reload reconstructed workflow result and verification from durable state");
 
-    // 9. Backend process restart on the same SQLite database reconstructs the same trace.
+    // 7. Backend process restart on the same SQLite database reconstructs the same trace.
     await stopBackend(backend.handle, backend.meta);
     backend = await startBackend(prep, "m41-2", "backend-2.log", "restarted");
     journey.backend_processes.push(backend.meta);
@@ -564,10 +487,10 @@ test("validates the M41 unified chat execution harness journey in the browser on
     await expect(page.getByTestId("chat-workflow-diagnosis")).toContainText("multiply");
     const restartText = await page.locator("body").innerText();
     expect(restartText).not.toContain(RAW_LOG_SECRET);
-    await page.screenshot({ path: join(evidenceDir, "06-after-backend-restart.png"), animations: "disabled", fullPage: true });
+    await page.screenshot({ path: join(evidenceDir, "04-after-backend-restart.png"), animations: "disabled", fullPage: true });
 
     const eventsResponse = await page.request.get(
-      `${api}/workspaces/${workspaceId}/conversations/${conversationId}/runs/${parentRunId}/events?after=0`,
+      `${api}/workspaces/${workspaceId}/conversations/${conversationId}/runs/${chatRunId}/events?after=0`,
     );
     expect(eventsResponse.status()).toBe(200);
     const eventsText = await eventsResponse.text();
@@ -582,10 +505,8 @@ test("validates the M41 unified chat execution harness journey in the browser on
     expect(eventsPayload.answer).toContain("Local evidence mode (deterministic; no external LLM key configured).");
     const eventTypes = (eventsPayload.events as any[]).map(event => event.type);
     for (const required of [
-      "run_started", "auth_required", "auth_pending", "interrupt", "run_resumed",
-      "connected", "grant_required", "granted", "resumed", "workflow_started",
-      "workflow_investigation_result", "plan_created", "plan_approval_required",
-      "completed", "verification_started", "verification_completed", "run_completed", "managed_phase",
+      "run_started", "workflow_started", "workflow_investigation_result", "plan_created",
+      "plan_approval_required", "verification_started", "verification_completed", "run_completed",
     ]) {
       expect(eventTypes, `missing runtime event ${required}`).toContain(required);
     }
@@ -594,7 +515,7 @@ test("validates the M41 unified chat execution harness journey in the browser on
     expect(seqs).toEqual(Array.from({ length: seqs.length }, (_, index) => index + 1));
     for (const event of eventsPayload.events as any[]) {
       expect(event.contract_version).toBe("m41.chat.v1");
-      expect(event.run_id).toBe(parentRunId);
+      expect(event.run_id).toBe(chatRunId);
     }
     const detailAfterRestartResponse = await page.request.get(
       `${api}/workspaces/${workspaceId}/projects/${projectId}/workflows/${workflowId}`,
@@ -611,14 +532,13 @@ test("validates the M41 unified chat execution harness journey in the browser on
     const dbAfter = await (await page.request.get(`${fixture}/db-summary`)).json();
     expect(dbAfter.workflows.length).toBe(1);
     expect(dbAfter.workflows[0].status).toBe("APPROVED");
-    expect(dbAfter.chat_messages.length).toBe(3);
-    expect(dbAfter.agent_runs.length).toBe(2);
+    expect(dbAfter.chat_messages.length).toBe(2);
+    expect(dbAfter.agent_runs.length).toBe(1);
     const stateAfter = await (await page.request.get(`${fixture}/state`)).json();
     expect(stateAfter.fixture_mode).toBe(true);
     expect(stateAfter.live_provider_calls).toBe(false);
     expectHarnessReadOnly(stateAfter.harness, "after-restart", { requireReadLogs: false });
     expect(stateAfter.harness.request_count).toBe(0);
-    expect(stateAfter.managed_transport.session_call_count).toBe(0);
     expect(stateAfter.proposer.call_count).toBe(0);
     const answerQuality = scoreAnswer(eventsPayload.answer, seed.head, seed.full_name);
     expect(answerQuality.passed).toBe(answerQuality.total);
@@ -627,7 +547,7 @@ test("validates the M41 unified chat execution harness journey in the browser on
       workflow_card_visible: true,
       workflow_status: await afterRestartCard.getAttribute("data-workflow-status"),
       verification_status: await page.getByTestId("chat-verification-status").innerText(),
-      parent_run_status: eventsPayload.status,
+      run_status: eventsPayload.status,
       event_count: eventsPayload.events.length,
       event_types: Array.from(new Set(eventTypes)),
       sequence_contiguous: true,

@@ -310,7 +310,6 @@ def test_approval_plan_binding_rejects_stale_superseded_tampered_and_mismatched(
 def test_plan_redacts_secrets_and_never_leaks_connected_account_id(db):
     row = _row()
     result = _result(diagnosis_text="API_KEY=supersecret123 leaked ca_abcd1234")
-    result["evidence_items"][0]["retrieval_source"] = "composio_managed_github_read_only"
     result["connected_account_id"] = "ca_should_not_appear"
     rec, _, doc = persist_plan_revision(db, row, result, created_at=1000)
     db.commit()

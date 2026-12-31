@@ -30,17 +30,7 @@ from foundation.store import (
     Project,
     ProjectSourceRecord,
     Repository,
-    ResourceGrantRecord,
-    SelfServiceConnectionRecord,
     WorkspaceControl,
-)
-from foundation.v3.composio_adapter import (
-    ALLOWED_GITHUB_READ_TOOLS,
-    EXCLUDED_META_TOOLS,
-    MANAGED_GITHUB_TOOL_SCHEMAS,
-    ComposioDenied,
-    ComposioSessionAdapter,
-    build_stateful_composio_harness,
 )
 from foundation.v3.engineering_workflow import (
     DEFAULT_APPROVAL_OPERATIONS,
@@ -55,7 +45,6 @@ from foundation.v3.workflow_integration import (
     CAPABILITY_GAP_CI_JOB_LOGS,
     WorkflowDependencies,
     WorkflowIntegrationError,
-    WorkflowManagedEvidenceBridge,
     approve_workflow,
 )
 from services.migrate_database import upgrade
@@ -70,25 +59,6 @@ TEST_CALCULATOR = (
     "    assert multiply(3, 4) == 12\n"
 )
 RAW_LOG_SECRET = "ghp_supersecrettest1234567890"
-EXPECTED_TOOLS = frozenset(
-    {
-        "GITHUB_GET_A_REPOSITORY",
-        "GITHUB_LIST_WORKFLOW_RUNS_FOR_A_REPOSITORY",
-        "GITHUB_LIST_JOBS_FOR_A_WORKFLOW_RUN",
-        "GITHUB_GET_A_COMMIT",
-        "GITHUB_GET_REPOSITORY_CONTENT",
-        "GITHUB_LIST_PULL_REQUESTS",
-    }
-)
-EXPECTED_EXCLUDED_META = frozenset(
-    {
-        "COMPOSIO_MANAGE_CONNECTIONS",
-        "COMPOSIO_SEARCH_TOOLS",
-        "COMPOSIO_MULTI_EXECUTE_TOOL",
-        "COMPOSIO_REMOTE_WORKBENCH",
-        "COMPOSIO_RAW_HTTP",
-    }
-)
 WRITE_OPS = {"create_branch", "create_commit", "create_pull", "control_workflow", "create_workflow"}
 
 
@@ -409,7 +379,6 @@ def test_p7_1_full_authenticated_journey_restart_approval_no_writes(tmp_path, mo
                 "enabled": False,
                 "reason": "P7_1_WRITE_EXECUTION_DISABLED",
             }
-            assert payload["capability_report"]["policy_aligned"] is True
 
         # No execute route exists.
         openapi_paths = app.openapi()["paths"]
@@ -449,8 +418,6 @@ def test_p7_1_full_authenticated_journey_restart_approval_no_writes(tmp_path, mo
         assert evidence["source"] == "m50_github_engine"
         assert evidence["retrieval_source"] == "m50_github_engine"
         assert evidence["provenance"]["evidence_retrieved_via"] == "m50_github_engine"
-        assert evidence["provenance"]["managed_capability_used"] is False
-        assert evidence["provenance"]["managed_execute_called"] is False
         assert evidence["failing_run"]["id"] == 7001
         assert all(job["retrieved_via"] == "m50_github_engine" for job in evidence["jobs"])
         assert RAW_LOG_SECRET not in evidence["log_excerpt"]
@@ -459,28 +426,8 @@ def test_p7_1_full_authenticated_journey_restart_approval_no_writes(tmp_path, mo
         assert {item["path"] for item in evidence["files"]} == {"calculator.py", "test_calculator.py"}
         assert all(
             item["retrieved_via"] == "m50_github_engine"
-            and item["managed_capability_available"] is False
             for item in evidence["files"]
         )
-        gap = evidence["capability_gaps"][0]
-        assert gap["code"] == CAPABILITY_GAP_CI_JOB_LOGS
-        assert gap["available"] is False
-        assert gap["managed_capability_available"] is False
-        assert gap["fallback_allowed"] is False
-        assert gap["bypass_allowed"] is False
-        assert wf["capability_gaps"] == [gap]
-
-        # Capability report exactly reflects the unchanged allowlists.
-        cap = wf["capability_report"]
-        assert set(cap["allowlist"]) == set(EXPECTED_TOOLS) == set(ALLOWED_GITHUB_READ_TOOLS)
-        assert set(cap["schema_tools"]) == set(EXPECTED_TOOLS) == set(MANAGED_GITHUB_TOOL_SCHEMAS)
-        assert set(cap["excluded_meta_tools"]) == set(EXPECTED_EXCLUDED_META) == set(EXCLUDED_META_TOOLS)
-        assert cap["policy_aligned"] is True
-        assert cap["managed_execution_used"] is False
-        assert len(cap["capabilities"]) == 6
-        assert all(item["available"] and item["managed_capability_available"] for item in cap["capabilities"])
-        assert all(item["fallback_allowed"] is False and item["bypass_allowed"] is False for item in cap["capabilities"])
-
         # Proposed changes and verification.
         proposed = wf["proposed_changes"]
         assert proposed["root_cause"].startswith("multiply() adds operands")
@@ -537,8 +484,6 @@ def test_p7_1_full_authenticated_journey_restart_approval_no_writes(tmp_path, mo
             "failure",
             "audit_history",
             "audit",
-            "capability_gaps",
-            "capability_report",
             "result",
         ):
             assert key in wf
@@ -905,7 +850,7 @@ def test_p7_1_failure_persistence_resume_lease_and_single_transition(tmp_path, m
         assert harness.pulls == {}
 
 
-def test_p7_1_source_model_identity_and_evidence_mode_fail_closed(tmp_path, monkeypatch):
+def test_p7_1_source_model_and_identity_fail_closed(tmp_path, monkeypatch):
     repo, head = _make_git_repo(tmp_path)
     other_repo, other_head = _make_git_repo(tmp_path, name="repo_other")
     (other_repo / "extra.txt").write_text("different commit\n", encoding="utf-8")
@@ -1007,26 +952,6 @@ def test_p7_1_source_model_identity_and_evidence_mode_fail_closed(tmp_path, monk
                 capture_output=True,
             )
 
-        # Managed-only evidence mode fails closed with an explicit capability gap and no fallback.
-        app.state.workflow_evidence_mode = "managed_only"
-        gap_body = client.post(base, headers=ctx.headers, json=_start_payload())
-        assert gap_body.status_code == 409, gap_body.text
-        gap = gap_body.json()
-        assert gap["code"] == CAPABILITY_GAP_CI_JOB_LOGS
-        assert gap["fallback_allowed"] is False
-        assert gap["bypass_allowed"] is False
-        assert gap["capability_gap"]["code"] == CAPABILITY_GAP_CI_JOB_LOGS
-        assert gap["capability_gap"]["fallback_allowed"] is False
-        assert gap["capability_gap"]["bypass_allowed"] is False
-        assert client.get(base).json()["workflows"] == []
-        assert proposer.calls == []
-        assert harness.requests == []
-        app.state.workflow_evidence_mode = "bogus"
-        invalid_mode = client.post(base, headers=ctx.headers, json=_start_payload())
-        assert invalid_mode.status_code == 409
-        assert invalid_mode.json()["code"] == "EVIDENCE_MODE_INVALID"
-        app.state.workflow_evidence_mode = "m50"
-
         # Denial audits were recorded for resolvable workspace failures and chain remains valid.
         with app.state.database() as db:
             denied = db.scalars(
@@ -1039,199 +964,6 @@ def test_p7_1_source_model_identity_and_evidence_mode_fail_closed(tmp_path, monk
             assert len(denied) >= 5
         assert set(harness.branches) == {"main"}
         assert harness.pulls == {}
-
-
-def test_p7_1_composio_bridge_capability_gap_and_fail_closed():
-    # Existing allowlists and meta-tool exclusions are unchanged.
-    assert set(ALLOWED_GITHUB_READ_TOOLS) == set(EXPECTED_TOOLS) == set(MANAGED_GITHUB_TOOL_SCHEMAS)
-    assert set(EXCLUDED_META_TOOLS) == set(EXPECTED_EXCLUDED_META)
-    assert len(ALLOWED_GITHUB_READ_TOOLS) == 6
-    bridge = WorkflowManagedEvidenceBridge()
-    report = bridge.capability_report()
-    assert report["source"] == "composio_managed_github_read_only"
-    assert report["evidence_retrieval_source"] == "m50_github_engine"
-    assert report["managed_execution_used"] is False
-    assert set(report["allowlist"]) == set(EXPECTED_TOOLS)
-    assert set(report["schema_tools"]) == set(EXPECTED_TOOLS)
-    assert set(report["excluded_meta_tools"]) == set(EXPECTED_EXCLUDED_META)
-    assert report["policy_aligned"] is True
-    assert {item["tool_slug"] for item in report["capabilities"]} == set(EXPECTED_TOOLS)
-    assert all(item["available"] and item["managed_capability_available"] for item in report["capabilities"])
-    assert all(
-        item["fallback_allowed"] is False and item["bypass_allowed"] is False
-        for item in report["capabilities"]
-    )
-    assert len(report["capability_gaps"]) == 1
-    gap = report["capability_gaps"][0]
-    assert gap["need"] == "ci_job_logs"
-    assert gap["code"] == CAPABILITY_GAP_CI_JOB_LOGS
-    assert gap["available"] is False
-    assert gap["managed_capability_available"] is False
-    assert gap["tool_slug"] is None
-    assert gap["fallback_allowed"] is False
-    assert gap["bypass_allowed"] is False
-    assert "forbidden" in gap["message"].lower()
-
-    # Only allowlisted tools pass; job-log tools, meta-tools, and unknown tools are denied.
-    for slug in sorted(EXPECTED_TOOLS):
-        assert bridge.authorize_tool(slug) == slug
-    denied_slugs = [
-        "GITHUB_LIST_WORKFLOW_RUN_LOGS",
-        "GITHUB_LIST_JOBS_FOR_A_WORKFLOW_RUN_LOGS",
-        "COMPOSIO_RAW_HTTP",
-        "COMPOSIO_MULTI_EXECUTE_TOOL",
-        "COMPOSIO_REMOTE_WORKBENCH",
-        "GITHUB_CREATE_A_PULL_REQUEST",
-        "UNKNOWN_TOOL",
-        None,
-    ]
-    for slug in denied_slugs:
-        with pytest.raises(WorkflowIntegrationError) as excinfo:
-            bridge.authorize_tool(slug)
-        assert excinfo.value.status_code == 403
-        assert excinfo.value.code == "COMPOSIO_TOOL_DENIED"
-        assert excinfo.value.details == {"fallback_allowed": False, "bypass_allowed": False}
-
-    class RecordingAdapter:
-        def __init__(self, error: Exception | None = None) -> None:
-            self.calls: list[dict] = []
-            self.error = error
-
-        def execute_governed_tool(self, **kwargs):
-            self.calls.append(kwargs)
-            if self.error is not None:
-                raise self.error
-            return {"ok": True, "tool": kwargs["tool_slug"]}
-
-    adapter = RecordingAdapter()
-    result = bridge.execute_managed_read(
-        adapter,
-        workspace_id="ws1",
-        user_id="u1",
-        connected_account_id="acc1",
-        tool_slug="GITHUB_LIST_WORKFLOW_RUNS_FOR_A_REPOSITORY",
-        arguments={"owner": "fixture", "repo": "repository"},
-        authorized_repository_full_name="fixture/repository",
-        expected_repository_id=31,
-    )
-    assert result["ok"] is True and result["tool"] == "GITHUB_LIST_WORKFLOW_RUNS_FOR_A_REPOSITORY"
-    assert len(adapter.calls) == 1
-    assert adapter.calls[0]["workspace_id"] == "ws1" and adapter.calls[0]["user_id"] == "u1"
-
-    # Denied tool never reaches the adapter (no fallback/direct call).
-    adapter.calls.clear()
-    for slug in ("GITHUB_LIST_WORKFLOW_RUN_LOGS", "COMPOSIO_RAW_HTTP", *sorted(EXPECTED_EXCLUDED_META)):
-        with pytest.raises(WorkflowIntegrationError) as excinfo:
-            bridge.execute_managed_read(
-                adapter,
-                workspace_id="ws1",
-                user_id="u1",
-                connected_account_id="acc1",
-                tool_slug=slug,
-                arguments={},
-                authorized_repository_full_name="fixture/repository",
-                expected_repository_id=31,
-            )
-        assert excinfo.value.code == "COMPOSIO_TOOL_DENIED"
-    assert adapter.calls == []
-
-    # Grant revocation, emergency halt, and P6.7 epoch failure fail closed before adapter use.
-    fail_closed_cases = [
-        ({"repo_revoked": True}, 403, "REPOSITORY_REVOKED"),
-        ({"kill_switch_state": "emergency_halt"}, 403, "WORKSPACE_EMERGENCY_HALT"),
-        ({"authorization_epoch_valid": False}, 409, "AUTHORIZATION_STATE_EPOCH_MISMATCH"),
-    ]
-    for overrides, status, code in fail_closed_cases:
-        with pytest.raises(WorkflowIntegrationError) as excinfo:
-            bridge.execute_managed_read(
-                adapter,
-                workspace_id="ws1",
-                user_id="u1",
-                connected_account_id="acc1",
-                tool_slug="GITHUB_LIST_JOBS_FOR_A_WORKFLOW_RUN",
-                arguments={"owner": "fixture", "repo": "repository"},
-                authorized_repository_full_name="fixture/repository",
-                expected_repository_id=31,
-                **overrides,
-            )
-        assert excinfo.value.status_code == status
-        assert excinfo.value.code == code
-    assert adapter.calls == []
-
-    denying_adapter = RecordingAdapter(error=ComposioDenied("managed vendor denied"))
-    with pytest.raises(WorkflowIntegrationError) as excinfo:
-        bridge.execute_managed_read(
-            denying_adapter,
-            workspace_id="ws1",
-            user_id="u1",
-            connected_account_id="acc1",
-            tool_slug="GITHUB_GET_A_REPOSITORY",
-            arguments={"owner": "fixture", "repo": "repository"},
-            authorized_repository_full_name="fixture/repository",
-            expected_repository_id=31,
-        )
-    assert excinfo.value.status_code == 403
-    assert excinfo.value.code == "COMPOSIO_TOOL_DENIED"
-    assert len(denying_adapter.calls) == 1
-
-    # Offline stateful Composio mock transport proves actual adapter execution and denial.
-    transport, state = build_stateful_composio_harness()
-    composio_adapter = ComposioSessionAdapter(transport=transport)
-    session = composio_adapter.create_session(workspace_id="ws1", user_id="u1")
-    assert session["composio_user_id"]
-    link = composio_adapter.create_connect_link(
-        workspace_id="ws1",
-        user_id="u1",
-        toolkit="github",
-        callback_url="http://127.0.0.1:8100/cb",
-    )
-    acc_id = link["pending_account_id"]
-    managed_result = bridge.execute_managed_read(
-        composio_adapter,
-        workspace_id="ws1",
-        user_id="u1",
-        connected_account_id=acc_id,
-        tool_slug="GITHUB_LIST_WORKFLOW_RUNS_FOR_A_REPOSITORY",
-        arguments={"owner": "fixture", "repo": "repository"},
-        authorized_repository_full_name="fixture/repository",
-        expected_repository_id=31,
-    )
-    assert managed_result is not None
-    # The governed adapter performs a metadata check (GITHUB_GET_A_REPOSITORY) before the requested read.
-    assert [call["slug"] for call in state["tool_calls"]] == [
-        "GITHUB_GET_A_REPOSITORY",
-        "GITHUB_LIST_WORKFLOW_RUNS_FOR_A_REPOSITORY",
-    ]
-    assert state["tool_calls"][-1] == {
-        "slug": "GITHUB_LIST_WORKFLOW_RUNS_FOR_A_REPOSITORY",
-        "arguments": {"owner": "fixture", "repo": "repository"},
-    }
-    before_calls = len(state["tool_calls"])
-    with pytest.raises(WorkflowIntegrationError) as excinfo:
-        bridge.execute_managed_read(
-            composio_adapter,
-            workspace_id="ws1",
-            user_id="u1",
-            connected_account_id=acc_id,
-            tool_slug="GITHUB_LIST_WORKFLOW_RUN_LOGS",
-            arguments={"owner": "fixture", "repo": "repository"},
-            authorized_repository_full_name="fixture/repository",
-            expected_repository_id=31,
-        )
-    assert excinfo.value.code == "COMPOSIO_TOOL_DENIED"
-    with pytest.raises(WorkflowIntegrationError) as excinfo:
-        bridge.execute_managed_read(
-            composio_adapter,
-            workspace_id="ws1",
-            user_id="u1",
-            connected_account_id=acc_id,
-            tool_slug="COMPOSIO_RAW_HTTP",
-            arguments={"url": "https://api.github.com"},
-            authorized_repository_full_name="fixture/repository",
-            expected_repository_id=31,
-        )
-    assert excinfo.value.code == "COMPOSIO_TOOL_DENIED"
-    assert len(state["tool_calls"]) == before_calls
 
 
 def _login_headers(client: TestClient, email: str) -> dict[str, str]:
@@ -1328,14 +1060,6 @@ def test_p7_1_negative_authorization_and_tenant_isolation(tmp_path, monkeypatch)
                 json={"actor_id": "owner", "actor_role": "owner"},
             )
             assert spoof_member.status_code == 422
-            # Member start passes authz and fails closed only at the explicit capability gap.
-            app.state.workflow_evidence_mode = "managed_only"
-            try:
-                member_start = member_client.post(base, headers=member_headers, json=_start_payload())
-                assert member_start.status_code == 409, member_start.text
-                assert member_start.json()["code"] == CAPABILITY_GAP_CI_JOB_LOGS
-            finally:
-                app.state.workflow_evidence_mode = "m50"
         unchanged = owner_client.get(f"{base}/{wf_id}").json()
         assert unchanged["status"] == "AWAITING_APPROVAL"
         assert unchanged["proposal_digest"] == original["proposal_digest"]
@@ -1559,69 +1283,6 @@ def test_p7_1_negative_authorization_and_tenant_isolation(tmp_path, monkeypatch)
                 db.commit()
         assert owner_client.get(f"{base}/{wf_id}").json()["status"] == "AWAITING_APPROVAL"
         assert owner_client.get(f"{base}/{failed_id}").json()["status"] == "FAILED"
-
-        # Revoked managed connection / grant fail closed (no provider call).
-        resource_id = f"github-repository:managed:{harness.repository_id}"
-        with app.state.database() as db:
-            source = db.get(ProjectSourceRecord, "src_p71")
-            source.source_type = "github_account_repository"
-            source.connection_id = "conn_revoked"
-            source.resource_id = resource_id
-            db.add(
-                SelfServiceConnectionRecord(
-                    id="conn_revoked",
-                    workspace_id=ctx.ws_id,
-                    project_id=None,
-                    owner_id=ctx.user_id,
-                    provider_id="github",
-                    ownership_scope="PERSONAL",
-                    route="DIRECT_PROVIDER",
-                    credential_ref=None,
-                    status="REVOKED",
-                    revision=1,
-                    connection_json="{}",
-                    updated_at=now,
-                )
-            )
-            db.flush()
-            db.add(
-                ResourceGrantRecord(
-                    id="grant_revoked",
-                    connection_id="conn_revoked",
-                    workspace_id=ctx.ws_id,
-                    project_id=None,
-                    actor_id=ctx.user_id,
-                    resource_id=resource_id,
-                    status="ACTIVE",
-                    grant_json="{}",
-                    updated_at=now,
-                )
-            )
-            db.commit()
-        try:
-            revoked_conn = owner_client.post(base, headers=ctx.headers, json=_start_payload())
-            assert revoked_conn.status_code == 403, revoked_conn.text
-            assert revoked_conn.json()["code"] == "MANAGED_CONNECTION_REVOKED"
-            with app.state.database() as db:
-                db.get(SelfServiceConnectionRecord, "conn_revoked").status = "CONNECTED"
-                db.get(ResourceGrantRecord, "grant_revoked").status = "REVOKED"
-                db.commit()
-            revoked_grant = owner_client.post(base, headers=ctx.headers, json=_start_payload())
-            assert revoked_grant.status_code == 403, revoked_grant.text
-            assert revoked_grant.json()["code"] == "MANAGED_GRANT_REVOKED"
-        finally:
-            with app.state.database() as db:
-                grant = db.get(ResourceGrantRecord, "grant_revoked")
-                connection = db.get(SelfServiceConnectionRecord, "conn_revoked")
-                if grant is not None:
-                    db.delete(grant)
-                if connection is not None:
-                    db.delete(connection)
-                source = db.get(ProjectSourceRecord, "src_p71")
-                source.source_type = "git_repository"
-                source.connection_id = None
-                source.resource_id = None
-                db.commit()
 
         # Model/agent cannot approve: route spoof rejected and service maps PermissionError to 403.
 

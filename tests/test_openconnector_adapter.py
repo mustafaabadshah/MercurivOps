@@ -11,11 +11,13 @@ from foundation.integrations.openconnector_adapter import (
 )
 
 
-def test_default_provider_remains_composio() -> None:
+def test_without_a_provider_nothing_is_configured() -> None:
     cfg = resolve_integration_broker_config(environ={})
-    assert cfg.provider == "composio"
+    assert cfg.provider == "none"
     assert cfg.self_hosted is False
     assert cfg.status == "not_configured"
+    # The provider that was removed is refused by name, never used by accident.
+    assert resolve_integration_broker_config(environ={"INTEGRATION_PROVIDER": "composio"}).status == "unsupported"
 
 
 def test_openconnector_config_lazy_and_secret_free() -> None:

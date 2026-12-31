@@ -8,21 +8,13 @@ const panel = readFileSync(path.join(root, "components/workspace/workflow-panel.
 const api = readFileSync(path.join(root, "lib/workflow-api.ts"), "utf8");
 const explorer = readFileSync(path.join(root, "components/workspace/engineering-explorer.tsx"), "utf8");
 
-// Persistent disabled-write banner and capability-gap notice.
+// Persistent disabled-write banner.
 assert.ok(
   panel.includes(
     "GitHub write execution is disabled in P7.1 — approval records the human decision only; no branch, commit, or pull request is created.",
   ),
   "missing persistent disabled-write banner",
 );
-assert.ok(
-  panel.includes(
-    "CI job logs are not available through Composio's managed read-only tools; no direct API fallback is used.",
-  ),
-  "missing capability-gap notice",
-);
-assert.ok(panel.includes("CAPABILITY_GAP_CI_JOB_LOGS"), "missing capability-gap code fallback");
-assert.ok(panel.includes("fallback_allowed: false") && panel.includes("bypass_allowed: false"), "missing fail-closed flags");
 
 // Required visibility sections.
 for (const label of [
@@ -60,4 +52,4 @@ for (const suffix of ["/approve", "/reject", "/resume"]) {
 assert.ok(explorer.includes('import { WorkflowPanel } from "./workflow-panel";'), "WorkflowPanel import missing");
 assert.ok(explorer.includes("<WorkflowPanel"), "WorkflowPanel not rendered in EngineeringExplorer");
 
-console.log("workflow-panel.contract: PASS (visibility, disabled-write banner, capability gap, no execute route)");
+console.log("workflow-panel.contract: PASS (visibility, disabled-write banner, no execute route)");

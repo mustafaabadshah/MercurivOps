@@ -33,19 +33,14 @@ const runtimeCases = [
   ["delegation_failed", { specialist: "cicd_engineer", delegation_id: "del1", status: "failed", reason: "denied" }],
   ["tool_started", { call_id: "c1", name: "run_ci_investigation_workflow", kind: "workflow", specialist: "cicd_engineer", status: "started", policy_decision: "allowed" }],
   ["tool_completed", { call_id: "c1", name: "run_ci_investigation_workflow", kind: "workflow", specialist: "cicd_engineer", status: "completed", policy_decision: "allowed", summary: "ok", duration_ms: 42, evidence_ref: "tool:c1" }],
-  ["tool_failed", { call_id: "c2", name: "invoke_managed_tool", kind: "managed", status: "blocked", policy_decision: "denied", summary: "outside delegated authority", duration_ms: 0, evidence_ref: "tool:c2" }],
+  ["tool_failed", { call_id: "c2", name: "execute_approved_github_pr", kind: "github", status: "blocked", policy_decision: "denied", summary: "outside delegated authority", duration_ms: 0, evidence_ref: "tool:c2" }],
   ["verification_started", { task_contract: { kind: "ci_investigation" }, workflow_results_count: 1 }],
   ["verification_completed", { status: "verified", legacy_status: "VERIFIED_SUCCESS", checks: [{ name: "commit_sha", status: "pass" }], reasons: ["Verified"], unverified_claims: [] }],
   ["workflow_started", { objective: "Investigate CI", workflow_project_id: "proj", repository_id: "repo", idempotency_key: "chat-1", write_execution_enabled: false }],
   ["workflow_investigation_result", { workflow_id: "wf1", status: "AWAITING_APPROVAL", plan_id: "p1", plan_revision: 1, plan_digest: "d".repeat(64), decision_only: true, execution_permitted: false, write_execution_enabled: false }],
   ["workflow_completed", { workflow_id: "wf1", status: "APPROVED" }],
   ["workflow_failed", { workflow_id: "wf1", status: "FAILED", code: "P7_FAILED" }],
-  ["auth_required", { phase: "auth_required", toolkit: "github", requirement: "AUTH_REQUIRED", authorize_url: "https://backend.composio.dev/connect/abc", attempt_id: "att1", repository_name: "owner/repo" }],
-  ["grant_required", { phase: "grant_required", toolkit: "github", requirement: "RESOURCE_GRANT_REQUIRED" }],
-  ["account_selection_required", { phase: "account_selection_required", toolkit: "github" }],
   ["approval_required", { phase: "approval_required", toolkit: "github" }],
-  ["connected", { phase: "connected", connection_id: "conn1" }],
-  ["granted", { phase: "granted", resource_id: "res1" }],
   ["resumed", { phase: "resumed" }],
   ["completed", { phase: "completed", toolkit: "github", workflow_id: "wf1" }],
   ["cancelled", { phase: "cancelled" }],
@@ -157,7 +152,7 @@ const workflowEvent = parseChatEvent("workflow", {
   workflow_id: "wf1",
   status: "AWAITING_APPROVAL",
   repository: { full_name: "owner/repo", base_commit: "a".repeat(40) },
-  evidence_provenance: { source: "composio_managed_github_read_only", log_available: false },
+  evidence_provenance: { source: "m50_github_engine" },
   diagnosis: { root_cause: "calculate() adds instead of multiplies" },
   proposed_correction: { unified_diff: "--- a/x\n+++ b/x", unexecuted: true },
   validation: { patch_status: "validated" },
@@ -167,14 +162,14 @@ const workflowEvent = parseChatEvent("workflow", {
   decision_only: true,
   execution_permitted: false,
   write_execution_enabled: false,
-  uncertainties: ["CI job logs unavailable"],
+  uncertainties: ["Live CI run not repeated"],
 });
 assert.equal(workflowEvent.type, "workflow");
 assert.equal(workflowEvent.result.workflow_id, "wf1");
 assert.equal(workflowEvent.result.execution_permitted, false);
 assert.equal(workflowEvent.result.write_execution_enabled, false);
 assert.equal(workflowEvent.result.proposed_correction.unexecuted, true);
-assert.deepEqual(workflowEvent.result.uncertainties, ["CI job logs unavailable"]);
+assert.deepEqual(workflowEvent.result.uncertainties, ["Live CI run not repeated"]);
 
 const interruptEvent = parseChatEvent("interrupt", {
   reason: "auth_required",
@@ -183,8 +178,6 @@ const interruptEvent = parseChatEvent("interrupt", {
     requirement: "AUTH_REQUIRED",
     provider_id: "github",
     toolkit: "github",
-    attempt_id: "att1",
-    authorize_url: "https://backend.composio.dev/connect/abc",
     repository_name: "owner/repo",
     message: "Connect GitHub",
   },
@@ -192,7 +185,6 @@ const interruptEvent = parseChatEvent("interrupt", {
 assert.equal(interruptEvent.type, "interrupt");
 assert.equal(interruptEvent.thread_id, "thread-1");
 assert.equal(interruptEvent.reason, "auth_required");
-assert.equal(interruptEvent.payload.attempt_id, "att1");
 assert.equal(interruptEvent.payload.repository_name, "owner/repo");
 
 const interruptReasonOnly = parseChatEvent("interrupt", { payload: { reason: "provider_rate_limit" } });
@@ -240,7 +232,6 @@ for (const marker of [
   'data-testid="chat-workflow-diagnosis"',
   'data-testid="chat-workflow-correction"',
   'data-testid="chat-workflow-plan"',
-  'data-testid="chat-resume-state"',
   'data-testid="chat-managed-interrupt"',
   'data-testid="chat-local-evidence-badge"',
   'data-testid="chat-recovery-status"',
@@ -260,9 +251,7 @@ assert.ok(chatView.includes("Independent verification"), "missing verification c
 assert.ok(chatView.includes("Execution plan"), "missing plan card");
 assert.ok(chatView.includes("Open Workflow panel"), "missing Workflow panel link");
 assert.ok(chatView.includes("Evidence excerpt"), "missing expandable evidence excerpt");
-assert.ok(chatView.includes('aria-label="Grant repository"'), "managed grant input must stay accessible");
-assert.ok(chatView.includes("Authorize {chat.managedInterrupt.payload.provider_id}"), "managed authorize link must remain");
-assert.ok(chatView.includes("Continue investigation"), "managed continue control must remain");
+assert.ok(chatView.includes("Open Connectors"), "the way to connect GitHub must stay on the card");
 
 // No workflow execute route/helper or arbitrary approval scope in chat UI.
 assert.ok(!/\/execute\b/.test(chatView), "chat-view must not reference an execute route");
@@ -278,7 +267,6 @@ for (const marker of [
   "/recover",
   "setRecoveredRunId",
   "applySnapshot",
-  "resumePhase",
   "structuredError",
   "setWorkflowResults",
   "modelMode",

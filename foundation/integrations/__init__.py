@@ -1,1 +1,1 @@
-"""Unified integration-broker provider layer (Composio default + Open Connector self-hosted)."""
+"""Unified integration-broker provider layer (Open Connector)."""

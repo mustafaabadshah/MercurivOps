@@ -62,21 +62,6 @@ function workflowOverlay(detail: Record<string, unknown>, previous: Record<strin
   return { ...previous, ...overlay, decision_only: true, execution_permitted: false, write_execution_enabled: false };
 }
 
-function resumeStateLabel(phase: string, status: string) {
-  switch (phase) {
-    case "waiting_for_authorization": return "Waiting for authorization";
-    case "repository_grant_required": return "Repository grant required";
-    case "granting_repository": return "Granting repository access…";
-    case "resuming": return "Resuming interrupted task…";
-    case "resumed": return "Resumed";
-    case "cancelling": return "Cancelling…";
-    case "cancelled": return "Cancelled";
-    case "cancelled_or_expired": return "Authorization cancelled or expired";
-    case "failed": return "Resume failed — retry or cancel";
-    default: return status ? `Authorization status: ${status}` : "Waiting for authorization";
-  }
-}
-
 // The approval button sends instructions for the agent; people only need to see what they did.
 function shownText({ role, content }: { role: string; content: string }) {
   const approved = role === "user" && /^Approved plan \S+ \(digest [0-9a-f]+\)( by Auto-approve)?\./.exec(content);
@@ -246,7 +231,7 @@ function WorkflowResultCard({ base, projectId, owner, initial, openExecutions, o
     <div className="stack" data-testid="chat-workflow-provenance">
       <small>Evidence provenance: {retrievalSource} · log source: {logSource || "unavailable"} · log available: {logAvailable === true ? "true" : logAvailable === false ? "false" : "unknown"}</small>
       {gaps.length > 0 && <ul data-testid="chat-workflow-gaps">{gaps.map(gap => <li key={gap}><code>{gap}</code></li>)}</ul>}
-      {logAvailable === false && <p className="muted">CI job logs are not available through the managed read-only tools; the gap is reported explicitly and no direct API fallback is used.</p>}
+      {logAvailable === false && <p className="muted">CI job logs could not be read for this run.</p>}
       {logExcerpt && <details><summary>Extracted log excerpt</summary><pre>{logExcerpt.slice(0, 4000)}</pre></details>}
     </div>
     {rootCause && <div className="stack" data-testid="chat-workflow-diagnosis">
@@ -402,7 +387,6 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
   const [newProjectName, setNewProjectName] = useState("");
   const [associating, setAssociating] = useState(false);
   const pendingOnboardingKey = useRef<{ fingerprint: string; key: string } | null>(null);
-  const [grantRepoInput, setGrantRepoInput] = useState("");
   const [grantDevices, setGrantDevices] = useState<{ id: string; display_name: string; status: string }[]>([]);
   const [selectedGrantDevice, setSelectedGrantDevice] = useState("");
   const [grantBusy, setGrantBusy] = useState(false);
@@ -447,10 +431,6 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
       setGrantBusy(false);
     }
   }
-  useEffect(() => {
-    const suggested = chat.managedInterrupt?.payload.repository_name;
-    if (suggested) setGrantRepoInput(current => current || suggested);
-  }, [chat.managedInterrupt?.payload.repository_name]);
   const projectId = chat.context.project_id;
   const viaOpenConnector = useOpenConnector(base);
   // A project named like owner/repository that is not yet among the connected repositories.
@@ -994,42 +974,12 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
       </div>
       <button type="button" className="ghost" onClick={() => setSetup(true)}>Model setup</button>
     </section>}
-    {chat.managedInterrupt && <section className="card stack" role="region" aria-label="In-chat authorization required" data-testid="chat-managed-interrupt" data-attempt-id={chat.managedInterrupt.payload.attempt_id || ""}>
+    {chat.managedInterrupt && <section className="card stack" role="region" aria-label="In-chat authorization required" data-testid="chat-managed-interrupt">
       <strong>Connect {chat.managedInterrupt.payload.provider_id}</strong>
       <p className="muted">{chat.managedInterrupt.payload.message}</p>
       {chat.managedInterrupt.payload.repository_name && <p className="muted" data-testid="chat-managed-repository">Repository: <strong>{chat.managedInterrupt.payload.repository_name}</strong></p>}
-      <p role="status" data-testid="chat-resume-state">Resume state: {resumeStateLabel(chat.resumePhase, chat.managedAuthStatus?.status || "")}</p>
-      {chat.managedAuthStatus?.status === "connected" && !chat.managedAuthStatus.grant_ready && chat.managedAuthStatus.connection_id && (
-        <div className="row">
-          <input
-            aria-label="Grant repository"
-            placeholder={chat.managedInterrupt.payload.repository_name || "owner/repo"}
-            value={grantRepoInput}
-            onChange={event => setGrantRepoInput(event.target.value)}
-          />
-          <button
-            type="button"
-            className="primary"
-            disabled={chat.busy || !/^[^/\s]+\/[^/\s]+$/.test(grantRepoInput.trim())}
-            onClick={() => void chat.grantManagedRepo(grantRepoInput)}
-          >
-            Grant repository
-          </button>
-        </div>
-      )}
       <div className="row">
-        {chat.managedInterrupt.payload.authorize_url && chat.managedAuthStatus?.status !== "connected" && (
-          <a className="primary" href={chat.managedInterrupt.payload.authorize_url} target="_blank" rel="noreferrer">
-            Authorize {chat.managedInterrupt.payload.provider_id}
-          </a>
-        )}
-        <button type="button" className="ghost" onClick={openConnections}>Open Connectors</button>
-        <button type="button" disabled={chat.busy} onClick={() => void chat.resumeManaged()}>
-          Continue investigation
-        </button>
-        <button type="button" className="ghost" disabled={chat.busy} onClick={() => void chat.resumeManaged(undefined, undefined, true)}>
-          Cancel
-        </button>
+        <button type="button" className="primary" onClick={openConnections}>Open Connectors</button>
       </div>
     </section>}
     {chat.localDirectoryGrantRequired && <section className="card stack" role="region" aria-label="Local folder grant" data-testid="chat-local-dir-grant">
@@ -1052,7 +1002,7 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
     </section>}
     {(() => {
       const latestAssistant = chat.answer || [...chat.messages].reverse().find(m => m.role === "assistant")?.content || "";
-      const showsConnect = /\/managed-integrations\/|connect-link|["'*`]*connect github["'*`]*/i.test(latestAssistant);
+      const showsConnect = /connect github/i.test(latestAssistant);
       if (chat.managedInterrupt || !showsConnect) return null;
       if (unconnected) return null;
       if (owner && viaOpenConnector) return <GitHubAppRepositories base={base} refresh={refresh}

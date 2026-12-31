@@ -44,7 +44,6 @@ from foundation.v3.workflow_proposer import (
     make_workflow_proposer_factory,
 )
 
-EVIDENCE_MODES = ("m50", "managed_only", "managed_investigation")
 SOURCE_RESOLVER_MODES = ("disabled", "configured_roots", "local_directory_grants")
 VALIDATION_ISOLATION_MODES = ("fail_closed",)
 REPARSE_FLAG = 0x400
@@ -90,7 +89,6 @@ def _reject_link_or_reparse(path: str | Path, *, label: str, must_exist: bool = 
 
 @dataclass(frozen=True)
 class WorkflowRuntimeConfig:
-    evidence_mode: str = "m50"
     lease_seconds: int = 300
     workspace_base_dir: str = ""
     proposer: WorkflowProposerConfig = field(default_factory=WorkflowProposerConfig)
@@ -102,11 +100,6 @@ class WorkflowRuntimeConfig:
     @classmethod
     def from_env(cls, env: dict[str, str] | None = None) -> WorkflowRuntimeConfig:
         source = os.environ if env is None else env
-        evidence_mode = str(source.get("MERCURIVOPS_WORKFLOW_EVIDENCE_MODE", "m50")).strip().lower() or "m50"
-        if evidence_mode not in EVIDENCE_MODES:
-            raise WorkflowConfigurationError(
-                f"MERCURIVOPS_WORKFLOW_EVIDENCE_MODE must be one of {', '.join(EVIDENCE_MODES)}."
-            )
         raw_lease = str(source.get("MERCURIVOPS_WORKFLOW_LEASE_SECONDS", "300")).strip() or "300"
         try:
             lease_seconds = int(raw_lease)
@@ -163,7 +156,6 @@ class WorkflowRuntimeConfig:
                 "no approved isolation backend is available for other modes in this environment."
             )
         return cls(
-            evidence_mode=evidence_mode,
             lease_seconds=lease_seconds,
             workspace_base_dir=workspace_base_dir,
             proposer=proposer,
@@ -339,7 +331,6 @@ def compose_workflow_runtime(
     proposer_factory = make_workflow_proposer_factory(
         resolved_config.proposer, credential_resolver=credential_resolver
     )
-    app_state.workflow_evidence_mode = resolved_config.evidence_mode
     app_state.workflow_lease_seconds = resolved_config.lease_seconds
     app_state.workflow_workspace_base_dir = workspace_base
     app_state.workflow_source_resolver = source_resolver
@@ -349,7 +340,6 @@ def compose_workflow_runtime(
     app_state.workflow_runtime_config = resolved_config
     composition = {
         "contract_version": "m40a.composition.v1",
-        "evidence_mode": resolved_config.evidence_mode,
         "lease_seconds": resolved_config.lease_seconds,
         "workspace_base_dir": workspace_base,
         "proposer_mode": resolved_config.proposer.mode,
