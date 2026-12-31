@@ -2305,8 +2305,10 @@ test("runs the tests on prepared changes and offers a fix before anything goes t
   await page.goto("/?conversation=test-chat");
   const shown = page.getByTestId("change-tests");
   await expect(shown).toContainText("Tests: running on this computer");
+  await expect(page.locator(".next-step")).toContainText("Check the changes, then open the pull request");
   tests = { state: "TESTS_FAILED", detail: "assert 2 == 3" };
   await expect(shown).toContainText("Tests: failed with these changes.", { timeout: 10_000 });
+  await expect(page.locator(".next-step")).toContainText("The tests fail with these changes: ask for a fix");
   await shown.getByText("See what failed").click();
   await expect(shown.getByLabel("Test output")).toHaveText("assert 2 == 3");
   expect(started).toEqual([{ proposal: "ghp_7" }]);

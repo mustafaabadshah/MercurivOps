@@ -237,7 +237,7 @@ SERVICES_RULES = (
     "REDIS_URL. Read them with os.environ.get. When one is missing the program works as it does today, for example with its "
     "file, because the tests and other computers have no server. Make the tables when the program starts, with CREATE TABLE IF "
     "NOT EXISTS. The server can restart, so open Postgres exactly like this: ConnectionPool(url, min_size=1, max_size=5, open=True, "
-    "check=ConnectionPool.check_connection, kwargs={'autocommit': True, 'prepare_threshold': 0, 'row_factory': dict_row}). "
+    "timeout=5, check=ConnectionPool.check_connection, kwargs={'autocommit': True, 'prepare_threshold': 0, 'row_factory': dict_row}). "
     "When Redis does not answer, do what the program does without it, so that a limit still holds. When Postgres does not answer, "
     "tell the person so, and never blame another part such as the AI model. A background worker is a program of its own: add the file Procfile with the line 'worker: python worker.py', and copy worker.py in the Dockerfile. It runs "
     "until it is stopped, sleeps between its jobs, writes an error down and goes on, and never blocks the web program. Add the packages to "

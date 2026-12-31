@@ -322,10 +322,11 @@ export function PlanChanges({ base, conversation, owner, busy, onRenew, panel, o
             onClick={() => onRenew(`The checks on pull request ${item.pull?.number} failed: ${checks[item.id].reason} Read the repository again and make a new plan for the same change so the checks pass: ${item.title}. ${item.summary}`)}>
             Ask for a fix</button>}
           {owner && waiting && item.tests?.state === "TESTS_FAILED" && <button type="button" className="primary" disabled={busy || Boolean(working)}
+            data-next-step={item === current && !planWaits ? "The tests fail with these changes: ask for a fix" : undefined} data-next-action="See what failed"
             onClick={() => onRenew(`The project's tests fail with these changes:\n${item.tests!.detail.slice(-1500)}\nRead the repository again and make a new plan for the same change so the tests pass, without removing or weakening a test: ${item.title}. ${item.summary}`)}>
             Ask for a fix</button>}
           {waiting && (owner
-            ? <button type="button" className={planWaits || item.tests?.state === "TESTS_FAILED" ? "ghost" : "primary"} data-next-step={item === current && !planWaits ? "Check the changes, then open the pull request" : undefined}
+            ? <button type="button" className={planWaits || item.tests?.state === "TESTS_FAILED" ? "ghost" : "primary"} data-next-step={item === current && !planWaits && item.tests?.state !== "TESTS_FAILED" ? "Check the changes, then open the pull request" : undefined}
               data-next-action="Review changes"
               disabled={busy || Boolean(working)} onClick={() => void openPull(item)}>
               {working === item.id ? "Opening…" : item.status === "APPROVED" ? "Open pull request" : "Approve & open pull request"}</button>
