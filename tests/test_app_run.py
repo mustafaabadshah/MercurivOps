@@ -46,9 +46,11 @@ class FakeDocker:
 
     def __init__(self):
         self.images, self.container = {}, None
+        self.calls, self.env, self.volumes = [], {}, {}
         self.name, self.started, self.exit_code, self.off = "", 0, 0, False
 
-    def __call__(self, app, *args, timeout=60.0, check=True):
+    def __call__(self, app, *args, timeout=60.0, check=True, env=None):
+        self.calls.append(args)
         def done(out="", code=0):
             return subprocess.CompletedProcess(args, code, out, "Error: No such container" if code else "")
 
@@ -56,7 +58,7 @@ class FakeDocker:
             folder, image = args[-1], args[2]
             text = open(os.path.join(folder, "app.py"), encoding="utf-8").read()
             self.images[image] = {"Labels": {"mercurivops.commit": args[4].split("=")[1]},
-                                  "ExposedPorts": {"8080/tcp": {}}, "healthy": "send_response(200)" in text}
+                                  "ExposedPorts": {"8080/tcp": {}}, "Volumes": self.volumes, "healthy": "send_response(200)" in text}
         elif args[:2] == ("image", "ls"):
             return done("\n".join(self.images))
         elif args[:2] == ("image", "rm"):
@@ -69,7 +71,8 @@ class FakeDocker:
             if not self.container or args[2] != self.name:
                 return done(code=1)
             image, labels = self.container
-            return done(json.dumps([{"Id": f"{self.started:012x}", "Config": {"Image": image, "Labels": labels},
+            return done(json.dumps([{"Id": f"{self.started:012x}", "Config": {"Image": image, "Labels": labels,
+                                                "Env": [f"{name}={value}" for name, value in self.env.items()]},
                                      "State": {"Running": not self.exit_code, "ExitCode": self.exit_code}}]))
         elif args[:2] == ("container", "ls"):
             if self.off:
@@ -77,10 +80,11 @@ class FakeDocker:
             return done(f"{self.name}\n" if self.container else "")
         elif args[0] == "logs":
             check = '172.17.0.1 - - [27/Dec/2026] "GET /health HTTP/1.1" 200 -\n'
-            return done("ZeroDivisionError: division by zero\npassword=hunter2hunter2\n" + check * 40)
+            said = "".join(f"cannot sign in with {value}\n" for value in self.env.values())
+            return done("ZeroDivisionError: division by zero\npassword=hunter2hunter2\n" + said + check * 40)
         elif args[0] == "run":
             labels = dict(args[i + 1].split("=", 1) for i, item in enumerate(args) if item == "--label")
-            self.container, self.name = (args[-1], labels), args[3]
+            self.container, self.name, self.env = (args[-1], labels), args[3], dict(env or {})
             self.started, self.exit_code = self.started + 1, 0
         elif args[0] == "rm":
             self.container = None

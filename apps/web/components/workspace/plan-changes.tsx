@@ -15,6 +15,7 @@ type ChangeProposal = {
   files: { path: string; action: "create" | "modify"; diff: string }[];
   pull: { number: number; url: string; verified: boolean } | null;
   steps?: string[]; commit?: string | null; merged?: boolean; merge_sha?: string | null; created_at?: number;
+  tests?: { state: string; detail: string; weak?: string } | null;
 };
 type Check = { verdict: string; reason: string };
 type Approval = { plan_id: string; expires_at: number; expired: boolean };
@@ -34,6 +35,12 @@ const statusText: Record<string, string> = {
 const checkText: Record<string, string> = {
   VERIFIED: "Checks passed", FAILED: "Checks failed", PENDING: "Checks still running", NOT_RUN: "No checks have run",
   INCOMPLETE: "Checks incomplete", DRIFTED: "Pull request changed",
+};
+
+const testText: Record<string, string> = {
+  RUNNING: "Tests: running on this computer, before anything goes to GitHub…",
+  TESTS_PASSED: "Tests: passed with these changes.", TESTS_FAILED: "Tests: failed with these changes.",
+  NOT_RUN: "Tests: not run.",
 };
 
 const openingSteps = [
@@ -118,8 +125,26 @@ export function PlanChanges({ base, conversation, owner, busy, onRenew, panel, o
     }
   }, [items, owner, working, reconcile, read]);
 
+  // The tests run once for each new change, so a failure is seen before a pull request is opened.
+  const tested = useRef(new Set<string>());
+  const [testNotes, setTestNotes] = useState<Record<string, string>>({});
+  const runTests = useCallback(async (item: ChangeProposal) => {
+    tested.current.add(item.id);
+    setTestNotes(all => ({ ...all, [item.id]: "" }));
+    try {
+      await post(`${base}/projects/${encodeURIComponent(item.project_id)}/app-run/tests/change`, { proposal: item.id });
+      setItems(await read());
+    } catch (failure) { setTestNotes(all => ({ ...all, [item.id]: failureMessage(failure) })); }
+  }, [base, read]);
+  useEffect(() => {
+    if (!owner || busy) return;
+    const item = items.filter(one => one.status !== "DISMISSED" && one.status !== "EXPIRED").at(-1);
+    if (item?.status === "PROPOSED" && !item.tests && !tested.current.has(item.id)) void runTests(item);
+  }, [items, owner, busy, runTests]);
+
   // While a pull request is being opened, here, in another tab or before a reload, follow its steps and outcome.
-  const following = Boolean(opening) || (!working && items.some(item => item.status === "EXECUTING"));
+  const following = Boolean(opening) || (!working && items.some(item => item.status === "EXECUTING"
+    || (item.status === "PROPOSED" && item.tests?.state === "RUNNING")));
   useEffect(() => {
     if (!following) return;
     let current = true;
@@ -258,6 +283,16 @@ export function PlanChanges({ base, conversation, owner, busy, onRenew, panel, o
           : <p className="muted">{item.review_checked
             ? "A second automatic check found no problems. It can miss things, so read the changed lines."
             : "These changes were not checked automatically. Read the changed lines."}</p>)}
+        {waiting && (item.tests || testNotes[item.id]) && <div role="status"
+          className={item.tests?.state === "TESTS_FAILED" ? "banner warn" : "muted"} data-testid="change-tests">
+          {item.tests ? testText[item.tests.state] ?? item.tests.state : `Tests: not run. ${testNotes[item.id]}`}
+          {item.tests?.state === "NOT_RUN" && ` ${item.tests.detail}`}
+          {item.tests?.weak && ` But ${item.tests.weak}`}
+          {item.tests?.state === "TESTS_FAILED" && <details><summary>See what failed</summary>
+            <pre className="change-diff" tabIndex={0} aria-label="Test output">{item.tests.detail}</pre></details>}
+          {!item.tests && owner && <> <button type="button" className="ghost" disabled={busy}
+            onClick={() => void runTests(item)}>Run the tests</button></>}
+        </div>}
         {/* One line for all of them: a banner each buried the changes themselves. */}
         {waiting && Boolean(item.overlaps?.length) && <div className="banner warn">
           <p>Other chats also changed {Array.from(new Set(item.overlaps!.flatMap(other => other.files))).join(", ")}.
@@ -277,8 +312,11 @@ export function PlanChanges({ base, conversation, owner, busy, onRenew, panel, o
           {owner && !item.merged && checks[item.id]?.verdict === "FAILED" && <button type="button" className="primary" disabled={busy}
             onClick={() => onRenew(`The checks on pull request ${item.pull?.number} failed: ${checks[item.id].reason} Read the repository again and make a new plan for the same change so the checks pass: ${item.title}. ${item.summary}`)}>
             Ask for a fix</button>}
+          {owner && waiting && item.tests?.state === "TESTS_FAILED" && <button type="button" className="primary" disabled={busy || Boolean(working)}
+            onClick={() => onRenew(`The project's tests fail with these changes:\n${item.tests!.detail.slice(-1500)}\nRead the repository again and make a new plan for the same change so the tests pass, without removing or weakening a test: ${item.title}. ${item.summary}`)}>
+            Ask for a fix</button>}
           {waiting && (owner
-            ? <button type="button" className="primary" data-next-step={item === current ? "Check the changes, then open the pull request" : undefined}
+            ? <button type="button" className={item.tests?.state === "TESTS_FAILED" ? "ghost" : "primary"} data-next-step={item === current ? "Check the changes, then open the pull request" : undefined}
               data-next-action="Review changes"
               disabled={busy || Boolean(working)} onClick={() => void openPull(item)}>
               {working === item.id ? "Opening…" : item.status === "APPROVED" ? "Open pull request" : "Approve & open pull request"}</button>

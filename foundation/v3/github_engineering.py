@@ -6,12 +6,17 @@ import base64
 import difflib
 import hashlib
 import json
+import logging
+import os
 import re
+import tempfile
 import threading
 import time
 import uuid
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 from typing import Any, Literal, Protocol
 from urllib.parse import quote
 
@@ -258,12 +263,51 @@ class M51JenkinsIntegrationHandoff(BaseModel):
     created_at: str = Field(default_factory=_now_iso)
 
 
+logger = logging.getLogger(__name__)
 SOURCE_MAX_FILES = 300
 SOURCE_MAX_BYTES = 20_000_000
+SOURCE_READERS = 6  # requests at once while the files of one commit are read
+KEPT_FILES_MAX_BYTES = 500_000_000
 # A public repository's large files (a committed model, say) are fetched straight from GitHub without
 # any sign-in, because the connector will not carry them. The owner approved this on 2026-12-28.
 PUBLIC_SOURCE_MAX_BYTES = 100_000_000
 PUBLIC_DIRECT_BYTES = 5_000_000
+
+
+def _git_sha(data: bytes) -> str:
+    """Git's own fingerprint of a file: the same bytes, or nothing."""
+    return hashlib.sha1(b"blob %d\0" % len(data) + data, usedforsecurity=False).hexdigest()
+
+
+def kept_public_blob(sha: str, size: int, fetch: Callable[[], bytes]) -> bytes:
+    """A large public file, kept on this computer under its fingerprint so it is downloaded once.
+
+    The fingerprint is checked at every read, so a damaged or changed copy is downloaded again and never used.
+    """
+    folder = Path(tempfile.gettempdir()) / "mercurivops-public-files"
+    place = folder / sha
+    try:
+        data = place.read_bytes() if re.fullmatch(r"[0-9a-f]{40}", sha) and place.stat().st_size == size else b""
+        if data and _git_sha(data) == sha:
+            os.utime(place)  # the longest unused goes first
+            return data
+    except OSError:
+        pass
+    data = fetch()
+    try:
+        folder.mkdir(exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=folder, delete=False) as part:
+            part.write(data)
+        os.replace(part.name, place)
+        kept = sorted(((path, path.stat()) for path in folder.iterdir()), key=lambda item: item[1].st_mtime, reverse=True)
+        total = 0
+        for path, about in kept:
+            total += about.st_size
+            if total > KEPT_FILES_MAX_BYTES:
+                path.unlink(missing_ok=True)
+    except OSError:
+        logger.info("github.public_file_not_kept")  # it is only downloaded again next time
+    return data
 
 
 def fetch_public_blob(repository: str, commit_sha: str, path: str, sha: str, size: int,
@@ -283,9 +327,7 @@ def fetch_public_blob(repository: str, commit_sha: str, path: str, sha: str, siz
                     break
     except httpx.HTTPError as exc:
         raise ValueError(f"'{path}' could not be downloaded from GitHub ({type(exc).__name__}).") from None
-    # Git's own fingerprint of a file: the same bytes, or nothing.
-    found = hashlib.sha1(b"blob %d\0" % len(data) + bytes(data), usedforsecurity=False).hexdigest()
-    if found != sha:
+    if _git_sha(bytes(data)) != sha:
         raise ValueError(f"The downloaded '{path}' does not match this version of the repository.")
     return bytes(data)
 
@@ -404,18 +446,21 @@ class LiveGitHubClient:
         if len(blobs) > SOURCE_MAX_FILES or sum(int(item.get("size") or 0) for item in blobs) > limit:
             raise ValueError(f"The repository is larger than {SOURCE_MAX_FILES} files or "
                              f"{limit // 1_000_000} MB, which cannot be built here yet.")
-        files: dict[str, bytes] = {}
-        for item in blobs:
+
+        def read(item: dict[str, Any]) -> bytes:
             size = int(item.get("size") or 0)
             if public and size > PUBLIC_DIRECT_BYTES:
-                files[str(item["path"])] = fetch_public_blob(
-                    str(repo["full_name"]), commit_sha, str(item["path"]), str(item["sha"]), size)
-                continue
+                return kept_public_blob(str(item["sha"]), size, lambda: fetch_public_blob(
+                    str(repo["full_name"]), commit_sha, str(item["path"]), str(item["sha"]), size))
             data = self._request("GET", f"{repo_path}/git/blobs/{quote(str(item['sha']), safe='')}", token)
             if not isinstance(data, dict) or data.get("encoding") != "base64":
                 raise ValueError(f"GitHub did not return '{item.get('path')}'.")
-            files[str(item["path"])] = base64.b64decode(str(data.get("content") or ""))
-        return files
+            return base64.b64decode(str(data.get("content") or ""))
+
+        # One request per file: one after another, a project of 80 files took over two minutes.
+        with ThreadPoolExecutor(max_workers=SOURCE_READERS) as readers:
+            contents = readers.map(read, blobs)
+            return {str(item["path"]): content for item, content in zip(blobs, contents, strict=True)}
 
     def list_pulls(self, installation_id: int, repo_id: int, state: str = "open", limit: int = 20) -> list[dict[str, Any]]:
         token, repo_path, _repo = self._repo_path(installation_id, repo_id)

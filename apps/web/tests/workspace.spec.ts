@@ -896,6 +896,13 @@ test("opens a pull request only after the exact file changes are approved", asyn
   await expect(run).toContainText("Running and answering its health check. Version bbbbbbb.");
   await expect(run.getByRole("link", { name: "Open the app" })).toHaveAttribute("href", "http://127.0.0.1:50000/");
   expect(approvedRuns).toEqual([{ commit }]);
+  // Seen live: after a changed key this button did nothing and said nothing. The same version can be started again.
+  await run.getByRole("button", { name: "Run the latest version" }).click();
+  await expect(run).toContainText("This version is already running. Start it again to give it the keys you changed.");
+  expect(approvedRuns).toHaveLength(1);
+  await run.getByRole("button", { name: "Approve & start again" }).click();
+  await expect(run.getByRole("button", { name: "Run the latest version" })).toBeVisible();
+  expect(approvedRuns).toEqual([{ commit }, { commit }]);
   await expect(run.getByRole("link", { name: "Charts (Grafana)" })).toHaveAttribute("href", "http://127.0.0.1:3002/d/apps");
   await expect(run.getByRole("link", { name: "Prometheus" })).toBeVisible();
   await expect(run.getByRole("link", { name: "Model records (MLflow)" })).toHaveCount(0);
@@ -967,6 +974,8 @@ test("tells any chat of the project that its running app broke and asks for a fi
     route.fulfill({ status: 409, headers, json: { detail: "No server is connected yet." } }));
   await page.goto("/?conversation=watch-chat");
   const alert = page.getByTestId("app-alert");
+  // This chat did not make the broken version, so it shows one line; the details and buttons are one click away.
+  await alert.getByText("Your app is not responding. This is not about this chat.").click();
   await expect(alert.getByRole("alert")).toContainText("Your app is not responding. The app stopped (exit code 3).");
   await alert.getByText("Last output of the app", { exact: true }).click();
   await expect(alert.locator("pre")).toContainText("the total was never set");
@@ -1700,8 +1709,8 @@ test("shows one sentence as steps: only the change goes to the model, and record
   await page.getByRole("button", { name: "Send", exact: true }).click();
   const steps = page.getByTestId("goal-steps").locator("> li");
   await expect(steps).toHaveCount(5);
-  await expect(steps.nth(0)).toContainText("Step 1 of 5: Prepare the changeDone");
-  await expect(steps.nth(1)).toContainText("Open the pull requestNow");
+  await expect(steps.nth(0)).toContainText("Step 1 of 5: Prepare the change Done");
+  await expect(steps.nth(1)).toContainText("Open the pull request Now");
   await expect(page.getByRole("article", { name: "Deploy" })).toContainText(`You asked: ${sentence}`);
   expect(asked).toEqual(["Make /version return 2"]);
   expect(saved!.text).toBe(sentence);
@@ -1726,8 +1735,10 @@ test("Auto-approve opens, fixes a failed check, stops at Merge and runs only aft
   const made = (id: string, status: string) => ({ id, project_id: "proj-tools", plan_id: "p", status, merged: false,
     merge_sha: null as string | null, commit, title: "Version 2", summary: "", repository: "team/app", base_branch: "main",
     target_branch: id, expires_at: 4102444800, outside_plan: [], changes_workflows: false, files: [],
+    tests: null as { state: string; detail: string } | null,
     pull: status === "EXECUTED" ? { number: id === "ghp_1" ? 1 : 2, url: "https://example.com/pull/1", verified: true } : null });
   let change = made("ghp_1", "PROPOSED");
+  const testedFirst: string[] = [];
   let down = false;
   await page.route("**/api/v1/workspaces/work/chat", route => {
     if (route.request().method() !== "POST") return route.fallback();
@@ -1754,7 +1765,9 @@ test("Auto-approve opens, fixes a failed check, stops at Merge and runs only aft
     const json = (body: object) => route.fulfill({ status: 200, headers, json: body });
     if (route.request().method() === "POST") {
       const step = path.split("/").pop()!;
-      if (step !== "merge-state") posts.push(`${step}${url.search}`);
+      if (step === "change") change = { ...change, tests: { state: "TESTS_PASSED", detail: "1 passed" } };
+      else if (step !== "merge-state") posts.push(`${step}${url.search}`);
+      if (step === "approve" && change.tests) testedFirst.push(change.id);
       if (step === "execute") change = made(change.id, "EXECUTED");
       if (step === "tests") tests = { state: "TESTS_FAILED", detail: "assert 2 == 1", commit };
       if (step === "run") app = { ...app, state: "HEALTHY", commit: merge, url: "http://127.0.0.1:50000/" };
@@ -1765,6 +1778,7 @@ test("Auto-approve opens, fixes a failed check, stops at Merge and runs only aft
     if (path === "app-run/tests") return json(tests);
     if (path === "app-run/preview") return json({ commit: merge, branch: "main", repository: "team/app", has_dockerfile: true, warnings: [] });
     if (path === "app-run") return json(app);
+    if (path === "settings/needed") return json({ commit: merge, missing: [] });
     if (path === "slack") return json({ state: "CONNECTED", on: true, waiting: 0, last: null });
     return route.fallback();
   });
@@ -1778,6 +1792,7 @@ test("Auto-approve opens, fixes a failed check, stops at Merge and runs only aft
   expect(asked).toHaveLength(1);
   expect(asked[0]).toContain("assert 2 == 1");
   expect(posts).toEqual(["approve?auto=1", "execute?auto=1", "tests?auto=1", "approve?auto=1", "execute?auto=1"]);
+  expect(testedFirst).toEqual(["ghp_1", "ghp_2"]); // the project's own tests ran before each pull request
 
   // A reload keeps the switch on and leaves the unmerged pull request open, and a server restart is only waited out.
   await page.reload();
@@ -1790,7 +1805,7 @@ test("Auto-approve opens, fixes a failed check, stops at Merge and runs only aft
   down = false;
 
   change = { ...change, merged: true, merge_sha: merge };
-  await expect(auto).toContainText("The app runs and answers.", { timeout: 30_000 });
+  await expect(auto).toContainText("Finished: the new version started and answered.", { timeout: 30_000 });
   await expect(auto.getByRole("button", { name: "Auto-approve" })).toHaveAttribute("aria-pressed", "false");
   expect(posts.at(-1)).toBe("run?auto=1");
   expect(posts.join()).not.toContain("merge");
@@ -1818,6 +1833,23 @@ test("keeps the Helm chart card when the first question turns a new chat into a 
   await message.fill("Which port?");
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(prepare).toBeEnabled();
+});
+
+test("a Kubernetes app that stops no longer reads as answering on an open page", async ({ page }) => {
+  const headers = { "access-control-allow-origin": "http://127.0.0.1:3100", "access-control-allow-credentials": "true",
+    "access-control-allow-headers": "content-type,x-csrf-token" };
+  let status = { state: "HEALTHY", detail: "Version ccccccc runs on Kubernetes and answers.", url: "http://127.0.0.1:18080/", missing: "", plan: null };
+  await page.route("**/projects/proj-tools/app-run/kubernetes", route => route.request().method() === "OPTIONS"
+    ? route.fulfill({ status: 204, headers }) : route.fulfill({ status: 200, headers, json: status }));
+  await page.goto("/");
+  await selectChatContext(page, "project:proj-tools");
+  await page.getByRole("textbox", { name: "Message" }).fill("Run it on Kubernetes");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  const card = page.getByTestId("kubernetes-app");
+  await expect(card).toContainText("runs on Kubernetes and answers.");
+  status = { ...status, state: "STOPPED", detail: "The app on Kubernetes is not answering now.", url: "" };
+  await expect(card).toContainText("The app on Kubernetes is not answering now.", { timeout: 30_000 });
+  await expect(card.getByRole("link", { name: "Open the app" })).toHaveCount(0);
 });
 
 test("leaves work on an existing cluster to the agent instead of showing the Helm chart card", async ({ page }) => {
@@ -1862,6 +1894,9 @@ for (const merged of [false, true]) {
     const alert = page.getByTestId("app-alert");
     await expect(alert).toContainText("Your app stopped unexpectedly.");
     await expect(alert).not.toContainText("made by this chat");
+    // One line until it is opened, so it never pushes this chat's own work away.
+    await expect(alert.getByRole("button", { name: "Plan a fix" })).toBeHidden();
+    await alert.locator("summary").first().click();
     await expect(alert.getByRole("button", { name: "Plan a fix" })).not.toHaveClass(/primary/);
     await expect(page.locator(".next-step")).toContainText(merged ? "Run the merged change" : "Merge the pull request");
     if (merged) await expect(page.getByLabel("Progress of this change").locator("..")).toContainText("Your turn: run the app");
@@ -2123,4 +2158,201 @@ test("the Status page shows what runs, which tools work and who did what", async
   await page.getByRole("button", { name: "Check again" }).click();
   await expect(page.getByTestId("tool-monitoring").getByRole("status")).toHaveText("Working");
   await expect(page.getByTestId("project-app")).toContainText("Not answering");
+});
+
+test("runs the tests on prepared changes and offers a fix before anything goes to GitHub", async ({ page }) => {
+  const headers = { "access-control-allow-origin": "http://127.0.0.1:3100", "access-control-allow-credentials": "true",
+    "access-control-allow-headers": "content-type,x-csrf-token", "access-control-allow-methods": "GET,POST" };
+  let tests: { state: string; detail: string } | null = null;
+  const started: unknown[] = [];
+  const asked: string[] = [];
+  await page.route("**/api/v1/workspaces/work/chat", route => {
+    if (route.request().method() !== "POST") return route.fallback();
+    asked.push(route.request().postDataJSON().question);
+    return route.fulfill({ status: 200, headers, contentType: "text/event-stream", body: 'event: delta\ndata: "Ok."\n\nevent: done\ndata: {}\n\n' });
+  });
+  await page.route("**/api/v1/workspaces/work/conversations/test-chat**", route => {
+    const path = new URL(route.request().url()).pathname;
+    const json = path.endsWith("/goal") ? { goal: null } : path.endsWith("/change-proposals") ? { approval: null, proposals: [{ id: "ghp_7",
+      project_id: "proj-tools", plan_id: "p", status: "PROPOSED", merged: false, merge_sha: null, commit: null, title: "Version 3", summary: "",
+      repository: "team/app", base_branch: "main", target_branch: "change", expires_at: 4102444800, outside_plan: [],
+      changes_workflows: false, files: [], pull: null, tests }] }
+      : path.endsWith("/messages") ? { items: [{ role: "user", content: "Return 3" }], next_cursor: null }
+      : path.endsWith("/test-chat") ? { id: "test-chat", title: "Version 3", repository_id: null, project_id: "proj-tools", updated_at: 1796500000 } : [];
+    return route.fulfill({ status: 200, headers, json });
+  });
+  await page.route("**/projects/proj-tools/app-run/tests/change", route => {
+    if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+    started.push(route.request().postDataJSON());
+    tests = { state: "RUNNING", detail: "" };
+    return route.fulfill({ status: 202, headers, json: tests });
+  });
+  await page.goto("/?conversation=test-chat");
+  const shown = page.getByTestId("change-tests");
+  await expect(shown).toContainText("Tests: running on this computer");
+  tests = { state: "TESTS_FAILED", detail: "assert 2 == 3" };
+  await expect(shown).toContainText("Tests: failed with these changes.", { timeout: 10_000 });
+  await shown.getByText("See what failed").click();
+  await expect(shown.getByLabel("Test output")).toHaveText("assert 2 == 3");
+  expect(started).toEqual([{ proposal: "ghp_7" }]);
+  await page.getByRole("button", { name: "Ask for a fix" }).click();
+  await expect.poll(() => asked.length).toBe(1);
+  expect(asked[0]).toContain("assert 2 == 3");
+});
+
+test("a key is typed once, sent once, and never shown again", async ({ page }) => {
+  const headers = { "access-control-allow-origin": "http://127.0.0.1:3100", "access-control-allow-credentials": "true",
+    "access-control-allow-headers": "content-type,x-csrf-token", "access-control-allow-methods": "GET,POST" };
+  const sent: { name: string; value?: string }[] = [];
+  let names: string[] = [];
+  await page.route("**/projects/proj-tools/settings**", route => {
+    if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/needed")) return route.fulfill({ status: 200, headers,
+      json: { commit: "c".repeat(40), missing: ["OPENAI_API_KEY", "OPENAI_BASE_URL"].filter(name => !names.includes(name)) } });
+    if (route.request().method() === "POST") {
+      const body = route.request().postDataJSON();
+      sent.push(body);
+      names = path.endsWith("/remove") ? names.filter(name => name !== body.name) : [...names, body.name];
+    }
+    return route.fulfill({ status: 200, headers, json: { settings: names.map(name => ({ name, updated_at: 1796500000 })),
+      suggested: { OPENAI_BASE_URL: "https://models.example/v1" } } });
+  });
+  await page.goto("/?view=status");
+  await page.getByRole("combobox", { name: "Project", exact: true }).selectOption({ label: "Tools project" });
+  await page.getByText("Settings and keys", { exact: true }).click();
+  const box = page.getByTestId("app-settings");
+  await expect(box).toContainText("Your app asks for OPENAI_API_KEY, OPENAI_BASE_URL.");
+  await expect(box.getByLabel("Value of OPENAI_BASE_URL")).toHaveValue("https://models.example/v1");
+  const value = box.getByLabel("Value of OPENAI_API_KEY");
+  await expect(value).toHaveAttribute("type", "password");
+  await value.fill("made-up-value-123");
+  await value.press("Enter");
+  await expect(box).toContainText("OPENAI_API_KEY is saved. The app gets it the next time it starts.");
+  await expect(value).toHaveCount(0);
+  expect(await page.content()).not.toContain("made-up-value-123");
+  expect(sent).toEqual([{ name: "OPENAI_API_KEY", value: "made-up-value-123" }]);
+  await box.getByRole("button", { name: "Remove OPENAI_API_KEY" }).click();
+  await box.getByRole("button", { name: "Yes, remove OPENAI_API_KEY" }).click();
+  await expect(box).toContainText("A running app keeps it until it starts again.");
+  expect(sent.at(-1)).toEqual({ name: "OPENAI_API_KEY" });
+});
+
+test("one click gives the app the key that is already saved", async ({ page }) => {
+  const headers = { "access-control-allow-origin": "http://127.0.0.1:3100", "access-control-allow-credentials": "true",
+    "access-control-allow-headers": "content-type,x-csrf-token", "access-control-allow-methods": "GET,POST" };
+  const wanted = ["OPENAI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL"];
+  const posts: string[] = [];
+  await page.route("**/projects/proj-tools/settings**", route => {
+    if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+    const path = new URL(route.request().url()).pathname;
+    if (route.request().method() === "POST") posts.push(path.split("/settings")[1]);
+    if (path.endsWith("/needed")) return route.fulfill({ status: 200, headers,
+      json: { commit: "c".repeat(40), missing: posts.length ? [] : wanted } });
+    return route.fulfill({ status: 200, headers, json: { model_key: true,
+      settings: posts.length ? wanted.map(name => ({ name, updated_at: 1796500000 })) : [],
+      suggested: { OPENAI_BASE_URL: "https://models.example/v1", OPENAI_MODEL: "team/model" } } });
+  });
+  await page.goto("/?view=status");
+  await page.getByRole("combobox", { name: "Project", exact: true }).selectOption({ label: "Tools project" });
+  await page.getByText("Settings and keys", { exact: true }).click();
+  const box = page.getByTestId("app-settings");
+  await expect(box).toContainText("This is the key you already gave MercurivOps for models.example.");
+  await box.getByRole("button", { name: "Use my saved key" }).click();
+  await expect(box).toContainText("Your saved key is given to this app.");
+  await expect(box.getByRole("button", { name: "Use my saved key" })).toHaveCount(0);
+  expect(posts).toEqual(["/use-model-key"]);
+});
+
+test("one sentence becomes a chatbot: prepare, keys, merge, run and a real answer", async ({ page }) => {
+  const headers = { "access-control-allow-origin": "http://127.0.0.1:3100", "access-control-allow-credentials": "true",
+    "access-control-allow-headers": "content-type,x-csrf-token", "access-control-allow-methods": "GET,POST,PUT" };
+  const merge = "c".repeat(40);
+  const sentence = "Deploy a chatbot that answers questions about my company";
+  const saved = { id: "bot-chat", title: sentence, repository_id: null, project_id: "proj-tools", updated_at: 1796500000 };
+  let prepared: Record<string, string> | null = null;
+  let merged = false;
+  let answered = false;
+  const asked: string[] = [];
+  await page.route("**/api/v1/workspaces/work/chat", route => {
+    if (route.request().method() === "POST") asked.push("model");
+    return route.fallback();
+  });
+  await page.route("**/api/v1/workspaces/work/conversations/bot-chat**", route => {
+    const path = new URL(route.request().url()).pathname;
+    const json = path.endsWith("/goal") ? { goal: { text: sentence, trained: null, project_id: "proj-tools", asked_at: 1796500000 } }
+      : path.endsWith("/change-proposals") ? { approval: null, proposals: [{ id: "ghp_9", project_id: "proj-tools", plan_id: "chatbot-1",
+        status: merged ? "EXECUTED" : "PROPOSED", merged, merge_sha: merged ? merge : null, commit: "d".repeat(40), created_at: 1796500000,
+        title: "Add the chatbot Asha", summary: "", repository: "team/app", base_branch: "main", target_branch: "bot",
+        expires_at: 4102444800, outside_plan: [], changes_workflows: true, files: [], tests: { state: "NOT_RUN", detail: "It changes what gets installed." },
+        pull: merged ? { number: 1, url: "https://example.com/pull/1", verified: true } : null }] }
+      : path.endsWith("/messages") ? { items: [{ role: "user", content: sentence }], next_cursor: null }
+      : path.endsWith("/bot-chat") ? saved : [];
+    return route.fulfill({ status: 200, headers, json });
+  });
+  await page.route("**/projects/proj-tools/**", route => {
+    if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+    const path = new URL(route.request().url()).pathname.split("/proj-tools/")[1];
+    const json = (body: object) => route.fulfill({ status: 200, headers, json: body });
+    if (path === "chatbot/proposal") { prepared = route.request().postDataJSON(); return json({ conversation: saved, asked_at: 1796500000 }); }
+    if (path === "chatbot/ask") { answered = true; return json({ commit: merge, answered, answer: "We open at 9." }); }
+    if (path === "chatbot") return json({ commit: merge, answered });
+    if (path === "settings") return json({ suggested: {}, settings: ["OPENAI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL"]
+      .slice(0, merged ? 3 : 1).map(name => ({ name, updated_at: 1796500000 })) });
+    if (path === "settings/needed") return json({ commit: merge, missing: [] });
+    if (path === "app-run/preview") return json({ commit: merge, branch: "main", repository: "team/app", has_dockerfile: true, warnings: [] });
+    if (path === "app-run") return json(merged ? { state: "HEALTHY", detail: "", commit: merge, url: "http://127.0.0.1:50000/", can_go_back: false }
+      : { state: "NOT_RUNNING", detail: "", commit: "", url: "", can_go_back: false });
+    return route.fallback();
+  });
+
+  await page.goto("/");
+  await selectChatContext(page, "project:proj-tools");
+  await page.getByRole("textbox", { name: "Message" }).fill(sentence);
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  const form = page.getByTestId("prepare-chatbot");
+  await expect(form.getByLabel("What should it do?")).toHaveValue("Answers questions about my company.");
+  await form.getByLabel("Name people will see").fill("Asha");
+  await form.getByRole("button", { name: "Prepare the chatbot" }).click();
+  const steps = page.getByTestId("goal-steps").locator("> li");
+  await expect(steps).toHaveCount(6);
+  await expect(steps.nth(0)).toContainText("Prepare the chatbot Done");
+  await expect(steps.nth(1)).toContainText("Open the pull request Now");
+  expect(prepared).toEqual({ conversation_id: "", text: sentence, name: "Asha", purpose: "Answers questions about my company." });
+
+  merged = true;
+  await page.evaluate(() => window.sessionStorage.clear());
+  await page.reload();
+  for (const index of [0, 1, 2, 3, 4]) await expect(steps.nth(index)).toContainText("Done");
+  await expect(steps.nth(5)).toContainText("Ask it a real question Now"); // healthy alone is not done
+  await steps.nth(5).getByRole("button", { name: "Ask", exact: true }).click();
+  await expect(steps.nth(5)).toContainText("We open at 9.");
+  await expect(steps.nth(5)).toContainText("Done");
+  expect(asked).toEqual([]);
+});
+
+test("an answer that fails is over: the page is free again and Auto-approve says so", async ({ page }) => {
+  const headers = { "access-control-allow-origin": "http://127.0.0.1:3100", "access-control-allow-credentials": "true",
+    "access-control-allow-headers": "content-type,x-csrf-token", "access-control-allow-methods": "GET,POST" };
+  await page.route("**/api/v1/workspaces/work/chat", route => route.request().method() !== "POST" ? route.fallback()
+    : route.fulfill({ status: 200, headers, contentType: "text/event-stream",
+      body: 'event: conversation_saved\ndata: {"conversation_id":"late-chat"}\n\nevent: runtime\ndata: {"run_id":"run-late","sequence":1,"type":"run_started","payload":{}}\n\n'
+        + 'event: error\ndata: "This answer took longer than allowed, so it was stopped. Ask again."\n\n' }));
+  await page.route("**/api/v1/workspaces/work/conversations/late-chat**", route => {
+    const path = new URL(route.request().url()).pathname;
+    if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+    const json = path.endsWith("/goal") ? { goal: null } : path.endsWith("/change-proposals") ? { approval: null, proposals: [] }
+      : path.endsWith("/messages") ? { items: [{ role: "user", content: "Return 3" }], next_cursor: null }
+      : path.endsWith("/runs") ? [{ id: "run-late", status: "FAILED" }]
+      : path.endsWith("/events") ? { run_id: "run-late", status: "FAILED", events: [], next_sequence: 0 }
+      : path.endsWith("/late-chat") ? { id: "late-chat", title: "Return 3", repository_id: null, project_id: "proj-tools", updated_at: 1796500000 } : [];
+    return route.fulfill({ status: 200, headers, json });
+  });
+  await page.goto("/");
+  await selectChatContext(page, "project:proj-tools");
+  await page.getByRole("textbox", { name: "Message" }).fill("Return 3");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(page.getByText("This answer took longer than allowed, so it was stopped. Ask again.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Send", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
 });

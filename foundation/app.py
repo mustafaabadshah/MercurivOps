@@ -98,7 +98,9 @@ from foundation.persistence import (
 from foundation.project_repository import select_project_repository
 from foundation.routes.app_runs import install_app_run_routes, watch_apps
 from foundation.routes.app_server import install_app_server_routes
+from foundation.routes.app_settings import install_app_settings_routes, settings_reader
 from foundation.routes.change_updates import install_change_update_routes
+from foundation.routes.chatbot import install_chatbot_routes
 from foundation.routes.data_versions import install_data_version_routes
 from foundation.routes.devices import serialize_enrolled_device
 from foundation.routes.github_verification import install_github_verification_routes
@@ -114,6 +116,7 @@ from foundation.routes.local_grants import (
 from foundation.routes.model_tracking import install_model_tracking_routes
 from foundation.routes.monitoring import install_monitoring_routes
 from foundation.routes.project_overview import install_project_overview_routes
+from foundation.routes.project_tests import change_result, remember_change
 from foundation.routes.slack_alerts import install_slack_routes
 from foundation.store import (
     AgentRun,
@@ -3430,6 +3433,8 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         if chat_plan_digests and (allow_mutation or may_propose) and project_id and conversation_id and not managed_read_only:
             sent_back = []
             sent_back_dropped = []
+            sent_back_tests = []
+            test_seconds = [45.0]  # for all test runs of one answer, so they never use up its time
 
             def propose_changes_fn(plan_digest, title, summary, changes, review=None):
                 """Save exact changes for one approved plan. Reads GitHub; writes only the local proposal."""
@@ -3490,6 +3495,23 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                         sent_back.append(True)
                         return {"error": "A check of the result found problems. Fix them and call this again with "
                                          "all the edits.", "problems": found}
+                    tests_started = time.monotonic()
+                    tested = app.state.check_apps.test_change(
+                        workspace_id, project_id,
+                        lambda: engine.provider.read_source_tree(inst_id, rid, base_commit), base_commit,
+                        {path: text.encode() for path, text in files.items()}, test_seconds[0])
+                    test_seconds[0] -= time.monotonic() - tests_started
+                    if tested and tested["state"] == "TESTS_FAILED" and not sent_back_tests:
+                        sent_back_tests.append(True)
+                        return {"error": "The project's tests fail with these changes. Find the cause, fix it and call "
+                                         "this again with all the edits. Never remove or weaken a test to make it pass.",
+                                "problems": [tested["detail"][-1500:]]}
+                    if tested and tested.get("weak") and not sent_back_tests:
+                        sent_back_tests.append(True)
+                        return {"error": "A test that passes with the old code proves nothing. Make it use the changed "
+                                         "code itself, so it fails without the change, and call this again with all the "
+                                         "edits. If the change is not meant to change what the program does, call "
+                                         "again as it is.", "problems": [tested["weak"]]}
                     prop = prepare_github_change_proposal(
                         workspace_id=workspace_id, project_id=project_id, repository_id=rid,
                         repository_name=full_name, installation_id=inst_id, base_branch=meta.default_branch,
@@ -3520,9 +3542,12 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                         record_audit(current, workspace_id, actor_id, "github.proposal.create", prop.proposal_id,
                                      "allowed", f"plan={plan_id}", conversation_id=conversation_id)
                         current.commit()
+                    if tested:
+                        remember_change(prop.proposal_id, tested)
                     # Line counts let the model notice a file that arrived incomplete.
                     return {"files": [{"path": item.path, "action": item.action,
                                        "lines": len(item.content.splitlines())} for item in prop.files],
+                            **({"tests": tested["state"]} if tested else {}),
                             **({"unresolved_problems": found} if found else {})}
                 except PlanChangeError as exc:
                     return {"error": str(exc), **({"path": exc.path, "current_text": exc.current_text}
@@ -4770,7 +4795,9 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 persist_failure_event(type(exc).__name__)
                 mark_dev_failed(type(exc).__name__)
                 suffix = f" (HTTP {status_code})" if status_code is not None else ""
-                yield event("error", f"Deep Agents runtime error: {type(exc).__name__}{suffix}")
+                yield event("error", "This answer took longer than allowed, so it was stopped. Ask again."
+                            if isinstance(exc, TimeoutError)
+                            else f"Deep Agents runtime error: {type(exc).__name__}{suffix}")
                 return
             if agent_res is None:
                 yield event("error", "Deep Agents runtime returned no result.")
@@ -12179,12 +12206,22 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         "auth": auth, "get_db": get_db, "authorize_read": _authorize_project_read,
         "authorize_owner": _authorize_app_owner, "engine_for": _github_read_engine, "record_audit": record_audit,
         "session_factory": lambda: app.state.database(), "alerts": app.state.slack,
+        "settings": settings_reader(lambda: app.state.database(), unseal),
     }
+    install_app_settings_routes(
+        router, auth=auth, get_db=get_db, authorize_owner=_authorize_app_owner, engine_for=_github_read_engine,
+        record_audit=record_audit, seal=seal, unseal=unseal, hosted=production_persistence)
     app.state.check_apps = install_app_run_routes(
         router, **app_run_wiring, unavailable=_app_place(lambda: ""), control=workspace_control,
         terraform=lambda key, local: app.state.terraform_app(key, local))
     app.state.check_server_apps = install_app_run_routes(
         router, **app_run_wiring, unavailable=_app_place(server_problem), app_factory=server_app, place="server")
+    install_chatbot_routes(
+        router, auth=auth, get_db=get_db, authorize_owner=_authorize_app_owner, engine_for=_github_read_engine,
+        conversation_of=owned_conversation, record_audit=record_audit, now=now,
+        app_status=lambda workspace_id, project_id: app.state.check_apps.status(workspace_id, project_id),
+        stopped=lambda db, workspace_id: workspace_control(db, workspace_id)["kill_switch_state"] != "normal",
+    )
     app.state.app_server = AppServer()
     install_app_server_routes(
         router, auth=auth, get_db=get_db, authorize_owner=_authorize_app_owner, record_audit=record_audit,
@@ -12396,6 +12433,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 "created_at": row.created_at,
                 "outside_plan": prop["outside_plan"], "changes_workflows": bool(prop["workflow_effects"]),
                 "review_checked": prop.get("review_checked", False), "review_problems": prop.get("review_problems", []),
+                "tests": change_result(row.id),
                 "files": [{key: item[key] for key in ("path", "action", "diff")} for item in prop["files"]],
                 # Work already merged from here cannot clash any more.
                 "overlaps": overlapping_changes(prop, [item for item in records if item[0].id not in merged], pulls,
@@ -12416,7 +12454,8 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             return ""
         head = "[This project's app on this computer (authoritative, checked just now)]\n"
         rules = (" Never give a port such as 8080 as the link. To run or stop it the user types 'deploy this app' or "
-                 "'stop my app'; to merge, 'merge it'. Never say you ran or merged anything.")
+                 "'stop my app'; to merge, 'merge it'. Never say you ran or merged anything. Never ask for a key or password in chat: "
+                 "the user types it under 'Settings and keys' on the Status page.")
         if found.get("url"):
             return (f"{head}It is running version {found['commit'][:7]} at {found['url']} (state {found['state']}). "
                     "Charts and model record links are in the 'Your app' box." + rules)

@@ -176,6 +176,9 @@ a.rail-link:hover, .rail-history a:hover { background: var(--surface-hover); }
 .workspace-frame[data-view="chat"] .workspace-page { padding-top: 0; padding-bottom: 0; }
 .workspace-sections { display: grid; gap: 1rem; padding-bottom: 1.4rem; }
 .standalone-field { max-width: 30rem; }
+.setting-form { align-items: end; }
+.setting-form label { flex: 1 1 12rem; }
+.setting-form > code { flex-basis: 100%; }
 .mobile-navigation { display: none; }
 .conversation { width: min(100%, 820px); margin-inline: auto; display: flex; flex-direction: column; gap: .85rem; min-height: calc(100svh - 58px); padding-block: 1rem 1.25rem; }
 .composer-actions { display: flex; align-items: center; gap: .45rem; }

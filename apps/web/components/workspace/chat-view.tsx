@@ -27,7 +27,7 @@ import { DataVersions } from "./data-versions";
 import { HelmChart } from "./helm-chart";
 import { KubernetesApp } from "./kubernetes-app";
 import { GoalSteps } from "./goal-steps";
-import { changeGoal, goalOf } from "../../lib/goal-request";
+import { changeGoal, chatbotGoal, goalOf } from "../../lib/goal-request";
 import { UnifiedApprovalCard } from "./unified-approval-card";
 import { PlanningProgress } from "./planning-progress";
 import { DocumentReview } from "./document-review";
@@ -90,7 +90,7 @@ function stepText(step: unknown, index: number) {
   return label || `Step ${index + 1}`;
 }
 
-type AppAsk = { kind: "run" | "status" | "stop" | "merge" | "unclear" | "slack" | "terraform" | "data" | "goal" | "helm" | "change"; project: string; conversation: string; text: string; trained?: string;
+type AppAsk = { kind: "run" | "status" | "stop" | "merge" | "unclear" | "slack" | "terraform" | "data" | "goal" | "helm" | "change" | "chatbot"; project: string; conversation: string; text: string; trained?: string;
   /** For a "change": when it was asked, and the part of the sentence that went to the model. */
   at?: number; sent?: string };
 
@@ -99,6 +99,7 @@ type AppAsk = { kind: "run" | "status" | "stop" | "merge" | "unclear" | "slack" 
 function appRequest(text: string): AppAsk["kind"] | null {
   const said = text.trim();
   if (said.length > 300 || /https?:|\brepo|github/i.test(said)) return null;
+  if (chatbotGoal(said)) return "chatbot";
   const goal = goalOf(said);
   if ([goal.data, goal.run, goal.slack].filter(Boolean).length > 1
     && !/^(how|why|what|explain)\b/i.test(said) && !/\b(code|write|fix|add|create|don'?t)\b/i.test(said)) return "goal";
@@ -131,7 +132,8 @@ const appAnswer: Record<AppAsk["kind"], string> = {
   terraform: "Terraform can run this app on this computer. First I make a plan, and nothing changes until you approve it.",
   data: "Your data stays on this computer. I train on it in a limited container, then you review the change as a pull request.",
   change: "Here are your steps. Each change waits for your approval, and only you merge.",
-  helm: "I can prepare a Helm chart and a workflow that publishes your app's image. You review them as a pull request. I can also run the app on a small Kubernetes on this computer, after you approve the plan.",
+  chatbot: "Here are your steps. I prepare all the files, you type the keys, and only you merge.",
+  helm: "I can run your app on a small Kubernetes on this computer, after you approve the plan. For another cluster, I can prepare a Helm chart and a workflow that publishes your app's image, as a pull request.",
   goal: "Here are your steps, in order. Each change waits for your approval.",
   unclear: "I want to get this right. What should I change or check? For example: “fix the error on the /predict page” or “add a test for the model”.",
 };
@@ -563,7 +565,7 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
   }
   // While the chat shows its own run buttons, the other run boxes must not repeat them.
   const showsRun = Boolean(appAsk && appAsk.project === projectId && appAsk.conversation === (chat.active ?? "")
-    && (["run", "status", "stop", "terraform"].includes(appAsk.kind) || (appAsk.kind === "goal" && goalOf(appAsk.text).run)
+    && (["run", "status", "stop", "terraform", "chatbot"].includes(appAsk.kind) || (appAsk.kind === "goal" && goalOf(appAsk.text).run)
       || (appAsk.kind === "change" && Boolean(changeGoal(appAsk.text)?.wants.run))));
 
   // The server keeps the goal, so a closed tab or another window finds it again.
@@ -577,8 +579,8 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
       .then(({ goal }) => {
         if (!current || goal?.project_id !== projectId) return;
         const change = changeGoal(goal.text);
-        setAppAsk(shown => shown?.conversation === conversation && !["goal", "change"].includes(shown.kind) ? shown
-          : { kind: change ? "change" : "goal", project: projectId, conversation, text: goal.text,
+        setAppAsk(shown => shown?.conversation === conversation && !["goal", "change", "chatbot"].includes(shown.kind) ? shown
+          : { kind: chatbotGoal(goal.text) ? "chatbot" : change ? "change" : "goal", project: projectId, conversation, text: goal.text,
             trained: goal.trained ?? undefined, at: goal.asked_at, sent: change?.head });
       }).catch(() => { /* the chat still works without it */ });
     return () => { current = false; };
@@ -611,7 +613,8 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
       return;
     }
     if (kind && projectId) {
-      keepAppAsk({ kind, project: projectId, conversation: chat.active ?? "", text: question.trim() });
+      keepAppAsk({ kind, project: projectId, conversation: chat.active ?? "", text: question.trim(),
+        ...(kind === "chatbot" ? { at: Math.floor(Date.now() / 1000) } : {}) });
       if (kind === "goal" && chat.active) {
         // Saved before training starts, so the training result has somewhere to be noted.
         try {
@@ -759,7 +762,8 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
     </div>}
     {(changeStage !== null || chat.plans.length > 0 || (chat.busy && approvedPlans.length > 0)) &&
       <TaskCard stage={planWaiting ? 0 : changeStage ?? 1} app={appStep}
-        working={planWaiting || (changeStage ?? 1) !== 1 ? "" : chat.busy ? "Preparing the changes…"
+        working={!planWaiting && chat.busy && (changeStage ?? 1) >= 4 ? "Working on your new message…"
+          : planWaiting || (changeStage ?? 1) !== 1 ? "" : chat.busy ? "Preparing the changes…"
           : changeStage === null ? "Ask me to prepare the changes." : ""} />}
     {chat.context.project_id && <AppPanel slot={setAppSlot} />}
     <div className="messages" role="log" aria-live="polite">
@@ -792,7 +796,8 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
         <strong>MercurivOps</strong><MarkdownBody content={chat.answer} reply />
       </article>}
       {appAsk && appAsk.project === projectId && appAsk.conversation === (chat.active ?? "") && <>
-        {appAsk.kind !== "change" && <article className="chat-message user"><strong>You</strong><p>{appAsk.text}</p></article>}
+        {appAsk.kind !== "change" && !(appAsk.kind === "chatbot" && chat.messages.some(item => item.role === "user" && item.content === appAsk.text))
+          && <article className="chat-message user"><strong>You</strong><p>{appAsk.text}</p></article>}
         <article ref={answered} className="chat-message assistant" aria-label="Deploy">
           <strong>MercurivOps</strong>
           <p>{appAsk.kind === "merge" ? mergeNote || "Ask again to open the merge popup." : appAnswer[appAsk.kind]}</p>
@@ -803,17 +808,24 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
               change={latestChange} stage={changeStage} autoStart={false} onAutoStarted={() => undefined}
               onTrained={() => undefined} onProposed={() => setProposed(count => count + 1)} />
           </>}
+          {appAsk.kind === "chatbot" && <GoalSteps key={appAsk.text} base={base} project={projectId} conversation={chat.active ?? ""}
+            wants={chatbotGoal(appAsk.text)!.wants} request={appAsk.text} askedAt={appAsk.at} madeAt={changeMade.at} mergeSha={changeMade.sha}
+            change={latestChange} stage={changeStage} autoStart={false} onAutoStarted={() => undefined}
+            onTrained={() => undefined} onProposed={() => setProposed(count => count + 1)}
+            onChatbot={(saved, at) => { keepAppAsk({ ...appAsk, conversation: saved.id, at }); chat.open(saved); }} />}
           {appAsk.kind === "slack" && <section className="card stack"><SlackAlerts base={base} project={projectId} /></section>}
-          {appAsk.kind === "helm" && <section className="card stack"><HelmChart base={base} project={projectId}
-            conversation={chat.active ?? ""} onProposed={() => setProposed(count => count + 1)} />
-            <KubernetesApp base={base} project={projectId} /></section>}
+          {appAsk.kind === "helm" && <section className="card stack">
+            <KubernetesApp base={base} project={projectId} />
+            <strong>Prepare a Helm chart for another cluster</strong>
+            <HelmChart base={base} project={projectId} conversation={chat.active ?? ""} onProposed={() => setProposed(count => count + 1)} />
+          </section>}
           {appAsk.kind === "data" && <section className="card stack"><DataVersions base={base} project={projectId}
             conversation={chat.active ?? ""} onProposed={() => setProposed(count => count + 1)} /></section>}
           {appAsk.kind === "goal" && <GoalSteps key={appAsk.text} base={base} project={projectId} conversation={chat.active ?? ""}
             wants={goalOf(appAsk.text)} trained={appAsk.trained} change={latestChange} stage={changeStage} mergeSha={changeMade.sha}
             autoStart={freshGoal} onAutoStarted={() => setFreshGoal(false)}
             onTrained={proposal => noteTrained(proposal)} onProposed={() => setProposed(count => count + 1)} />}
-          {!["merge", "unclear", "slack", "data", "goal", "helm", "change"].includes(appAsk.kind) && <section className="card stack turn-card">
+          {!["merge", "unclear", "slack", "data", "goal", "helm", "change", "chatbot"].includes(appAsk.kind) && <section className="card stack turn-card">
             <AppRun key={`${projectId}:${appAsk.kind}`} base={base} project={projectId} branch="" ask={appAsk.kind === "run"} terraform={appAsk.kind === "terraform"} />
           </section>}
         </article>
@@ -963,7 +975,7 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
     </section></PlanFold>}
     {chat.context.project_id && [false, true].map(server => <AppAlert key={`${chat.context.project_id}:${server}`}
       base={base} project={chat.context.project_id!} server={server} owner={owner} busy={chat.busy || Boolean(chat.activeRun)}
-      name={projectName.split("/").at(-1)} merged={mergedHere.split(" ")} started={chat.messages.length > 0}
+      name={projectName.split("/").at(-1)} merged={mergedHere.split(" ")} started={chat.messages.length > 0 || chat.busy}
       onFix={request => void chat.send(request, "plan", "coding")} />)}
     {chat.active && chat.context.project_id && <PlanChanges key={chat.active} base={base} conversation={chat.active}
       owner={owner} busy={chat.busy || Boolean(chat.activeRun)} panel={appSlot} onStage={followStage} runsElsewhere={showsRun}

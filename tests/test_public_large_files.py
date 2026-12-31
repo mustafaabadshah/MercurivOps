@@ -7,6 +7,13 @@ import pytest
 
 from foundation.v3 import github_engineering as engineering
 
+
+@pytest.fixture(autouse=True)
+def own_folder(tmp_path, monkeypatch):
+    monkeypatch.setattr(engineering.tempfile, "tempdir", str(tmp_path))
+    return tmp_path / "mercurivops-public-files"
+
+
 BIG = b"m" * (engineering.PUBLIC_DIRECT_BYTES + 1)
 SMALL = b"print('hi')\n"
 
@@ -65,3 +72,20 @@ def test_a_private_repository_is_never_downloaded_directly(monkeypatch):
     with pytest.raises(ValueError, match="larger than"):
         _client(private=True, big_size=engineering.SOURCE_MAX_BYTES + 1).read_source_tree(1, 2, "abc123")
     assert seen == []
+
+
+def test_a_large_file_is_kept_once_and_a_changed_copy_is_never_used(monkeypatch, own_folder):
+    seen: list = []
+    _serve(monkeypatch, BIG, seen)
+    client = _client(private=False)
+    for _ in range(2):
+        assert client.read_source_tree(1, 2, "abc123")["model/model.h5"] == BIG
+    assert len(seen) == 1  # seen live: 59 MB was downloaded again for every test run
+    kept = own_folder / _sha(BIG)
+    kept.write_bytes(BIG[:-1] + b"x")
+    assert client.read_source_tree(1, 2, "abc123")["model/model.h5"] == BIG
+    assert len(seen) == 2 and kept.read_bytes() == BIG
+    monkeypatch.setattr(engineering, "KEPT_FILES_MAX_BYTES", 10)
+    kept.unlink()
+    client.read_source_tree(1, 2, "abc123")
+    assert not list(own_folder.iterdir())

@@ -38,6 +38,7 @@ export function AutoApprove(props: Props) {
   const memory = useRef<AutoMemory>({ tries: 0 });
   const running = useRef(false);
   const failures = useRef(0);
+  const keys = useRef({ at: 0, missing: [] as string[] });
   const looked = useRef({ checks: 0, merge: 0, verdict: null as AutoSeen["checks"], id: "" });
 
   const save = useCallback(() => keep(latest.current.conversation,
@@ -78,7 +79,7 @@ export function AutoApprove(props: Props) {
         const found = await load<{ proposals: AutoChange[] }>(`${base}/conversations/${encodeURIComponent(conversation)}/change-proposals`);
         const change = (found.proposals ?? []).filter(item => item.status !== "DISMISSED").at(-1) ?? null;
         seen.change = change;
-        if (notes.after !== undefined && (change?.id ?? "") !== notes.after) delete notes.after;
+        if (notes.after !== undefined && (change?.id ?? "") !== notes.after) { delete notes.after; delete notes.again; }
         if (change?.status === "EXECUTED" && !change.merged) {
           if (notes.seen?.id !== change.id) notes.seen = { id: change.id, at: now };
           if (looked.current.id !== change.id) looked.current = { checks: 0, merge: now, verdict: null, id: change.id };
@@ -107,6 +108,14 @@ export function AutoApprove(props: Props) {
             seen.app = running.terraform && running.state !== "BUILDING"
               ? { ...running, detail: (await load<Terraform>(`${root}/app-run/terraform`)).detail } : running;
           }
+          // Read from GitHub only when the merged version is not the one answering yet.
+          if (notes.ran !== change.merge_sha && !(seen.app.state === "HEALTHY" && seen.app.commit.startsWith(change.merge_sha ?? "-"))) {
+            if (now - keys.current.at > 15_000) {
+              keys.current = { at: now, missing: (await load<{ missing: string[] }>(`${root}/settings/needed`)
+                .catch(() => ({ missing: [] }))).missing };
+            }
+            seen.missing = keys.current.missing;
+          }
           const slack = await load<{ state: string; on: boolean }>(`${root}/slack`).catch(() => null);
           seen.slack = slack && { connected: slack.state !== "NOT_CONNECTED", on: slack.on };
         }
@@ -120,6 +129,9 @@ export function AutoApprove(props: Props) {
       else if (step.do === "approve-plan") {
         notes.after = change?.id ?? ""; notes.worked = true; save();
         await latest.current.approvePlan();
+      } else if (step.do === "test-change" && change) {
+        await post(`${root}/app-run/tests/change?auto=1`, { proposal: change.id });
+        latest.current.onChanged();
       } else if (step.do === "open" && change) {
         notes.worked = true;
         const one = `${root}/github/proposals/${encodeURIComponent(change.id)}`;
@@ -136,6 +148,9 @@ export function AutoApprove(props: Props) {
       } else if (step.do === "fix" && change) {
         notes.tries += 1; notes.after = change.id; notes.worked = true; save();
         setSay(`Asking for a fix (${notes.tries} of ${AUTO_TRIES}).`);
+        await latest.current.ask(step.request);
+      } else if (step.do === "again") {
+        notes.again = true; save();
         await latest.current.ask(step.request);
       } else if (step.do === "run") {
         notes.worked = true;
@@ -193,9 +208,9 @@ export function AutoApprove(props: Props) {
       <h3>Turn on Auto-approve?</h3>
       <p>For this chat, MercurivOps will:</p>
       <ul>
-        <li>approve each plan and open its pull request</li>
-        <li>wait for the GitHub checks. If one fails, run your tests in a container with no network on this computer,
-          and ask for a fix, at most {AUTO_TRIES} times</li>
+        <li>approve each plan, run your tests on the change in a container with no network on this computer, and open its
+          pull request</li>
+        <li>wait for the GitHub checks. If a test or a check fails, ask for a fix, at most {AUTO_TRIES} times</li>
         <li>after you merge, run the new version here in place of the old one (with Terraform or Kubernetes where you use
           them), and turn on Slack alerts</li>
       </ul>

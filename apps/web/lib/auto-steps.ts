@@ -7,11 +7,15 @@ const WAIT_CHECKS = 20 * 60_000;
 export type AutoChange = {
   id: string; status: string; title: string; commit?: string | null; merged?: boolean; merge_sha?: string | null;
   changes_workflows?: boolean; outside_plan?: string[]; review_problems?: string[]; pull?: { number: number } | null;
+  /** The project's own tests on this change, before it goes to GitHub. */
+  tests?: { state: string; detail: string; weak?: string } | null;
 };
 export type AutoMemory = {
   tries: number;
   /** New file changes were asked for after this change; "" when there was none. */
   after?: string;
+  /** Asked once more, because an answer ended without saving any file changes. */
+  again?: boolean;
   /** The merged version Auto already started once, and the exact commit it started. */
   ran?: string;
   ranCommit?: string;
@@ -30,12 +34,14 @@ export type AutoSeen = {
   tests: { state: string; detail: string; commit: string } | null;
   app: { state: string; commit: string; detail: string } | null;
   slack: { connected: boolean; on: boolean } | null;
+  /** Names of keys the merged code asks for that the owner has not typed yet. */
+  missing?: string[];
 };
 export type AutoStep =
   | { do: "wait" | "you" | "stop" | "done"; say: string }
-  | { do: "approve-plan" | "open" | "alerts"; say: string }
+  | { do: "approve-plan" | "test-change" | "open" | "alerts"; say: string }
   | { do: "test" | "run"; commit: string; say: string }
-  | { do: "fix"; request: string; say: string };
+  | { do: "fix" | "again"; request: string; say: string };
 
 const fix = (change: AutoChange, problem: string): AutoStep => ({
   do: "fix", say: "Asking for a fix.",
@@ -44,11 +50,14 @@ const fix = (change: AutoChange, problem: string): AutoStep => ({
 
 export function nextAuto(seen: AutoSeen, memory: AutoMemory): AutoStep {
   if (seen.busy) return { do: "wait", say: "Working…" };
-  if (seen.plan) return seen.plan.ready ? { do: "approve-plan", say: "Approving the plan." }
+  if (seen.plan) return seen.plan.ready ? { do: "approve-plan", say: "Plan approved. Preparing the exact changes…" }
     : { do: "wait", say: "Waiting for the plan to be saved." };
   const change = seen.change;
   if (memory.after !== undefined && (change?.id ?? "") === memory.after) {
-    return { do: "stop", say: "No new file changes were prepared. Read the last reply." };
+    // Seen live: the model wrote "Saving the edits now:" and ended there.
+    return memory.again ? { do: "stop", say: "No new file changes were prepared. Read the last reply." }
+      : { do: "again", say: "Nothing was saved. Asking once more.",
+        request: "No file changes were saved. If the plan is approved, save its exact edits now. If not, make the plan." };
   }
   if (!change) return { do: "wait", say: "Ask for a change and I'll carry on from there." };
   const more = memory.tries < AUTO_TRIES;
@@ -58,6 +67,13 @@ export function nextAuto(seen: AutoSeen, memory: AutoMemory): AutoStep {
     if (change.review_problems?.length) return more
       ? fix(change, `The automatic check found problems: ${change.review_problems.join(" ")}`)
       : { do: "you", say: "The automatic check still finds problems. Read the lines before opening." };
+    if (!change.tests) return { do: "test-change", say: "Running your tests on this change first." };
+    if (change.tests.state === "RUNNING") return { do: "wait", say: "Running your tests on this change…" };
+    if (change.tests.state === "TESTS_FAILED") return more
+      ? fix(change, `The project's tests fail with these changes:\n${change.tests.detail.slice(-1500)}\nNever remove or weaken a test to make it pass.\n`)
+      : { do: "you", say: "The tests still fail. Read the changes before opening." };
+    // Asked for once only: a change that keeps the behaviour has no test that could fail without it.
+    if (change.tests.weak && memory.tries === 0) return fix(change, `${change.tests.weak} Make the test fail without the change.`);
     return { do: "open", say: "Opening the pull request." };
   }
   if (change.status === "EXECUTING") return { do: "wait", say: "Opening the pull request…" };
@@ -93,11 +109,12 @@ export function nextAuto(seen: AutoSeen, memory: AutoMemory): AutoStep {
   const answering = seen.app.state === "HEALTHY" && Boolean(version)
     && (seen.app.commit.startsWith(version) || (memory.ran === version && seen.app.commit === memory.ranCommit));
   if (!answering) {
+    if (seen.missing?.length) return { do: "you", say: `This app asks for ${seen.missing.join(", ")}. Type ${seen.missing.length === 1 ? "it" : "them"} in “Settings and keys”; I never add keys.` };
     if (memory.ran !== version) return { do: "run", commit: version, say: "Running the merged version." };
     return more ? fix(change, `After the merge the new version did not run: ${seen.app.detail || seen.app.state}`)
       : { do: "stop", say: `The new version still does not run. ${seen.app.detail}` };
   }
   if (seen.slack?.connected && !seen.slack.on) return { do: "alerts", say: "Turning alerts on." };
   return { do: "done", say: seen.slack && !seen.slack.connected
-    ? "The app runs and answers. Connect Slack if you want alerts." : "The app runs and answers." };
+    ? "Finished: the new version started and answered. Connect Slack if you want alerts." : "Finished: the new version started and answered." };
 }

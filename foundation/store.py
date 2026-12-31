@@ -139,6 +139,17 @@ class WorkspaceCustomServer(Base):
     checked_at: Mapped[int]
 
 
+class ProjectSetting(Base):
+    """One setting or key of a project's app. The value is encrypted and only the runner reads it."""
+
+    __tablename__ = "project_settings"
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id"), primary_key=True)
+    name: Mapped[str] = mapped_column(primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"))
+    ciphertext: Mapped[str]
+    updated_at: Mapped[int]
+
+
 class WorkspaceRoute(Base):
     __tablename__ = "workspace_routes"
     workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), primary_key=True)

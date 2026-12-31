@@ -4,6 +4,8 @@ import { useCallback, useEffect, useState } from "react";
 import { AppStatus, appText, useAppStatus } from "../../lib/app-status";
 import { failureMessage, load, post, WorkspaceApiError } from "../../lib/workspace-api";
 import { AppServer } from "./app-server";
+import { AppSettings } from "./app-settings";
+import { Modal } from "./modal";
 import { TerraformApp } from "./terraform-app";
 
 type Scan = {
@@ -84,10 +86,13 @@ export function AppRun({ base, project, branch, server = false, ask = false, ter
   const serverChanged = useCallback(() => { void read(); }, [read]);
   const settings = server && <AppServer base={base} project={project} connected={!absent} onChange={serverChanged} />;
   const [preview, setPreview] = useState<Preview | null>(null);
+  const [pressed, setPressed] = useState(false); // the person asked, so the version already running is offered too
   const [working, setWorking] = useState(false);
   const [scan, setScan] = useState<Scan | null>(null);
   const [scanning, setScanning] = useState(false);
   const [error, setError] = useState("");
+  const [keysOpen, setKeysOpen] = useState(false);
+  const [missing, setMissing] = useState<string[]>([]);
 
   const state = run?.state;
   const commit = run?.commit ?? "";
@@ -106,7 +111,7 @@ export function AppRun({ base, project, branch, server = false, ask = false, ter
     finally { setWorking(false); }
   }
 
-  const look = () => act(async () => { setScan(null); setPreview(await load<Preview>(`${url}/preview`)); });
+  const look = () => act(async () => { setScan(null); setPreview(await load<Preview>(`${url}/preview`)); setPressed(true); });
   const check = () => act(async () => {
     setScanning(true); setScan(null);
     try { setScan(await post<Scan>(`${url}/scan`, { commit: preview!.commit })); }
@@ -117,11 +122,20 @@ export function AppRun({ base, project, branch, server = false, ask = false, ter
     if (!ask) return;
     load<Preview>(`${url}/preview`).then(setPreview).catch(failure => setError(failureMessage(failure)));
   }, [ask, url]);
-  // Nothing to approve when the version on offer is the one already answering.
-  const offered = preview && !(run?.state === "HEALTHY" && run.commit === preview.commit) ? preview : null;
+  // Nothing to approve when the version on offer is the one already answering, unless the person asks: a changed key
+  // reaches the app only when it starts again.
+  const again = Boolean(preview && run?.state === "HEALTHY" && run.commit === preview.commit);
+  const offered = again && !pressed ? null : preview;
+  // Asked before running: an app that starts without its key only fails later, and less clearly.
+  const offeredCommit = !server && offered?.has_dockerfile ? offered.commit : "";
+  useEffect(() => {
+    if (!offeredCommit) return;
+    load<{ missing: string[] }>(`${base}/projects/${encodeURIComponent(project)}/settings/needed`)
+      .then(found => setMissing(found.missing)).catch(() => { /* the settings screen says why */ });
+  }, [offeredCommit, base, project]);
   const approve = () => act(async () => {
     await post(`${url}/run`, { commit: preview!.commit });
-    setPreview(null);
+    setPreview(null); setPressed(false);
   });
   const goBack = () => act(async () => { await post(`${url}/go-back`, { commit: run!.commit }); });
   const stop = () => act(async () => { await post(`${url}/stop`, {}); });
@@ -130,29 +144,38 @@ export function AppRun({ base, project, branch, server = false, ask = false, ter
   return <div className="stack" data-testid={server ? "app-run-server" : "app-run"} data-next-review tabIndex={-1}>
     <strong>{server ? "Put it on your server" : byTerraform ? "Run it with Terraform" : "Run it on this computer"}</strong>
     <small className="muted">This runs the latest merged code{branch && <> on <code>{branch}</code></>}.</small>
-    {run && <p role="status">{building && <span className="spinner" aria-hidden="true" />}
+    {/* Terraform says below what it is doing: while it only plans or removes, the app is not "starting". */}
+    {run && !(byTerraform && building) && <p role="status">{building && <span className="spinner" aria-hidden="true" />}
       {appText(run)}{run.commit ? ` Version ${run.commit.slice(0, 7)}.` : ""}</p>}
     {run?.detail && run.state !== "UNAVAILABLE" && <p className="banner warn">{run.detail}</p>}
     {offered && !byTerraform && !quiet && <div className="stack">
       <p>Version <code>{offered.commit.slice(0, 7)}</code> of {offered.repository}, branch <code>{offered.branch}</code>.</p>
+      {again && <p>This version is already running. Start it again to give it the keys you changed. The app is away for a few seconds.</p>}
       {offered.has_dockerfile
-        ? <p className="muted">Building runs this repository&apos;s own code in Docker{server ? " on your server, and anyone on the internet can open the app" : ""}. It gets none of your keys.</p>
+        ? <p className="muted">Building runs this repository&apos;s own code in Docker{server ? " on your server, and anyone on the internet can open the app" : ""}. It gets only the keys you saved for this project.</p>
         : <p className="banner warn">This version has no Dockerfile. Ask in chat to add one, then merge it.</p>}
       {offered.warnings.map(warning => <p key={warning} className="banner warn">{warning}</p>)}
+      {missing.length > 0 && !server && <div className="banner warn" role="status">This app asks for {missing.join(", ")}. It may not work without {missing.length === 1 ? "it" : "them"}.{" "}
+        <button type="button" className="ghost" onClick={() => setKeysOpen(true)}>Type {missing.length === 1 ? "it" : "them"} now</button></div>}
       {scanning && <p role="status">Checking the files. The first check also downloads a list of known holes.</p>}
       {scan && <ScanResult scan={scan} />}
     </div>}
     {(error || (Boolean(failure) && !absent)) && <div className="error" role="alert">{error || failureMessage(failure)}</div>}
     <div className="row">
       {byTerraform || quiet ? null : offered?.has_dockerfile
-        ? <button type="button" className="primary" data-next-step={nextStep} data-next-action="Review and run" disabled={working || building} onClick={() => void approve()}>{server ? "Approve & put online" : "Approve & run"}</button>
+        ? <button type="button" className="primary" data-next-step={nextStep} data-next-action="Review and run" disabled={working || building} onClick={() => void approve()}>{again ? "Approve & start again" : server ? "Approve & put online" : "Approve & run"}</button>
         : <button type="button" className="ghost" data-next-step={nextStep} data-next-action="Review and run" data-next-press disabled={working || building} onClick={() => void look()}>{run?.url ? "Run the latest version" : "Run this version"}</button>}
       {offered && !byTerraform && !quiet && <button type="button" className="ghost" disabled={working || building} onClick={() => void check()}>
         {scanning ? "Checking…" : "Check for security problems"}</button>}
       {run?.url && <a href={run.url} target="_blank" rel="noreferrer">Open the app</a>}
       {run?.can_go_back && !byTerraform && !quiet && <button type="button" className="ghost" disabled={working} onClick={() => void goBack()}>Go back</button>}
       {run?.url && !building && !byTerraform && !quiet && <button type="button" className="ghost" disabled={working} onClick={() => void stop()}>Stop</button>}
+      {!server && !quiet && <button type="button" className="ghost" onClick={() => setKeysOpen(true)}>Settings and keys</button>}
     </div>
+    {keysOpen && <Modal label="Settings and keys" onClose={() => setKeysOpen(false)}>
+      <h3>Settings and keys</h3>
+      <AppSettings base={base} project={project} onChange={setMissing} />
+    </Modal>}
     {quiet && <p className="muted">{quiet}</p>}
     {byTerraform && !quiet && <TerraformApp url={url} busy={building} onChange={() => { setError(""); return read(); }} />}
     {!server && started && <ToolLinks base={base} project={project} />}

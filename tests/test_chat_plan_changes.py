@@ -156,6 +156,26 @@ def test_what_the_check_finds_is_sent_back_once_and_then_shown_to_the_user(chat)
     assert "app.run(debug=False)" in STATE["reviewed"][0]
 
 
+def test_failing_project_tests_are_sent_back_once_and_then_shown_to_the_user(chat, monkeypatch):
+    chat.digest = _approve(chat).json()["digest"]
+    asked = []
+
+    def test_change(_workspace, _project, _read, _base, changed, seconds):
+        assert 0 < seconds <= 45
+        asked.append(changed)
+        return {"state": "TESTS_FAILED", "detail": "assert 2 == 1"}
+
+    monkeypatch.setattr(chat.app.state.check_apps, "test_change", test_change)
+    STATE["calls"] = 2
+    chat.send()
+    first, second = [json.loads(item) for item in STATE["results"]]
+    assert first["status"] == "blocked" and first["problems"] == ["assert 2 == 1"]
+    assert second["status"] == "awaiting_user_approval" and second["tests"] == "TESTS_FAILED"
+    [proposal] = _shown(chat)
+    assert proposal["tests"] == {"state": "TESTS_FAILED", "detail": "assert 2 == 1"}
+    assert asked[0] == {"app.py": b"app.run(debug=False)\n"}
+
+
 def test_a_clean_check_is_recorded_and_an_unreadable_answer_counts_as_not_checked(chat):
     chat.digest = _approve(chat).json()["digest"]
     STATE["review"] = '{"problems": []}'

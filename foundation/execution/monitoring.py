@@ -51,11 +51,14 @@ providers:
 """
 
 
-def _dashboard() -> str:
+def _dashboard(names: dict[str, str]) -> str:
+    # The open measurements page has short ids only; the readable names stay in Grafana's own file on this computer.
+    readable = [{"matcher": {"id": "byName", "options": label}, "properties": [{"id": "displayName", "value": name}]}
+                for label, name in sorted(names.items())]
     panels = [
         {"id": number, "title": title, "type": "timeseries", "datasource": {"type": "prometheus", "uid": "mercurivops"},
          "gridPos": {"x": 0, "y": (number - 1) * 7, "w": 24, "h": 7},
-         "fieldConfig": {"defaults": {"unit": unit, "min": 0}, "overrides": []},
+         "fieldConfig": {"defaults": {"unit": unit, "min": 0}, "overrides": readable},
          "targets": [{"refId": "A", "expr": MEASURES[measure], "legendFormat": "{{app}} {{place}}"}]}
         for number, (title, measure, unit) in enumerate(
             [("Is the app answering? (1 = yes)", "up", "none"), ("Response time", "seconds", "s"),
@@ -70,6 +73,15 @@ class Monitoring:
                  folder: Path | None = None):
         self._docker, self._fetch, self._wait, self._clock = run, fetch, wait, clock
         self._folder = folder or Path.home() / ".mercurivops" / "monitoring"
+        self._names: dict[str, str] = {}
+
+    def name_apps(self, names: dict[str, str]) -> None:
+        """What the charts call each app, by its label. Grafana reads its file again by itself."""
+        if names != self._names:
+            self._names = names
+            file = self._folder / "grafana" / "dashboards" / "apps.json"
+            if file.exists():
+                file.write_text(_dashboard(names), encoding="utf-8", newline="\n")
 
     def _container(self, name: str) -> str:
         found = self._docker(["container", "inspect", name, "--format", "{{.State.Running}}"], 30.0)
@@ -87,7 +99,7 @@ class Monitoring:
 
     def _write_settings(self) -> None:
         files = {"prometheus.yml": _SCRAPE, "grafana/datasources/prometheus.yml": _DATASOURCE,
-                 "grafana/dashboards/provider.yml": _PROVIDER, "grafana/dashboards/apps.json": _dashboard()}
+                 "grafana/dashboards/provider.yml": _PROVIDER, "grafana/dashboards/apps.json": _dashboard(self._names)}
         for name, text in files.items():
             target = self._folder / name
             target.parent.mkdir(parents=True, exist_ok=True)

@@ -78,6 +78,7 @@ def install_terraform_app_routes(
     start: Callable,
     app_factory: Callable[[str], Any],
     terraform: Callable[[str, Any], Any],
+    no_settings: Callable[..., None],
 ) -> None:
     """``start`` runs one job at a time and is shared with the Run button, so the two never work at once."""
 
@@ -136,6 +137,7 @@ def install_terraform_app_routes(
         engine = installation_id = repository_id = None
         label = project_id
         if not body.remove:
+            no_settings(db, workspace_id, project_id, "Terraform")
             engine, installation_id, repository_id, repo = head_of(db, session, workspace_id, project_id)
             if body.commit != repo["head_commit"]:
                 raise HTTPException(409, "The branch has a newer commit than the one shown. Look again.")

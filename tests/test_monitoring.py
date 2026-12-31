@@ -26,7 +26,8 @@ def test_both_are_local_only_and_grafana_has_no_accounts(tmp_path):
         return subprocess.CompletedProcess(arguments, 0, "", "")
 
     ok = lambda method, url, **request: httpx.Response(200, request=httpx.Request(method, url))  # noqa: E731
-    Monitoring(run=run, fetch=ok, wait=lambda seconds: None, folder=tmp_path).start()
+    monitoring = Monitoring(run=run, fetch=ok, wait=lambda seconds: None, folder=tmp_path)
+    monitoring.start()
 
     prometheus, grafana = [command for command in commands if command[0] == "run"]
     assert prometheus[prometheus.index("--publish") + 1] == "127.0.0.1:9090:9090"
@@ -37,6 +38,12 @@ def test_both_are_local_only_and_grafana_has_no_accounts(tmp_path):
     dashboard = json.loads((tmp_path / "grafana/dashboards/apps.json").read_text(encoding="utf-8"))
     assert [panel["targets"][0]["expr"] for panel in dashboard["panels"]] == [
         "mercurivops_app_up", "mercurivops_app_response_seconds", "mercurivops_app_memory_bytes"]
+    # A chart line reads as the project, not as "0c78cddb3172".
+    monitoring.name_apps({"0c78cddb3172 this computer": "team/app (this computer)"})
+    named = json.loads((tmp_path / "grafana/dashboards/apps.json").read_text(encoding="utf-8"))
+    assert all(panel["fieldConfig"]["overrides"] == [{
+        "matcher": {"id": "byName", "options": "0c78cddb3172 this computer"},
+        "properties": [{"id": "displayName", "value": "team/app (this computer)"}]}] for panel in named["panels"])
 
 
 def test_the_watcher_publishes_what_it_sees(world, fake, monkeypatch):  # noqa: F811

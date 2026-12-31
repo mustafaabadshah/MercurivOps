@@ -549,7 +549,7 @@ def test_p7_2_gate2_postgres_migration_schema_and_production_startup(
             connection.execute(text("SELECT version_num FROM alembic_version")).scalars().all()
         )
         pg_version = connection.execute(text("SELECT version()")).scalar_one()
-        assert revisions == [SCHEMA_REVISION] == ["r28_001"]
+        assert revisions == [SCHEMA_REVISION] == ["r29_001"]
 
     inspector = inspect(engine)
     tables = set(inspector.get_table_names())

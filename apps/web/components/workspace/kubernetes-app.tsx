@@ -21,9 +21,11 @@ export function KubernetesApp({ base, project, onState }: {
   const commit = status?.commit ?? "";
   useEffect(() => { onState?.(state, commit); }, [state, commit]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { read().catch(failure => setError(failureMessage(failure))); }, [read]);
+  // Looked at now and then while nothing happens too: a cluster that stopped must not keep reading "and answers".
   useEffect(() => {
-    if (!going) return;
-    const timer = window.setInterval(() => { read().catch(() => { /* the next look tries again */ }); }, 4000);
+    const timer = window.setInterval(() => {
+      if (going || !document.hidden) read().catch(() => { /* the next look tries again */ });
+    }, going ? 4_000 : 20_000);
     return () => window.clearInterval(timer);
   }, [going, read]);
 
@@ -49,8 +51,9 @@ export function KubernetesApp({ base, project, onState }: {
   return <div className="stack" data-testid="kubernetes-app">
     <strong>Run it on Kubernetes on this computer</strong>
     {status.missing && <p className="banner warn">The tool image {status.missing} is not downloaded on this computer.</p>}
-    {going && <p role="status"><span className="spinner" aria-hidden="true" />Working. Starting Kubernetes can take several minutes.</p>}
-    {!going && status.detail && <p role="status" className={["HEALTHY", "REMOVED"].includes(status.state) ? "muted" : "banner warn"}>{status.detail}</p>}
+    {off && <p role="status"><span className="spinner" aria-hidden="true" />{going
+      ? "Working. Starting Kubernetes can take several minutes." : "Getting ready…"}</p>}
+    {!off && status.detail && <p role="status" className={["HEALTHY", "REMOVED"].includes(status.state) ? "muted" : "banner warn"}>{status.detail}</p>}
     {waiting && <p>Helm will {waiting.upgrade ? "upgrade to" : "install"} version <code>{waiting.commit.slice(0, 7)}</code>:
       {" "}{waiting.resources.join(" and ")}, open only on this computer.</p>}
     {error && <div className="error" role="alert">{error}</div>}

@@ -7,7 +7,7 @@ import ts from "typescript";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const transpiled = ts.transpileModule(readFileSync(path.join(root, "lib/goal-request.ts"), "utf8"),
   { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
-const { changeGoal, goalOf } = await import(`data:text/javascript;base64,${Buffer.from(transpiled).toString("base64")}`);
+const { changeGoal, chatbotGoal, goalOf } = await import(`data:text/javascript;base64,${Buffer.from(transpiled).toString("base64")}`);
 
 const whole = changeGoal("Make /version return 2, then merge, run it and tell me on Slack if it stops.");
 assert.equal(whole.head, "Make /version return 2");
@@ -33,4 +33,13 @@ for (const said of [
 
 assert.equal(goalOf("Put it on Kubernetes and tell me if it stops").run, true);
 assert.equal(goalOf("Scale the deployment on Kubernetes and tell me on Slack").run, false);
+const company = chatbotGoal("Deploy a chatbot that answers questions about my company, then tell me on Slack if it stops.");
+assert.equal(company.purpose, "Answers questions about my company.");
+assert.ok(company.wants.slack && company.wants.chatbot && company.wants.run);
+assert.equal(chatbotGoal("Make me a small LangGraph agent for my shop and run it").purpose, "Helps with my shop.");
+assert.equal(chatbotGoal("I want a new chatbot").purpose, "");
+assert.equal(changeGoal("Create a chatbot for my shop and deploy it"), null);
+// The one that is already there is an ordinary app: changing or running it keeps its old handling.
+for (const said of ["Deploy my chatbot", "Make the chatbot answer in Urdu and deploy it", "How do I build a chatbot?",
+  "Add a page that opens a chatbot", "Fix a bug in the chatbot"]) assert.equal(chatbotGoal(said), null, said);
 console.log("goal request: ok");

@@ -22,6 +22,7 @@ from foundation.execution import security_scan
 from foundation.execution.local_app import MEMORY_BYTES, AppRunError, LocalApp
 from foundation.execution.slack_alerts import MEMORY_SHARE, SLOW_SECONDS, SlackAlerts
 from foundation.observability.metrics import record_app
+from foundation.routes.app_settings import setting_names
 from foundation.routes.kubernetes_app import install_kubernetes_app_routes
 from foundation.routes.project_tests import install_project_test_routes
 from foundation.routes.terraform_app import install_terraform_app_routes
@@ -59,6 +60,7 @@ def install_app_run_routes(
     place: str = "",
     terraform: Callable[[str, Any], Any] | None = None,
     control: Callable[[Any, str], dict[str, str]] | None = None,
+    settings: Callable[[str, str], dict[str, str]] = lambda _workspace, _project: {},
 ) -> Callable[[], None]:
     """The callables match ``install_github_verification_routes``. ``unavailable`` says why apps cannot
     run in this place, or nothing. ``place`` is empty for this computer; each place has its own address and state.
@@ -67,9 +69,26 @@ def install_app_run_routes(
     """
     base = "/workspaces/{workspace_id}/projects/{project_id}/app-run" + (f"-{place}" if place else "")
 
+    owners: dict[str, tuple[str, str]] = {}  # which project a key stands for, so its app gets only its own settings
+    plain_app = app_factory
+
     def key_for(workspace_id: str, project_id: str) -> str:
         name = f"{workspace_id}:{project_id}" + (f":{place}" if place else "")
-        return hashlib.sha256(name.encode()).hexdigest()[:12]
+        key = hashlib.sha256(name.encode()).hexdigest()[:12]
+        owners[key] = (workspace_id, project_id)
+        return key
+
+    def app_factory(key: str) -> Any:
+        app = plain_app(key)
+        if key in owners:
+            app.settings = lambda: settings(*owners[key])
+        return app
+
+    def no_settings(db, workspace_id: str, project_id: str, where: str) -> None:
+        """Keys go only to an app started by the Run button on this computer: the other ways would store them."""
+        if names := setting_names(db, workspace_id, project_id):
+            raise HTTPException(409, f"This app has saved keys ({', '.join(names)}), and {where} cannot keep them safe "
+                                     "yet. Use the normal Run button on this computer.")
 
     def require_place() -> None:
         if reason := unavailable():
@@ -267,11 +286,12 @@ def install_app_run_routes(
                 _jobs[key] = {"state": result["state"], "detail": result.get("detail", "")}
 
     def start(db, workspace_id: str, actor_id: str, key: str, label: str,
-              action: Callable[[Any], dict[str, Any]], audit_action: str) -> dict[str, str]:
+              action: Callable[[Any], dict[str, Any]], audit_action: str,
+              detail: str = "owner_approved") -> dict[str, str]:
         if not _building.acquire(blocking=False):
             raise HTTPException(409, "Another app is being built or started. Try again when it finishes.")
         try:
-            record_audit(db, workspace_id, actor_id, audit_action, label, "allowed", "owner_approved")
+            record_audit(db, workspace_id, actor_id, audit_action, label, "allowed", detail)
             db.commit()
             _jobs[key] = {"state": "BUILDING", "detail": "", "kind": audit_action}
             threading.Thread(target=work, args=(key, workspace_id, actor_id, action, label), daemon=True).start()
@@ -355,6 +375,8 @@ def install_app_run_routes(
         engine, installation_id, repository_id, repo = head_of(db, session, workspace_id, project_id)
         if body.commit != repo["head_commit"]:
             raise HTTPException(409, "The branch has a newer commit than the one you approved. Look again.")
+        if place:
+            no_settings(db, workspace_id, project_id, "an online server")
         not_terraform(key_for(workspace_id, project_id))
 
         def action(app: Any) -> dict[str, Any]:
@@ -406,16 +428,17 @@ def install_app_run_routes(
             router, base=base, auth=auth, get_db=get_db, authorize_read=authorize_read,
             authorize_owner=authorize_owner, record_audit=record_audit, session_factory=session_factory,
             control=control, require_place=require_place, key_for=key_for, head_of=head_of, building=building,
-            start=start, app_factory=app_factory, terraform=terraform)
+            start=start, app_factory=app_factory, terraform=terraform, no_settings=no_settings)
 
     if not place:
-        install_project_test_routes(
+        check_apps.test_change = install_project_test_routes(
             router, base=base, auth=auth, get_db=get_db, authorize_owner=authorize_owner,
-            require_place=require_place, key_for=key_for, head_of=head_of, start=start, app_factory=app_factory)
+            require_place=require_place, key_for=key_for, head_of=head_of, start=start, app_factory=app_factory,
+            builder=_building, unavailable=unavailable)
         install_kubernetes_app_routes(
             router, base=base, auth=auth, get_db=get_db, authorize_owner=authorize_owner,
             require_place=require_place, key_for=key_for, head_of=head_of, building=building, start=start,
-            app_factory=app_factory)
+            app_factory=app_factory, no_settings=no_settings)
 
     # What runs for a project, for the chat: it must not guess whether the app is up or where.
     check_apps.status = lambda workspace_id, project_id: view(key_for(workspace_id, project_id))

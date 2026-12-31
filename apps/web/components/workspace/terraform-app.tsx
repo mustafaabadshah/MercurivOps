@@ -56,8 +56,9 @@ export function TerraformApp({ url, busy, onChange }: { url: string; busy: boole
   const proposed = going ? null : status.plan;
   const off = going || working;
   return <div className="stack" data-testid="terraform-app">
-    {going && <p role="status"><span className="spinner" aria-hidden="true" />Terraform is working. The first time can take several minutes.</p>}
-    {!going && status.detail && <p role="status" className={["HEALTHY", "REMOVED", "NO_CHANGES"].includes(status.state) ? "muted" : "banner warn"}>{status.detail}</p>}
+    {off && <p role="status"><span className="spinner" aria-hidden="true" />{going
+      ? "Terraform is working. The first time can take several minutes." : "Getting ready…"}</p>}
+    {!off && status.detail && <p role="status" className={["HEALTHY", "REMOVED", "NO_CHANGES"].includes(status.state) ? "muted" : "banner warn"}>{status.detail}</p>}
     {proposed && <div className="stack" aria-label="Terraform plan">
       <p><strong>{count(proposed)}</strong></p>
       <p className={proposed.replaces ? "banner warn" : undefined}>{meaning(proposed)}</p>

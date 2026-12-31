@@ -18,7 +18,7 @@ export function HomeLists({ base, recent, projects, waiting, open, choose }: {
   useEffect(() => {
     let current = true;
     setBroken([]);
-    void Promise.all(projects.slice(0, 12).map(async project => {
+    const look = () => void Promise.all(projects.slice(0, 12).map(async project => {
       try {
         const status = await load<AppStatus>(`${base}/projects/${encodeURIComponent(project.id)}/app-run`);
         const phase = appPhase(status);
@@ -26,7 +26,10 @@ export function HomeLists({ base, recent, projects, waiting, open, choose }: {
           text: phase === "crashed" ? "the app stopped unexpectedly" : "the app is not responding" } : null;
       } catch { return null; /* a status that cannot be read says nothing */ }
     })).then(found => { if (current) setBroken(found.filter((item): item is Broken => Boolean(item))); });
-    return () => { current = false; };
+    look();
+    // An app that came back must not stay on this list while the page is open.
+    const timer = window.setInterval(() => { if (!document.hidden) look(); }, 30_000);
+    return () => { current = false; window.clearInterval(timer); };
   }, [base, ids]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!recent.length && !waiting.length && !broken.length) return null;

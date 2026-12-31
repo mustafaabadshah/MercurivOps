@@ -17,10 +17,25 @@ export const goalOf = (said: string) => ({
 // "…, then merge", "… and deploy it": where the change ends and what to do with it begins.
 const afterwards = /(?:[,;]\s*)?\b(?:and then|then|after that|and)\s+(?=(?:merge(?=\s*(?:it\b|the\b|and\b|[,.!]|$))|run it\b|run (?:the|my|this) app\b|deploy(?=\s*(?:it\b|this\b|the\b|my\b|to\b|on\b|[,.!]|$))|go live\b|put it on (?:kubernetes|k8s)\b|(?:tell|alert|notify|warn) me\b|slack me\b))/i;
 
+const bot = String.raw`(?:chat ?bot|ai (?:assistant|agent|helper)|langgraph (?:agent|bot|app))`;
+const newBot = new RegExp(String.raw`\b(?:deploy|make|build|create|set up|start|launch|give me|i (?:want|need))\b.{0,30}\b(?:an?|new)\s+(?:[\w-]+\s+){0,4}?${bot}\b`, "i");
+
+/** A new chatbot from one sentence. What it should do is the owner's own words, which they can still change. */
+export function chatbotGoal(text: string) {
+  const said = text.trim();
+  if (said.length > 400 || /^(how|why|what|when|should|explain|is|are|can|does)\b/i.test(said) || /\bdon'?t\b/i.test(said) || !newBot.test(said)) return null;
+  const about = new RegExp(String.raw`${bot}\s+(that|which|who|to|for)\s+(.+)$`, "i").exec(said);
+  // "…, then run it and tell me on Slack" is for MercurivOps, not for the chatbot.
+  const purpose = `${about?.[1].toLowerCase() === "for" ? "helps with " : ""}${about?.[2] ?? ""}`.replace(/[,;.]?\s*(?:\b(?:and|then)\s+)+(?:merge|run|deploy|go live|tell me|alert me|notify me|slack)\b.*$/i, "")
+    .replace(/[.!\s]+$/, "");
+  return { purpose: purpose && purpose[0].toUpperCase() + purpose.slice(1) + ".",
+    wants: { code: true, chatbot: true, data: false, terraform: false, kubernetes: false, run: true, slack: goalOf(said).slack } };
+}
+
 /** A change to the code followed by what to do with it. Only the change itself goes to the model. */
 export function changeGoal(text: string) {
   const said = text.trim();
-  if (said.length > 400 || /^(how|why|what|when|should|explain|is|are)\b/i.test(said) || /\bdon'?t\b/i.test(said)) return null;
+  if (said.length > 400 || /^(how|why|what|when|should|explain|is|are)\b/i.test(said) || /\bdon'?t\b/i.test(said) || chatbotGoal(said)) return null;
   const found = afterwards.exec(said);
   if (!found) return null;
   const head = said.slice(0, found.index).trim();

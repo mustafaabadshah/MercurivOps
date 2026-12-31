@@ -17,7 +17,15 @@ const act = (seen, memory = { tries: 0 }) => nextAuto({ ...empty, ...seen }, mem
 
 assert.equal(act({ busy: true, change }), "wait");
 assert.equal(act({ plan: { id: "p", ready: true } }), "approve-plan");
-assert.equal(act({ change }), "open");
+// The project's own tests come before the pull request.
+assert.equal(act({ change }), "test-change");
+assert.equal(act({ change: { ...change, tests: { state: "RUNNING", detail: "" } } }), "wait");
+assert.equal(act({ change: { ...change, tests: { state: "TESTS_FAILED", detail: "x" } } }), "fix");
+assert.equal(act({ change: { ...change, tests: { state: "TESTS_FAILED", detail: "x" } } }, { tries: 3 }), "you");
+const weak = { ...change, tests: { state: "TESTS_PASSED", detail: "", weak: "test_a.py also passes without the change." } };
+assert.equal(act({ change: weak }), "fix");
+assert.equal(nextAuto({ ...empty, change: weak }, { tries: 1 }).do, "open"); // asked for once only
+for (const state of ["TESTS_PASSED", "NOT_RUN"]) assert.equal(act({ change: { ...change, tests: { state, detail: "" } } }), "open");
 // What a person must read is left to the person.
 assert.equal(act({ change: { ...change, changes_workflows: true } }), "you");
 assert.equal(act({ change: { ...change, outside_plan: ["x.py"] } }), "you");
@@ -33,11 +41,14 @@ assert.equal(act({ ...failed, tests: { state: "RUNNING", detail: "", commit: ope
 const step = nextAuto({ ...empty, ...failed, tests: { state: "TESTS_FAILED", detail: "assert 2 == 1", commit: open.commit } }, { tries: 2 });
 assert.ok(step.do === "fix" && step.request.includes("assert 2 == 1"));
 assert.equal(act(failed, { tries: 3 }), "stop");
-assert.equal(act({ change: open }, { tries: 0, after: "c1" }), "stop");
+assert.equal(act({ change: open }, { tries: 0, after: "c1" }), "again"); // an answer that saved nothing is asked once more
+assert.equal(act({ change: open }, { tries: 0, after: "c1", again: true }), "stop");
 
 const stopped = { state: "NOT_RUNNING", commit: "", detail: "" };
 const healthy = { state: "HEALTHY", commit: merged.merge_sha, detail: "" };
 assert.equal(act({ change: merged, app: stopped }), "run");
+// A key is typed by the owner, never by Auto-approve.
+assert.equal(act({ change: merged, app: stopped, missing: ["OPENAI_API_KEY"] }), "you");
 assert.equal(act({ change: merged, app: stopped }, { tries: 0, ran: merged.merge_sha }), "fix");
 assert.equal(act({ change: merged, app: stopped }, { tries: 3, ran: merged.merge_sha }), "stop");
 // The old version still answering is not the new one running.

@@ -1,10 +1,11 @@
 """Two mistakes a model made in real changes are now sent back to it before the person sees them."""
 import json
 
+from langchain_core.messages import AIMessage
 from sqlalchemy import select
 
 from foundation.store import AgentRun
-from foundation.v3.change_review import syntax_problems
+from foundation.v3.change_review import _problems_in, review_changes, syntax_problems
 from tests.test_chat_plan_changes import _approve, chat, world  # noqa: F401
 
 TABLE = "## Endpoints\n\n| Route | Returns |\n| --- | --- |\n| `/health` | OK |\n"
@@ -25,6 +26,61 @@ class InfoTest(unittest.TestCase):
 
 def _server_test(*cleanups):
     return SERVER_TEST.replace("{cleanups}", "\n        ".join(cleanups))
+
+
+def test_a_stand_in_for_a_whole_module_is_sent_back():
+    """Seen live: it stayed in place for every other test of the run."""
+    for line in ('sys.modules["app"] = fake', "sys.modules.update(fakes)", 'sys.modules.setdefault("app", fake)'):
+        [problem] = syntax_problems({}, {"tests/test_a.py": f"import sys\nfake = fakes = {{}}\n{line}\n"})
+        assert "sys.modules" in problem
+    for path, line in (("tests/test_a.py", 'assert sys.modules["app"] == 1'), ("app.py", 'sys.modules["app"] = 1')):
+        assert syntax_problems({}, {path: f"import sys\n{line}\n"}) == []
+
+
+def test_a_normal_user_in_a_folder_of_root_is_sent_back():
+    """Seen live: the app could not save the uploaded picture any more, and no GitHub check would have noticed."""
+    recipe = "FROM python:3.10-slim\nWORKDIR /app\nRUN useradd appuser\n{}COPY --chown=appuser app.py .\nUSER {}\n"
+    [problem] = syntax_problems({}, {"Dockerfile": recipe.format("", "appuser")})
+    assert "RUN chown appuser /app" in problem
+    for good in (recipe.format("RUN chown appuser /app\n", "appuser"), recipe.format("", "root")):
+        assert syntax_problems({}, {"Dockerfile": good}) == []
+    # A file that was already like this is not blamed on the change.
+    old = recipe.format("", "appuser")
+    assert syntax_problems({"Dockerfile": old}, {"Dockerfile": old + "EXPOSE 80\n"}) == []
+
+
+def test_a_test_tool_in_what_the_live_app_installs_is_sent_back():
+    [problem] = syntax_problems({"requirements-serve.txt": "joblib\n"}, {"requirements-serve.txt": "joblib\npytest\n"})
+    assert "pytest does not belong there" in problem
+    assert syntax_problems({}, {"requirements-dev.txt": "pytest\n", "requirements.txt": "joblib\n"}) == []
+    assert syntax_problems({"requirements.txt": "pytest\n"}, {"requirements.txt": "pytest\njoblib\n"}) == []
+
+
+def test_the_verdict_is_read_even_when_the_answer_quotes_code():
+    assert _problems_in('The code `{"a": 1}` is fine.\n{"problems": ["one"]} Done {x}.') == ["one"]
+    assert _problems_in('{"problems": []}') == []
+    for unreadable in ("Looks fine.", '{"problems": "none"}', '{"problems": [1]}', '{"problems": ['):
+        assert _problems_in(unreadable) is None
+
+
+def test_the_second_check_asks_again_for_an_unreadable_answer_but_not_for_one_that_ran_out():
+    """Seen live: the model used up its answer with thinking and wrote nothing."""
+    class Model:
+        def __init__(self, *answers):
+            self.answers, self.limits = list(answers), []
+
+        def invoke(self, _messages, max_tokens):
+            self.limits.append(max_tokens)
+            text, ended = self.answers.pop(0)
+            return AIMessage(content=text, response_metadata={"finish_reason": ended})
+
+    def check(model):
+        return review_changes(model, request="x", plan="y", files={"a.py": "x = 1\n"})
+
+    again = Model(("Looks fine.", "stop"), ('{"problems": ["one"]}', "stop"))
+    assert check(again) == ["one"] and min(again.limits) >= 8000
+    cut = Model(("", "length"), ('{"problems": []}', "stop"))
+    assert check(cut) is None and len(cut.limits) == 1  # not checked, and said so
 
 
 def test_a_sentence_straight_under_a_table_is_caught():

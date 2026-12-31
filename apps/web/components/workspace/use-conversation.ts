@@ -895,7 +895,9 @@ export function useConversation(base: string, onProject: (project: Project) => v
           setMessages(items => [...items, { role: "user", content: question }]);
           setAnswer("");
           openSavedConversation(id);
+          recoveredCheckKey.current = ""; // the saved record says whether the run really ended
         }
+        setActiveRun(""); setCancelRequested(false);
         if (error instanceof ApiError && error.details && typeof error.details === "object") {
           const details = error.details as Record<string, unknown>;
           setStructuredError({

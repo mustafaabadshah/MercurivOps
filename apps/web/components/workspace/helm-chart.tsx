@@ -23,7 +23,7 @@ export function HelmChart({ base, project, conversation, onProposed }: {
   return <div className="stack" data-testid="helm-chart">
     {detail && <p role="status">{detail}</p>}
     {error && <div className="error" role="alert">{error}</div>}
-    {!conversation && <p className="banner warn">Ask one question in this chat first, so the change has a place to appear.</p>}
+    {!conversation && <p className="muted">Ask one question in this chat first, so the change has a place to appear.</p>}
     <div className="row"><button type="button" className="primary" disabled={working || !conversation}
       onClick={() => void prepare()}>{working ? "Preparing…" : "Prepare the Helm chart"}</button></div>
   </div>;

@@ -13,7 +13,7 @@ export function NextStep() {
     const root = anchor?.closest<HTMLElement>(".conversation");
     if (!root) return;
     const find = () => {
-      // The highest priority wins: a crash of this chat's own change (2), this chat's step (1), another app
+      // The highest priority wins: a crash of this chat's own change, or a key it needs (2), this chat's step (1), another app
       // problem (0). Among equals the latest card is the current one.
       const rank = (button: HTMLButtonElement) => Number(button.dataset.nextPriority ?? 1);
       const target = [...root.querySelectorAll<HTMLButtonElement>("button[data-next-step]:not(:disabled)")]

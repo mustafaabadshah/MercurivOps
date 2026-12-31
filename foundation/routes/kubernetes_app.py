@@ -32,7 +32,8 @@ class PlanApproval(BaseModel):
 def install_kubernetes_app_routes(router: APIRouter, *, base: str, auth: Callable, get_db: Callable,
                                   authorize_owner: Callable, require_place: Callable, key_for: Callable,
                                   head_of: Callable, building: Callable, start: Callable,
-                                  app_factory: Callable, kubernetes: Callable = KubernetesApp) -> None:
+                                  app_factory: Callable, no_settings: Callable[..., None],
+                                  kubernetes: Callable = KubernetesApp) -> None:
     def allow(db, session, workspace_id: str, project_id: str) -> tuple[str, str]:
         actor = authorize_owner(db, session, workspace_id, project_id)
         require_place()
@@ -68,6 +69,7 @@ def install_kubernetes_app_routes(router: APIRouter, *, base: str, auth: Callabl
     def plan(workspace_id: str, project_id: str, body: PlanRequest,
              session: Annotated[Any, Depends(auth)], db: Annotated[Any, Depends(get_db)]):
         actor, key = allow(db, session, workspace_id, project_id)
+        no_settings(db, workspace_id, project_id, "Kubernetes")
         engine, installation_id, repository_id, repo = head_of(db, session, workspace_id, project_id)
         if body.commit != repo["head_commit"]:
             raise HTTPException(409, "The branch has a newer commit than the one shown. Look again.")

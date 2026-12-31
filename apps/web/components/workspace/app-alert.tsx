@@ -59,7 +59,7 @@ export function AppAlert({ base, project, name = "", merged, owner, busy, starte
   const actable = Boolean(status.commit) && !status.terraform;
   // A problem with this chat's own change leads; any other is a smaller notice beside the chat's own work.
   const own = fromChange(status.commit, merged);
-  return <section className="card stack app-alert" data-own={own || undefined} aria-label="Running app problem" data-testid="app-alert">
+  const body = <>
     <div className={own ? "banner error" : "banner warn"} role="alert"><strong><span aria-hidden="true">⚠ </span>{title}</strong> {incident.reason}</div>
     <small className="muted">{name && <>Project {name}. </>}{status.commit && <>Version with the problem: <code>{short(status.commit)}</code>{own && " (made by this chat’s change)"}, </>}since {new Date(incident.since * 1000).toLocaleString()}.</small>
     {status.commit && <details>
@@ -99,5 +99,12 @@ export function AppAlert({ base, project, name = "", merged, owner, busy, starte
         </div>
       </div>}
     </>}
+  </>;
+  // Once a chat is about something else, this is one line to open, so it never pushes that work away.
+  return <section className="card stack app-alert" data-own={own || undefined} aria-label="Running app problem" data-testid="app-alert">
+    {own || !started ? body : <details className="app-alert-small">
+      <summary><span aria-hidden="true">⚠ </span>{title} This is not about this chat.</summary>
+      <div className="stack">{body}</div>
+    </details>}
   </section>;
 }

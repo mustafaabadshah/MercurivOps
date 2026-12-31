@@ -23,6 +23,10 @@ STEPS = {
     "app.run.stop": "App stopped",
     "app.run.result": "Result",
     "app.tests.approve": "Tests started",
+    "app.tests.change": "Tests started on the prepared changes",
+    "app.chatbot.answered": "The chatbot answered a real question",
+    "app.setting.save": "Setting or key saved",
+    "app.setting.remove": "Setting or key removed",
     "app.scan": "Security check",
     "app.terraform.plan": "Terraform plan started",
     "app.terraform.approve": "Terraform plan approved",
@@ -94,7 +98,7 @@ def _event(row: AuditEvent, actor_id: str, repository: str) -> dict[str, Any]:
         who = "MercurivOps"
     elif row.action == "chat.auto_approve":
         what = f"Auto-approve turned {detail}"
-    elif row.action == "app.scan":
+    elif row.action in ("app.scan", "app.setting.save", "app.setting.remove"):
         note = detail
     elif failed:
         what, note = f"{what}: refused", detail

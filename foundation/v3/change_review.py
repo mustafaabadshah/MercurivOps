@@ -17,6 +17,7 @@ from foundation import github
 
 logger = logging.getLogger(__name__)
 REVIEW_TEXT_LIMIT = 30_000
+REVIEW_ANSWER_TOKENS = 8192  # seen live: a model that thinks first used up a smaller limit and wrote no answer
 MAX_PROBLEMS = 5
 
 _PARSERS = {
@@ -104,6 +105,37 @@ def _hang_error(path: str, text: str) -> str:
     return ""
 
 
+def _standin_error(path: str, text: str) -> str:
+    """A module swapped in ``sys.modules`` stays swapped for every other test of the same run."""
+    if not re.search(r"(^|/)(test_[^/]+|[^/]+_test|conftest)\.py$", path) or not re.search(
+            r"\bsys\.modules(?:\[[^\]]+\]\s*=[^=]|\.(?:update|setdefault)\()", text):
+        return ""
+    return (f"'{path}' puts a stand-in into sys.modules, which also changes every other test of the run. Test the real "
+            "code; if one part really cannot run in a test, replace only that part with unittest.mock.patch inside the test.")
+
+
+def _folder_owner_error(path: str, text: str) -> str:
+    """``WORKDIR`` makes a folder for root, so an app under another user cannot save a file in it."""
+    if not re.search(r"(^|/)(Dockerfile[^/]*|[^/]+\.Dockerfile)$", path):
+        return ""
+    last = re.split(r"^FROM\s", text, flags=re.MULTILINE | re.IGNORECASE)[-1]
+    users = re.findall(r"^USER\s+(\S+)", last, re.MULTILINE | re.IGNORECASE)
+    folder = re.findall(r"^WORKDIR\s+(\S+)", last, re.MULTILINE | re.IGNORECASE)
+    if not users or not folder or users[-1].split(":")[0] in {"root", "0"} or re.search(r"(?<!--)\bch(?:own|mod)\b", last):
+        return ""
+    return (f"'{path}' runs the app as {users[-1]}, but the folder {folder[-1]} belongs to root, so the app cannot save a "
+            f"file in it. COPY --chown changes only the copied files. Add 'RUN chown {users[-1]} {folder[-1]}' before USER.")
+
+
+def _test_tool_error(path: str, text: str) -> str:
+    """A test tool in the list that the live app installs."""
+    name = path.rsplit("/", 1)[-1].lower()
+    if not re.fullmatch(r"requirements.*\.txt", name) or re.search(r"dev|test|ci", name) \
+            or not re.search(r"^pytest\b", text, re.MULTILINE | re.IGNORECASE):
+        return ""
+    return f"'{path}' lists what the app itself needs, so pytest does not belong there. Leave it out; the tests get it anyway."
+
+
 def _import_problems(after: dict[str, str]) -> list[str]:
     """Bare `pytest` cannot import a module beside a tests/ folder unless something sets the path."""
     if not any(path.startswith("tests/") and path.endswith(".py") for path in after) or any(
@@ -127,10 +159,23 @@ def _server_problems(after: dict[str, str]) -> list[str]:
 
 def syntax_problems(before: dict[str, str | None], after: dict[str, str]) -> list[str]:
     """Files the change broke. A file that already did not parse is not blamed on the change."""
-    broken = [problem for check in (_parse_error, _workflow_error, _table_error, _hang_error)
+    broken = [problem for check in (_parse_error, _workflow_error, _table_error, _hang_error, _standin_error,
+                                    _folder_owner_error, _test_tool_error)
               for path, text in after.items()
               if (problem := check(path, text)) and not (before.get(path) and check(path, before[path]))]
     return broken + _import_problems(after) + _server_problems(after)
+
+
+def _problems_in(answer: str) -> list[str] | None:
+    """The verdict in the answer. The model may quote code with braces around it, so only the verdict itself is read."""
+    for start in reversed([found.start() for found in re.finditer(r'\{\s*"problems"', answer)]):
+        try:
+            problems = json.JSONDecoder().raw_decode(answer, start)[0]["problems"]
+        except ValueError:
+            continue
+        if isinstance(problems, list) and all(isinstance(item, str) for item in problems):
+            return problems
+    return None
 
 
 def review_changes(llm, *, request: str, plan: str, files: dict[str, str]) -> list[str] | None:
@@ -147,10 +192,18 @@ def review_changes(llm, *, request: str, plan: str, files: dict[str, str]) -> li
         f"What was asked:\n{request[:4000]}\n\nApproved plan:\n{plan[:6000]}\n\n{shown}"
     )
     try:
-        answer = llm.invoke([HumanMessage(content=question)])
-        found = re.search(r"\{.*\}", answer.text, re.DOTALL)
-        problems = json.loads(found.group(0))["problems"] if found else None
-        if not isinstance(problems, list) or not all(isinstance(item, str) for item in problems):
+        problems = None
+        # Seen live: the answer was not JSON, and the change went on without a second look. It is asked once more.
+        for reminder in ("", "\n\nDo not explain. Your whole answer is one line that starts with {\"problems\":"):
+            answer = llm.invoke([HumanMessage(content=question + reminder)], max_tokens=REVIEW_ANSWER_TOKENS)
+            problems = _problems_in(answer.text)
+            if problems is not None:
+                break
+            ended = str(answer.response_metadata.get("finish_reason"))[:20]
+            logger.warning("chat.change_review_unreadable chars=%d ended=%s", len(answer.text), ended)
+            if ended == "length":  # it would only run out again, while the person waits
+                break
+        if problems is None:
             return None
     except Exception as error:  # a check that cannot run must not stop the change from being reviewed
         logger.warning("chat.change_review_unavailable error=%s", type(error).__name__)

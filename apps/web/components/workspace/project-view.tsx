@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { failureMessage, load, Project } from "../../lib/workspace-api";
 import type { ModelReadiness } from "./model-setup";
+import { AppSettings } from "./app-settings";
 import { ToolRow } from "./tool-row";
 
 type Tone = "success" | "warn" | "info";
@@ -71,6 +72,11 @@ function Status({ base, project, openConnections }: { base: string; project: str
       </p>)}
       {places.length === 0 && <p className="muted">{rows.docker && rows.kubernetes
         ? "The app is not answering anywhere right now. Ask in chat to run it." : "Checking…"}</p>}
+    </section>
+
+    <section className="card stack" aria-label="Settings and keys">
+      <details><summary><strong>Settings and keys</strong></summary>
+        <AppSettings base={base} project={project} /></details>
     </section>
 
     <section aria-label="Tools" data-testid="project-tools">

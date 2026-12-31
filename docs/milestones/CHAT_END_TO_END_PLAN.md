@@ -82,9 +82,51 @@ One page per project, in the sidebar and from the chat: what is running, which t
 - "What happened" is read from the audit records (`GET .../projects/{id}/timeline`, owners only). It stores nothing.
 - Records do not name their project, so they are matched by project, chat, change, plan or repository name. Go-back and Kubernetes approvals recorded before this date do not carry one, and are left out.
 
+## Tests before the pull request (added 2026-12-31; architecture and security review pending)
+
+- The project's own Python tests run on a prepared change before its pull request opens. The change card shows passed, failed or not run, with the reason.
+- They run in a container with no network, on top of the image of the code you already merged. A change to the `Dockerfile` or to requirements is "not run", so nothing unread is ever installed.
+- This runs code nobody has read yet, on this computer, without a separate click. It gets no keys.
+- Tests that hang are stopped after 4 minutes, count as failed, and say where they wait. Tests that are only slow are "not run".
+- The same tests also run on the code without the change, in the same image. A test that passes there too is marked as proving nothing; one that fails there too is not blamed on the change.
+- While the chat still prepares the change, a quick run (30 seconds) gives the model one chance to fix a failure itself.
+
+## Settings and keys (added 2026-12-31; architecture and security review pending)
+
+- Values are typed on their own screen, stored encrypted in `project_settings`, and never sent back. The model and the records see names only.
+- Docker takes each value from the environment of its own command, so no value is part of a command line, file, image or error.
+- The app's log is cleaned of the values that container started with, also after a key was replaced.
+- Terraform, Kubernetes and an online server refuse an app with keys, because they would store the values.
+- "Use my saved key" gives an app the key of the owner's own model server, always together with that server's address. The page never sees the key.
+- **Known limit for the review:** anyone who controls Docker on this computer can read a running app's keys. The app itself can also send them anywhere, because it has internet access.
+
+## Chatbot from one sentence (added 2026-12-31; architecture and security review pending)
+
+- The files are fixed (`deploy/langgraph-app`). MercurivOps fills in the name and the purpose; the model writes none of them.
+- It is prepared only in a repository that has none of these files, so nothing of yours is overwritten.
+- "Done" needs a real answer from the version that runs. Only that it answered is recorded, not what was said.
+- Chats are saved in a Docker volume that stays after Stop. Nothing in MercurivOps deletes it yet.
+- It has no sign-in, so it must not go online as it is.
+
+## Live run of everything (2026-12-31)
+
+All of it was done in the MercurivOps chat and pages on this computer, with the owner pressing Merge.
+
+| Tested | What was seen |
+| --- | --- |
+| Chatbot from one sentence | 10 files in 40 seconds, pull request 1 with passed checks, keys typed, merged, running, a real answer from the model |
+| One update by chat with Auto-approve | One sentence added, second check clean, pull request 2 in 2½ minutes, started by itself after the merge |
+| What it remembers | The old chat was there after the update and after Go back. It did not repeat an order number told in the same chat; the instructions for new chatbots now allow it, not tried live yet |
+| A made-up key | In the running app; not in 47 data and log files, the image, its history, the app's log and memory, or the repository. What was sent to the model was not captured |
+| Alerts | The stopped app was noticed in 6 seconds; one Slack message then, one when it was closed |
+| Terraform (iris-practice) | No changes, remove, create again, then "no changes" and the app answers |
+| Prometheus, Grafana, MLflow | Measurements of two apps, charts, and the earlier training records |
+| Kubernetes (iris-practice) | Healthy after 3 min 18 s from nothing; after a stopped cluster the same app came back, was upgraded, and Go back took 4 seconds. The cluster was then removed |
+
+Not run: a real AWS account, a cluster of your own, and sign-in with a new account.
+
 ## Decisions and unknowns
 
-- **Merging changes a written rule.** The current GitHub contract and the goal harness design say a person merges on GitHub. Your popup keeps a person in control, but those documents must be updated first.
-- **Not checked yet:** whether Open Connector offers a merge action, and whether the GitHub App's permissions allow it.
+- **Merging from chat** works through Open Connector, for the exact commit shown. The goal harness design now says so. Its architecture and security review is still pending.
 - **Memory:** this computer is short of it. The app, Grafana, Prometheus and MLflow together can be slow.
 - **Model:** the free model is sometimes slow or misses things. Step 5's test will show whether a better one is needed.

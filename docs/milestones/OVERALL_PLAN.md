@@ -2,6 +2,8 @@
 
 Owner's decisions: GitHub goes through Open Connector. AWS is skipped for now. Stay on this computer.
 
+What comes after today's product (AI agents, going online, the harness, own language models): [later plan](LATER_PLAN.md).
+
 ## What exists
 
 | Part | State |

@@ -2,20 +2,23 @@
 
 Docker is the record of what is running: names and labels carry the commit, the port and the previous image,
 so a restart of MercurivOps loses nothing. The app is published on loopback only, gets no MercurivOps
-settings or secrets, and is never called healthy without an HTTP answer from it.
+settings or secrets, only the ones its owner saved for it, and is never called healthy without an HTTP answer from it.
 """
 import json
+import os
 import re
 import shutil
 import socket
 import subprocess
 import tempfile
 import time
+from collections.abc import Callable
 from pathlib import Path, PurePosixPath
 from typing import Any
 
 import httpx
 
+from foundation.execution.app_settings import hide
 from foundation.v3.container_engineering import _redact_container_logs
 
 BUILD_SECONDS = 900
@@ -50,14 +53,16 @@ class LocalApp:
     def __init__(self, key: str, *, health_seconds: float = HEALTH_SECONDS):
         self.name = f"mercurivops-app-{key}"
         self.health_seconds = health_seconds
+        self.settings: Callable[[], dict[str, str]] = dict  # the owner's keys for this app, read when it starts
 
-    def _docker(self, *args: str, timeout: float = 60.0, check: bool = True) -> subprocess.CompletedProcess:
+    def _docker(self, *args: str, timeout: float = 60.0, check: bool = True,
+                env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
         exe = shutil.which("docker")
         if not exe:
             raise AppRunError("Docker is not installed on this computer.")
         try:
             done = subprocess.run([exe, *self.host, *args], stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                                  timeout=timeout, check=False)
+                                  timeout=timeout, check=False, env={**os.environ, **env} if env else None)
         except subprocess.TimeoutExpired:
             raise AppRunError(f"Docker did not finish within {int(timeout)} seconds.") from None
         if check and done.returncode != 0:
@@ -87,6 +92,11 @@ class LocalApp:
         if found.returncode != 0:
             raise AppRunError("That version is no longer on this computer. Run it again from GitHub.")
         return (json.loads(found.stdout)[0]["Config"].get("Labels") or {}).get(name, "")
+
+    def _keeps_data(self, image: str) -> bool:
+        """The Dockerfile says ``VOLUME /data``: what the app saves there has to outlive one version."""
+        config = json.loads(self._docker("image", "inspect", image).stdout)[0]["Config"]
+        return "/data" in (config.get("Volumes") or {})
 
     def _image_port(self, image: str) -> int:
         item = json.loads(self._docker("image", "inspect", image).stdout)[0]
@@ -167,12 +177,21 @@ class LocalApp:
 
     def _start(self, image: str, port: int, previous: str) -> None:
         commit = self._image_label(image, "mercurivops.commit")
+        settings = self.settings()
+        # Docker gets the names here and takes the values from its own environment, so no value is ever part of a
+        # command line, a file, an image or an error message.
+        given = [part for name in sorted(settings) for part in ("--env", name)]
+        if given:
+            given += ["--label", f"mercurivops.settings={','.join(sorted(settings))}"]
+        if self._keeps_data(image):  # outside the container, so an update or going back keeps it
+            given += ["--volume", f"{self.name}-data:/data"]
         self._docker("rm", "--force", self.name, check=False)
         self._docker(
             "run", "--detach", "--name", self.name, *RUN_LIMITS, *self.run_extra,
             "--publish", f"127.0.0.1:{port}:{self._image_port(image)}",
             "--label", f"mercurivops.port={port}", "--label", f"mercurivops.commit={commit}",
-            "--label", f"mercurivops.previous={previous}", image,
+            "--label", f"mercurivops.previous={previous}", *given, image,
+            **({"env": settings} if settings else {}),
         )
 
     def deploy(self, image: str) -> dict[str, Any]:
@@ -218,9 +237,20 @@ class LocalApp:
         """The last lines the app printed, with secrets removed."""
         done = self._docker("logs", "--tail", "400", self.name, check=False)
         # Redact before cutting, so a secret cut in half cannot slip through.
-        text = _redact_container_logs(done.stdout + done.stderr, max_bytes=64_000)[0]
+        text = hide(done.stdout + done.stderr, self._given_settings())
+        text = _redact_container_logs(text, max_bytes=64_000)[0]
         # The health checks would push the app's real output out of the last lines.
         return "\n".join([line for line in text.splitlines() if not _PASSED_CHECK.search(line)][-15:]).strip()[-1200:]
+
+    def _given_settings(self) -> dict[str, str]:
+        """The values this container really started with, so a key replaced since then is hidden too."""
+        found = self._docker("container", "inspect", self.name, check=False)
+        if found.returncode != 0:
+            return {}
+        config = json.loads(found.stdout)[0]["Config"]
+        names = (config.get("Labels") or {}).get("mercurivops.settings", "").split(",")
+        given = dict(item.split("=", 1) for item in config.get("Env") or [] if "=" in item)
+        return {name: given[name] for name in names if name in given}
 
     def _log_tail(self) -> str:
         text = self.logs()
