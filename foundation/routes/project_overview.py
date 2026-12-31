@@ -1,12 +1,37 @@
 """One project's history in plain words, read from the audit records. Nothing is stored here."""
 import re
+import shutil
 from collections.abc import Callable
+from datetime import datetime
+from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends
 from sqlalchemy import select
 
+from foundation.execution.data_versions import data_root
+from foundation.integrations.broker import PROJECT_FILES
 from foundation.store import AuditEvent, Conversation, GitHubProposalRecord, IacProposalRecord
+
+# Which tool a recorded step used, so chat can explain what really happened in this project.
+TOOLS = {
+    "github.": "GitHub, through Open Connector (branch, pull request, merge)",
+    "app.run.": "Docker on this computer (builds the image from the Dockerfile and runs it as a container)",
+    "app.tests.": "pytest in a Docker container without network (the project's own tests)",
+    "app.scan": "Gitleaks and Trivy (secrets and known security holes)",
+    "app.setting.": "Settings and keys (stored encrypted, given to the app only when it starts)",
+    "app.terraform.": "Terraform",
+    "app.kubernetes.": "Kubernetes with Helm, on this computer",
+    "app.chatbot.": "one real question to the running chatbot",
+    "app.link.": "Cloudflare Quick Tunnel (a temporary web link, open only to chosen email addresses)",
+    "app.watch.": "the MercurivOps watcher (only notices when the app stops or answers again; it never starts an app)",
+    "data.drift": "Evidently (compares what people send with the training data)",
+    "data.": "DVC (data versions) and training in Docker",
+}
+_NOT_LIVE = re.compile(
+    r"\b(?:have\s?n['\u2019]?o?t|has\s?n['\u2019]?o?t|not)\s+(?:been\s+)?(?:yet\s+)?deployed\b(?:\s+(?:anything|it|this|yet))?"
+    r"|\bnothing (?:is|has been) (?:deployed|running)\b|\b(?:is not|isn['\u2019]t) running yet\b", re.IGNORECASE)
+_STILL_WAITING = re.compile(r"\b(?:still |now )?(?:waiting|waits) (?:for|on) your (?:approval|review)\b", re.IGNORECASE)
 
 # Actions a person cares about. Everything else, such as the model's tool calls, stays on the Activity page.
 STEPS = {
@@ -25,6 +50,9 @@ STEPS = {
     "app.tests.approve": "Tests started",
     "app.tests.change": "Tests started on the prepared changes",
     "app.chatbot.answered": "The chatbot answered a real question",
+    "app.link.approve": "A temporary web link was opened",
+    "app.link.close": "The web link was closed",
+    "app.chatbot.tests": "The chatbot's test questions were asked",
     "app.setting.save": "Setting or key saved",
     "app.setting.remove": "Setting or key removed",
     "app.scan": "Security check",
@@ -37,6 +65,7 @@ STEPS = {
     "app.watch.failed": "The app failed",
     "app.watch.resolved": "The app recovered",
     "data.train": "Model trained",
+    "data.drift": "New data compared with the training data",
     "data.restore": "Data version restored",
 }
 RESULTS = {
@@ -54,37 +83,157 @@ BAD = {"FAILED", "TESTS_FAILED", "NOT_RUN", "UNCONFIRMED"}
 AUTO = " (auto-approve)"
 
 
-def install_project_overview_routes(router: APIRouter, *, auth: Callable, get_db: Callable,
-                                    authorize_owner: Callable, repo_of: Callable) -> None:
+LOW_SPACE = 5 * 1024 ** 3
+
+
+def nearly_full() -> list[dict[str, Any]]:
+    """Drives MercurivOps and its data use that have less than 5 GB left."""
+    # shortcut: Docker may keep its data on another drive than these, ask Docker when someone does that.
+    places = {path.anchor: path for path in (Path.home(), Path(__file__).resolve(), data_root().resolve())}
+    free = {name.rstrip("\\/") or name: shutil.disk_usage(name).free for name in sorted(places)}
+    return [{"name": name, "free_gb": round(left / 1024 ** 3, 1)} for name, left in free.items() if left < LOW_SPACE]
+
+
+def install_project_overview_routes(router: APIRouter, *, auth: Callable, get_db: Callable, membership: Callable,
+                                    authorize_owner: Callable, repo_of: Callable, hosted: bool) -> None:
+    @router.get("/workspaces/{workspace_id}/low-space")
+    def low_space(workspace_id: str, session: Annotated[Any, Depends(auth)], db: Annotated[Any, Depends(get_db)]):
+        membership(db, session, workspace_id)
+        return {"drives": [] if hosted else nearly_full()}
+
     @router.get("/workspaces/{workspace_id}/projects/{project_id}/timeline")
     def timeline(workspace_id: str, project_id: str,
                  session: Annotated[Any, Depends(auth)], db: Annotated[Any, Depends(get_db)]):
         actor_id = authorize_owner(db, session, workspace_id, project_id)
         repo = repo_of(db, workspace_id, project_id)
         name = repo.name if repo else ""
-        proposals = set()
-        for table in (GitHubProposalRecord, IacProposalRecord):
-            proposals |= set(db.scalars(select(table.id).where(
-                table.workspace_id == workspace_id, table.project_id == project_id)))
-        chats = set(db.scalars(select(Conversation.id).where(
-            Conversation.workspace_id == workspace_id, Conversation.project_id == project_id)))
-        prefixes = (f"{project_id}@", *((f"{name}@",) if name else ()))
-        events, merged = [], set()
-        for row in db.scalars(select(AuditEvent).where(
-                AuditEvent.workspace_id == workspace_id, AuditEvent.action.in_(STEPS),
-        ).order_by(AuditEvent.id.desc()).limit(2000)):
-            first = row.target.split(" ")[0]
-            if not (first == project_id or first in proposals or row.target.startswith(prefixes)
-                    or row.conversation_id in chats):
+        return {"repository": name, "events": [
+            _event(row, actor_id, name) for row in _rows(db, workspace_id, project_id, name)]}
+
+
+def _rows(db, workspace_id: str, project_id: str, name: str) -> list[AuditEvent]:
+    """This project's last recorded steps, newest first."""
+    proposals = set()
+    for table in (GitHubProposalRecord, IacProposalRecord):
+        proposals |= set(db.scalars(select(table.id).where(
+            table.workspace_id == workspace_id, table.project_id == project_id)))
+    chats = set(db.scalars(select(Conversation.id).where(
+        Conversation.workspace_id == workspace_id, Conversation.project_id == project_id)))
+    prefixes = (f"{project_id}@", *((f"{name}@",) if name else ()))
+    rows, merged = [], set()
+    for row in db.scalars(select(AuditEvent).where(
+            AuditEvent.workspace_id == workspace_id, AuditEvent.action.in_(STEPS),
+    ).order_by(AuditEvent.id.desc()).limit(2000)):
+        first = row.target.split(" ")[0]
+        if not (first == project_id or first in proposals or row.target.startswith(prefixes)
+                or row.conversation_id in chats):
+            continue
+        if row.action == "github.pull.merge" and row.decision == "allowed":
+            if row.target in merged:  # recorded when pressed and again when seen on GitHub: one merge
                 continue
-            if row.action == "github.pull.merge" and row.decision == "allowed":
-                if row.target in merged:  # recorded when pressed and again when seen on GitHub: one merge
-                    continue
-                merged.add(row.target)
-            events.append(_event(row, actor_id, name))
-            if len(events) == 60:
-                break
-        return {"repository": name, "events": events}
+            merged.add(row.target)
+        rows.append(row)
+        if len(rows) == 60:
+            break
+    return rows
+
+
+def _time(seconds: float) -> str:
+    return datetime.fromtimestamp(seconds).strftime("%d %b %H:%M")
+
+
+def project_facts(db, workspace_id: str, project_id: str, name: str, actor_id: str, running: str,
+                  changes: list[dict[str, Any]], files: list[str] | None = None, on_github: list[dict[str, Any]] | None = None,
+                  newest: str = "") -> str:
+    """What happened in this project, for the chat model. Only recorded steps; ``changes`` come newest first.
+
+    ``on_github`` is the list of open pull requests as GitHub has it now, or None when it was not read.
+    """
+    rows = _rows(db, workspace_id, project_id, name)
+    tools = [text for start, text in TOOLS.items() if any(row.action.startswith(start) for row in rows)]
+    live = next((at for at, item in enumerate(changes) if running and item["merge_sha"] == running), None)
+    merges = {row.target: _event(row, actor_id, name) for row in rows
+              if row.action == "github.pull.merge" and row.decision == "allowed"}
+    open_now = [item for item in changes if item["status"] == "EXECUTED" and not item["merged"]
+                and (on_github is None or item["number"] in {pull["number"] for pull in on_github})]
+    lines = []
+    for at, item in enumerate(changes):
+        if at >= 8 and item not in open_now:
+            continue
+        if item["merged"]:
+            pressed = merges.get(item.get("id"))
+            said = "merged" + (f" {_time(pressed['at'])} by {pressed['who']}" if pressed else "") + ("" if live is None else ", running now" if at == live else
+                               ", part of the running version" if at > live else ", not running yet")
+        else:
+            said = {"EXECUTED": "pull request open, not merged from here" if item in open_now else "closed on GitHub, not merged from here",
+                    "PROPOSED": "waits for the user's approval", "APPROVED": "approved, no pull request yet",
+                    }.get(item["status"], item["status"].lower())
+        lines.append(f"- {f'pull request {item["number"]}: ' if item['number'] else ''}{item['title'][:120]}: {said}")
+    steps = []
+    for row in rows[:12]:
+        event = _event(row, actor_id, name)
+        why = {"app.watch.failed": f": {row.detail.partition(' ')[2][:150]}",
+               "app.watch.resolved": f": it {row.detail[:60]}. Who started it is not recorded"}.get(row.action, "")
+        chosen = " (someone's choice, not a failure)" if row.action in ("app.run.go_back", "app.run.stop") else ""
+        steps.append(f"- {_time(event['at'])} {event['what']}{why}{chosen}{f' (version {event["version"]})' if event['version'] else ''}, "
+                     f"{event['who']}")
+    trouble = db.scalar(select(AuditEvent).where(
+        AuditEvent.workspace_id == workspace_id, AuditEvent.target == project_id,
+        AuditEvent.action.in_(("app.watch.failed", "app.watch.resolved"))).order_by(AuditEvent.id.desc()).limit(1))
+    parts = ["[What happened in this project (authoritative records; they win over older chat messages)]",
+             f"Repository: {name or 'none connected'}"
+             + (f". Newest version of its main branch that was read: {newest[:7]}" if newest else "")]
+    if files:
+        if {"facts.md", "instructions.md"} <= set(files):
+            parts.append("This is a chatbot made by MercurivOps. To let it answer from the user's own text or PDF files: 'Documents and "
+                         "tests' in the app's box in chat puts them in the project as a pull request, and also updates an older chatbot. "
+                         "No code has to be written for that.")
+        workflows = sorted(path for path in files if path.startswith(".github/workflows/"))
+        parts.append(f"Files you can read here ({len(files)}{', the first ones of a larger project' if len(files) >= PROJECT_FILES else ''}; "
+                     f"pictures, very large and secret-looking files are left out): {', '.join(sorted(files))}")
+        parts.append("GitHub Actions: " + (
+            f"checks run on GitHub from {', '.join(workflows)}. A merge from here waits until they pass." if workflows
+            else "this repository has no workflow, so GitHub runs no checks."))
+    if tools:
+        parts.append("Tools used here:\n" + "\n".join(f"- {text}" for text in tools))
+    if lines:
+        parts.append("File changes, newest first:\n" + "\n".join(lines))
+    if on_github is None:
+        parts.append(f"Pull requests opened from here and not merged from here: {len(open_now)}. GitHub was not asked now: some "
+                     "may be closed there, so do not give this as the number of open ones.")
+    else:
+        parts.append(f"Open pull requests on GitHub right now ({len(on_github)}{' or more' if len(on_github) == 100 else ''}), "
+                     "newest first: " + ("; ".join(
+                         f"{pull['number']} {pull['title']} (opened {pull['opened']})" for pull in on_github) or "none"))
+    if trouble and trouble.action == "app.watch.failed":
+        version, _, reason = trouble.detail.partition(" ")
+        parts.append(f"The app has an open problem since {_time(trouble.recorded_at)}: version {version[:7]}. Recorded reason: {reason[:300]}")
+    if steps:
+        parts.append("Last steps, newest first (say that one step caused another only when it is written here):\n"
+                     + "\n".join(steps))
+    if any("exit code 137" in step for step in steps) or (trouble and "exit code 137" in trouble.detail):
+        parts.append("Exit code 137 means that it was stopped by force: by a person, by Docker, or because memory ran out. "
+                     "Which one is not recorded, so do not name one as the reason.")
+    if waits := [item["title"][:120] for item in changes if not item["merged"] and item["status"] == "PROPOSED"]:
+        parts.append(f"File changes that wait for the user's approval: {'; '.join(waits)}")
+    else:
+        # Seen live: the model repeated its own older message about a change that was merged long ago.
+        parts.append("No file change waits for approval. An older message in this chat that says one is waiting, or that "
+                     "nothing is deployed, is out of date: do not repeat it.")
+    parts.append("How a change goes live here: plan, user approves, exact file changes, user approves, pull request, GitHub "
+                 "checks (if there is a workflow), user merges, Docker builds and starts it, MercurivOps asks "
+                 "/health. If that fails, the version before runs again.")
+    return "\n".join(parts)
+
+
+def correct_from_records(answer: str, *, url: str, version: str, waiting: bool) -> str:
+    """Say so on top when an answer contradicts what the records show. The answer itself is not rewritten."""
+    notes = []
+    if url and _NOT_LIVE.search(answer):
+        notes.append(f"the app is deployed: version {version[:7]} runs now at {url}")
+    if not waiting and _STILL_WAITING.search(answer):
+        notes.append("no file change is waiting for your approval")
+    return f"> **Correction from the records:** {', and '.join(notes)}.\n\n{answer}" if notes else answer
 
 
 def _event(row: AuditEvent, actor_id: str, repository: str) -> dict[str, Any]:
@@ -96,6 +245,8 @@ def _event(row: AuditEvent, actor_id: str, repository: str) -> dict[str, Any]:
         what, note, failed, who = RESULTS.get(state, state), reason, state in BAD, "MercurivOps"
     elif row.action.startswith("app.watch."):
         who = "MercurivOps"
+    elif row.action == "data.drift":
+        note, who = detail, "MercurivOps" if row.actor_id == "data-watch" else who
     elif row.action == "chat.auto_approve":
         what = f"Auto-approve turned {detail}"
     elif row.action in ("app.scan", "app.setting.save", "app.setting.remove"):

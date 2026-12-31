@@ -175,6 +175,33 @@ def test_read_file_is_described_and_refused_as_skill_files_only():
     assert call("skill text") == "skill text"
 
 
+def test_an_answer_that_saves_nothing_after_approval_is_sent_back_once():
+    from types import SimpleNamespace
+
+    def answers(question, waiting=True, wanted=False):
+        ctx = ToolRuntimeContext(workspace_id="w", plan_awaiting_changes=waiting, turn_question=question, plan_wanted=wanted)
+        middleware, seen = ProgressiveTools(ctx, {}), []
+        middleware.filtered_by_context = True
+
+        def request(messages):
+            return SimpleNamespace(tools=[SimpleNamespace(name="propose_plan_changes"), SimpleNamespace(name="draft_governed_plan")], messages=messages,
+                                   override=lambda messages: request(messages))
+
+        def model(asked):
+            seen.append(len(asked.messages))
+            assert question in "".join(str(message.content) for message in (asked.messages[-1:] if wanted else asked.messages))
+            return SimpleNamespace(result=[AIMessage(content="The plan is ready.")])
+
+        middleware.wrap_model_call(request([HumanMessage(content=question)]), model)
+        return seen
+
+    approved = "I approved the plan. Prepare the exact changes for me to review."
+    assert answers(approved) == [1, 3]
+    assert answers("why this plan?") == [1] and answers(approved, waiting=False) == [1]
+    # "Describe each page in the README as a list" was answered in chat, without a plan.
+    assert answers("Describe the pages in the README as a list", waiting=False, wanted=True) == [1, 3]
+
+
 def test_a_waiting_approved_plan_is_not_handed_to_a_helper_that_cannot_save_it():
     from types import SimpleNamespace
 

@@ -32,6 +32,14 @@ export function chatbotGoal(text: string) {
     wants: { code: true, chatbot: true, data: false, terraform: false, kubernetes: false, run: true, slack: goalOf(said).slack } };
 }
 
+/** An order to edit a named file. Without this, "List the pages in the README as a table" was answered in chat instead. */
+export function asksForEdit(text: string) {
+  const said = text.trim().replace(/^(?:please|can you|could you)\s+/i, "");
+  if (said.length > 400 || /\bdon'?t\b/i.test(said) || !/\b(readme|dockerfile|[\w-]+\.(?:md|py|ya?ml|json|txt|html|css|js|ts|toml))\b/i.test(said)) return false;
+  return /^(add|change|make|put|write|turn|remove|update|fix|rename|replace|move|shorten|rewrite|set)\b/i.test(said)
+    || /^(list|describe|document|explain)\b.*\b(?:in|to|into) (?:the )?readme(?:\.md)?\b.*\b(?:as|with) (?:a |an )?(?:table|list|section|steps)\b/i.test(said);
+}
+
 /** A change to the code followed by what to do with it. Only the change itself goes to the model. */
 export function changeGoal(text: string) {
   const said = text.trim();

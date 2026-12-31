@@ -14,10 +14,11 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
+from foundation.execution.data_drift import DataDrift
 from foundation.execution.data_versions import DATA, DataVersions, drifted, proposed_files
 from foundation.execution.local_app import AppRunError, LocalApp
 from foundation.execution.model_tracking import ModelTracking
-from foundation.store import ChatGoalRecord, GitHubProposalRecord
+from foundation.store import ChatGoalRecord, GitHubProposalRecord, Project
 from foundation.v3.github_engineering import prepare_github_change_proposal
 
 logger = logging.getLogger(__name__)
@@ -41,7 +42,9 @@ def install_data_version_routes(
     conversation_of: Callable, control: Callable, record_audit: Callable, hosted: bool,
     tracking: Callable[[], ModelTracking], now: Callable[[], int],
     versions: Callable[[str], DataVersions] = DataVersions, app_factory: Callable[[str], Any] = LocalApp,
-) -> None:
+    session_factory: Callable, warn: Callable[[str, str, bool, str, str], None], drift: DataDrift,
+) -> Callable[[], None]:
+    """Returns the daily look at what people send to each trained app."""
     base = "/workspaces/{workspace_id}/projects/{project_id}/data"
 
     def allow(db, session, workspace_id: str, project_id: str) -> tuple[str, str]:
@@ -65,6 +68,59 @@ def install_data_version_routes(
                     session: Annotated[Any, Depends(auth)], db: Annotated[Any, Depends(get_db)]):
         _actor, key = allow(db, session, workspace_id, project_id)
         return view(versions(key))
+
+    @router.get(base + "/incoming")
+    def incoming(workspace_id: str, project_id: str,
+                 session: Annotated[Any, Depends(auth)], db: Annotated[Any, Depends(get_db)]):
+        """The last comparison of what the app received with what its model learned from."""
+        _actor, key = allow(db, session, workspace_id, project_id)
+        store = versions(key)
+        return {"trained": bool(store.history()), "last": drift.last(store), "columns": list(store.stats())}
+
+    def compare(workspace_id: str, project_id: str, name: str, key: str, actor_id: str) -> dict[str, Any]:
+        if not _training.acquire(blocking=False):
+            raise AppRunError("Training or another check is running. Try again when it finishes.")
+        try:
+            result = drift.check(app_factory(key), versions(key))
+        finally:
+            _training.release()
+        with session_factory() as later:
+            record_audit(later, workspace_id, actor_id, "data.drift", project_id, "allowed", result["detail"])
+            later.commit()
+        if result["state"] in ("SAME", "CHANGED"):
+            warn(workspace_id, f"{key}:drift", result["state"] == "CHANGED",
+                 f"🟡 {name}: people send other data than the model learned from, so its answers may get worse. {result['detail']}",
+                 f"🟢 {name}: the data looks like the training data again.")
+        return result
+
+    @router.post(base + "/incoming/check")
+    def incoming_check(workspace_id: str, project_id: str,
+                       session: Annotated[Any, Depends(auth)], db: Annotated[Any, Depends(get_db)]):
+        actor_id, key = allow(db, session, workspace_id, project_id)
+        name = db.get(Project, project_id).name
+        db.rollback()  # no transaction is held while Docker works
+        try:
+            return {"trained": True, "last": compare(workspace_id, project_id, name, key, actor_id),
+                    "columns": list(versions(key).stats())}
+        except AppRunError as error:
+            raise HTTPException(409, str(error)) from None
+
+    def daily() -> None:
+        if _training.locked():
+            return
+        with session_factory() as db:
+            projects = db.execute(select(Project.workspace_id, Project.id, Project.name)).all()
+        for workspace_id, project_id, name in projects:
+            key = hashlib.sha256(f"{workspace_id}:{project_id}".encode()).hexdigest()[:12]
+            store = versions(key)
+            if not store.history() or not drift.due(store):
+                continue
+            try:
+                found = app_factory(key).current()
+                if found and found["running"]:
+                    compare(workspace_id, project_id, name, key, "data-watch")
+            except AppRunError as error:  # said on the card, and the next project is still looked at
+                drift.keep(store, {"state": "FAILED", "detail": str(error)[:300]})
 
     @router.post(base + "/restore")
     def data_restore(workspace_id: str, project_id: str, body: RestoreRequest,
@@ -171,3 +227,5 @@ def install_data_version_routes(
         # ``proposed`` also tells the chat to read its changes again, so a replaced one disappears.
         return {**view(versions(key)), "proposed": bool(proposal), "detail": detail,
                 "proposal_id": sent or (proposal.proposal_id if proposal else None)}
+
+    return daily

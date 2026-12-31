@@ -6,7 +6,7 @@ from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 from m41_uch_fixture import new_client, register
-from pydantic import TypeAdapter
+from pydantic import TypeAdapter, ValidationError
 from test_chat_plan_approval import CHAT, DIGEST, _approve, _change, world  # noqa: F401 - pytest fixture
 
 from foundation import plans
@@ -24,7 +24,14 @@ from foundation.store import (
     Repository,
 )
 from foundation.v3.github_engineering import LiveGitHubClient, StatefulGitHubHarness, prepare_github_change_proposal
-from foundation.v3.plan_changes import ChangeList, PlanChangeError, PlanFileChange, outside_plan, resolve_plan_files
+from foundation.v3.plan_changes import (
+    ChangeList,
+    PlanChangeError,
+    PlanFileChange,
+    outside_plan,
+    resolve_plan_files,
+    shape_problems,
+)
 
 EDIT = [{"path": "app.py", "edits": [{"find_lines": ["debug=True"], "replace_lines": ["debug=False"]}]}]
 STATE: dict = {}
@@ -66,13 +73,13 @@ def chat(world, monkeypatch):  # noqa: F811
     world.api = f"/api/v1/workspaces/{world.wid}"
 
     def send(changes=EDIT, *, digest=None, mode="execute", title="Turn off debug mode",
-             question="Proceed with the approved plan.", tool="propose_plan_changes", args=None, conversation=CHAT):
+             question="Proceed with the approved plan.", tool="propose_plan_changes", args=None, conversation=CHAT, task="coding"):
         STATE.update(args=args or {"plan_digest": digest or world.digest, "title": title,
                                    "summary": "Debug mode exposes a console.", "changes": changes},
                      tool=tool, offered=set(), results=[])
         response = world.client.post(f"{world.api}/chat", json={
             "question": question, "conversation_id": conversation, "mode": mode,
-            "task_type": "coding"})
+            "task_type": task})
         assert response.status_code == 200, response.text
         return json.loads(STATE["results"][0]) if STATE["results"] and STATE["results"][0].startswith("{") else STATE["results"]
 
@@ -156,23 +163,25 @@ def test_what_the_check_finds_is_sent_back_once_and_then_shown_to_the_user(chat)
     assert "app.run(debug=False)" in STATE["reviewed"][0]
 
 
-def test_failing_project_tests_are_sent_back_once_and_then_shown_to_the_user(chat, monkeypatch):
+def test_failing_project_tests_are_sent_back_twice_and_then_shown_to_the_user(chat, monkeypatch):
     chat.digest = _approve(chat).json()["digest"]
     asked = []
 
     def test_change(_workspace, _project, _read, _base, changed, seconds):
         assert 0 < seconds <= 45
         asked.append(changed)
-        return {"state": "TESTS_FAILED", "detail": "assert 2 == 1"}
+        return {"state": "TESTS_FAILED", "detail": detail}
 
+    detail = "assert 2 == 1\nFAILED tests/test_old.py::test_home - assert 2 == 1"
     monkeypatch.setattr(chat.app.state.check_apps, "test_change", test_change)
-    STATE["calls"] = 2
+    STATE["calls"] = 3
     chat.send()
-    first, second = [json.loads(item) for item in STATE["results"]]
-    assert first["status"] == "blocked" and first["problems"] == ["assert 2 == 1"]
+    first, again, second = [json.loads(item) for item in STATE["results"]]
+    assert first["status"] == again["status"] == "blocked" and first["problems"] == [detail]
+    assert "were there before and passed: tests/test_old.py::test_home" in first["reason"]
     assert second["status"] == "awaiting_user_approval" and second["tests"] == "TESTS_FAILED"
     [proposal] = _shown(chat)
-    assert proposal["tests"] == {"state": "TESTS_FAILED", "detail": "assert 2 == 1"}
+    assert proposal["tests"] == {"state": "TESTS_FAILED", "detail": detail}
     assert asked[0] == {"app.py": b"app.run(debug=False)\n"}
 
 
@@ -191,6 +200,15 @@ def test_a_clean_check_is_recorded_and_an_unreadable_answer_counts_as_not_checke
 def test_without_an_approved_plan_the_tool_is_not_offered(chat):
     chat.send()
     assert "propose_plan_changes" not in STATE["offered"] and _shown(chat) == []
+
+
+def test_an_order_needs_a_plan_but_a_question_about_deployment_does_not(chat):
+    STATE["force"] = False
+    chat.send(question="Describe the pages in the README as a list", mode="plan")
+    assert "[The user orders a change" in STATE["prompt"]
+    # The server's own guess calls this "plan" too, which once turned a good answer into a question back.
+    chat.send(question="What architecture and tools did you use for the deployment plan?", mode="auto", task="auto")
+    assert "[The user orders a change" not in STATE["prompt"]
 
 
 def test_ask_mode_and_an_expired_approval_do_not_offer_it(chat):
@@ -414,6 +432,29 @@ def test_everyday_ways_of_asking_for_a_plan_are_recognised(asked):
     assert _PLAN_REQUEST.search(asked)
 
 
+def test_a_forgotten_list_end_is_repaired_and_cut_off_text_is_not():
+    changes = TypeAdapter(ChangeList)
+    whole = [{"path": "a.py", "edits": [{"find_lines": ["x = {}"], "replace_lines": ["x = {\"a]\": 1}"]}]},
+             {"path": "b.txt", "new_file_lines": ["b"]}]
+    text = json.dumps(whole)
+    broken = text.replace('1}"]}]}, {', '1}"}]}, {')
+    assert broken != text and [item.model_dump() for item in changes.validate_python(broken)] == [
+        item.model_dump() for item in changes.validate_python(whole)]
+    unclosed = text.replace('1}"]}]}, {', '1}"]}, {')
+    assert unclosed != text and changes.validate_python(unclosed) == changes.validate_python(whole)
+    with pytest.raises(ValidationError) as wrong:
+        changes.validate_python(text[:-9])
+    said = shape_problems(wrong.value)
+    assert "Nothing was saved" in said and "b.txt" not in said
+
+
+def test_lines_that_bring_their_own_line_break_do_not_become_double():
+    """Seen live: a README table with an empty line after every row."""
+    files = _resolve([{"path": "R.md", "edits": [{"find_lines": ["old\n"], "replace_lines": ["| a |\n", "| - |\n", "\n", "end"]}]},
+                      {"path": "n.txt", "new_file_lines": ["x\n", "y\n"]}], {"R.md": "top\nold\n"})
+    assert files == {"R.md": "top\n| a |\n| - |\n\nend\n", "n.txt": "x\ny\n"}
+
+
 def test_new_file_lines_become_the_whole_file():
     lines = ["FROM python:3.12-slim", "", "EXPOSE 8080"]
     files = _resolve([{"path": "Dockerfile", "new_file_lines": lines}], {})
@@ -477,7 +518,7 @@ class _Broker:
         return {"installation_id": harness.installation_id, "github_id": harness.repository_id,
                 "name": harness.full_name, "commit": harness.branches[harness.default_branch]}
 
-    def read_repository_documents(self, *, user_id, full_name, commit):
+    def read_repository_documents(self, *, user_id, full_name, commit, known=None):
         self.reads.append(commit)
         return [{"path": "app.py", "blob": "b2", "text": "app.run(debug=True)  # merged\n"}]
 
@@ -530,3 +571,20 @@ def test_a_newer_version_that_drops_a_file_is_questioned_and_then_shown(chat):
     assert asked["status"] == "blocked" and "docs/notes.md" in json.dumps(asked)
     [kept] = _shown(chat)
     assert [item["path"] for item in kept["files"]] == ["app.py", "docs/notes.md"]
+
+
+def test_the_model_sees_how_the_project_is_tested_and_run():
+    from types import SimpleNamespace as Doc
+
+    from foundation.v3.plan_changes import project_sheet
+
+    said = project_sheet([
+        Doc(path="app.py", text='@app.route("/predict", methods=["POST"])\ndef predict(): ...\n'),
+        Doc(path="web.py", text='elif url.path == "/model":\n'),
+        Doc(path="tests/test_app.py", text="import sys\nfrom app import Handler\n\ndef test_home():\n    pass\n"),
+        Doc(path="Dockerfile", text="FROM python:3.12-slim\nWORKDIR /app\nRUN pip install flask\nUSER bot\n"),
+        Doc(path="README.md", text="hello")])
+    for expected in ("app.py: /predict", "web.py: /model", "from app import Handler", "has: test_home", "USER bot"):
+        assert expected in said, expected
+    assert "pip install" not in said and "hello" not in said
+    assert project_sheet([Doc(path="README.md", text="hello")]) == ""

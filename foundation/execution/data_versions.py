@@ -101,6 +101,15 @@ class DataVersions:
             return {}
         return column_stats(self.data.read_text(encoding="utf-8", errors="replace"))
 
+    def trained_on(self) -> Path | None:
+        """The exact file of the last training. The current file is used only when DVC no longer has it."""
+        history = self.history()
+        if not history:
+            return None
+        md5 = history[-1]["md5"]
+        kept = self.folder / ".dvc" / "cache" / "files" / "md5" / md5[:2] / md5[2:]
+        return kept if kept.is_file() else self.data if self.data.is_file() else None
+
     def prepare(self) -> None:
         """Make the data folder, so the owner has a place to put the file."""
         self.data.parent.mkdir(parents=True, exist_ok=True)

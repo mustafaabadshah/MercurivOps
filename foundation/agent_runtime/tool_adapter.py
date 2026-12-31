@@ -60,7 +60,7 @@ from foundation.v3 import (
 )
 from foundation.v3.connector_contract import Contract, RegisteredOperation
 from foundation.v3.knowledge_connector import CAPABILITY_ID as KNOWLEDGE_SEARCH
-from foundation.v3.plan_changes import ChangeList
+from foundation.v3.plan_changes import ChangeList, shape_problems
 
 
 @dataclass(frozen=True)
@@ -172,6 +172,7 @@ class ToolRuntimeContext:
     approved_plan_digests: set[str] = field(default_factory=set)
     plan_digest_aliases: dict[str, str] = field(default_factory=dict)
     plan_awaiting_changes: bool = False  # this chat has an approved plan whose changes are not saved yet
+    plan_wanted: bool = False  # the user ordered a change, so the answer has to be a plan and not the text itself
     changes_saved: bool = False  # this turn saved file changes for review
     consumed_plan_digests: set[str] = field(default_factory=set)
     consume_plan_fn: Callable[[str], bool] | None = None
@@ -1103,7 +1104,8 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
                 "approval_required": True,
                 "steps": draft["steps"],
                 "summary": draft["summary"],
-                "next": "Answer in two or three short sentences of plain words. The plan is shown in a card below; "
+                "next": "Answer in two or three short sentences of plain words. Say that the plan is ready, not that the change "
+                        "is prepared or done: no file is changed yet. The plan is shown in a card below; "
                         "do not repeat its steps, code, digests or commit ids.",
             }
         )
@@ -3314,6 +3316,7 @@ def build_governed_tools(ctx: ToolRuntimeContext) -> dict[str, Any]:
     if ctx.managed_execute_fn is not None:
         available["invoke_managed_tool"] = invoke_managed_tool
     if ctx.propose_changes_fn is not None:
+        propose_plan_changes.handle_validation_error = shape_problems
         available["propose_plan_changes"] = propose_plan_changes
     if ctx.ci_investigation_fn is not None:
         available["run_ci_investigation_workflow"] = run_ci_investigation_workflow

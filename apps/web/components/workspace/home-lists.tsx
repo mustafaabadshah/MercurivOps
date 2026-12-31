@@ -14,6 +14,11 @@ export function HomeLists({ base, recent, projects, waiting, open, choose }: {
   open: (item: Conversation) => void; choose: (projectId: string) => void;
 }) {
   const [broken, setBroken] = useState<Broken[]>([]);
+  const [full, setFull] = useState<{ name: string; free_gb: number }[]>([]);
+  useEffect(() => {
+    load<{ drives?: { name: string; free_gb: number }[] }>(`${base}/low-space`)
+      .then(found => setFull(found.drives ?? [])).catch(() => { /* says nothing about the drives */ });
+  }, [base]);
   const ids = projects.slice(0, 12).map(project => project.id).join();
   useEffect(() => {
     let current = true;
@@ -32,9 +37,9 @@ export function HomeLists({ base, recent, projects, waiting, open, choose }: {
     return () => { current = false; window.clearInterval(timer); };
   }, [base, ids]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!recent.length && !waiting.length && !broken.length) return null;
+  if (!recent.length && !waiting.length && !broken.length && !full.length) return null;
   return <div className="home-lists">
-    {(waiting.length > 0 || broken.length > 0) && <section aria-label="Needs your attention">
+    {(waiting.length > 0 || broken.length > 0 || full.length > 0) && <section aria-label="Needs your attention">
       <h3>Needs your attention</h3>
       <ul>
         {waiting.slice(0, 4).map(plan => {
@@ -44,6 +49,8 @@ export function HomeLists({ base, recent, projects, waiting, open, choose }: {
             ? <button type="button" className="ghost" onClick={() => open(chat)}>{text}</button>
             : <a href={`/?conversation=${encodeURIComponent(plan.conversationId ?? "")}`}>{text}</a>}</li>;
         })}
+        {full.map(drive => <li key={drive.name} className="low-space"><strong><span aria-hidden="true">⚠ </span>Drive {drive.name}</strong> has only {drive.free_gb} GB free.
+          Apps and updates may fail. Empty the Recycle Bin or remove programs you do not use.</li>)}
         {broken.map(({ project, text }) => <li key={project.id}>
           <button type="button" className="ghost" onClick={() => {
             const chat = recent.find(item => item.project_id === project.id);

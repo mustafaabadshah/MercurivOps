@@ -7,6 +7,7 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 
+from foundation.routes.github_verification import approved_pull
 from foundation.store import AuditEvent, GitHubProposalRecord
 from foundation.v3.change_review import syntax_problems
 from foundation.v3.combine_changes import combine
@@ -23,9 +24,10 @@ def install_change_update_routes(router: APIRouter, *, auth, get_db, authorize_o
         row = db.get(GitHubProposalRecord, proposal_id)
         if not row or row.workspace_id != workspace_id or row.project_id != project_id:
             raise HTTPException(404, "GitHub change proposal not found.")
-        if row.status != "EXECUTED" or db.scalar(select(AuditEvent.id).where(
+        cut_off = row.status == "RECONCILIATION_REQUIRED"  # a restart ended the opening, and GitHub has no such pull request
+        if not cut_off and (row.status != "EXECUTED" or db.scalar(select(AuditEvent.id).where(
                 AuditEvent.workspace_id == workspace_id, AuditEvent.action == "github.pull.merge",
-                AuditEvent.decision == "allowed", AuditEvent.target == proposal_id).limit(1)):
+                AuditEvent.decision == "allowed", AuditEvent.target == proposal_id).limit(1))):
             raise HTTPException(409, "Only an open pull request can be updated.")
         if stopped(db, workspace_id):
             raise HTTPException(403, "Changes are stopped for this workspace.")
@@ -39,8 +41,10 @@ def install_change_update_routes(router: APIRouter, *, auth, get_db, authorize_o
 
         files, before, conflicts, same_place = {}, {}, [], []
         try:
+            if cut_off and approved_pull(engine, old):
+                raise HTTPException(409, "The pull request is on GitHub after all. Press Check GitHub again.")
             head = engine.inspect_repo(installation, repo_id).head_commit
-            if head == old.base_commit:
+            if head == old.base_commit and not cut_off:
                 raise HTTPException(409, f"{old.base_branch} has not changed since this was prepared.")
             for item in old.files:
                 base, current = read(item.path, old.base_commit), read(item.path, head)
@@ -72,7 +76,8 @@ def install_change_update_routes(router: APIRouter, *, auth, get_db, authorize_o
             f"{path}: both added lines at the same place. Check their order." for path in same_place]
         prop = prop.model_copy(update={
             "plan_id": old.plan_id, "conversation_id": old.conversation_id, "title": old.title,
-            "summary": f"{(old.summary or '').split(' Redone on')[0]} Redone on the latest {old.base_branch}. "
+            "summary": old.summary if cut_off else
+                       f"{(old.summary or '').split(' Redone on')[0]} Redone on the latest {old.base_branch}. "
                        "It replaces the earlier pull request, which you can close on GitHub.",
             "review_checked": False, "review_problems": problems})
         row.status = "SUPERSEDED"

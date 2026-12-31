@@ -194,8 +194,11 @@ class LocalApp:
             **({"env": settings} if settings else {}),
         )
 
-    def deploy(self, image: str) -> dict[str, Any]:
-        """Start ``image`` in place of the current one; keep the current one if the new one fails its check."""
+    def deploy(self, image: str, check: Callable[[int], str] | None = None) -> dict[str, Any]:
+        """Start ``image`` in place of the current one; keep the current one if the new one fails its check.
+
+        ``check`` says what else is wrong with a healthy app. Then the version before comes back, if there is one.
+        """
         before = self.current()
         port = before["port"] if before and before["port"] else self.new_port()
         self._image_port(image)  # refuse before touching the running app
@@ -210,16 +213,20 @@ class LocalApp:
             why = "" if ok else self._log_tail()
         except AppRunError as error:
             ok, why = False, str(error)
+        failed = "did not answer its health check"
+        wrong = check(port) if ok and check else ""
+        if wrong and before and before["image"] != image:
+            ok, why, failed = False, wrong, "did not pass its test questions"
         if ok:
             self._forget_old_versions(image, previous)
-            return {"state": "HEALTHY", "port": port, "detail": ""}
+            return {"state": "HEALTHY", "port": port, "detail": wrong}
         self._docker("rm", "--force", self.name, check=False)
         if not before or before["image"] == image:
             return {"state": "FAILED", "port": port, "detail": f"The app did not answer its health check. {why}".strip()}
         self._start(before["image"], port, before["previous"])
         if self._wait_healthy(port):
             return {"state": "ROLLED_BACK", "port": port, "detail":
-                    f"The new version did not answer its health check, so the previous one is running again. {why}".strip()}
+                    f"The new version {failed}, so the previous one is running again. {why}".strip()}
         return {"state": "FAILED", "port": port,
                 "detail": "The new version failed, and the previous one did not come back healthy."}
 

@@ -23,6 +23,7 @@ from foundation.execution.local_app import MEMORY_BYTES, AppRunError, LocalApp
 from foundation.execution.slack_alerts import MEMORY_SHARE, SLOW_SECONDS, SlackAlerts
 from foundation.observability.metrics import record_app
 from foundation.routes.app_settings import setting_names
+from foundation.routes.chatbot import ask_questions, saved_questions
 from foundation.routes.kubernetes_app import install_kubernetes_app_routes
 from foundation.routes.project_tests import install_project_test_routes
 from foundation.routes.terraform_app import install_terraform_app_routes
@@ -384,7 +385,27 @@ def install_app_run_routes(
                 files = engine.provider.read_source_tree(installation_id, repository_id, body.commit)
             except (ValueError, PermissionError) as error:
                 raise AppRunError(str(error)) from None
-            return app.deploy(app.build(files, body.commit))
+            questions = saved_questions(files)
+            asked: list[int] = []
+
+            def check(port: int) -> str:
+                wrong, right = ask_questions(app.address(port), questions)
+                asked.append(right)
+                return wrong
+
+            done = app.deploy(app.build(files, body.commit), check if questions else None)
+            if asked:
+                with session_factory() as later:
+                    record_audit(later, workspace_id, actor_id, "app.chatbot.tests", project_id, "allowed",
+                                 f"{asked[0]} of {len(questions)} test questions answered right")
+                    if asked[0] and done["state"] == "HEALTHY":
+                        record_audit(later, workspace_id, actor_id, "app.chatbot.answered", f"{project_id}@{body.commit}",
+                                     "allowed", "answered_a_question")
+                    later.commit()
+                if asked[0] < len(questions) and not done["detail"]:
+                    done["detail"] = ("Not all test questions could be asked. The chatbot has no key yet or has reached its "
+                                      "daily limit.")
+            return done
 
         label = f"{repo['full_name']}@{body.commit}"
         return start(db, workspace_id, actor_id, key_for(workspace_id, project_id), label, action, "app.run.approve")
@@ -442,6 +463,7 @@ def install_app_run_routes(
 
     # What runs for a project, for the chat: it must not guess whether the app is up or where.
     check_apps.status = lambda workspace_id, project_id: view(key_for(workspace_id, project_id))
+    check_apps.app = lambda workspace_id, project_id: app_factory(key_for(workspace_id, project_id))
     return check_apps
 
 

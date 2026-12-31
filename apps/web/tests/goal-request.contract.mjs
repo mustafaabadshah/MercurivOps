@@ -7,7 +7,7 @@ import ts from "typescript";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const transpiled = ts.transpileModule(readFileSync(path.join(root, "lib/goal-request.ts"), "utf8"),
   { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
-const { changeGoal, chatbotGoal, goalOf } = await import(`data:text/javascript;base64,${Buffer.from(transpiled).toString("base64")}`);
+const { asksForEdit, changeGoal, chatbotGoal, goalOf } = await import(`data:text/javascript;base64,${Buffer.from(transpiled).toString("base64")}`);
 
 const whole = changeGoal("Make /version return 2, then merge, run it and tell me on Slack if it stops.");
 assert.equal(whole.head, "Make /version return 2");
@@ -30,6 +30,11 @@ for (const said of [
   "Track my data and train, then deploy it",
   "Restart the pods and then tell me",
 ]) assert.equal(changeGoal(said), null, said);
+
+for (const said of ["List the pages in the README as a table, with what each returns", "Update facts.md with our prices",
+  "Please add a section to README.md"]) assert.equal(asksForEdit(said), true, said);
+for (const said of ["What is in the README?", "List the files", "Explain app.py", "Explain the README", "Don't change app.py",
+  "Add a health check"]) assert.equal(asksForEdit(said), false, said);
 
 assert.equal(goalOf("Put it on Kubernetes and tell me if it stops").run, true);
 assert.equal(goalOf("Scale the deployment on Kubernetes and tell me on Slack").run, false);

@@ -3,6 +3,8 @@
 One server for the installation, published on loopback only, with its records in a Docker volume so they
 survive a stop or a restart. It gets no MercurivOps settings or secrets. MLflow has no sign-in of its own.
 """
+import hashlib
+import json
 import math
 import re
 import shutil
@@ -21,6 +23,7 @@ IMAGE = "ghcr.io/mlflow/mlflow:latest"
 URL = "http://127.0.0.1:5000"
 SHOWN = 10
 APPS_EXPERIMENT = "mercurivops-apps"
+CHATBOTS_EXPERIMENT = "mercurivops-chatbots"
 
 # Trains a tiny model on a built-in example data set, to show that recording and versions work.
 EXAMPLE = """
@@ -84,6 +87,11 @@ class ModelTracking:
         except (httpx.HTTPError, ValueError):
             raise AppRunError("MLflow did not answer. Try again in a moment.") from None
 
+    def _experiment(self, name: str) -> str:
+        found = self._read("POST", "experiments/search", json={"max_results": 100}).get("experiments", [])
+        return next((item["experiment_id"] for item in found if item["name"] == name), None) or self._read(
+            "POST", "experiments/create", json={"name": name})["experiment_id"]
+
     def start(self) -> None:
         state = self._container()
         if state == "stopped":
@@ -146,10 +154,7 @@ class ModelTracking:
         for item in done.get("model_versions", []):
             if any(tag["key"] == "mercurivops.commit" and tag["value"] == commit for tag in item.get("tags", [])):
                 return {"name": name, "version": int(item["version"]), "accuracy": accuracy, "already": True}
-        experiments = self._read("POST", "experiments/search", json={"max_results": 100}).get("experiments", [])
-        experiment = next((item["experiment_id"] for item in experiments if item["name"] == APPS_EXPERIMENT), None)
-        if experiment is None:
-            experiment = self._read("POST", "experiments/create", json={"name": APPS_EXPERIMENT})["experiment_id"]
+        experiment = self._experiment(APPS_EXPERIMENT)
         now = int(time.time() * 1000)
         tags = [{"key": "mercurivops.commit", "value": commit}]
         run = self._read("POST", "runs/create", json={
@@ -172,10 +177,7 @@ class ModelTracking:
         """One run per training, tied to the code and the data it used. Returns the run's name."""
         if self._container() != "running":
             raise AppRunError("Start MLflow first.")
-        experiments = self._read("POST", "experiments/search", json={"max_results": 100}).get("experiments", [])
-        experiment = next((item["experiment_id"] for item in experiments if item["name"] == APPS_EXPERIMENT), None)
-        if experiment is None:
-            experiment = self._read("POST", "experiments/create", json={"name": APPS_EXPERIMENT})["experiment_id"]
+        experiment = self._experiment(APPS_EXPERIMENT)
         now, name = int(time.time() * 1000), f"data-{data_version[:8]}-{commit[:7]}"
         run_id = self._read("POST", "runs/create", json={
             "experiment_id": experiment, "run_name": name, "start_time": now,
@@ -186,6 +188,68 @@ class ModelTracking:
                                                     "timestamp": now})
         self._read("POST", "runs/update", json={"run_id": run_id, "status": "FINISHED", "end_time": now})
         return name
+
+    def _trace(self, experiment: str, run_id: str, project_id: str, rows: list[dict[str, float]]) -> None:
+        """One trace for each answer, so MLflow's GenAI pages show the chatbot. The chat's words are never in it."""
+        def span(row: dict[str, float]) -> dict[str, Any]:
+            made = hashlib.sha256(f"{project_id}:{int(row['id'])}".encode()).hexdigest()
+            began = int(row["at"]) * 10**9
+            tokens = {"input_tokens": int(row["tokens_in"]), "output_tokens": int(row["tokens_out"]),
+                      "total_tokens": int(row["tokens_in"] + row["tokens_out"])}
+            said = {"mlflow.spanType": "CHAT_MODEL", "mlflow.chat.tokenUsage": tokens,
+                    "mlflow.spanInputs": "A question (its words are not saved)",
+                    "mlflow.spanOutputs": "An answer (its words are not saved)" if row["ok"] else "No answer: it failed"}
+            return {"traceId": made[:32], "spanId": made[32:48], "name": "chatbot answer", "kind": 1,
+                    "startTimeUnixNano": str(began), "endTimeUnixNano": str(began + int(row["seconds"] * 10**9)),
+                    "status": {"code": 1 if row["ok"] else 2},
+                    "attributes": [{"key": key, "value": {"stringValue": json.dumps(value)}} for key, value in said.items()]}
+        try:
+            self._fetch("POST", f"{URL}/v1/traces", timeout=10.0, trust_env=False,
+                        headers={"x-mlflow-experiment-id": experiment, "x-mlflow-run-id": run_id},
+                        json={"resourceSpans": [{"scopeSpans": [{"spans": [span(row) for row in rows]}]}]}).raise_for_status()
+        except httpx.HTTPError:
+            raise AppRunError("MLflow did not take the chatbot's traces. Try again in a moment.") from None
+
+    def record_answers(self, name: str, project_id: str, commit: str, app_url: str) -> int:
+        """One point for each new answer of a chatbot: seconds, tokens and whether it failed. The app is not trusted: only
+        numbers are read. What was recorded before is read from MLflow, so nothing is counted twice."""
+        if not self._answers():
+            return 0
+        experiment = self._experiment(CHATBOTS_EXPERIMENT)
+        runs = self._read("POST", "runs/search", json={
+            "experiment_ids": [experiment], "max_results": 100, "order_by": ["attributes.start_time DESC"],
+            "filter": f"tags.`mercurivops.project` = '{project_id}'"}).get("runs", [])
+        # shortcut: if the chatbot's data volume is removed its counting starts again at 1, and new answers are recorded
+        # only once they pass the old number. Delete the old runs in MLflow then.
+        after = max((int(item.get("step", 0)) for run in runs for item in run["data"].get("metrics", [])), default=0)
+        try:
+            answer = self._fetch("GET", f"{app_url}numbers", params={"after": after}, timeout=10.0, trust_env=False)
+            if answer.status_code == 404:  # an older chatbot
+                return 0
+            answer.raise_for_status()
+            rows = [{key: float(row[key]) for key in ("id", "at", "ok", "seconds", "tokens_in", "tokens_out")}
+                    for row in answer.json()["answers"][:200]]
+        except (httpx.HTTPError, ValueError, KeyError, TypeError):
+            raise AppRunError("The chatbot's numbers could not be read.") from None
+        rows = [row for row in rows if all(map(math.isfinite, row.values())) and row["id"] > after]
+        if not rows:
+            return 0
+        now = int(time.time() * 1000)
+        run_id = next((run["info"]["run_id"] for run in runs if any(
+            tag["key"] == "mercurivops.commit" and tag["value"] == commit for tag in run["data"].get("tags", []))), None)
+        if run_id is None:
+            run_id = self._read("POST", "runs/create", json={
+                "experiment_id": experiment, "run_name": f"{name}-{commit[:7]}", "start_time": now,
+                "tags": [{"key": "mercurivops.commit", "value": commit}, {"key": "mercurivops.project", "value": project_id}],
+            })["run"]["info"]["run_id"]
+            self._read("POST", "runs/update", json={"run_id": run_id, "status": "FINISHED", "end_time": now})
+        # The numbers mark an answer as recorded, so its trace goes first: a repeat has the same id and replaces it.
+        self._trace(experiment, run_id, project_id, rows)
+        self._read("POST", "runs/log-batch", json={"run_id": run_id, "metrics": [
+            {"key": key, "value": value, "timestamp": int(row["at"]) * 1000, "step": int(row["id"])}
+            for row in rows for key, value in (("seconds", row["seconds"]), ("tokens_in", row["tokens_in"]),
+                                               ("tokens_out", row["tokens_out"]), ("failed", 0.0 if row["ok"] else 1.0))]})
+        return len(rows)
 
     def status(self) -> dict[str, Any]:
         view: dict[str, Any] = {"state": "NOT_RUNNING", "url": "", "detail": "", "runs": [], "models": []}

@@ -39,3 +39,4 @@ test-results/
 playwright-report/
 /apps/desktop/dist/
 /apps/desktop/src-tauri/target/
+graphify-out/

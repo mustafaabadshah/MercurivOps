@@ -67,10 +67,13 @@ from foundation.chat_titles import short_title
 from foundation.document_review import DocumentReviewInput, advance_review, public_review, start_review
 from foundation.env_loader import load_local_env
 from foundation.execution.app_server import AppServer, server_app, server_problem
+from foundation.execution.data_drift import DataDrift
 from foundation.execution.model_tracking import ModelTracking
 from foundation.execution.monitoring import Monitoring
+from foundation.execution.project_tests import failed_tests
 from foundation.execution.slack_alerts import SlackAlerts
 from foundation.execution.terraform_app import TerraformApp
+from foundation.execution.web_link import WebLinks
 from foundation.github_account_routes import install_github_account_routes
 from foundation.identity import (
     active_user,
@@ -115,9 +118,10 @@ from foundation.routes.local_grants import (
 )
 from foundation.routes.model_tracking import install_model_tracking_routes
 from foundation.routes.monitoring import install_monitoring_routes
-from foundation.routes.project_overview import install_project_overview_routes
+from foundation.routes.project_overview import correct_from_records, install_project_overview_routes, project_facts
 from foundation.routes.project_tests import change_result, remember_change
 from foundation.routes.slack_alerts import install_slack_routes
+from foundation.routes.web_link import install_web_link_routes, watch_links
 from foundation.store import (
     AgentRun,
     AnsibleOperationRecord,
@@ -562,7 +566,7 @@ from foundation.v3.operational_workflow import (
     compose_operational_workflow,
     register_operational,
 )
-from foundation.v3.plan_changes import PlanChangeError, outside_plan, resolve_plan_files
+from foundation.v3.plan_changes import PlanChangeError, outside_plan, project_sheet, resolve_plan_files
 from foundation.v3.project_manifest_connector import register_project_manifest
 from foundation.v3.project_proof_connector import register_project_proof
 from foundation.v3.url_onboarding import extract_urls
@@ -1170,8 +1174,13 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         if _app.state.watch_apps and not production_persistence:
             for check in (_app.state.check_apps, _app.state.check_server_apps):
                 threading.Thread(target=watch_apps, args=(check, stop_watching), daemon=True).start()
+            threading.Thread(target=watch_apps, args=(_app.state.collect_answers, stop_watching, 60.0), daemon=True).start()
+            threading.Thread(target=watch_apps, args=(_app.state.watch_data, stop_watching, 600.0), daemon=True).start()
+            threading.Thread(target=watch_links, args=(_app.state.web_links, stop_watching), daemon=True).start()
         yield
         stop_watching.set()
+        if _app.state.watch_apps and not production_persistence:
+            _app.state.web_links.close_all()
         engine.dispose()
 
     app = FastAPI(title="MercurivOps Phase 1", lifespan=lifespan)
@@ -3501,9 +3510,12 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                         lambda: engine.provider.read_source_tree(inst_id, rid, base_commit), base_commit,
                         {path: text.encode() for path, text in files.items()}, test_seconds[0])
                     test_seconds[0] -= time.monotonic() - tests_started
-                    if tested and tested["state"] == "TESTS_FAILED" and not sent_back_tests:
+                    if tested and tested["state"] == "TESTS_FAILED" and len(sent_back_tests) < 2:
                         sent_back_tests.append(True)
-                        return {"error": "The project's tests fail with these changes. Find the cause, fix it and call "
+                        older = sorted(name for name in failed_tests(tested["detail"]) if name.split("::")[0] not in files)
+                        clash = (f"These tests were there before and passed: {', '.join(older)[:400]}. Your change, or something "
+                                 "your new test leaves changed, breaks them. ") if older else ""
+                        return {"error": f"The project's tests fail with these changes. {clash}Find the cause, fix it and call "
                                          "this again with all the edits. Never remove or weaken a test to make it pass.",
                                 "problems": [tested["detail"][-1500:]]}
                     if tested and tested.get("weak") and not sent_back_tests:
@@ -3776,13 +3788,14 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             head = live_repository_head(db, session, workspace_id, project_id, repo)
             if not head or (head == repo.commit and source.commit_sha == head):
                 return
+            known = json.loads(source.snapshot_json or "[]")
             # This project's own copy is updated; connecting again by name could create a second project.
             user_id = session.user_id
             granted = connect_openconnector_repository(
                 workspace_id, OpenConnectorRepositoryInput(full_name=repo.name), session, db)
             db.rollback()
             documents = active_integration_broker().read_repository_documents(
-                user_id=f"{workspace_id}:{user_id}", full_name=granted["name"], commit=granted["commit"])
+                user_id=f"{workspace_id}:{user_id}", full_name=granted["name"], commit=granted["commit"], known=known)
             project = project_in_workspace(db, workspace_id, project_id)
             source = db.get(ProjectSourceRecord, project.active_source_id)
             source.commit_sha, source.snapshot_json = granted["commit"], json.dumps(documents)
@@ -4616,9 +4629,20 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                             "and that they can use \"Make a new plan\" and approve it. Do not say a tool is missing.")
                     turn_preflight_note = "\n\n".join(filter(None, (turn_preflight_note, note)))
 
-            if body.project_id and not sdk_chat:
+            # Only what the page marked as an order. The server's own guess says "plan" for questions about deployment too.
+            ctx.plan_wanted = bool(body.mode == "plan" and body.task_type == "coding" and body.project_id
+                                   and not ctx.plan_awaiting_changes and not sdk_chat)
+            if ctx.plan_wanted:
                 turn_preflight_note = "\n\n".join(filter(None, (
-                    turn_preflight_note, running_app_note(workspace_id, body.project_id))))
+                    turn_preflight_note, "[The user orders a change to the project's files] Read the files it touches, then call "
+                    "draft_governed_plan. Do not give the new text in chat instead.")))
+            app_now: dict[str, Any] | None = None
+            if body.project_id and not sdk_chat:
+                app_now = app_state_now(workspace_id, body.project_id)  # Docker is asked once for each answer
+                turn_preflight_note = "\n\n".join(filter(None, (
+                    turn_preflight_note, running_app_note(app_now, body.question),
+                    recorded_facts_note(workspace_id, body.project_id, session.user_id, ctx.documents, app_now, body.question),
+                    project_sheet(ctx.documents) if ctx.plan_awaiting_changes else None)))
 
             def invoke_agent():
                 from foundation.observability.metrics import record_agent_run
@@ -4701,7 +4725,10 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                                 plan_awaiting_changes=ctx.plan_awaiting_changes,
                                 documents=ctx.documents,
                                 partial_index=ctx.partial_index,
+                                question=runtime_question,
                             )
+                        if app_now:
+                            res.answer = checked_against_records(workspace_id, body.project_id, res.answer, has_plan, app_now)
                     return res
                 except TimeoutError:
                     terminal_outcome = "timed_out"
@@ -12216,12 +12243,19 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         terraform=lambda key, local: app.state.terraform_app(key, local))
     app.state.check_server_apps = install_app_run_routes(
         router, **app_run_wiring, unavailable=_app_place(server_problem), app_factory=server_app, place="server")
-    install_chatbot_routes(
+    app.state.collect_answers = install_chatbot_routes(
         router, auth=auth, get_db=get_db, authorize_owner=_authorize_app_owner, engine_for=_github_read_engine,
         conversation_of=owned_conversation, record_audit=record_audit, now=now,
         app_status=lambda workspace_id, project_id: app.state.check_apps.status(workspace_id, project_id),
         stopped=lambda db, workspace_id: workspace_control(db, workspace_id)["kill_switch_state"] != "normal",
+        session_factory=lambda: app.state.database(), tracking=lambda: app.state.model_tracking,
     )
+    app.state.web_links = WebLinks()
+    install_web_link_routes(
+        router, auth=auth, get_db=get_db, authorize_owner=_authorize_app_owner, record_audit=record_audit,
+        session_factory=lambda: app.state.database(), hosted=production_persistence, links=app.state.web_links,
+        stopped=lambda db, workspace_id: workspace_control(db, workspace_id)["kill_switch_state"] != "normal",
+        app_for=lambda workspace_id, project_id: app.state.check_apps.app(workspace_id, project_id))
     app.state.app_server = AppServer()
     install_app_server_routes(
         router, auth=auth, get_db=get_db, authorize_owner=_authorize_app_owner, record_audit=record_audit,
@@ -12230,14 +12264,15 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
     install_model_tracking_routes(
         router, auth=auth, get_db=get_db, authorize_owner=_authorize_app_owner, record_audit=record_audit,
         hosted=production_persistence, tracking=app.state.model_tracking)
-    install_data_version_routes(
+    app.state.watch_data = install_data_version_routes(
         router, auth=auth, get_db=get_db, authorize_owner=_authorize_app_owner, engine_for=_github_read_engine,
         conversation_of=owned_conversation, control=workspace_control, record_audit=record_audit,
-        hosted=production_persistence, tracking=lambda: app.state.model_tracking, now=now)
+        hosted=production_persistence, tracking=lambda: app.state.model_tracking, now=now, drift=DataDrift(),
+        session_factory=lambda: app.state.database(), warn=lambda *said: app.state.slack.warn(*said))
     install_goal_routes(router, auth=auth, get_db=get_db, authorize_owner=_authorize_app_owner,
                         conversation_of=owned_conversation, now=now, record_audit=record_audit)
     install_project_overview_routes(router, auth=auth, get_db=get_db, authorize_owner=_authorize_app_owner,
-                                    repo_of=_resolve_project_repo)
+                                    repo_of=_resolve_project_repo, membership=membership, hosted=production_persistence)
     app.state.monitoring = Monitoring()
     install_monitoring_routes(
         router, auth=auth, get_db=get_db, authorize_owner=_authorize_app_owner, record_audit=record_audit,
@@ -12387,14 +12422,8 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 found.append({"title": other["title"], "files": shared, "pull": pull["number"] if pull else None})
         return found
 
-    @router.get("/workspaces/{workspace_id}/conversations/{conversation_id}/change-proposals")
-    def list_chat_change_proposals(workspace_id: str, conversation_id: str, session=Depends(auth), db=Depends(get_db)):
-        """The exact changes this chat prepared, with what happened to them. Reads only local records."""
-        membership(db, session, workspace_id)
-        conversation = owned_conversation(db, session, workspace_id, conversation_id)
-        if not conversation.project_id:
-            return {"proposals": [], "approval": None}
-        project_in_workspace(db, workspace_id, conversation.project_id)
+    def change_progress(db, workspace_id: str, project_id: str) -> tuple[dict, dict, dict, dict]:
+        """Pull requests, finished steps and commits by approval, and merge commits by proposal. Local records only."""
         pulls, steps, commits = {}, {}, {}
         # Each merge record ends with the commit it made, which tells whether the running app has it.
         merged = {target: detail.rpartition("merge=")[2] for target, detail in db.execute(select(
@@ -12403,7 +12432,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 AuditEvent.decision == "allowed"))}
         for operation in db.scalars(select(GitHubOperationRecord).where(
                 GitHubOperationRecord.workspace_id == workspace_id,
-                GitHubOperationRecord.project_id == conversation.project_id)):
+                GitHubOperationRecord.project_id == project_id)):
             receipt = json.loads(operation.receipt_json)
             refs = receipt.get("external_refs") or {}
             kind = {"github.branch.create": "branch", "github.commit.create": "commit",
@@ -12416,6 +12445,17 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 pulls[receipt["approval_digest"]] = {
                     "number": refs["pr_number"], "url": refs.get("html_url") or "",
                     "verified": receipt.get("state") == "SUCCEEDED"}
+        return pulls, steps, commits, merged
+
+    @router.get("/workspaces/{workspace_id}/conversations/{conversation_id}/change-proposals")
+    def list_chat_change_proposals(workspace_id: str, conversation_id: str, session=Depends(auth), db=Depends(get_db)):
+        """The exact changes this chat prepared, with what happened to them. Reads only local records."""
+        membership(db, session, workspace_id)
+        conversation = owned_conversation(db, session, workspace_id, conversation_id)
+        if not conversation.project_id:
+            return {"proposals": [], "approval": None}
+        project_in_workspace(db, workspace_id, conversation.project_id)
+        pulls, steps, commits, merged = change_progress(db, workspace_id, conversation.project_id)
         shown = []
         records = [(row, json.loads(row.proposal_json)) for row in db.scalars(select(GitHubProposalRecord).where(
             GitHubProposalRecord.workspace_id == workspace_id,
@@ -12445,21 +12485,82 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             })
         return {"proposals": shown, "approval": chat_approval(db, workspace_id, session.user_id, conversation_id)}
 
-    def running_app_note(workspace_id: str, project_id: str) -> str:
-        """What this project's app is doing right now, so chat never guesses a link or says it is not running."""
+    def app_state_now(workspace_id: str, project_id: str) -> dict[str, Any] | None:
         try:
-            found = app.state.check_apps.status(workspace_id, project_id)
+            return app.state.check_apps.status(workspace_id, project_id)
         except Exception as error:  # a chat answer must not depend on Docker answering
             logging.getLogger(__name__).warning("chat.app_status_unavailable error=%s", type(error).__name__)
+            return None
+
+    def running_app_note(found: dict[str, Any] | None, question: str) -> str:
+        """What this project's app is doing right now, so chat never guesses a link or says it is not running."""
+        if not found:
             return ""
         head = "[This project's app on this computer (authoritative, checked just now)]\n"
-        rules = (" Never give a port such as 8080 as the link. To run or stop it the user types 'deploy this app' or "
+        rules = (" If it stops or crashes it does not start again by itself (no restart rule); the user starts it. MercurivOps reads "
+                 "only its Dockerfile, so never advise a change in a compose file for this app. Never give a port such as 8080 as the link. To run or stop it the user types 'deploy this app' or "
                  "'stop my app'; to merge, 'merge it'. Never say you ran or merged anything. Never ask for a key or password in chat: "
                  "the user types it under 'Settings and keys' on the Status page.")
         if found.get("url"):
-            return (f"{head}It is running version {found['commit'][:7]} at {found['url']} (state {found['state']}). "
-                    "Charts and model record links are in the 'Your app' box." + rules)
-        return f"{head}State: {found['state']}. It has no link right now." + rules
+            return (f"{head}It is running version {found['commit'][:7]} at {found['url']} (state {found['state']}), "
+                    f"started with {'Terraform' if found.get('terraform') else 'Docker by the Run button'}. "
+                    "That link opens only on this computer. For someone elsewhere: 'Share with teammates' in the app's box "
+                    "makes a temporary web link: the user types their email addresses, and each person signs in with a code sent "
+                    "by email. It works while this computer is on. After a restart or an update they share again, and the address is new. "
+                    "If the app itself uses an AI key, such as a chatbot, those people use the user's key: only for trusted people, not customers."
+                    + rules + helpers_note(question))
+        return f"{head}State: {found['state']}. It has no link right now." + rules + helpers_note(question)
+
+    def helpers_note(question: str) -> str:
+        """Looked up only for a question about them; otherwise the chat knows that it does not know."""
+        if not re.search(r"\b(charts?|graphs?|grafana|prometheus|ml\s?flow|dashboards?|metrics?|monitor\w*|measure\w*|model records?)\b",
+                         question, re.IGNORECASE):
+            return (" Charts (Grafana, Prometheus) and model records (MLflow) are there only while they are started in Connectors; "
+                    "that was not checked now, so do not say that they run.")
+        words = {"RUNNING": "running", "NOT_RUNNING": "stopped. The user starts it in Connectors", "STARTING": "still starting"}
+        said = []
+        for label, tool, link in (("Charts (Prometheus and Grafana)", app.state.monitoring, "dashboard"),
+                                  ("Model records (MLflow)", app.state.model_tracking, "url")):
+            found = tool.status()
+            said.append(f" {label}: {words.get(found['state'], 'not answering')}"
+                        f"{' at ' + found[link] if found.get(link) else ''}.")
+        return "".join(said) + " Checked just now."
+
+    def recorded_facts_note(workspace_id: str, project_id: str, user_id: str, documents: list,
+                            found: dict[str, Any] | None, question: str) -> str:
+        """Merges, runs and tools from the records, so chat explains what happened instead of repeating old messages."""
+        running = found["commit"] if found else ""
+        with factory() as current:
+            repo = _resolve_project_repo(current, workspace_id, project_id)
+            pulls, _steps, _commits, merged = change_progress(current, workspace_id, project_id)
+            changes = [{"id": row.id, "title": json.loads(row.proposal_json)["title"], "status": row.status,
+                        "number": (pulls.get(row.approval_digest) or {}).get("number") if row.approval_digest else None,
+                        "merged": row.id in merged, "merge_sha": merged.get(row.id, "")}
+                       for row in current.scalars(select(GitHubProposalRecord).where(
+                           GitHubProposalRecord.workspace_id == workspace_id,
+                           GitHubProposalRecord.project_id == project_id,
+                           GitHubProposalRecord.status != "SUPERSEDED",
+                       ).order_by(GitHubProposalRecord.created_at.desc()).limit(50))]
+            pulls_now, broker = None, active_integration_broker()
+            if repo and broker and re.search(r"\b(pull requests?|prs?|merged?|open|next|waiting|pending|left|status)\b", question, re.IGNORECASE):
+                try:
+                    pulls_now = broker.open_pull_requests(user_id=f"{workspace_id}:{user_id}", full_name=repo.name)
+                except Exception as error:  # the records are still told, with a note that GitHub was not asked
+                    logger.warning("chat.open_pulls_unavailable error=%s", type(error).__name__)
+            return project_facts(current, workspace_id, project_id, repo.name if repo else "", user_id, running, changes,
+                                 [item.path for item in documents or []], pulls_now, repo.commit if repo else "")
+
+    def checked_against_records(workspace_id: str, project_id: str, answer: str, drafted: bool,
+                                found: dict[str, Any]) -> str:
+        with factory() as current:
+            repo = _resolve_project_repo(current, workspace_id, project_id)
+            waiting = drafted or current.scalar(select(GitHubProposalRecord.id).where(
+                GitHubProposalRecord.workspace_id == workspace_id, GitHubProposalRecord.project_id == project_id,
+                GitHubProposalRecord.status == "PROPOSED").limit(1)) is not None or current.scalar(
+                select(Plan.id).where(Plan.workspace_id == workspace_id, Plan.repository_id == (repo.id if repo else ""),
+                                      Plan.status == "draft").limit(1)) is not None
+        return correct_from_records(answer, url=found["url"] if found["state"] == "HEALTHY" else "",
+                                    version=found["commit"], waiting=waiting)
 
     class GitHubMergeBody(BaseModel):
         head_sha: str = Field(pattern=r"^[0-9a-f]{40}$")  # the commit the popup showed

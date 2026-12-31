@@ -5,6 +5,8 @@ Pure text work: nothing here writes to GitHub.
 from __future__ import annotations
 
 import json
+import logging
+import re
 from collections.abc import Callable, Iterable
 from typing import Annotated
 
@@ -18,13 +20,22 @@ MAX_TOTAL_CHARS = 200_000
 CURRENT_TEXT_LIMIT = 20_000
 
 
+def _one_line_each(lines):
+    """Some models end every line with its own line break, which would put an empty line after each one."""
+    return [line.removesuffix("\n").removesuffix("\r") if isinstance(line, str) else line for line in lines] if isinstance(
+        lines, list) else lines
+
+
+Lines = Annotated[list[str], BeforeValidator(_one_line_each)]
+
+
 # File text travels as a list of lines: some models cut a multi-line string at its first line break
 # when it sits inside a list argument, which saved one-line files nobody asked for.
 class TextEdit(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    find_lines: list[str] = Field(
+    find_lines: Lines = Field(
         min_length=1, max_length=400, description="Exact current text, unique in the file, one string per line.")
-    replace_lines: list[str] = Field(max_length=800, description="Text that takes its place, one string per line.")
+    replace_lines: Lines = Field(max_length=800, description="Text that takes its place, one string per line.")
 
     @model_validator(mode="after")
     def _bounded(self):
@@ -45,7 +56,7 @@ class PlanFileChange(BaseModel):
     model_config = ConfigDict(extra="forbid")
     path: str = Field(min_length=1, max_length=300, description="Repository-relative file path.")
     edits: list[TextEdit] = Field(default_factory=list, max_length=20, description="Edits to an existing file.")
-    new_file_lines: list[str] | None = Field(
+    new_file_lines: Lines | None = Field(
         default=None, min_length=1, max_length=4_000,
         description="The complete file, one string per line. Only for a file that does not exist yet.")
 
@@ -64,14 +75,54 @@ class PlanFileChange(BaseModel):
         return "\n".join(self.new_file_lines).removesuffix("\n") + "\n"
 
 
+def _close_lists(text: str) -> str:
+    """Add forgotten list ends where only one reading is possible: a '}' inside a list ends the list first, and a
+    new {"path": ...} ends the file before it. Text that was cut off stays refused."""
+    out, last, open_ = [], 0, []
+    for token in re.finditer(r'"(?:[^"\\]|\\.)*"|,\s*\{(?=\s*"path"\s*:)|[\[\]{}]', text, re.DOTALL):
+        sign = token[0]
+        if sign[0] == ",":
+            out += [text[last:token.start()], *("]" if kind == "[" else "}" for kind in reversed(open_[1:]))]
+            last = token.start()
+            open_[1:] = ["{"]
+        elif sign in "[{":
+            open_.append(sign)
+        elif sign in "]}":
+            while sign == "}" and open_ and open_[-1] == "[":
+                out += [text[last:token.start()], "]"]
+                last = token.start()
+                open_.pop()
+            if open_:
+                open_.pop()
+    return "".join(out) + text[last:]
+
+
 def list_from_json_text(value):
-    """Some models send the list of changes as JSON text. Valid JSON is read; anything else is refused."""
+    """Some models send the list of changes as JSON text. Only a forgotten ']' is repaired; anything else is refused."""
     if isinstance(value, str):
         try:
             return json.loads(value)
         except ValueError:
+            pass
+        try:
+            return json.loads(_close_lists(value))
+        except ValueError:
             return value
     return value
+
+
+def shape_problems(error) -> str:
+    """Say only which fields were wrong. The usual message repeats every line the model sent before the reason."""
+    problems = [(".".join(map(str, item["loc"])) or "changes", item["msg"], item["type"])
+                for item in error.errors(include_input=False, include_url=False)[:8]]
+    logging.getLogger(__name__).warning("chat.propose_changes_shape %s", [(where[:80], kind) for where, _, kind in problems])
+    return json.dumps({"status": "blocked", "written_to_github": False,
+                       "reason": "Nothing was saved, because the call had the wrong shape. Correct these fields and call "
+                                 "this again with every file.",
+                       "problems": [f"{where}: {message}" for where, message, _ in problems],
+                       "right_shape": {"plan_digest": "...", "title": "...", "summary": "...", "changes": [
+                           {"path": "existing.py", "edits": [{"find_lines": ["old line"], "replace_lines": ["new line", "one more"]}]},
+                           {"path": "new_file.py", "new_file_lines": ["line 1", "line 2"]}]}})
 
 
 ChangeList = Annotated[list[PlanFileChange], BeforeValidator(list_from_json_text)]
@@ -132,3 +183,39 @@ def outside_plan(paths: Iterable[str], plan_text: str) -> list[str]:
     """Files the approved plan never named, so the reviewer can be told."""
     lowered = plan_text.lower()
     return [path for path in paths if path.lower() not in lowered and path.rsplit("/", 1)[-1].lower() not in lowered]
+
+
+_PAGE = re.compile(r"""@\w+\.(?:route|get|post|put|delete)\(\s*['"]([^'"]+)|\bpath\s*(?:==|in)\s*\(?\s*['"](/[^'"]*)""")
+_TEST_FILE = re.compile(r"(^|/)(test_[^/]+|[^/]+_test|conftest)\.py$")
+
+
+def project_sheet(documents: Iterable) -> str:
+    """How this project is built and tested, read from its files, so the first try fits what is already there."""
+    pages, tests, image = [], [], []
+    for doc in documents:
+        path, text = str(doc.path), str(doc.text or "")
+        if _TEST_FILE.search(path):
+            uses = re.findall(r"^\s*((?:from \S+ )?import .+|@pytest\.fixture.*|sys\.modules.+)$", text, re.MULTILINE)[:10]
+            names = re.findall(r"^\s*(?:async )?def ((?:test_|setUp|client|app)\w*)", text, re.MULTILINE)[:15]
+            tests.append(f"- {path}\n  starts with: {' | '.join(line.strip()[:90] for line in uses)}\n  has: {', '.join(names)}")
+        elif path.endswith(".py"):
+            found = dict.fromkeys(first or second for first, second in _PAGE.findall(text))
+            if found:
+                pages.append(f"- {path}: {', '.join(list(found)[:20])}")
+        elif path.rsplit("/", 1)[-1] == "Dockerfile":
+            image += [f"- {path}: {line.strip()[:120]}" for line in text.splitlines()
+                      if re.match(r"\s*(FROM|WORKDIR|USER|COPY|EXPOSE|CMD|ENTRYPOINT)\b", line, re.IGNORECASE)]
+    if not (pages or tests or image):
+        return ""
+    parts = ["[This project's code, read from its files. Use it when you write the edits]"]
+    parts += ["Pages:\n" + "\n".join(pages[:10])] if pages else []
+    parts += ["Tests that exist:\n" + "\n".join(tests[:10])] if tests else []
+    parts += ["Container:\n" + "\n".join(image[:16]) + "\nWhat the program saves is lost with each new version, except in "
+              "/data when the Dockerfile has the line VOLUME /data, after the folder was made for the container's user."
+              ] if image else []
+    parts.append("A new test loads the program the same way the existing tests do, calls the changed page or function "
+                 "itself, has a name that is not used yet, and puts back every setting, module or file it changed. All old "
+                 "tests must still pass together with it. Something added on the side, such as saving or logging, must "
+                 "not stop the normal answer when it fails. In a README, write only values that you read in the "
+                 "project's files, and keep each sentence beside the part it belongs to.")
+    return "\n".join(parts)[:5000]

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { failureMessage, load, post } from "../../lib/workspace-api";
+import { DataDrift } from "./data-drift";
 
 type Version = { md5: string; rows: number; accuracy: number; at: number };
 type Status = { file: string; has_data: boolean; versions: Version[]; detail?: string; drift?: string[] | null; proposed?: boolean; proposal_id?: string | null };
@@ -64,5 +65,6 @@ export function DataVersions({ base, project, conversation, onProposed, onTraine
         <button type="button" className="ghost" disabled={Boolean(working)}
           onClick={() => void act("restore", { md5: item.md5 })}>Use this data</button>
       </li>)}</ul></details>}
+    <DataDrift base={base} project={project} />
   </div>;
 }

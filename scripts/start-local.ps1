@@ -22,6 +22,13 @@ if ($Stop) {
         if ($process -and $process.CommandLine -match "foundation\.app|next") { & taskkill /PID $id /T /F | Out-Null }
     }
     Remove-Item $pids
+    # A web link needs MercurivOps to watch it, so it never stays open alone.
+    if (Get-Command docker -ErrorAction SilentlyContinue) {
+        try {
+            $links = & docker ps --all --quiet --filter "name=^mercurivops-link-" 2>$null
+            if ($links) { & docker rm --force $links 2>$null | Out-Null }
+        } catch { "Docker did not answer, so an open web link could not be closed. It ends by itself." }
+    }
     "MercurivOps is stopped. Apps you started in Docker keep running."
     return
 }

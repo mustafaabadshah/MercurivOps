@@ -34,12 +34,25 @@ def test_exposure_is_read_from_the_code():
 
 def test_partial_coverage_unsaved_plan_and_estimates_are_stated():
     answer = annotate_planning_evidence_status(
-        "Body", intent="deployment_analysis", has_snapshot_evidence=True, has_tool_receipts=False,
-        has_drafted_plan=False, documents=[Doc(path="app.py", text=APP)], partial_index=True,
+        "## Deployment plan\n1. Body\nAbout $20 a month.", intent="deployment_analysis", has_snapshot_evidence=True,
+        has_tool_receipts=False, has_drafted_plan=False, documents=[Doc(path="app.py", text=APP)], partial_index=True,
     )
     for expected in ("Repository reviewed", "Coverage:** partial", "1 file(s)", "Plan:** not saved",
                      "model estimates", "Check before deploying", "Body"):
         assert expected in answer, expected
+
+
+def test_a_question_about_what_was_done_gets_no_plan_price_or_deploy_warnings():
+    def shown(question, answer="You used Docker.\n1. GitHub checked it."):
+        return annotate_planning_evidence_status(
+            answer, intent="deployment_analysis", has_snapshot_evidence=True, has_tool_receipts=True,
+            has_drafted_plan=False, documents=[Doc(path="app.py", text=APP)], question=question)
+
+    explained = shown("what architucute and tool you used for alldeployemdn end to end")
+    assert not any(word in explained for word in ("Plan:**", "Prices:**", "Check before")), explained
+    assert "Check before" not in shown("and is my api key safe there?")
+    for asked in ("Deploy this app", "is my app safe?", "How do I deploy it, is it secure?"):
+        assert "Check before deploying" in shown(asked), asked
 
 
 def test_complete_index_with_saved_plan_adds_no_warnings():

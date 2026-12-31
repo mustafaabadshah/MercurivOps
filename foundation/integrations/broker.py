@@ -40,6 +40,7 @@ __all__ = [
     "get_active_integration_broker",
 ]
 
+PROJECT_FILES = 80  # each is one read from GitHub; most projects here have fewer
 _REPOSITORY_NAME = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})/(?!\.{1,2}$)[A-Za-z0-9._-]{1,100}")
 
 
@@ -175,8 +176,12 @@ class OpenConnectorBroker:
                       else "https://github.com/settings/installations")
         return {"repositories": repositories, "access_url": access_url}
 
-    def read_repository_documents(self, *, user_id: str, full_name: str, commit: str) -> list[dict[str, str]]:
-        """A bounded text snapshot at one exact commit, with the same file selection as a public import."""
+    def read_repository_documents(self, *, user_id: str, full_name: str, commit: str,
+                                  known: list[dict[str, str]] | None = None) -> list[dict[str, str]]:
+        """A bounded text snapshot at one exact commit, with the same file selection as a public import.
+
+        A file of ``known`` that GitHub still has under the same path and content hash is not read again.
+        """
         from foundation.v3.url_onboarding import select_repository_tree_items
 
         if not _REPOSITORY_NAME.fullmatch(full_name or "") or not re.fullmatch(r"[0-9a-f]{40}", commit or ""):
@@ -185,9 +190,13 @@ class OpenConnectorBroker:
         tree = self._github_read(cid, user_id, f"/repos/{full_name}/git/trees/{commit}", {"recursive": "1"})
         if not isinstance(tree, dict) or not isinstance(tree.get("tree"), list):
             raise RuntimeError("GitHub returned an unrecognised file list.")
-        selected, _ = select_repository_tree_items(tree["tree"], max_files=25, max_file_bytes=32_768)
+        selected, _ = select_repository_tree_items(tree["tree"], max_files=PROJECT_FILES, max_file_bytes=32_768)
+
+        same = {(item["path"], item["blob"]): item for item in known or [] if item.get("blob")}
 
         def read(item: dict[str, Any]) -> dict[str, str] | None:
+            if kept := same.get((item["path"], str(item.get("sha") or ""))):
+                return kept
             data = self._github_read(cid, user_id, f"/repos/{full_name}/contents/{quote(item['path'], safe='/')}", {"ref": commit})
             if not isinstance(data, dict) or data.get("encoding") != "base64":
                 return None
@@ -196,8 +205,17 @@ class OpenConnectorBroker:
                 return None
             return {"path": item["path"], "blob": str(item.get("sha") or ""), "text": text}
 
-        with ThreadPoolExecutor(max_workers=5) as pool:
+        with ThreadPoolExecutor(max_workers=8) as pool:
             return [document for document in pool.map(read, selected) if document is not None]
+
+    def open_pull_requests(self, *, user_id: str, full_name: str) -> list[dict[str, Any]]:
+        """The newest 100 open pull requests, as GitHub has them now."""
+        if not _REPOSITORY_NAME.fullmatch(full_name or ""):
+            raise ValueError("Repository must be given as owner/name.")
+        found = self._github_read(self._github_app_connection_id(user_id), user_id, f"/repos/{full_name}/pulls",
+                                  {"state": "open", "per_page": "100"})
+        return [{"number": int(item["number"]), "title": str(item.get("title") or "")[:100],
+                 "opened": str(item.get("created_at") or "")[:10]} for item in found]
 
     def find_github_repository(self, *, user_id: str, full_name: str) -> dict[str, Any] | None:
         """A repository the GitHub App is installed on and this user can reach, with its head commit.

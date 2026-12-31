@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import time
 from pathlib import Path
 
 import pytest
@@ -14,6 +15,7 @@ from langchain_core.messages import AIMessage
 import foundation.app as app_module
 from foundation.agent_runtime import MercurivOpsAgentRuntime
 from foundation.agent_runtime.tool_adapter import ToolRuntimeContext
+from foundation.routes import github_verification
 from foundation.store import GitHubOperationRecord, GitHubProposalRecord
 from foundation.trusted_principal import controlled_verified_human_principal
 from foundation.v3 import (
@@ -511,11 +513,30 @@ def test_m50_an_interrupted_opening_is_settled_from_what_github_shows(tmp_path: 
         good = harness.trees[head][path]
         harness.trees[head][path] = good + "# changed by someone else\n"
         assert settle() == "EXECUTING"  # the approval is still valid, so the first request may yet finish
+        # After a restart of the only server nothing can be writing any more, once late writes had time to show up.
+        with monkeypatch.context() as restarted:
+            restarted.setattr(github_verification, "STARTED", time.time() + 5)
+            assert settle() == "EXECUTING"
+            restarted.setattr(github_verification, "LAST_WRITE_SECONDS", -10)
+            assert settle() == "RECONCILIATION_REQUIRED"
+        with client.app.state.database() as db:
+            db.get(GitHubProposalRecord, prop_id).status = "EXECUTING"
+            db.commit()
         with client.app.state.database() as db:
             row = db.get(GitHubProposalRecord, prop_id)
             approval = json.loads(row.approval_json)
             row.approval_json = json.dumps({**approval, "expires_at": 1})
             db.commit()
         assert settle() == "RECONCILIATION_REQUIRED"
+        # The same files come back as a new card to approve, on a branch of their own.
+        again = client.post(f"{base}/{prop_id}/update", headers=headers, json={})
+        assert again.status_code == 200, again.text
+        with client.app.state.database() as db:
+            old, fresh = db.get(GitHubProposalRecord, prop_id), db.get(GitHubProposalRecord, again.json()["proposal_id"])
+            assert (old.status, fresh.status) == ("SUPERSEDED", "PROPOSED") and fresh.target_branch != old.target_branch
+            files = [{item["path"]: item["content"] for item in json.loads(row.proposal_json)["files"]} for row in (old, fresh)]
+            assert files[0] == files[1]
+            old.status = "RECONCILIATION_REQUIRED"
+            db.commit()
         harness.trees[head][path] = good
         assert settle() == "EXECUTED"

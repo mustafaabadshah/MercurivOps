@@ -102,3 +102,35 @@ def test_records_the_running_model_once_for_each_commit(world):  # noqa: F811
     assert len(versions) == 1
     described["name"] = "iris' OR '1'='1"
     assert "does not describe a model" in world.client.post(url).json()["detail"]
+
+
+def test_a_chatbots_new_answers_become_numbers_once_and_never_text():
+    rows = [{"id": 6, "at": 1000, "ok": 1, "seconds": 2.5, "tokens_in": 12, "tokens_out": 5, "text": "private"},
+            {"id": 7, "at": 1001, "ok": 0, "seconds": 0, "tokens_in": 0, "tokens_out": 0}]
+    sent, asked = [], []
+
+    def fetch(method, url, **request):
+        if url.endswith("/numbers"):
+            asked.append(request["params"]["after"])
+            body = {"answers": rows}
+        elif url.endswith("experiments/search"):
+            body = {"experiments": [{"experiment_id": "4", "name": "mercurivops-chatbots"}]}
+        elif url.endswith("runs/search"):
+            body = {"runs": [{"info": {"run_id": "r1"}, "data": {
+                "metrics": [{"key": "seconds", "value": 1, "step": "6"}],
+                "tags": [{"key": "mercurivops.commit", "value": "c" * 40}]}}]}
+        elif url.endswith("/health"):
+            body = {}
+        else:
+            sent.append((url, request.get("json")))
+            body = {}
+        return httpx.Response(200, json=body, request=httpx.Request(method, url))
+
+    assert ModelTracking(fetch=fetch).record_answers("bot", "p", "c" * 40, "http://127.0.0.1:53000/") == 1
+    [(traces, spans), (url, body)] = sent
+    [span] = spans["resourceSpans"][0]["scopeSpans"][0]["spans"]
+    assert traces.endswith("/v1/traces") and span["status"] == {"code": 2} and len(span["traceId"]) == 32
+    assert asked == [6] and url.endswith("runs/log-batch") and body["run_id"] == "r1"
+    assert {(item["key"], item["value"], item["step"]) for item in body["metrics"]} == {
+        ("seconds", 0.0, 7), ("tokens_in", 0.0, 7), ("tokens_out", 0.0, 7), ("failed", 1.0, 7)}
+    assert "private" not in str(sent)

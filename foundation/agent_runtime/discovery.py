@@ -16,7 +16,7 @@ from contextlib import contextmanager
 from typing import Annotated, Any
 
 from langchain.agents.middleware import AgentMiddleware
-from langchain_core.messages import ToolMessage
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_core.tools import BaseTool, tool
 from langchain_core.utils.function_calling import convert_to_openai_tool
 from langgraph.types import Command
@@ -38,6 +38,8 @@ CORE = {
 }
 ALWAYS_CORE = {"verify_task_evidence"}
 DISCOVERY = "discover_agent_tools"
+# The message that the chat sends when the user, or Auto-approve, has approved a plan.
+_PREPARE_CHANGES = re.compile(r"\bprepare the exact changes\b", re.IGNORECASE)
 FRAMEWORK = {"task", "read_file"}
 # The framework describes read_file as opening any file, but policy limits it to skill files.
 _READ_FILE_SCOPE = (
@@ -208,6 +210,7 @@ class ProgressiveTools(AgentMiddleware):
         self.lock = threading.RLock()
         self.measurements = []
         self.filtered_by_context = False
+        self.asked_again = False
 
         @tool
         def discover_agent_tools(query: Annotated[str, Field(max_length=200)] = "",
@@ -299,6 +302,8 @@ class ProgressiveTools(AgentMiddleware):
             selected = set(available) if self.broad else CORE | ALWAYS_CORE | set(state_map.get(scope_key, ()))
         selected &= set(available)
         selected |= {DISCOVERY} | FRAMEWORK
+        if "draft_governed_plan" in available and self.ctx.plan_wanted:
+            selected.add("draft_governed_plan")
         if "draft_governed_plan" in available and _PLAN_REQUEST.search(str(getattr(self.ctx, "turn_question", "") or "")):
             selected.add("draft_governed_plan")
         if "propose_plan_changes" in available:  # registered only while an approved plan is waiting
@@ -318,7 +323,25 @@ class ProgressiveTools(AgentMiddleware):
 
     def wrap_model_call(self, request, handler):
         self.check_authority()
-        return handler(request if self.filtered_by_context else self.prepare_model_request(request))
+        request = request if self.filtered_by_context else self.prepare_model_request(request)
+        response = handler(request)
+        # Some models repeat their earlier answer after the approval, so nothing is saved. They are asked once more.
+        said = response.result[-1] if getattr(response, "result", None) else None
+        offered, reminder = {getattr(item, "name", None) for item in request.tools or []}, ""
+        if self.ctx.plan_awaiting_changes:
+            if ("propose_plan_changes" in offered and not self.ctx.changes_saved
+                    and _PREPARE_CHANGES.search(self.ctx.turn_question or "")):
+                reminder = ("No file changes are saved yet, so the user has nothing to review. The plan is already "
+                            "approved. Call propose_plan_changes now with every file of the plan.")
+        elif self.ctx.plan_wanted and "draft_governed_plan" in offered and not self.ctx.drafted_plans:
+            # Without the request in it, the model took this text for the user's message and asked what to change.
+            reminder = (f"The user asked for this change to the project's files: \"{self.ctx.turn_question}\"\nThere is no "
+                        "plan to approve yet. Call draft_governed_plan for exactly this change now. Ask a question instead "
+                        "only if the request can be read in two very different ways.")
+        if reminder and isinstance(said, AIMessage) and not said.tool_calls and not self.asked_again:
+            self.asked_again = True
+            return handler(request.override(messages=[*request.messages, said, HumanMessage(f"[MercurivOps] {reminder}")]))
+        return response
 
     def wrap_tool_call(self, request, handler):
         self.check_authority()

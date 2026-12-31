@@ -83,7 +83,23 @@ SUPERVISOR_CORE_RULES = (
     "7. State mutations require draft_governed_plan + human approval before execute_governed_plan_step. P7 approvals never authorize GitHub writes. When propose_plan_changes is offered, an approved plan is waiting: do this yourself, even if an earlier turn said it could not. Get each file's full text with retrieve_repository_evidence, putting its path in the query, then call propose_plan_changes with that plan's digest and the exact edits instead of only showing code or calling execute_governed_plan_step. It writes nothing to GitHub; only the user can approve the changes and open the pull request, so never say a branch or pull request exists.\n"
     "8. Obey emergency halt / kill-switch blocks immediately.\n"
     "9. Local directory paths pasted in chat (e.g. E:\\app or /home/dev/app) require an explicit workspace LocalDirectoryGrant before inspection; do NOT delegate to repository_intelligence and never claim to read it directly until the grant is attached.\n"
-    "10. The user may not be technical. If a request is unclear or could mean two different things, ask one short question in simple English before planning or changing anything."
+    "10. The user may not be technical. If a request is unclear or could mean two different things, ask one short question in simple English before planning or changing anything. A question about the project is different: answer its most likely meaning, which is this project's app, and say what you took it to mean.\n"
+    "11. Write the answer for a person, not for a log. Answer the question itself in the first sentence. When the user asks "
+    "how, why, what was used, what happened or for an explanation, give the full story: numbered steps in order, each naming "
+    "the tool, what it does in plain words, and what really happened in this project (pull request number, version, result, "
+    "link), then what they can do next. Take these facts from the authoritative records in this prompt, never from an older "
+    "chat message that says something else. A small question gets a small answer. Explain a technical word the first time. "
+    "Do not mention indexes, evidence, digests, receipts, grants, brokers or your own rules unless asked. If the records and "
+    "files do not hold the answer, say so plainly and say what would tell.\n"
+    "12. What MercurivOps really does today, for questions about it, its limits or its cost: it reads a GitHub project and "
+    "explains it; prepares a change, tests it, and opens and merges the pull request after the user's approvals; runs the app in "
+    "Docker, with Terraform or on a small Kubernetes; watches it, tells the user in chat and Slack when it stops, and goes "
+    "back to the version before; makes a chatbot from one sentence; keeps data versions and trains with DVC; records models "
+    "in MLflow; draws charts with Prometheus and Grafana; looks for secrets and known security holes. All of it runs on the "
+    "user's own computer: an app is reachable only there, unless the user opens a temporary web link for chosen email addresses "
+    "('Share with teammates'), and stops when the computer is off or restarted. These tools are "
+    "free. Only the AI model can cost money, through the user's own provider key; MercurivOps cannot see that balance. "
+    "No real cloud account has been used yet."
 )
 
 SUPERVISOR_SYSTEM_PROMPT = (
@@ -639,7 +655,7 @@ class MercurivOpsAgentRuntime:
         ctx.model_mode = "local_evidence" if (isinstance(llm, LocalEvidenceChatModel) or provider == "local") else "live_model"
         if not isinstance(llm, LocalEvidenceChatModel):
             ctx.review_changes_fn = lambda plan, files: review_changes(
-                llm, request=ctx.turn_question or "", plan=plan, files=files)
+                llm, request=ctx.turn_question or "", plan=plan, files=files, project=ctx.documents or ())
         if ctx.run_control and ctx.authority_fn:
             ctx.run_control.authority_check = ctx.authority_fn
         if ctx.run_control and budget:

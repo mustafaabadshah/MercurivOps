@@ -5,8 +5,10 @@ import { AppStatus, appText, useAppStatus } from "../../lib/app-status";
 import { failureMessage, load, post, WorkspaceApiError } from "../../lib/workspace-api";
 import { AppServer } from "./app-server";
 import { AppSettings } from "./app-settings";
+import { ChangeChatbot } from "./chatbot";
 import { Modal } from "./modal";
 import { TerraformApp } from "./terraform-app";
+import { WebLink } from "./web-link";
 
 type Scan = {
   tools: { name: string; ran: boolean; detail: string }[];
@@ -93,6 +95,9 @@ export function AppRun({ base, project, branch, server = false, ask = false, ter
   const [error, setError] = useState("");
   const [keysOpen, setKeysOpen] = useState(false);
   const [missing, setMissing] = useState<string[]>([]);
+  const [chatbot, setChatbot] = useState(false);
+  const [botOpen, setBotOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
 
   const state = run?.state;
   const commit = run?.commit ?? "";
@@ -102,6 +107,12 @@ export function AppRun({ base, project, branch, server = false, ask = false, ter
   const terraformRuns = Boolean(run?.terraform);
   useEffect(() => { if (state) onState?.(state, commit, terraformRuns); }, [state, commit, terraformRuns]); // eslint-disable-line react-hooks/exhaustive-deps
   const started = Boolean(run?.commit) || run?.state === "UNAVAILABLE";
+
+  useEffect(() => {
+    if (server || !commit) return;
+    load<{ chatbot?: boolean }>(`${base}/projects/${encodeURIComponent(project)}/chatbot`)
+      .then(found => setChatbot(Boolean(found.chatbot))).catch(() => { /* an ordinary app */ });
+  }, [server, commit, base, project]);
 
   async function act(action: () => Promise<void>) {
     if (working) return;
@@ -171,7 +182,17 @@ export function AppRun({ base, project, branch, server = false, ask = false, ter
       {run?.can_go_back && !byTerraform && !quiet && <button type="button" className="ghost" disabled={working} onClick={() => void goBack()}>Go back</button>}
       {run?.url && !building && !byTerraform && !quiet && <button type="button" className="ghost" disabled={working} onClick={() => void stop()}>Stop</button>}
       {!server && !quiet && <button type="button" className="ghost" onClick={() => setKeysOpen(true)}>Settings and keys</button>}
+      {!server && run?.state === "HEALTHY" && !quiet && <button type="button" className="ghost" onClick={() => setShareOpen(true)}>Share with teammates</button>}
+      {chatbot && !quiet && <button type="button" className="ghost" onClick={() => setBotOpen(true)}>Documents and tests</button>}
     </div>
+    {shareOpen && <Modal label="Share with teammates" onClose={() => setShareOpen(false)}>
+      <h3>Share with teammates</h3>
+      <WebLink base={base} project={project} />
+    </Modal>}
+    {botOpen && <Modal label="Documents and tests" onClose={() => setBotOpen(false)}>
+      <h3>Documents and tests</h3>
+      <ChangeChatbot base={base} project={project} />
+    </Modal>}
     {keysOpen && <Modal label="Settings and keys" onClose={() => setKeysOpen(false)}>
       <h3>Settings and keys</h3>
       <AppSettings base={base} project={project} onChange={setMissing} />

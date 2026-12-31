@@ -100,9 +100,11 @@ class TerraformApp:
         self.folder.mkdir(parents=True, exist_ok=True)
         for name in ("main.tf", ".terraform.lock.hcl"):
             shutil.copyfile(TEMPLATE / name, self.folder / name)
+        image = f"{self.app.name}:{commit}"
         values = {"docker_host": self._docker_host(), "app_name": self.app.name, "app_commit": commit,
+                  "keeps_data": self.app._keeps_data(image),
                   "app_port": before["port"] if before and before["port"] else self.app.new_port(),
-                  "inside_port": self.app._image_port(f"{self.app.name}:{commit}")}
+                  "inside_port": self.app._image_port(image)}
         (self.folder / "terraform.tfvars.json").write_text(json.dumps(values, indent=2), encoding="utf-8")
 
     def plan(self, commit: str, *, remove: bool = False) -> dict[str, Any]:

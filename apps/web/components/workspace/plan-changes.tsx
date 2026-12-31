@@ -28,7 +28,7 @@ const statusText: Record<string, string> = {
   EXECUTING: "Opening the pull request on GitHub. This can take a minute or two; the branch and commit appear there first.",
   EXECUTED: "Pull request opened and checked on GitHub.",
   BLOCKED: "Blocked. The pull request was not confirmed.",
-  RECONCILIATION_REQUIRED: "Not fully confirmed. Check this branch on GitHub before trying again.",
+  RECONCILIATION_REQUIRED: "Opening the pull request was cut off before it was finished. You can prepare it again.",
   EXPIRED: "These changes expired. Ask for a new plan to continue.",
   DISMISSED: "Dismissed. No pull request was opened.",
 };
@@ -330,6 +330,8 @@ export function PlanChanges({ base, conversation, owner, busy, onRenew, panel, o
           {owner && (item.status === "EXECUTING" || item.status === "RECONCILIATION_REQUIRED") && opening !== item.id &&
             <button type="button" className="ghost" disabled={Boolean(working)} onClick={() => void lookOnGitHub(item)}>
               {working === item.id ? "Checking…" : "Check GitHub again"}</button>}
+          {owner && item.status === "RECONCILIATION_REQUIRED" && <button type="button" className="primary"
+            disabled={busy || Boolean(working)} onClick={() => void updateBase(item)}>Prepare it again</button>}
           {notes[item.id] && item.status !== "EXECUTED" && <span role="status">{notes[item.id]}</span>}
           {item.status === "EXECUTED" && <button type="button" className="ghost" disabled={Boolean(working)}
             onClick={() => void checkCi(item)}>{working === item.id ? "Checking…" : "Check test results"}</button>}

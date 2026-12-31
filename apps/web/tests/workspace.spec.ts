@@ -94,6 +94,7 @@ test.beforeEach(async ({ page }) => {
     }
     const data: Record<string, object> = {
       "/auth/methods": { password: true, github: true, oidc: false },
+      "/workspaces/work/low-space": { drives: [] },
       "/workspaces/work/model/readiness": { state: "LOCAL_EVIDENCE", reason: "Explicit fixture evidence mode", ready_to_attempt: true,
         externally_verified: false, effective_provider: "local", effective_model: "mercurivops-local-evidence", tool_calling: true },
       "/me": { name: "Test operator", github: true },
@@ -875,8 +876,13 @@ test("opens a pull request only after the exact file changes are approved", asyn
   expect(looks).toBe(1);
   await card.getByRole("button", { name: "Check GitHub again" }).click();
   await expect.poll(() => looks).toBe(2);
+  // Once it is certain that the opening was cut off, the same files can be prepared again.
+  status = "RECONCILIATION_REQUIRED";
+  await card.getByRole("button", { name: "Check GitHub again" }).click();
+  await expect(card.getByRole("button", { name: "Prepare it again" })).toBeEnabled();
   status = "EXECUTED";
   release();
+  await card.getByRole("button", { name: "Check GitHub again" }).click();
   await expect(card.getByRole("link", { name: "View pull request 7" })).toHaveAttribute("href", "https://github.com/team/app/pull/7", { timeout: 9000 });
   expect(calls.map(item => item.step)).toEqual(["approve", "execute", "execute"]);
   expect((calls[1].body as { operation_id: string }).operation_id).toBe((calls[2].body as { operation_id: string }).operation_id);
@@ -906,6 +912,34 @@ test("opens a pull request only after the exact file changes are approved", asyn
   await expect(run.getByRole("link", { name: "Charts (Grafana)" })).toHaveAttribute("href", "http://127.0.0.1:3002/d/apps");
   await expect(run.getByRole("link", { name: "Prometheus" })).toBeVisible();
   await expect(run.getByRole("link", { name: "Model records (MLflow)" })).toHaveCount(0);
+  // Sharing names what leaves this computer, sends only what was typed, and can be closed again.
+  const shares: unknown[] = [];
+  let link: Record<string, unknown> = { state: "CLOSED", url: "", until: 0, people: 0, detail: "" };
+  await page.route("**/web-link**", route => {
+    const request = route.request();
+    const cors = { "access-control-allow-origin": "http://127.0.0.1:3100", "access-control-allow-credentials": "true",
+      "access-control-allow-headers": "content-type,x-csrf-token", "access-control-allow-methods": "GET,POST" };
+    if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
+    if (request.url().endsWith("/close")) link = { ...link, state: "CLOSED", url: "" };
+    else if (request.method() === "POST") {
+      shares.push(request.postDataJSON());
+      link = { state: "OPEN", url: "https://quiet-river.trycloudflare.com", until: 1796500000, people: 2, detail: "" };
+    }
+    return route.fulfill({ status: 200, headers: cors, json: link });
+  });
+  await run.getByRole("button", { name: "Share with teammates" }).click();
+  const share = page.getByTestId("web-link");
+  await expect(share).toContainText("go through Cloudflare");
+  await expect(share.getByRole("button", { name: "Approve & open the link" })).toBeDisabled();
+  await share.getByLabel(/Who may open it/).fill("amal@example.test, sam@example.test");
+  await share.getByLabel("How long?").selectOption("1");
+  await share.getByRole("button", { name: "Approve & open the link" }).click();
+  await expect(share.getByRole("link")).toHaveAttribute("href", "https://quiet-river.trycloudflare.com");
+  expect(shares).toEqual([{ hours: 1, emails: ["amal@example.test", "sam@example.test"] }]);
+  await share.getByRole("button", { name: "Close the link" }).click();
+  await expect(share.getByRole("button", { name: "Approve & open the link" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(share).toHaveCount(0);
   // An app that goes down and comes back is followed without a reload, even while it has no address.
   app = { ...app, state: "UNHEALTHY", url: "" };
   await expect(run).toContainText("does not answer its health check", { timeout: 20_000 });
@@ -1051,6 +1085,13 @@ test("runs the app with Terraform only after its exact plan is approved, and con
   });
   await page.goto("/?conversation=tf-chat");
   const message = page.getByLabel("Message", { exact: true });
+  for (const [at, question] of ["difference between terraform and the run button here", "is it safe to give the link to other people"].entries()) {
+    await message.fill(question);
+    await message.press("Enter");
+    await expect.poll(() => asked.length).toBe(at + 1);  // explained by the model, not answered with a card
+    await expect(page.getByRole("button", { name: "Send", exact: true })).toBeVisible();
+  }
+  asked.length = 0;
   await message.fill("run this app with terraform");
   await message.press("Enter");
   const card = page.getByTestId("app-run");
@@ -2130,7 +2171,12 @@ test("the Status page shows what runs, which tools work and who did what", async
     "monitoring": { state: "NOT_RUNNING", detail: "", dashboard: "" },
     "model-tracking": { state: "RUNNING", detail: "", url: "http://127.0.0.1:5000/" },
     "data": { file: "data/x.csv", has_data: false, versions: [] },
+    "data/incoming": { trained: true, last: null, columns: ["petal"] },
+    "data/incoming/check": { trained: true, columns: ["petal"], last: { state: "CHANGED", at: 1796500300,
+      detail: "The data has changed: petal (average was 1.2, now 4.5). 60 new rows compared." } },
   };
+  await page.route("**/workspaces/work/low-space", route => route.fulfill({ status: 200, headers,
+    json: { drives: [{ name: "C:", free_gb: 3.1 }] } }));
   await page.route("**/projects/proj-tools/**", route => {
     if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers });
     const path = new URL(route.request().url()).pathname.split("/proj-tools/")[1];
@@ -2158,6 +2204,13 @@ test("the Status page shows what runs, which tools work and who did what", async
   await page.getByRole("button", { name: "Check again" }).click();
   await expect(page.getByTestId("tool-monitoring").getByRole("status")).toHaveText("Working");
   await expect(page.getByTestId("project-app")).toContainText("Not answering");
+
+  const drift = page.getByTestId("data-drift");
+  await drift.getByRole("button", { name: "Check now" }).click();
+  await expect(drift.getByRole("status")).toContainText("petal (average was 1.2, now 4.5)");
+  await expect(drift).toContainText("train again");
+  await page.goto("/");
+  await expect(page.getByRole("region", { name: "Needs your attention" })).toContainText("Drive C: has only 3.1 GB free.");
 });
 
 test("runs the tests on prepared changes and offers a fix before anything goes to GitHub", async ({ page }) => {

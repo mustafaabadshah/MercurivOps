@@ -1,8 +1,10 @@
 """The project timeline shows this project's records only, and each tool reports only its own work."""
+import re
 import threading
 import time
 
 from foundation.execution import project_tests
+from foundation.routes.project_overview import correct_from_records, project_facts
 from foundation.store import AuditEvent
 from tests.test_app_run import (  # noqa: F401
     _commit,
@@ -37,6 +39,57 @@ def test_the_timeline_holds_this_projects_steps_and_says_who_pressed_them(world,
     ]
 
 
+def test_chat_gets_the_merges_runs_and_tools_that_really_happened(world, fake):  # noqa: F811
+    commit = _commit(world, 1)
+    _finish(world, world.client.post(_url(world, "/run"), json={"commit": commit}))
+    base = _url(world, "").removesuffix("/app-run")
+    project, repository = base.rsplit("/", 1)[1], world.client.get(base + "/timeline").json()["repository"]
+    with world.app.state.database() as db:
+        run = db.query(AuditEvent).filter(AuditEvent.action == "app.run.approve").one()
+        db.add(AuditEvent(workspace_id=run.workspace_id, actor_id="watcher", action="app.watch.failed", target=project,
+                          decision="allowed", detail=f"{commit} The app stopped (exit code 137).", recorded_at=run.recorded_at))
+        db.flush()
+        change = {"status": "EXECUTED", "merged": True}
+        still_open = [{"status": "EXECUTED", "merged": False, "title": f"Old {n}", "number": n, "merge_sha": ""} for n in range(20, 32)]
+        said = project_facts(db, run.workspace_id, project, repository, run.actor_id, commit, [
+            {**change, "title": "New page", "number": 3, "merge_sha": "f" * 40},
+            {**change, "title": "Opening hours", "number": 2, "merge_sha": commit},
+            {**change, "title": "First files", "number": 1, "merge_sha": "a" * 40},
+            {"status": "PROPOSED", "merged": False, "title": "Prices", "number": None, "merge_sha": ""}, *still_open],
+            [".github/workflows/ci.yml", "tests/test_app.py"], newest="d" * 40)
+    # Seen live: six of 29 open pull requests were named as all of them, and "no tests" was said about a project with four.
+    assert "not merged from here: 12. GitHub was not asked now" in said and "pull request 31: Old 31" in said
+    with world.app.state.database() as db:
+        asked = project_facts(db, run.workspace_id, project, repository, run.actor_id, commit, still_open, [],
+                              [{"number": 31, "title": "Old 31", "opened": "2026-12-30"}, {"number": 1, "title": "By hand", "opened": "2026-12-01"}])
+    assert "right now (2), newest first: 31 Old 31 (opened 2026-12-30); 1 By hand (opened 2026-12-01)" in asked
+    assert "pull request 31: Old 31: pull request open" in asked and "Old 20: closed on GitHub, not merged from here" in asked
+    assert "main branch that was read: ddddddd" in said and "Which one is not recorded" in said and "This is a chatbot" not in said
+    assert "Files you can read here (2;" in said and "tests/test_app.py" in said
+    assert "The app failed: The app stopped (exit code 137)." in said
+    assert "checks run on GitHub from .github/workflows/ci.yml" in said
+    assert "wait for the user's approval: Prices" in said
+    assert f"version {commit[:7]}. Recorded reason: The app stopped (exit code 137)." in said
+    assert "pull request 3: New page: merged, not running yet" in said
+    assert "pull request 2: Opening hours: merged, running now" in said
+    assert "pull request 1: First files: merged, part of the running version" in said
+    assert "- Prices: waits for the user's approval" in said
+    assert "Docker on this computer" in said and "Terraform" not in said.split("How a change")[0]
+    assert f"The app is running and answering (version {commit[:7]}), MercurivOps" in said
+
+
+def test_an_answer_that_contradicts_the_records_is_corrected():
+    facts = {"url": "http://127.0.0.1:5000/", "version": "c" * 40}
+    seen_live = "I haven't deployed anything yet — the facts.md change is still waiting for your approval."
+    fixed = correct_from_records(seen_live, waiting=False, **facts)
+    assert "version ccccccc runs now at http://127.0.0.1:5000/" in fixed and "no file change is waiting" in fixed
+    assert fixed.endswith(seen_live)
+    assert "no file change" not in correct_from_records(seen_live, waiting=True, **facts)
+    for fine in ("It is deployed and running.", "If it is not running, press Run.", "This was not merged."):
+        assert correct_from_records(fine, waiting=False, **facts) == fine
+    assert correct_from_records("I have not deployed it.", url="", version="", waiting=True) == "I have not deployed it."
+
+
 def test_running_the_tests_is_not_shown_as_the_app_starting(world, fake, monkeypatch):  # noqa: F811
     release = threading.Event()
     monkeypatch.setattr(project_tests, "run_tests",
@@ -65,6 +118,22 @@ def test_one_merge_recorded_twice_is_listed_once(world, fake):  # noqa: F811
             db.add(AuditEvent(workspace_id=run.workspace_id, actor_id=run.actor_id, action="github.pull.merge",
                               target=project, decision="allowed", detail=detail, recorded_at=run.recorded_at))
         db.commit()
+        said = project_facts(db, run.workspace_id, project, "", run.actor_id, "", [
+            {"id": project, "status": "EXECUTED", "merged": True, "title": "Version page", "number": 11, "merge_sha": "a" * 40}])
+        assert re.search(r"pull request 11: Version page: merged \d\d \w{3} \d\d:\d\d by You", said), said
     events = world.client.get(_url(world, "").removesuffix("/app-run") + "/timeline").json()["events"]
     [merge] = [item for item in events if item["what"] == "Pull request merged"]
     assert merge["link"].endswith("/pull/11")
+
+
+def test_a_nearly_full_drive_is_named(world, monkeypatch):  # noqa: F811
+    from types import SimpleNamespace
+
+    from foundation.routes import project_overview
+
+    url = f"/api/v1/workspaces/{world.wid}/low-space"
+    monkeypatch.setattr(project_overview.shutil, "disk_usage", lambda _path: SimpleNamespace(free=3 * 1024 ** 3))
+    assert all(drive["free_gb"] == 3.0 for drive in world.client.get(url).json()["drives"])
+    assert world.client.get(url).json()["drives"]
+    monkeypatch.setattr(project_overview.shutil, "disk_usage", lambda _path: SimpleNamespace(free=6 * 1024 ** 3))
+    assert world.client.get(url).json() == {"drives": []}

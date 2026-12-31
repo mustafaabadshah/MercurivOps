@@ -27,7 +27,7 @@ import { DataVersions } from "./data-versions";
 import { HelmChart } from "./helm-chart";
 import { KubernetesApp } from "./kubernetes-app";
 import { GoalSteps } from "./goal-steps";
-import { changeGoal, chatbotGoal, goalOf } from "../../lib/goal-request";
+import { asksForEdit, changeGoal, chatbotGoal, goalOf } from "../../lib/goal-request";
 import { UnifiedApprovalCard } from "./unified-approval-card";
 import { PlanningProgress } from "./planning-progress";
 import { DocumentReview } from "./document-review";
@@ -99,6 +99,7 @@ type AppAsk = { kind: "run" | "status" | "stop" | "merge" | "unclear" | "slack" 
 function appRequest(text: string): AppAsk["kind"] | null {
   const said = text.trim();
   if (said.length > 300 || /https?:|\brepo|github/i.test(said)) return null;
+  if (/\b(difference|compare|versus|vs)\b/i.test(said)) return null;  // a question about two tools, not an order to use one
   if (chatbotGoal(said)) return "chatbot";
   const goal = goalOf(said);
   if ([goal.data, goal.run, goal.slack].filter(Boolean).length > 1
@@ -117,7 +118,7 @@ function appRequest(text: string): AppAsk["kind"] | null {
   if (/\bterraform\b/i.test(said) && !/^(how|why|what|explain)\b/i.test(said) && !/\b(files?|code|write|create|add|fix|don'?t)\b/i.test(said)) return "terraform";
   if (/\b(plan|dockerfile|workflow|pipeline|add|write|create|fix|change|don'?t)\b/i.test(said)) return null;
   if (/\b(stop|shut down)\b[^.?!]{0,20}\b(app|it|container)\b/i.test(said) && !/^(how|why|should)\b/i.test(said)) return "stop";
-  if ((/\b(links?|url|address)\b/i.test(said) && /\b(app|it|live|deploy\w*|others?|grafana)\b/i.test(said) && !/^(why|explain)\b/i.test(said))
+  if ((/\b(links?|url|address)\b/i.test(said) && /\b(app|it|live|deploy\w*|others?|grafana)\b/i.test(said) && !/^(why|explain|should|will)\b|\b(safe|secure|risk\w*)\b/i.test(said))
     || /^(is|are)\b.{0,40}\b(running|live|up|deployed)\b/i.test(said)) return "status";
   if (/^(how|why|what|when|should|explain)\b/i.test(said)) return null;
   return /\b(deploy|go live|make (it|this|the app) live|(run|start) (this|my|the) (app|project))\b/i.test(said) ? "run" : null;
@@ -125,7 +126,7 @@ function appRequest(text: string): AppAsk["kind"] | null {
 
 const appAnswer: Record<AppAsk["kind"], string> = {
   run: "I can run the latest merged code in Docker on this computer. Press Approve & run. The links appear here when it answers.",
-  status: "This is what is running right now. Press Open the app for its link.",
+  status: "This is your app right now. While it runs, Open the app is its link.",
   stop: "Here is your app. If it is running, press Stop below.",
   merge: "",
   slack: "Here are your Slack alerts. I send one message when your app breaks and one when it recovers.",
@@ -650,7 +651,8 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
       keepAppAsk(next);
       if (chat.active) await put(goalUrl(chat.active), { text: next.text, asked_at: next.at }).catch(() => undefined);
     }
-    if (!await chat.send(change?.head ?? text.trim(), mode, task)) {
+    const edit = !change && owner && Boolean(projectId) && mode === "auto" && asksForEdit(text);
+    if (!await chat.send(change?.head ?? text.trim(), edit ? "plan" : mode, edit ? "coding" : task)) {
       setQuestion(current => current || text);
       if (change && !chat.active) keepAppAsk(null);  // no chat was made to tie the steps to
     }

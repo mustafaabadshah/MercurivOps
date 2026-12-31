@@ -22,16 +22,31 @@ STUCK_SECONDS = 60  # a test still running after this prints where it stands
 QUICK_SECONDS = 30  # while a chat answer waits; what needs longer is run again from the change card
 
 
-def change_reason(changed: list[str]) -> str:
+def change_reason(changed: list[str], exact: bool = False) -> str:
     """Why a prepared change cannot be tested before it is opened, or an empty string."""
     if changed and all(path.lower().endswith(".md") for path in changed):
         return "Only documents change, so the tests here would say nothing about it."
-    found = sorted(path for path in changed if INSTALLS.search(path))
+    # A Dockerfile is compared with the old one when the tests start, because most of its lines install nothing.
+    found = sorted(path for path in changed if INSTALLS.search(path) and (exact or path.rsplit("/", 1)[-1] != "Dockerfile"))
     return f"This changes what gets installed ({', '.join(found)}). GitHub checks it after the pull request opens." \
         if found else ""
 
 
-def _failures(output: str) -> set[str]:
+# Lines that install nothing: how the app starts and which folders it owns.
+_HARMLESS = re.compile(r"(?:VOLUME|EXPOSE|LABEL|HEALTHCHECK|CMD|ENTRYPOINT)\b.*|"
+                       r"RUN\s+(?:mkdir|chown|chmod)\s[^&|;`$<>]*(?:&&\s*(?:mkdir|chown|chmod)\s[^&|;`$<>]*)*", re.IGNORECASE)
+
+
+def same_installs(old: bytes | None, new: bytes) -> bool:
+    """The Dockerfile installs what it did before, so the image that is already here can run the changed code."""
+    def steps(recipe: bytes) -> list[str]:
+        joined = re.sub(r"\\\r?\n", " ", recipe.decode("utf-8", "replace"))
+        lines = [line.strip() for line in joined.splitlines()]
+        return [line for line in lines if line and not line.startswith("#") and not _HARMLESS.fullmatch(line)]
+    return old is not None and steps(old) == steps(new)
+
+
+def failed_tests(output: str) -> set[str]:
     return set(re.findall(r"^(?:FAILED|ERROR) (\S+)", output, re.MULTILINE))
 
 
@@ -44,8 +59,12 @@ def run_tests(app: LocalApp, files: dict[str, bytes], commit: str,
     that fail without it, and ``weak`` says when its own tests pass without it. ``quick`` gives up early and answers
     ``None``: nothing was learned.
     """
-    changed = changed or {}
-    if changed and (reason := change_reason(list(changed))):
+    recipes = [path for path in changed or {} if path.rsplit("/", 1)[-1] == "Dockerfile"
+               and same_installs(files.get(path), changed[path])]
+    changed = {path: data for path, data in (changed or {}).items() if path not in recipes}
+    if recipes and not changed:
+        return {"state": "NOT_RUN", "detail": "Only the Dockerfile changes. GitHub checks it after the pull request opens."}
+    if changed and (reason := change_reason(list(changed), exact=True)):
         return {"state": "NOT_RUN", "detail": reason}
     merged = {**files, **changed}
     if not any(TEST_FILE.search(name) for name in merged):
@@ -62,7 +81,11 @@ def run_tests(app: LocalApp, files: dict[str, bytes], commit: str,
         wanted = "-r requirements-dev.txt" if "requirements-dev.txt" in merged else ""
         copy = "COPY src/requirements*.txt /tmp/wanted/\n" if wanted else ""
         (folder / "Dockerfile").write_text(
-            f"FROM {app.name}:{commit}\nUSER root\n{copy}"
+            # Packages that the app installed only for its own user (pip install --user) are found by the tests too.
+            f"FROM {app.name}:{commit}\nRUN python -m site --user-site > /tmp/user-site || true\nUSER root\n"
+            "RUN cp /tmp/user-site \"$(python -c 'import site; print(site.getsitepackages()[0])')/app-user.pth\"; "
+            'd=$(cat /tmp/user-site); if [ -d "$d" ]; then while [ "$d" != / ]; do chmod o+x "$d"; d=$(dirname "$d"); done; fi\n'
+            f"{copy}"
             f"RUN cd /tmp/wanted 2>/dev/null; python -m pip install --no-cache-dir pytest httpx {wanted}\n"
             # Files the image made itself, such as a trained model, are there for the tests too. The source goes on
             # top and comes last, so nothing of it runs while this is built.
@@ -92,11 +115,11 @@ def _compare(app: LocalApp, image: str, files: dict[str, bytes], changed: dict[s
         before = _run(app, image, files, quick, only=tests, back=code) if tests and code else None
         if before and before["state"] == "TESTS_PASSED":
             return {**result, "weak": f"{', '.join(tests)} also passes without the change, so it does not test it."}
-    elif failed := _failures(result["detail"]) if result["state"] == "TESTS_FAILED" else set():
+    elif failed := failed_tests(result["detail"]) if result["state"] == "TESTS_FAILED" else set():
         before = _run(app, image, files, quick, back=list(changed))
         if quick and before is None:
             return None
-        if before and before["state"] == "TESTS_FAILED" and failed <= _failures(before["detail"]):
+        if before and before["state"] == "TESTS_FAILED" and failed <= failed_tests(before["detail"]):
             return {"state": "NOT_RUN", "detail": "These tests fail here without this change too, so they say nothing about "
                                                   f"it: {', '.join(sorted(failed))[:600]}. GitHub checks it after the pull request opens."}
     return result

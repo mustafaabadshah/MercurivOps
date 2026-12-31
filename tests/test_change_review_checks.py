@@ -69,8 +69,9 @@ def test_the_second_check_asks_again_for_an_unreadable_answer_but_not_for_one_th
         def __init__(self, *answers):
             self.answers, self.limits = list(answers), []
 
-        def invoke(self, _messages, max_tokens):
+        def invoke(self, _messages, max_tokens, extra_body=None):
             self.limits.append(max_tokens)
+            self.last = extra_body
             text, ended = self.answers.pop(0)
             return AIMessage(content=text, response_metadata={"finish_reason": ended})
 
@@ -79,8 +80,10 @@ def test_the_second_check_asks_again_for_an_unreadable_answer_but_not_for_one_th
 
     again = Model(("Looks fine.", "stop"), ('{"problems": ["one"]}', "stop"))
     assert check(again) == ["one"] and min(again.limits) >= 8000
-    cut = Model(("", "length"), ('{"problems": []}', "stop"))
-    assert check(cut) is None and len(cut.limits) == 1  # not checked, and said so
+    # A second try without thinking; when that also fails, the change is shown as not checked.
+    cut = Model(("", "length"), ('{"problems": ["two"]}', "stop"))
+    assert check(cut) == ["two"] and cut.last["chat_template_kwargs"] == {"enable_thinking": False}
+    assert check(Model(("", "length"), ("", "length"))) is None
 
 
 def test_a_sentence_straight_under_a_table_is_caught():
@@ -126,3 +129,24 @@ def test_recovering_a_finished_run_without_a_reply_is_not_an_error(chat):  # noq
     response = chat.client.post(url)
     assert response.status_code == 200, response.text
     assert response.json() == {"status": "COMPLETED", "reply_available": False}
+
+
+def test_a_folder_for_saved_files_has_to_be_kept():
+    recipe = "FROM python:3.10-slim\nRUN useradd bot\nRUN mkdir -p /data && chown bot:bot /data\n{}USER bot\n"
+    [said] = syntax_problems({}, {"Dockerfile": recipe.format("")})
+    assert "VOLUME /data" in said
+    assert not syntax_problems({}, {"Dockerfile": recipe.format("VOLUME /data\n")})
+    assert not syntax_problems({}, {"Dockerfile": recipe.format('VOLUME ["/data"]\n')})
+    assert not syntax_problems({}, {"Dockerfile": "FROM python:3.10-slim\nRUN mkdir -p /app/data /database\n"})
+
+
+def test_the_second_look_can_compare_facts_with_the_unchanged_files():
+    """Seen live: a README named an accuracy that no file of the project holds."""
+    from types import SimpleNamespace as Doc
+
+    asked = []
+    model = Doc(invoke=lambda messages, max_tokens: asked.append(messages[0].content) or AIMessage(content='{"problems": []}'))
+    review_changes(model, request="x", plan="y", files={"README.md": "Accuracy 0.9778"}, project=[
+        Doc(path="metrics.json", text='{"accuracy": 0.9737}'), Doc(path="README.md", text="old text"),
+        Doc(path="big.csv", text="1,2\n" * 9000)])
+    assert "0.9737" in asked[0] and "old text" not in asked[0] and "big.csv" not in asked[0]

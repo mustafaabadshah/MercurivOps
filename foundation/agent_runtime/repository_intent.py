@@ -766,6 +766,16 @@ def written_plan_call(answer: str, question: str) -> dict[str, str] | None:
             "risk_level": "R2"}
 
 
+_PLAN_HEADER_RE = re.compile(r"^[#*\s]*(?:[\w-]+ ){0,3}plan\b", re.IGNORECASE | re.MULTILINE)
+_PRICE_RE = re.compile(r"[$€£₹]\s?\d|\b(?:USD|EUR|Rs\.?|PKR)\s?\d|\d\s?(?:USD|EUR|PKR|dollars?|rupees)\b", re.IGNORECASE)
+_ASKS_RISK_RE = re.compile(r"\b(?:safe|safety|secur\w+|risks?|danger\w*|review|audit|problems?|public|production)\b", re.IGNORECASE)
+_ASKS_DATA_RE = re.compile(r"\b(?:keys?|passwords?|tokens?|chats?|data|link)\b", re.IGNORECASE)  # "is my key safe?"
+_ASKS_DEPLOY_RE = re.compile(r"\b(?:deploy\w*|go live|host|publish|release)\b", re.IGNORECASE)
+_ASKS_EXPLAIN_RE = re.compile(
+    r"\b(?:what|which|why|how|explain|describe|tell me)\b.*\b(?:used?|did|done|works?|happen\w*|mean\w*|is|are|was)\b",
+    re.IGNORECASE | re.DOTALL)
+
+
 def annotate_planning_evidence_status(
     answer: str,
     *,
@@ -777,6 +787,7 @@ def annotate_planning_evidence_status(
     partial_index: bool = False,
     changes_saved: bool = False,
     plan_awaiting_changes: bool = False,
+    question: str = "",
 ) -> str:
     """Deterministically prepend an evidence-derived status badge (never trusts LLM self-claims)."""
     if not answer or intent not in {"deployment_analysis", "cicd_audit", "repository_investigation"}:
@@ -798,10 +809,14 @@ def annotate_planning_evidence_status(
     if partial_index:
         notes.append(f"> **Coverage:** partial. {len(documents or [])} file(s) were indexed; this is not a complete repository analysis.")
     if intent == "deployment_analysis":
-        if not has_drafted_plan:
+        if not has_drafted_plan and _PLAN_HEADER_RE.search(answer):
             notes.append("> **Plan:** not saved. Any plan below is chat text and cannot be approved or tracked.")
-        notes.append("> **Prices:** model estimates, not checked against a provider price page.")
-    risks = deployment_risks(documents)
+        if _PRICE_RE.search(answer):
+            notes.append("> **Prices:** model estimates, not checked against a provider price page.")
+    # Someone who asks how it was done, or what a word means, is not about to deploy.
+    risks = deployment_risks(documents) if not question or (
+        _ASKS_RISK_RE.search(question) and not _ASKS_DATA_RE.search(question)) or (
+        _ASKS_DEPLOY_RE.search(question) and not _ASKS_EXPLAIN_RE.search(question)) else []
     if risks:
         notes.append("> **Check before deploying:**\n" + "\n".join(f"> - {risk}" for risk in risks))
     header = "\n>\n".join([badge, *notes])

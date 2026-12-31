@@ -1,8 +1,11 @@
 """Auto-approve leaves records that say so, and the local test run reports what really happened."""
+import os
 import threading
 import time
 from pathlib import Path
 from subprocess import CompletedProcess
+
+import pytest
 
 from foundation.execution import project_tests
 from foundation.execution.local_app import AppRunError, LocalApp
@@ -100,6 +103,17 @@ def test_a_change_that_installs_something_is_not_run_before_it_is_read():
         app = App(code=0)
         found = project_tests.run_tests(app, {"test_a.py": b""}, "a" * 40, {path: b"x"})
         assert found["state"] == "NOT_RUN" and path in found["detail"] and not app.calls
+
+
+def test_a_dockerfile_that_installs_nothing_new_does_not_stop_the_tests():
+    old = b"FROM python:3.12-slim\nRUN pip install flask\nRUN useradd bot\nUSER bot\nEXPOSE 80\n"
+    kept = old.replace(b"USER", b"# saved\nRUN mkdir -p /data && \\\n    chown bot /data\nVOLUME /data\nUSER")
+    assert project_tests.same_installs(old, kept) and not project_tests.same_installs(None, old)
+    for line in (b"RUN pip install x", b"RUN mkdir /a && curl x", b"RUN mkdir $(id)", b"RUN chmod 1 a; id", b"COPY a b", b"ENV A=1"):
+        assert not project_tests.same_installs(old, old + line + b"\n")
+    app, files = App(code=0), {"Dockerfile": old, "app.py": b"1", "test_a.py": b""}
+    assert project_tests.run_tests(app, files, "a" * 40, {"Dockerfile": kept, "app.py": b"2"})["state"] == "TESTS_PASSED"
+    assert project_tests.run_tests(App(code=0), files, "a" * 40, {"Dockerfile": kept})["state"] == "NOT_RUN"
 
 
 def _proposal(world):  # noqa: F811
@@ -224,3 +238,16 @@ def test_tests_inside_a_chat_never_hold_it_longer_than_allowed(world, fake, monk
         time.sleep(0.05)
     assert found == {"state": "TESTS_PASSED", "detail": ""}
     assert ask(0) is None
+
+
+@pytest.mark.skipif(os.getenv("MERCURIVOPS_LIVE_DOCKER") != "1", reason="NOT RUN: needs MERCURIVOPS_LIVE_DOCKER=1")
+def test_real_docker_tests_find_packages_installed_for_the_apps_own_user():
+    """`pip install --user` in a closed home folder. Before the fix every such project said "Tests: not run"."""
+    app, commit = LocalApp("usertest"), "b" * 40
+    files = {"Dockerfile": b"FROM python:3.11-slim\nWORKDIR /app\nRUN useradd --create-home appuser && chmod 700 /home/appuser\n"
+                           b"USER appuser\nRUN pip install --no-cache-dir --user idna\nCOPY . .\n",
+             "test_a.py": b"import idna\n\n\ndef test_it():\n    assert '.local' in idna.__file__\n"}
+    try:
+        assert project_tests.run_tests(app, files, commit)["state"] == "TESTS_PASSED"
+    finally:
+        app._docker("rmi", "--force", f"{app.name}:{commit}", check=False)

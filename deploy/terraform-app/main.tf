@@ -45,6 +45,11 @@ variable "inside_port" {
   type        = number
 }
 
+variable "keeps_data" {
+  description = "The Dockerfile says VOLUME /data: what the app saves there outlives one version."
+  type        = bool
+}
+
 data "docker_image" "app" {
   name = "${var.app_name}:${var.app_commit}"
 }
@@ -67,6 +72,14 @@ resource "docker_container" "app" {
     ip       = "127.0.0.1"
     internal = var.inside_port
     external = var.app_port
+  }
+
+  dynamic "volumes" {
+    for_each = var.keeps_data ? [1] : []
+    content {
+      volume_name    = "${var.app_name}-data"
+      container_path = "/data"
+    }
   }
 
   labels {

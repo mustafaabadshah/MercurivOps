@@ -6,6 +6,7 @@ import hashlib
 import json
 import time
 from collections.abc import Callable
+from datetime import datetime
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -15,6 +16,8 @@ from foundation.store import GitHubOperationRecord, GitHubProposalRecord
 from foundation.v3.github_engineering import GitHubApprovalEnvelope, GitHubChangeProposal, GitHubOperationReceipt
 from foundation.v3.github_mutation_gateway import canonical_digest
 
+STARTED = time.time()
+LAST_WRITE_SECONDS = 120  # a write that GitHub already received before the restart may still show up this long
 RUN_PAGE_SIZE = 20  # the provider returns at most one page of runs
 PASSING = frozenset({"success", "skipped", "neutral"})
 
@@ -154,9 +157,12 @@ def install_github_verification_routes(
                          f"pr#{pull['number']} {pull['head_sha'][:12]}", conversation_id=proposal.conversation_id)
             db.commit()
             return {"status": row.status, "reason": ""}
-        # Until the approval runs out, the original request may still be writing.
-        if time.time() < min(approval.expires_at, proposal.expires_at):
-            return {"status": row.status, "reason": "No finished pull request is on GitHub yet."}
+        # Until the approval runs out, the original request may still be writing, unless it ended with this computer's
+        # only server: SQLite means one process, and this one started after the approval.
+        ended = (db.get_bind().dialect.name == "sqlite" and time.time() > STARTED + LAST_WRITE_SECONDS
+                 and datetime.fromisoformat(approval.approved_at).timestamp() < STARTED)
+        if time.time() < min(approval.expires_at, proposal.expires_at) and not ended:
+            return {"status": row.status, "reason": "No finished pull request is on GitHub yet. Look again in a few minutes."}
         if row.status == "EXECUTING":
             row.status = "RECONCILIATION_REQUIRED"
             record_audit(db, workspace_id, actor_id, "github.proposal.reconcile", proposal_id, "allowed",

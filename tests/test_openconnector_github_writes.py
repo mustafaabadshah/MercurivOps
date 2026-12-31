@@ -670,3 +670,25 @@ def test_workflow_changes_need_the_workflows_permission_before_anything_is_writt
         with pytest.raises(PermissionError, match="not allowed to change workflow files"):
             _branch(engine, proposal, approval)
         assert fake.writes == []
+
+
+def test_a_file_that_did_not_change_is_not_read_again(monkeypatch):
+    import base64
+
+    from foundation.integrations.broker import OpenConnectorBroker
+
+    asked = []
+
+    def read(_self, _connection, _user, endpoint, query=None):
+        asked.append(endpoint)
+        if "/git/trees/" in endpoint:
+            return {"tree": [{"type": "blob", "path": "app.py", "sha": "a1", "size": 5},
+                             {"type": "blob", "path": "tests/test_app.py", "sha": "t2", "size": 5}]}
+        return {"encoding": "base64", "content": base64.b64encode(b"new").decode()}
+
+    monkeypatch.setattr(OpenConnectorBroker, "_github_app_connection_id", lambda *_a: "c")
+    monkeypatch.setattr(OpenConnectorBroker, "_github_read", read)
+    known = [{"path": "app.py", "blob": "a1", "text": "kept"}, {"path": "tests/test_app.py", "blob": "t1", "text": "old"}]
+    found = OpenConnectorBroker().read_repository_documents(user_id="u", full_name="team/app", commit="c" * 40, known=known)
+    assert {item["path"]: item["text"] for item in found} == {"app.py": "kept", "tests/test_app.py": "new"}
+    assert [path for path in asked if "/contents/" in path] == ["/repos/team/app/contents/tests/test_app.py"]
