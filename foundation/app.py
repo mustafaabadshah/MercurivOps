@@ -107,6 +107,7 @@ from foundation.routes.app_runs import LOOKS, install_app_run_routes, watch_apps
 from foundation.routes.app_security import install_app_security_routes, last_check, security_note
 from foundation.routes.app_server import install_app_server_routes
 from foundation.routes.app_settings import install_app_settings_routes, settings_reader, settings_writer
+from foundation.routes.app_test_copy import test_copy_note
 from foundation.routes.change_updates import install_change_update_routes
 from foundation.routes.chatbot import install_chatbot_routes
 from foundation.routes.data_versions import install_data_version_routes
@@ -4302,7 +4303,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 app_now = app_state_now(workspace_id, body.project_id)  # asked once for each answer
                 recorded, known_pulls = recorded_facts_note(workspace_id, body.project_id, session.user_id, ctx.documents, app_now)
                 turn_preflight_note = "\n\n".join(filter(None, (
-                    turn_preflight_note, running_app_note(app_now, helpers), services_note(services_now(workspace_id, body.project_id)), space_note(), recorded,
+                    turn_preflight_note, running_app_note(app_now, helpers), services_note(services_now(workspace_id, body.project_id)), test_copy_note(test_copy_now(db, workspace_id, body.project_id)), space_note(), recorded,
                     project_sheet(ctx.documents) if ctx.plan_awaiting_changes else None)))
             elif not body.repository_id and not sdk_chat and not production_persistence:
                 with factory() as current:
@@ -11521,7 +11522,8 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         record_audit=record_audit, seal=seal, unseal=unseal, hosted=production_persistence)
     app.state.check_apps = install_app_run_routes(
         router, **app_run_wiring, unavailable=_app_place(lambda: ""), control=workspace_control,
-        terraform=lambda key, local: app.state.terraform_app(key, local))
+        terraform=lambda key, local: app.state.terraform_app(key, local),
+        progress=lambda db, workspace_id, project_id: change_progress(db, workspace_id, project_id))
     app.state.check_server_apps = install_app_run_routes(
         router, **app_run_wiring, unavailable=_app_place(server_problem), app_factory=server_app, place="server")
     app.state.watch_security = install_app_security_routes(
@@ -11782,6 +11784,13 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
             return app.state.check_apps.services(workspace_id, project_id)
         except Exception as error:  # a chat answer must not depend on Docker answering
             logger.warning("chat.app_services_unavailable error=%s", type(error).__name__)
+            return None
+
+    def test_copy_now(db, workspace_id: str, project_id: str) -> dict[str, Any] | None:
+        try:
+            return app.state.check_apps.test_copy(db, workspace_id, project_id)
+        except Exception as error:  # a chat answer must not depend on Docker answering
+            logger.warning("chat.test_copy_unavailable error=%s", type(error).__name__)
             return None
 
     def tools_now() -> dict[str, dict[str, Any]]:

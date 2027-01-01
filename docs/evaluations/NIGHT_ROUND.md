@@ -38,6 +38,22 @@ with the time of its last look. The API addresses are kept for other callers.
 - **Page bugs found by using it:** a new chat showed the box of an older request, "Rollback" did nothing, the phone layout squeezed the message
   box, and `{"problems": []}` from the second check flashed in the answer.
 
+## A test copy beside the live app (2027-01-01)
+
+Live on chatbot-practice, with pull request 10 (the time beside each new message), which the model wrote after three refused tries.
+
+| Check | Result |
+| --- | --- |
+| Start with **Try it first** | Under 2 minutes, with its own app, Postgres, Redis and worker |
+| Live app asked about once a second meanwhile | 144 answers, 0 failures |
+| Chats in the copy | 14 of 16: the other two are newer than the last backup |
+| A new question in the copy | Saved in the copy only; the live chats did not change |
+| **Remove** | Checked for left containers, volumes, networks and images: none |
+| Chat questions about it | 4 asked, 4 right |
+| Removal after the merge and after 4 hours | Tested with a fake Docker only, NOT RUN live |
+| A test copy of iris-practice, pull request 24, started from the chat | Ready in 34 seconds. Its new `/classes` page answers in the copy and is not in the live app. Removed, nothing left |
+
 ## Pending
 
 Security review of the log route and the daily check (owner only, no new port, the image is read and never started) is pending.
+The same for the test copy: it runs the code of a pull request that is not merged, with the saved keys and a copy of the live data, after the owner presses the button.

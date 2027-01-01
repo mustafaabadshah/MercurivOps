@@ -221,13 +221,16 @@ class AppServices:
             (folder / f"{old['name']}.dump").unlink(missing_ok=True)
         return target.stem
 
-    def restore(self, name: str) -> None:
-        """Put a backup back. It is read into a second database first, so a backup that does not work changes nothing."""
+    def restore(self, name: str, folder: Path | None = None) -> None:
+        """Put a backup back. It is read into a second database first, so a backup that does not work changes nothing.
+
+        ``folder`` is where the backup lies when it is another app's: a test copy starts with the live app's.
+        """
         db = self._name("db")
         # The app's own role reads it in: a table made by the app must not run anything as the administrator.
         try:
             self._sql("DROP DATABASE IF EXISTS restoring;\nCREATE DATABASE restoring OWNER app;")
-            self.docker("cp", str(self.folder() / f"{name}.dump"), f"{db}:{_BACKUP}", timeout=BACKUP_SECONDS)
+            self.docker("cp", str((folder or self.folder()) / f"{name}.dump"), f"{db}:{_BACKUP}", timeout=BACKUP_SECONDS)
             self.docker("exec", db, "pg_restore", "-U", "app", "-d", "restoring", "--single-transaction", "--exit-on-error",
                         _BACKUP, timeout=BACKUP_SECONDS)
             self._sql("DROP DATABASE IF EXISTS replaced WITH (FORCE);\n"

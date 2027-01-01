@@ -28,6 +28,7 @@ from foundation.observability.metrics import record_app
 from foundation.project_repository import select_project_repository
 from foundation.routes.app_services import install_app_services_routes
 from foundation.routes.app_settings import setting_names
+from foundation.routes.app_test_copy import install_test_copy_routes
 from foundation.routes.chatbot import ask_questions, saved_questions
 from foundation.routes.kubernetes_app import install_kubernetes_app_routes
 from foundation.routes.project_tests import install_project_test_routes
@@ -87,6 +88,7 @@ def install_app_run_routes(
     control: Callable[[Any, str], dict[str, str]] | None = None,
     settings: Callable[[str, str], dict[str, str]] = lambda _workspace, _project: {},
     save_settings: Callable[[str, str, dict[str, str | None]], None] = lambda _workspace, _project, _values: None,
+    progress: Callable[[Any, str, str], tuple[dict, dict, dict, dict]] = lambda _db, _workspace, _project: ({}, {}, {}, {}),
 ) -> Callable[[], None]:
     """The callables match ``install_github_verification_routes``. ``unavailable`` says why apps cannot
     run in this place, or nothing. ``place`` is empty for this computer; each place has its own address and state.
@@ -259,6 +261,8 @@ def install_app_run_routes(
                                  f"failed. {reason}"))
                 db.commit()
             tell(told)
+        if not place:
+            tidy_copies(present)
 
     def view(key: str, db=None, workspace_id: str = "") -> dict[str, Any]:
         job = _jobs.get(key, {})
@@ -325,11 +329,11 @@ def install_app_run_routes(
 
     def start(db, workspace_id: str, actor_id: str, key: str, label: str,
               action: Callable[[Any], dict[str, Any]], audit_action: str,
-              detail: str = "owner_approved") -> dict[str, str]:
+              detail: str = "owner_approved", receipt_json: str | None = None) -> dict[str, str]:
         if not _building.acquire(blocking=False):
             raise HTTPException(409, "Another app is being built or started. Try again when it finishes.")
         try:
-            record_audit(db, workspace_id, actor_id, audit_action, label, "allowed", detail)
+            record_audit(db, workspace_id, actor_id, audit_action, label, "allowed", detail, receipt_json=receipt_json)
             db.commit()
             _jobs[key] = {"state": "BUILDING", "detail": "", "kind": audit_action}
             mark_busy(label)
@@ -530,6 +534,11 @@ def install_app_run_routes(
             router, base=base, auth=auth, get_db=get_db, authorize_owner=authorize_owner,
             require_place=require_place, key_for=key_for, head_of=head_of, start=start, app_factory=app_factory,
             builder=_building, unavailable=unavailable)
+        tidy_copies = install_test_copy_routes(
+            router, base=base, auth=auth, get_db=get_db, authorize_owner=authorize_owner, record_audit=record_audit,
+            session_factory=session_factory, require_place=require_place, key_for=key_for, head_of=head_of, start=start,
+            app_factory=app_factory, builder=_building, jobs=lambda: _jobs, progress=progress)
+        check_apps.test_copy = tidy_copies.view
         install_kubernetes_app_routes(
             router, base=base, auth=auth, get_db=get_db, authorize_owner=authorize_owner,
             require_place=require_place, key_for=key_for, head_of=head_of, building=building, start=start,

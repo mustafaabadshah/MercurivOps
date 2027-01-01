@@ -25,6 +25,7 @@ import { useLatest } from "./use-latest";
 import { HomeLists } from "./home-lists";
 import type { ActivityPlan } from "../../lib/activity";
 import { SlackAlerts } from "./slack-alerts";
+import { TestCopy } from "./test-copy";
 import { DataVersions } from "./data-versions";
 import { HelmChart } from "./helm-chart";
 import { KubernetesApp } from "./kubernetes-app";
@@ -90,6 +91,7 @@ const appAnswer: Record<AppAsk["kind"], string> = {
   slack: "Here are your Slack alerts. I send one message when your app breaks and one when it recovers.",
   terraform: "Terraform can run this app on this computer. First I make a plan, and nothing changes until you approve it.",
   logs: "This is what your app printed, newest at the bottom. The lines stay on this computer unless you send them to me.",
+  copy: "I can run an open pull request beside your live app, so you see it before you merge. Your live app and its data stay as they are.",
   database: "This is your app's own database. Only this app can reach it.",
   data: "Your data stays on this computer. I train on it in a limited container, then you review the change as a pull request.",
   change: "Here are your steps. Each change waits for your approval, and only you merge.",
@@ -771,6 +773,7 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
           {appAsk.kind === "database" && <section className="card stack"><AppServices base={base} project={projectId} alone /></section>}
           {appAsk.kind === "logs" && <section className="card stack"><AppLogs base={base} project={projectId}
             ask={lines => { setQuestion(aboutLogs(lines)); document.getElementById("workspace-question")?.focus(); }} /></section>}
+          {appAsk.kind === "copy" && <section className="card stack"><TestCopy base={base} project={projectId} alone /></section>}
           {appAsk.kind === "helm" && <section className="card stack">
             <KubernetesApp base={base} project={projectId} />
             <strong>Prepare a Helm chart for another cluster</strong>
@@ -782,7 +785,7 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
             wants={goalOf(appAsk.text)} trained={appAsk.trained} change={latestChange} stage={changeStage} mergeSha={changeMade.sha}
             autoStart={freshGoal} onAutoStarted={() => setFreshGoal(false)}
             onTrained={proposal => noteTrained(proposal)} onProposed={() => setProposed(count => count + 1)} />}
-          {!["merge", "unclear", "slack", "data", "database", "logs", "goal", "helm", "change", "chatbot"].includes(appAsk.kind) && <section className="card stack turn-card">
+          {!["merge", "unclear", "slack", "data", "database", "logs", "copy", "goal", "helm", "change", "chatbot"].includes(appAsk.kind) && <section className="card stack turn-card">
             <AppRun key={`${projectId}:${appAsk.kind}`} base={base} project={projectId} branch="" ask={appAsk.kind === "run"} terraform={appAsk.kind === "terraform"} />
           </section>}
         </article>

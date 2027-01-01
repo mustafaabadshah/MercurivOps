@@ -159,7 +159,7 @@ class LocalApp:
                               "Use the normal Run button on this computer.")
 
     def address(self, port: int) -> str:
-        return f"http://{HOST}:{port}"
+        return f"http://{self.publish_on}:{port}"
 
     def new_port(self) -> int:
         return _free_port()

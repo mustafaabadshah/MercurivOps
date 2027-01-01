@@ -22,6 +22,7 @@ from foundation.v3.plan_changes import pages_in
 TOOLS = {
     "github.": "GitHub, through Open Connector (branch, pull request, merge)",
     "app.run.": "Docker on this computer (builds the image from the Dockerfile and runs it as a container)",
+    "app.test_copy.": "Docker on this computer (a test copy beside the live app, with a copy of its data)",
     "app.tests.": "pytest in a Docker container without network (the project's own tests)",
     "app.scan": "Gitleaks and Trivy (secrets and known security holes)",
     "app.security": "Trivy, once a day on the version that runs (known security holes)",
@@ -54,6 +55,8 @@ STEPS = {
     "app.run.go_back": "Going back to the version before",
     "app.run.stop": "App stopped",
     "app.run.result": "Result",
+    "app.test_copy.approve": "Test copy started",
+    "app.test_copy.remove": "Test copy removed",
     "app.tests.approve": "Tests started",
     "app.tests.change": "Tests started on the prepared changes",
     "app.chatbot.answered": "The chatbot answered a real question",
@@ -86,13 +89,15 @@ RESULTS = {
     "PLANNED": "The plan is ready",
     "NO_CHANGES": "Nothing to change",
     "REMOVED": "Removed",
+    "TEST_COPY": "The test copy is running",
+    "TEST_COPY_FAILED": "The test copy did not start",
     "TESTS_PASSED": "Tests passed",
     "TESTS_FAILED": "Tests failed",
     "NOT_RUN": "Tests not run",
     "UNCONFIRMED": "Not confirmed",
     "FAILED": "Failed",
 }
-BAD = {"FAILED", "TESTS_FAILED", "NOT_RUN", "UNCONFIRMED"}
+BAD = {"FAILED", "TEST_COPY_FAILED", "TESTS_FAILED", "NOT_RUN", "UNCONFIRMED"}
 AUTO = " (auto-approve)"
 
 
@@ -261,7 +266,8 @@ GUIDE = """[What the user can do in MercurivOps, and where. These work today; na
 - Databases: an app that runs with the Run button can have its own Postgres, its own Redis and a background worker, free, in Docker on this computer. The user asks here for the change ("save the chats in Postgres"), merges it and presses 'Create and run'. Nobody types a password or starts a container by hand. 'show my database' opens its box: 'Back up now', 'Restore', 'Delete'. Postgres is backed up once a day while MercurivOps runs and before each new version, and the newest 7 backups are kept; Redis has no backups. Not yet for an app that runs with Terraform, on Kubernetes or on an online server. MySQL and MongoDB: not yet.
 - Logs: 'show me the logs' opens what the app, its worker or its database printed, with a search and a button that puts lines in the message box. You cannot read the logs yourself.
 - Security: MercurivOps checks the running version for known holes once a day and tells the user on Slack. 'Status' shows the result with 'Check now', 'Run again' (takes the newest base image) and 'Ask for the fix'. Nobody has to set this up.
-- One copy of each app runs on this computer. A second copy, such as staging beside production, is not possible yet, so do not offer or plan it. What protects the running app: tests before the pull request, GitHub checks, the health check and test questions at the start with an automatic return to the version before, and 'Go back'.
+- Test copy: 'Try it first' beside 'Merge pull request' (or 'try it first' in chat) runs an open pull request that MercurivOps made, before it is merged, beside the live app and at another address. It gets its own Postgres with a copy of the live data (from the newest backup, at most about a day old), a copy of the files in /data, an empty Redis, its worker and the same saved keys, so its AI questions cost the same. Nothing done in it reaches the live data. One at a time; it is removed after the merge, with 'Remove', or after 4 hours. It never alerts. Not possible: a permanent staging app, a test copy on a server or Kubernetes, sharing one with teammates, or one for an app whose database address the user typed.
+- What protects the running app: tests before the pull request, GitHub checks, the health check and test questions at the start with an automatic return to the version before, and 'Go back'.
 - 'Automations' page: what MercurivOps does by itself, when it last did it, and the problems it found.
 - 'Connectors' page: start and stop Grafana with Prometheus (charts) and MLflow (model records), and connect GitHub and Slack.
 - 'Status' page: all projects with what runs, and for one project its numbers of the last 7 days (versions, down time), security, logs, tools and what happened. 'Settings': the AI model and its key, for MercurivOps itself and this chat.
@@ -501,6 +507,8 @@ def _event(row: AuditEvent, actor_id: str, repository: str) -> dict[str, Any]:
     elif row.action.startswith("app.services."):
         failed, note = detail.startswith("FAILED"), detail.removeprefix("FAILED: ")
         who = "MercurivOps" if row.actor_id == "app-watch" else who
+    elif row.action == "app.test_copy.remove":
+        note, who = detail, "MercurivOps" if row.actor_id == "app-watch" else who
     elif row.action == "app.security":
         failed, note = detail.startswith("FAILED"), detail.removeprefix("FAILED: ")
         who = "MercurivOps" if row.actor_id == "app-watch" else who

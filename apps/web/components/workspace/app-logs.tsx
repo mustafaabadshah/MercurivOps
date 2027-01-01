@@ -13,8 +13,8 @@ const ASKED = 20; // enough for one error with its cause, and small enough for a
 const time = (at: string) => { const day = new Date(at); return Number.isNaN(day.getTime()) ? "" : day.toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" }); };
 
 /** What the app and its parts printed. Secrets are already hidden, and nothing goes to the AI unless the owner presses the button. */
-export function AppLogs({ base, project, ask }: { base: string; project: string; ask?: (lines: string) => void }) {
-  const url = `${base}/projects/${encodeURIComponent(project)}/app-run/logs`;
+export function AppLogs({ base, project, copy = false, ask }: { base: string; project: string; copy?: boolean; ask?: (lines: string) => void }) {
+  const url = `${base}/projects/${encodeURIComponent(project)}/app-run/${copy ? "test-copy/" : ""}logs`;
   const [part, setPart] = useState("app");
   const [found, setFound] = useState<Found | null>(null);
   const [words, setWords] = useState("");

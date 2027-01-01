@@ -22,6 +22,7 @@ You ask in chat. MercurivOps reads the repository, proposes a plan and the exact
 | Let another UI on this computer look, ask, and ask for a change | **Works live** | Tried with the command line program. Its key can never approve, merge or run anything. Security review pending. [Guide](docs/api/UNIFIED_API.md) |
 | Look once a day for new security holes in the version that runs | **Works live** | Trivy on two practice apps. New serious holes with a fix go to Slack. It checks known holes only, and only while MercurivOps is open |
 | Read the logs of an app, its worker and its database; see down time and versions of the last 7 days | **Works live** | Stops are seen only while MercurivOps is open |
+| Try an open pull request beside the live app before the merge | **Works live** | Two practice apps, the chatbot with a copy of its data: one at a time, this computer only, gone after the merge or 4 hours. Security review pending |
 | Test a prepared change before the pull request | **Works live** | Python tests, in a container without network. In the last ten practice changes 4 were right the first time |
 | Track data with DVC, train, record the score | **Works live** | A small practice model, three changes of data |
 | Start, stop, back up and restore your installation | **Works live** | [Local use guide](docs/runbooks/LOCAL_USE.md) |

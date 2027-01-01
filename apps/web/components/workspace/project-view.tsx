@@ -9,6 +9,7 @@ import { AppServices } from "./app-services";
 import { AppSettings } from "./app-settings";
 import { DataDrift } from "./data-drift";
 import { ProjectsOverview } from "./projects-overview";
+import { TestCopy } from "./test-copy";
 import { ToolRow } from "./tool-row";
 
 type Tone = "success" | "warn" | "info";
@@ -83,6 +84,7 @@ function Status({ base, project, openConnections, ask }: { base: string; project
       </p>)}
       {places.length === 0 && <p className="muted">{rows.docker && rows.kubernetes
         ? "The app is not answering anywhere right now. Ask in chat to run it." : "Checking…"}</p>}
+      <TestCopy key={round} base={base} project={project} />
     </section>
 
     {numbers && <section aria-label="Last 7 days" data-testid="project-numbers">

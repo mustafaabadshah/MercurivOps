@@ -6,6 +6,7 @@ import { appPhase, fromChange, isBroken, useAppStatus } from "../../lib/app-stat
 import { failureMessage, load, post } from "../../lib/workspace-api";
 import { AppRun } from "./app-run";
 import { Modal } from "./modal";
+import { TestCopy } from "./test-copy";
 
 type ChangeProposal = {
   id: string; project_id: string; status: string; title: string; summary: string;
@@ -355,6 +356,7 @@ export function PlanChanges({ base, conversation, owner, busy, onRenew, panel, o
             disabled={busy || Boolean(working)} onClick={() => void updateBase(item)}>Update with latest {item.base_branch}</button>}
           {checks[item.id] && <span role="status">{checkText[checks[item.id].verdict] ?? checks[item.id].verdict}. {checks[item.id].reason}</span>}
         </div>
+        {owner && item.status === "EXECUTED" && !item.merged && item.commit && item.pull && <TestCopy base={base} project={item.project_id} proposal={item.id} />}
         {asking === item.id && !item.merged && <Modal label="Merge pull request" onClose={() => setAsking("")}>
           <h3>Merge pull request {item.pull?.number}?</h3>
           <p><strong>{item.repository}</strong>: commit <code>{item.commit?.slice(0, 7)}</code> into <code>{item.base_branch}</code></p>

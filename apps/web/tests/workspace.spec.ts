@@ -1759,6 +1759,47 @@ test("a stopped-by-itself app reads the same in every place and offers only what
   await expect(run).toContainText("The backup is restored and the app runs again.");
 });
 
+test("tries an open pull request beside the live app before it is merged", async ({ page }) => {
+  const headers = { "access-control-allow-origin": "http://127.0.0.1:3100", "access-control-allow-credentials": "true",
+    "access-control-allow-headers": "content-type,x-csrf-token", "access-control-allow-methods": "GET,POST" };
+  const commit = "b".repeat(40), sent: string[] = [];
+  const none = { state: "NONE", detail: "", url: "", proposal: "", title: "", pull: null, commit: "", ends_at: null, offer: null };
+  let copy: Record<string, unknown> = none;
+  await page.route("**/api/v1/workspaces/work/conversations/copy-chat**", route => {
+    const path = new URL(route.request().url()).pathname;
+    const json = path.endsWith("/change-proposals") ? { approval: null, proposals: [{ id: "ghp_4", project_id: "proj-tools", plan_id: "p", status: "EXECUTED",
+      merged: false, commit, title: "Show the time", summary: "", repository: "team/app", base_branch: "main", target_branch: "change", expires_at: 1796500000,
+      outside_plan: [], changes_workflows: false, files: [], pull: { number: 4, url: "https://example.com/pull/4", verified: true } }] }
+      : path.endsWith("/messages") ? { items: [{ role: "user", content: "Hello" }], next_cursor: null }
+      : path.endsWith("/copy-chat") ? { id: "copy-chat", title: "Hello", repository_id: null, project_id: "proj-tools", updated_at: 1796500000 } : [];
+    return route.fulfill({ status: 200, headers, json });
+  });
+  await page.route("**/projects/proj-tools/app-run/test-copy**", route => {
+    if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/logs")) return route.fulfill({ status: 200, headers, json: { parts: ["app"], lines: [{ at: "2027-01-01T10:00:00Z", text: "copy started" }] } });
+    if (route.request().method() === "POST") {
+      sent.push(`${path.split("/test-copy")[1]} ${route.request().postData()}`);
+      copy = path.endsWith("/remove") ? none : { ...none, state: "BUILDING", proposal: "ghp_4", title: "Show the time", pull: 4, commit, ends_at: 1796514400 };
+    }
+    return route.fulfill({ status: 200, headers, json: copy });
+  });
+  await page.goto("/?conversation=copy-chat");
+  const box = page.getByTestId("test-copy");
+  await box.getByRole("button", { name: "Try it first" }).click();
+  await expect(box).toContainText("Starting a test copy of pull request 4");
+  await expect(box.getByRole("button")).toHaveCount(0);
+  copy = { ...copy, state: "RUNNING", url: "http://127.0.0.3:50000/" };
+  await expect(box.getByRole("link", { name: "Open the test copy" })).toHaveAttribute("href", "http://127.0.0.3:50000/");
+  await box.getByRole("button", { name: "Logs" }).click();
+  await expect(page.getByTestId("app-logs")).toContainText("copy started");
+  await page.keyboard.press("Escape");
+  await box.getByRole("button", { name: "Remove" }).click();
+  await expect(box.getByRole("button", { name: "Try it first" })).toBeVisible();
+  expect(sent).toEqual([' {"proposal":"ghp_4"}', "/remove {}"]);
+  await expect(page.getByRole("button", { name: "Merge pull request" })).toBeVisible();
+});
+
 test("shows one sentence as steps: only the change goes to the model, and records tick them", async ({ page }) => {
   const headers = { "access-control-allow-origin": "http://127.0.0.1:3100", "access-control-allow-credentials": "true",
     "access-control-allow-headers": "content-type,x-csrf-token", "access-control-allow-methods": "GET,POST,PUT" };

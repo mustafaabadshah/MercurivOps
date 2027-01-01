@@ -21,6 +21,7 @@ for (const [said, card] of [["deploy this app", "run"], ["stop my app", "stop"],
   ["show my database", "database"], ["back up my database", "database"], ["make a backup now", "database"], ["restore a backup", "database"], ["delete my database", "database"],
   ["is my database running?", "database"],
   ["show me the last logs of my app", "logs"], ["logs", "logs"], ["check the worker logs", "logs"], ["can you show me the error logs?", "logs"],
-  ["add logs to app.py", null], ["show me the build logs", null], ["what is in the logs table", null], ["Get the pod logs", null], ["Save the chats in Postgres", null], ["remove Postgres from the app", null], ["add a worker that writes a daily summary", null]]) assert.equal(appRequest(said), card, said);
+  ["try it first", "copy"], ["can you try this change before I merge it?", "copy"], ["test the pull request before merging", "copy"], ["start a test copy", "copy"], ["remove the test copy", "copy"],
+  ["test it", null], ["try it again with less memory", null], ["add a test copy button to the page", null], ["add logs to app.py", null], ["show me the build logs", null], ["what is in the logs table", null], ["Get the pod logs", null], ["Save the chats in Postgres", null], ["remove Postgres from the app", null], ["add a worker that writes a daily summary", null]]) assert.equal(appRequest(said), card, said);
 assert.equal(isVague("fix it"), true);
 console.log(`app request: ${questions.length} questions ok`);
