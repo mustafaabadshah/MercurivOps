@@ -23,6 +23,8 @@ You ask in chat. MercurivOps reads the repository, proposes a plan and the exact
 | Look once a day for new security holes in the version that runs | **Works live** | Trivy on two practice apps. New serious holes with a fix go to Slack. It checks known holes only, and only while MercurivOps is open |
 | Read the logs of an app, its worker and its database; see down time and versions of the last 7 days | **Works live** | Stops are seen only while MercurivOps is open |
 | Try an open pull request beside the live app before the merge | **Works live** | Two practice apps, the chatbot with a copy of its data: one at a time, this computer only, gone after the merge or 4 hours. Security review pending |
+| Auto-approve: one request to a tested pull request, with the page closed | **Works live** | Two small changes on two practice apps, 2027-01-01: about 5 minutes each, a Slack message when ready, and one went on after a restart in the middle. It never merges. Only while this computer is on |
+| Start your apps again after Docker or the computer was off | **Works live** | Two practice apps and a database came back by themselves |
 | Test a prepared change before the pull request | **Works live** | Python tests, in a container without network. In the last ten practice changes 4 were right the first time |
 | Track data with DVC, train, record the score | **Works live** | A small practice model, three changes of data |
 | Start, stop, back up and restore your installation | **Works live** | [Local use guide](docs/runbooks/LOCAL_USE.md) |

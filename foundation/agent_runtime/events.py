@@ -1,4 +1,5 @@
 """Bounded live delivery of observable actions; disconnect is not cancellation."""
+import contextvars
 import queue
 import secrets
 import threading
@@ -98,6 +99,35 @@ class RunControl:
     def _public_text(self, text):
         if text:
             self.emit("response_delta", {"text": text if github.is_safe_model_answer(text) else "[Sensitive output withheld]"})
+
+
+def outlive_page(parts):
+    """Pass the parts on, and work through the rest when nobody listens any more, so the answer is saved."""
+    listening, out = threading.Event(), queue.SimpleQueue()
+    listening.set()
+
+    def work():
+        end = None
+        try:
+            for part in parts:
+                if listening.is_set():
+                    out.put((part, None))
+        except BaseException as error:
+            end = error
+        finally:
+            out.put((None, end))
+
+    threading.Thread(target=contextvars.copy_context().run, args=(work,), name="mercurivops-answer", daemon=True).start()
+    try:
+        while True:
+            part, end = out.get()
+            if end is not None:
+                raise end
+            if part is None:
+                return
+            yield part
+    finally:
+        listening.clear()
 
 
 def stream_call(call, control, encode, *, heartbeat_seconds: float = 10.0, max_wait_seconds: float = 120.0,

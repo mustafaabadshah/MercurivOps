@@ -78,6 +78,8 @@ class FakeDocker:
         elif args[:2] == ("container", "ls"):
             if self.off:
                 raise AppRunError("Docker is not running.")
+            if "exited=255" in args and self.exit_code != 255:
+                return done()
             return done(f"{self.name}\n" if self.container else "")
         elif args[0] == "logs":
             check = '172.17.0.1 - - [27/Dec/2026] "GET /health HTTP/1.1" 200 -\n'
@@ -87,6 +89,8 @@ class FakeDocker:
             labels = dict(args[i + 1].split("=", 1) for i, item in enumerate(args) if item == "--label")
             self.container, self.name, self.env = (args[-1], labels), args[3], dict(env or {})
             self.started, self.exit_code = self.started + 1, 0
+        elif args[0] == "start":
+            self.exit_code = 0
         elif args[0] == "rm":
             self.container = None
         return done()
@@ -289,6 +293,22 @@ def test_docker_being_off_or_a_build_is_not_an_app_failure(world, fake):  # noqa
     world.app.state.check_apps()
     app_runs._jobs.pop(key)
     assert _incident(world) is None
+
+
+def test_an_app_that_stopped_with_docker_is_started_again_once(world, fake):  # noqa: F811
+    _run(world, _commit(world, 1))
+    fake.exit_code, fake.off = 255, True
+    with pytest.raises(AppRunError):
+        world.app.state.check_apps()
+    fake.off = False
+    world.app.state.check_apps()
+    assert fake.exit_code == 0 and ("start", fake.name) in fake.calls and _incident(world) is None
+    with world.app.state.database() as db:
+        assert db.query(AuditEvent).filter(AuditEvent.action == "app.watch.woken").count() == 1
+
+    fake.exit_code = 255  # it ended by itself this time: that is a failure to show, not one to hide
+    world.app.state.check_apps()
+    assert fake.calls.count(("start", fake.name)) == 1 and _incident(world)
 
 
 def test_a_server_that_stops_answering_raises_an_alert(world, fake, monkeypatch, tmp_path):  # noqa: F811

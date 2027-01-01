@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import type { ActivityPlan } from "../../lib/activity";
 import { appPhase, AppStatus, isBroken } from "../../lib/app-status";
 import { type Conversation, load, type Project } from "../../lib/workspace-api";
+import { AutoJobs } from "./auto-jobs";
 import { relativeTime } from "./chat-summary";
 
 type Broken = { project: Project; text: string };
@@ -19,6 +20,7 @@ export function HomeLists({ base, recent, projects, waiting, open, choose }: {
     load<{ drives?: { name: string; free_gb: number }[] }>(`${base}/low-space`)
       .then(found => setFull(found.drives ?? [])).catch(() => { /* says nothing about the drives */ });
   }, [base]);
+  const [off, setOff] = useState("");
   const ids = projects.slice(0, 12).map(project => project.id).join();
   useEffect(() => {
     let current = true;
@@ -27,6 +29,7 @@ export function HomeLists({ base, recent, projects, waiting, open, choose }: {
       try {
         const status = await load<AppStatus>(`${base}/projects/${encodeURIComponent(project.id)}/app-run`);
         const phase = appPhase(status);
+        if (current) setOff(phase === "unavailable" ? status.detail : "");
         return status.incident && isBroken(phase) ? { project,
           text: phase === "crashed" ? "the app stopped unexpectedly" : "the app is not responding" } : null;
       } catch { return null; /* a status that cannot be read says nothing */ }
@@ -37,9 +40,8 @@ export function HomeLists({ base, recent, projects, waiting, open, choose }: {
     return () => { current = false; window.clearInterval(timer); };
   }, [base, ids]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!recent.length && !waiting.length && !broken.length && !full.length) return null;
   return <div className="home-lists">
-    {(waiting.length > 0 || broken.length > 0 || full.length > 0) && <section aria-label="Needs your attention">
+    {(waiting.length > 0 || broken.length > 0 || full.length > 0 || off) && <section aria-label="Needs your attention">
       <h3>Needs your attention</h3>
       <ul>
         {waiting.slice(0, 4).map(plan => {
@@ -49,6 +51,7 @@ export function HomeLists({ base, recent, projects, waiting, open, choose }: {
             ? <button type="button" className="ghost" onClick={() => open(chat)}>{text}</button>
             : <a href={`/?conversation=${encodeURIComponent(plan.conversationId ?? "")}`}>{text}</a>}</li>;
         })}
+        {off && <li className="low-space"><strong><span aria-hidden="true">⚠ </span>Your apps do not run</strong> and nobody watches them. {off}</li>}
         {full.map(drive => <li key={drive.name} className="low-space"><strong><span aria-hidden="true">⚠ </span>Drive {drive.name}</strong> has only {drive.free_gb} GB free.
           Apps and updates may fail. Empty the Recycle Bin or remove programs you do not use.</li>)}
         {broken.map(({ project, text }) => <li key={project.id}>
@@ -58,6 +61,7 @@ export function HomeLists({ base, recent, projects, waiting, open, choose }: {
           }}><strong><span aria-hidden="true">⚠ </span>{project.name.split("/").at(-1)}</strong> {text}</button></li>)}
       </ul>
     </section>}
+    <AutoJobs base={base} />
     {recent.length > 0 && <section aria-label="Continue where you left off">
       <h3>Continue where you left off</h3>
       <ul>{recent.slice(0, 3).map(item => <li key={item.id}>

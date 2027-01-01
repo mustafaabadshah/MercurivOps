@@ -143,6 +143,7 @@ def install_app_run_routes(
     misses: dict[str, int] = {}
     seen: dict[str, tuple[str, str]] = {}  # apps that were on the server, by key
     lost = [0]
+    back = [True]  # apps that stopped with Docker are started once each time it comes back
 
     def name_of(db, project_id: str) -> str:
         project = db.get(Project, project_id)
@@ -156,6 +157,7 @@ def install_app_run_routes(
     def unreachable() -> None:
         """A server that stops answering is a failure of every app on it. Docker being off here is not."""
         lost[0] += 1
+        back[0] = True
         if not place or lost[0] < MISSES:
             return
         told: list[tuple[str, str]] = []
@@ -219,11 +221,20 @@ def install_app_run_routes(
             unreachable()
             raise
         lost[0] = 0
+        woken: list[str] = []
+        if back[0] and not place:  # Docker answers for the first time, or again
+            back[0], woken = False, app_factory("").wake()
         with session_factory() as db:
             projects = db.execute(select(Project.workspace_id, Project.id)).all()
         for workspace_id, project_id in projects:
             key = key_for(workspace_id, project_id)
             app = app_factory(key)
+            if app.name in woken:
+                with session_factory() as db:
+                    record_audit(db, workspace_id, WATCHER, "app.watch.woken", project_id, "allowed", "it had stopped together with Docker")
+                    text = f"🟢 {name_of(db, project_id)}: Docker was off. The app is started again."
+                    db.commit()
+                tell([(workspace_id, text)])
             found = app.current() if app.name in present else None
             if found:
                 seen[key] = (workspace_id, project_id)

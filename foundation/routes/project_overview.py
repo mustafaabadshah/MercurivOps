@@ -79,7 +79,7 @@ STEPS = {
     "app.kubernetes.rollback": "Kubernetes go back approved",
     "app.kubernetes.remove": "Kubernetes removal approved",
     "app.watch.failed": "The app failed",
-    "app.watch.resolved": "The app recovered",
+    "app.watch.resolved": "The app recovered", "app.watch.woken": "The app was started again after Docker was off",
     "data.train": "Model trained",
     "data.drift": "New data compared with the training data",
     "data.restore": "Data version restored",
@@ -271,7 +271,7 @@ GUIDE = """[What the user can do in MercurivOps, and where. These work today; na
 - 'Automations' page: what MercurivOps does by itself, when it last did it, and the problems it found.
 - 'Connectors' page: start and stop Grafana with Prometheus (charts) and MLflow (model records), and connect GitHub and Slack.
 - 'Status' page: all projects with what runs, and for one project its numbers of the last 7 days (versions, down time), security, logs, tools and what happened. 'Settings': the AI model and its key, for MercurivOps itself and this chat.
-- 'Auto-approve' in a chat approves plans and changes for the user, runs the tests, opens the pull request and, after the user merges, runs the new version. It never merges, and leaves workflow files to the user. It runs code the user has not read, and works only while that chat is open.
+- 'Auto-approve' in a chat approves plans and changes for the user, runs the tests, opens the pull request and, after the user merges, runs the new version. It never merges, and leaves workflow files to the user. It runs code the user has not read. It works on the server, so the page can be closed, also after a restart of MercurivOps. Slack, when it is on, tells when a pull request is ready to merge or why it stopped. It ends when the user signs out or after a day. Home and Status list these jobs. 'Start with Windows' in Settings starts MercurivOps and Docker at the Windows sign-in; it is off until the owner turns it on.
 - What leaves this computer: the question, this chat and the project files needed for the answer go to the AI provider chosen in Settings. MercurivOps does not send it the rows of the training data or saved keys.
 - A stopped or crashed app does not start again by itself, also not after a restart of this computer. MercurivOps tells the user in chat and in Slack, and the user starts it. Only on Kubernetes does the cluster restart a crashed app.
 - AWS, Azure or Google Cloud: never used with a real account yet. When asked for it, say that first, then name what works here for free.

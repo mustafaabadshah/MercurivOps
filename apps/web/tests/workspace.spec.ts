@@ -1858,93 +1858,69 @@ test("shows one sentence as steps: only the change goes to the model, and record
   for (const index of [0, 1, 2, 3, 4]) await expect(steps.nth(index)).toContainText("Done");
 });
 
-test("Auto-approve opens, fixes a failed check, stops at Merge and runs only after you merge", async ({ page }) => {
-  test.setTimeout(150_000);
+test("Auto-approve is a job on the server: the page shows what it says and the answers it asked for", async ({ page }) => {
   const headers = { "access-control-allow-origin": "http://127.0.0.1:3100", "access-control-allow-credentials": "true",
     "access-control-allow-headers": "content-type,x-csrf-token", "access-control-allow-methods": "GET,POST" };
-  const commit = "d".repeat(40);
-  const merge = "c".repeat(40);
-  const posts: string[] = [];
-  const asked: string[] = [];
-  let tests = { state: "", detail: "", commit: "" };
-  let app = { state: "NOT_RUNNING", detail: "", commit: "", url: "", can_go_back: false };
-  const made = (id: string, status: string) => ({ id, project_id: "proj-tools", plan_id: "p", status, merged: false,
-    merge_sha: null as string | null, commit, title: "Version 2", summary: "", repository: "team/app", base_branch: "main",
-    target_branch: id, expires_at: 4102444800, outside_plan: [], changes_workflows: false, files: [],
-    tests: null as { state: string; detail: string } | null,
-    pull: status === "EXECUTED" ? { number: id === "ghp_1" ? 1 : 2, url: "https://example.com/pull/1", verified: true } : null });
-  let change = made("ghp_1", "PROPOSED");
-  const testedFirst: string[] = [];
+  const turned: object[] = [];
+  let job = { on: false, state: "OFF", said: "", run: "run-1" };
   let down = false;
-  await page.route("**/api/v1/workspaces/work/chat", route => {
-    if (route.request().method() !== "POST") return route.fallback();
-    asked.push(route.request().postDataJSON().question);
-    change = made("ghp_2", "PROPOSED");
-    return route.fulfill({ status: 200, headers, contentType: "text/event-stream",
-      body: 'event: delta\ndata: "Fixed."\n\nevent: done\ndata: {}\n\n' });
-  });
+  const said = [{ role: "user", content: "Make /version return 2" }, { role: "assistant", content: "Here is the plan." }];
+  await page.route("**/api/v1/workspaces/work/auto-jobs", route => route.fulfill({ status: 200, headers, json: job.on
+    ? [{ conversation_id: "auto-chat", project: "team/app", title: "Version 2", state: job.state, said: job.said }] : [] }));
   await page.route("**/api/v1/workspaces/work/conversations/auto-chat**", route => {
     const path = new URL(route.request().url()).pathname;
     if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers });
-    if (down && path.endsWith("/change-proposals")) return route.abort();
-    const json = path.endsWith("/goal") ? { goal: null }
-      : path.endsWith("/change-proposals") ? { approval: null, proposals: [change] }
-      : path.endsWith("/messages") ? { items: [{ role: "user", content: "Make /version return 2" }], next_cursor: null }
-      : path.endsWith("/auto-chat") ? { id: "auto-chat", title: "Version 2", repository_id: null, project_id: "proj-tools", updated_at: 1796500000 }
-      : path.endsWith("/auto-approve") ? { on: true } : [];
-    return route.fulfill({ status: 200, headers, json });
-  });
-  await page.route("**/projects/proj-tools/**", route => {
-    if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers });
-    const url = new URL(route.request().url());
-    const path = url.pathname.split("/proj-tools/")[1];
-    const json = (body: object) => route.fulfill({ status: 200, headers, json: body });
-    if (route.request().method() === "POST") {
-      const step = path.split("/").pop()!;
-      if (step === "change") change = { ...change, tests: { state: "TESTS_PASSED", detail: "1 passed" } };
-      else if (step !== "merge-state") posts.push(`${step}${url.search}`);
-      if (step === "approve" && change.tests) testedFirst.push(change.id);
-      if (step === "execute") change = made(change.id, "EXECUTED");
-      if (step === "tests") tests = { state: "TESTS_FAILED", detail: "assert 2 == 1", commit };
-      if (step === "run") app = { ...app, state: "HEALTHY", commit: merge, url: "http://127.0.0.1:50000/" };
-      return json(step === "merge-state" ? { merged: change.merged } : { state: "BUILDING", status: "APPROVED" });
+    if (path.endsWith("/auto-approve")) {
+      if (down) return route.abort();
+      if (route.request().method() === "POST") {
+        turned.push(route.request().postDataJSON());
+        job = { ...job, on: route.request().postDataJSON().on, state: "WORKING", said: "" };
+      }
+      return route.fulfill({ status: 200, headers, json: job });
     }
-    if (path.endsWith("/verification")) return json(change.id === "ghp_1"
-      ? { verdict: "FAILED", reason: "\"test\" did not succeed." } : { verdict: "VERIFIED", reason: "All passed." });
-    if (path === "app-run/tests") return json(tests);
-    if (path === "app-run/preview") return json({ commit: merge, branch: "main", repository: "team/app", has_dockerfile: true, warnings: [] });
-    if (path === "app-run") return json(app);
-    if (path === "settings/needed") return json({ commit: merge, missing: [] });
-    if (path === "slack") return json({ state: "CONNECTED", on: true, waiting: 0, last: null });
-    return route.fallback();
+    const json = path.endsWith("/goal") ? { goal: null }
+      : path.endsWith("/change-proposals") ? { approval: null, proposals: [] }
+      : path.endsWith("/messages") ? { items: said, next_cursor: null }
+      : path.endsWith("/runs") ? [{ id: job.run, status: "COMPLETED" }]
+      : path.includes("/events") ? { run_id: job.run, status: "COMPLETED", events: [], next_sequence: 0, answer: "", drafted_plans: [] }
+      : path.endsWith("/auto-chat") ? { id: "auto-chat", title: "Version 2", repository_id: null, project_id: "proj-tools", updated_at: 1796500000 }
+      : [];
+    return route.fulfill({ status: 200, headers, json });
   });
 
   await page.goto("/?conversation=auto-chat");
   const auto = page.getByTestId("auto-approve");
   await auto.getByRole("button", { name: "Auto-approve" }).click();
-  await expect(page.getByRole("dialog", { name: "Turn on Auto-approve" })).toContainText("never merges");
+  const dialog = page.getByRole("dialog", { name: "Turn on Auto-approve" });
+  await expect(dialog).toContainText("never merges");
+  await expect(dialog).toContainText("You can close this page");
   await page.getByRole("button", { name: "Turn on", exact: true }).click();
-  await expect(auto).toContainText("Checks passed. Press “Merge pull request” for pull request 2", { timeout: 60_000 });
-  expect(asked).toHaveLength(1);
-  expect(asked[0]).toContain("assert 2 == 1");
-  expect(posts).toEqual(["approve?auto=1", "execute?auto=1", "tests?auto=1", "approve?auto=1", "execute?auto=1"]);
-  expect(testedFirst).toEqual(["ghp_1", "ghp_2"]); // the project's own tests ran before each pull request
+  await expect(auto).toContainText("On. You can close this page.");
+  expect(turned).toEqual([{ on: true, kubernetes: false }]);
 
-  // A reload keeps the switch on and leaves the unmerged pull request open, and a server restart is only waited out.
-  await page.reload();
-  await expect(auto.getByRole("button", { name: "Stop Auto-approve" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Merge pull request" })).toBeVisible();
+  // The server asked the chat for a fix: its answer shows up here without a reload.
+  said.push({ role: "user", content: "The tests fail here" }, { role: "assistant", content: "Fixed in a new plan." });
+  job = { ...job, said: "Asking for a fix (1 of 3).", run: "run-2" };
+  await expect(auto).toContainText("Asking for a fix (1 of 3).", { timeout: 10_000 });
+  await expect(page.getByText("Fixed in a new plan.")).toBeVisible();
+
+  // A server restart is only waited out, and a reload keeps what the server says.
   down = true;
-  await expect(auto).toContainText("Can't reach MercurivOps", { timeout: 15_000 });
-  await page.waitForTimeout(13_000);
+  await expect(auto).toContainText("Can't reach MercurivOps", { timeout: 10_000 });
   await expect(auto.getByRole("button", { name: "Stop Auto-approve" })).toBeVisible();
   down = false;
+  job = { ...job, state: "YOU", said: "Checks passed. Press “Merge pull request” for pull request 2 when you're ready." };
+  await page.reload();
+  await expect(auto).toContainText("for pull request 2");
 
-  change = { ...change, merged: true, merge_sha: merge };
-  await expect(auto).toContainText("Finished: the new version started and answered.", { timeout: 30_000 });
+  // Home lists it too.
+  await page.goto("/");
+  await expect(page.getByRole("region", { name: "Auto-approve" }).getByRole("link")).toContainText("Waiting for you app: Version 2");
+
+  job = { ...job, on: false, state: "DONE", said: "Finished: the new version started and answered." };
+  await page.goto("/?conversation=auto-chat");
+  await expect(auto).toContainText("Finished: the new version started and answered.");
   await expect(auto.getByRole("button", { name: "Auto-approve" })).toHaveAttribute("aria-pressed", "false");
-  expect(posts.at(-1)).toBe("run?auto=1");
-  expect(posts.join()).not.toContain("merge");
 });
 
 test("keeps the Helm chart card when the first question turns a new chat into a saved one", async ({ page }) => {

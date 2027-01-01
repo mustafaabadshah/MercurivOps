@@ -57,7 +57,7 @@ from foundation.agent_runtime.adaptive_harness import AgentWorkingMemory
 from foundation.agent_runtime.allowance import describe_allowance
 from foundation.agent_runtime.capability_catalog import build_workspace_catalog
 from foundation.agent_runtime.checkpointer import TenantCheckpointError
-from foundation.agent_runtime.events import RunCancelled, RunControl, stream_call
+from foundation.agent_runtime.events import RunCancelled, RunControl, outlive_page, stream_call
 from foundation.agent_runtime.persistence import PostgresExecutionStore, RecoveryRequired, ThreadBusy
 from foundation.agent_runtime.runtime import AgentTurnResult
 from foundation.agent_runtime.tool_adapter import ConnectorOffer, ToolRuntimeContext
@@ -108,6 +108,7 @@ from foundation.routes.app_security import install_app_security_routes, last_che
 from foundation.routes.app_server import install_app_server_routes
 from foundation.routes.app_settings import install_app_settings_routes, settings_reader, settings_writer
 from foundation.routes.app_test_copy import test_copy_note
+from foundation.routes.auto_jobs import install_auto_job_routes
 from foundation.routes.change_updates import install_change_update_routes
 from foundation.routes.chatbot import install_chatbot_routes
 from foundation.routes.data_versions import install_data_version_routes
@@ -141,6 +142,7 @@ from foundation.routes.project_overview import (
 )
 from foundation.routes.project_tests import change_result, remember_change
 from foundation.routes.slack_alerts import install_slack_routes
+from foundation.routes.start_with_windows import install_start_with_windows_routes
 from foundation.routes.web_link import install_web_link_routes, watch_links
 from foundation.store import (
     AgentRun,
@@ -1121,7 +1123,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         if _app.state.watch_apps and not production_persistence:
             for name, check, seconds in (("apps", _app.state.check_apps, 15.0), ("server", _app.state.check_server_apps, 15.0),
                                          ("answers", _app.state.collect_answers, 60.0), ("security", _app.state.watch_security, 600.0),
-                                         ("data", _app.state.watch_data, 600.0)):
+                                         ("data", _app.state.watch_data, 600.0), ("auto", _app.state.auto_jobs, 3.0)):
                 threading.Thread(target=watch_apps, args=(check, stop_watching, seconds, name), daemon=True).start()
             threading.Thread(target=watch_links, args=(_app.state.web_links, stop_watching), daemon=True).start()
         yield
@@ -4749,7 +4751,11 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
                 "verification_status": verification_status,
             })
 
-        return stream() if open_chat else StreamingResponse(stream(), media_type="text/event-stream")
+        if open_chat or getattr(session, "in_process", False):  # the API for other UIs, or a job of routes/auto_jobs.py
+            return stream()
+        # On this computer an answer is finished and saved also when its page is closed. In production another process can recover it.
+        parts = stream() if production_persistence or not conversation_id else outlive_page(stream())
+        return StreamingResponse(parts, media_type="text/event-stream")
 
     @router.post("/workspaces/{workspace_id}/agent/run")
     def run_deep_agent(workspace_id: str, body: AgentRunInput, session=Depends(auth), db=Depends(get_db)):
@@ -11557,7 +11563,7 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         hosted=production_persistence, tracking=lambda: app.state.model_tracking, now=now, drift=DataDrift(),
         session_factory=lambda: app.state.database(), warn=lambda *said: app.state.slack.warn(*said))
     install_goal_routes(router, auth=auth, get_db=get_db, authorize_owner=_authorize_app_owner,
-                        conversation_of=owned_conversation, now=now, record_audit=record_audit)
+                        conversation_of=owned_conversation, now=now)
     install_project_overview_routes(router, auth=auth, get_db=get_db, authorize_owner=_authorize_app_owner,
                                     repo_of=_resolve_project_repo, membership=membership, hosted=production_persistence)
     app.state.monitoring = Monitoring()
@@ -18504,6 +18510,13 @@ def create_app(database_url=None, *, aws_read_adapter: AwsReadAdapter | None = N
         project_in_workspace=project_in_workspace, app_now=app_state_now, services_now=services_now, changes_of=project_changes,
         chat=chat, chat_input=ChatInput, origin=ORIGIN,
         messages_of=lambda db, session, workspace_id, row: chat_rows(db, session, workspace_id, None, row.project_id, row.id))
+    install_start_with_windows_routes(router, auth=auth, get_db=get_db, membership=membership, record_audit=record_audit,
+                                      hosted=production_persistence)
+    app.state.auto_jobs = install_auto_job_routes(  # after every route, because it presses their buttons
+        router, auth=auth, get_db=get_db, session_factory=lambda: app.state.database(), authorize_owner=_authorize_app_owner,
+        conversation_of=owned_conversation, membership=membership, repo_of=_resolve_project_repo, approval_of=chat_approval,
+        methods=authentication_methods, chat=chat, chat_input=ChatInput, record_audit=record_audit, alerts=app.state.slack,
+        stopped=lambda db, workspace_id: workspace_control(db, workspace_id)["kill_switch_state"] != "normal")
     app.include_router(router)
     app.include_router(router, prefix="/api/v1")
     return app

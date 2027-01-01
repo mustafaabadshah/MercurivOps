@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { appPhase, type AppStatus, type Phase } from "../../lib/app-status";
 import { load, type Project } from "../../lib/workspace-api";
 import type { Security } from "./app-security";
+import { AutoJobs } from "./auto-jobs";
 
 const WORDS: Record<Phase, [string, string]> = {
   starting: ["Starting", "info"], running: ["Running", "success"], not_responding: ["Not answering", "danger"], crashed: ["Stopped by itself", "danger"],
@@ -28,7 +29,11 @@ export function ProjectsOverview({ base, projects, choose }: { base: string; pro
   }, [base, ids]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!projects.length) return <p className="muted">No projects yet. Add one on the Projects page.</p>;
-  return <ul className="overview-list" aria-label="All projects" data-testid="projects-overview">{projects.map(project => {
+  const off = Object.values(seen).find(item => item.app?.state === "UNAVAILABLE")?.app?.detail;
+  return <>
+    {off && <p className="banner" role="alert">Your apps do not run now and nobody watches them. {off}</p>}
+    <div className="home-lists"><AutoJobs base={base} /></div>
+    <ul className="overview-list" aria-label="All projects" data-testid="projects-overview">{projects.map(project => {
     const found = seen[project.id];
     const [word, tone] = !found ? ["Checking…", ""] : found.app ? WORDS[appPhase(found.app)] : ["Not known", "warn"];
     const last = found?.security?.last;
@@ -40,5 +45,5 @@ export function ProjectsOverview({ base, projects, choose }: { base: string; pro
         {found?.app?.url && last && !last.problem && `. ${last.serious ? `${last.serious} serious security holes have a fix` : "No serious security holes"}`}</small>
       {found?.app?.url && <a href={found.app.url} target="_blank" rel="noreferrer">Open the app</a>}
     </li>;
-  })}</ul>;
+  })}</ul></>;
 }

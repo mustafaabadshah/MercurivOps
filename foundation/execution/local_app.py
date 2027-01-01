@@ -89,6 +89,8 @@ class LocalApp:
                                   timeout=timeout, check=False, env={**os.environ, **env} if env else None)
         except subprocess.TimeoutExpired:
             raise AppRunError(f"Docker did not finish within {int(timeout)} seconds.") from None
+        if done.returncode and not self.host and re.search(r"error during connect|cannot connect to the docker daemon|docker api at", done.stderr or "", re.I):
+            raise AppRunError("Docker is off. Open Docker Desktop and wait until it says that the engine runs.")
         if check and done.returncode != 0:
             tail = _redact_container_logs((done.stderr or done.stdout)[-1500:])[0]
             raise AppRunError(f"Docker could not {args[0]}: {tail.strip()}")
@@ -201,6 +203,16 @@ class LocalApp:
         listed = self._docker("container", "ls", "--all", "--filter", "name=mercurivops-app-",
                               "--format", "{{.Names}}")
         return set(listed.stdout.split())
+
+    def wake(self) -> list[str]:
+        """Start again what stopped together with Docker: only that ends with 255. What a person stopped is gone or ends otherwise.
+        An open web link is never opened again."""
+        ended = self._docker("container", "ls", "--all", "--filter", "exited=255", "--filter", "name=mercurivops-",
+                             "--format", "{{.Names}}").stdout.split()
+        ours = [name for name in ended if re.fullmatch(r"mercurivops-((db|cache|app|worker)-[0-9a-f]{12}|mlflow|prometheus|grafana)", name)]
+        for name in sorted(ours, key=lambda name: not name.startswith(("mercurivops-db", "mercurivops-cache"))):  # an app needs its database
+            self._docker("start", name, check=False)
+        return ours
 
     def _wait_healthy(self, port: int) -> bool:
         deadline = time.monotonic() + self.health_seconds

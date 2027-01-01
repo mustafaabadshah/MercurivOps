@@ -548,10 +548,10 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
     if (appAsk.kind === "change") void put(goalUrl(chat.active), { text: appAsk.text, asked_at: appAsk.at }).catch(() => { /* kept in this tab */ });
   }, [chat.active, chat.messages, appAsk]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  function startPlan(planId: string, digest: string, by = "") {
+  function startPlan(planId: string, digest: string) {
     setApprovedPlans(ids => [...ids, planId]);
     return chat.send(
-      `Approved plan ${planId} (digest ${digest})${by}. Call retrieve_repository_evidence with each file's path to get its full text, then save the exact edits with propose_plan_changes so I can review them before a pull request is opened. Call it even when the plan mentions a pull request: it only saves them here, and I open the pull request with a button. If that tool is not available, show the complete file changes here in chat. Do not apply anything to a live system.`,
+      `Approved plan ${planId} (digest ${digest}). Call retrieve_repository_evidence with each file's path to get its full text, then save the exact edits with propose_plan_changes so I can review them before a pull request is opened. Call it even when the plan mentions a pull request: it only saves them here, and I open the pull request with a button. If that tool is not available, show the complete file changes here in chat. Do not apply anything to a live system.`,
       "execute", "coding");
   }
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -634,15 +634,8 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
   useEffect(() => { if (outdatedPlans) void refresh().catch(() => undefined); }, [outdatedPlans, refresh]);
   const planWaiting = chat.plans.some(plan => plan.status !== "APPROVED" && !outdated(plan)
     && !approvedPlans.includes(plan.plan_id ?? ""));
-  // The plan Auto-approve would press next: the same one the card asks you about.
   const nextPlan = chat.plans.find(plan => !plan.workflow_id && !outdated(plan) && !approvedPlans.includes(plan.plan_id ?? "")
     && !["APPROVED", "APPROVAL_EXPIRED", "CANCELLED", "OUT_OF_DATE"].includes(plan.status ?? ""));
-  async function approveNextPlan() {
-    if (!nextPlan?.plan_id || !nextPlan.digest || !chat.active) return;
-    const result = await post<{ digest: string }>(`${base}/conversations/${encodeURIComponent(chat.active)}/runs/`
-      + `${encodeURIComponent(chat.recoveredRunId)}/plans/${encodeURIComponent(nextPlan.plan_id)}/approve?auto=1`, { digest: nextPlan.digest });
-    await startPlan(nextPlan.plan_id, result.digest, " by Auto-approve");
-  }
 
   const needsAttention = ["VERIFIED_FAILURE", "INSUFFICIENT_EVIDENCE"].includes(chat.verification?.status ?? "");
   const statusIsImportant = chat.modelMode === "local_evidence" || chat.model.startsWith("Local evidence") || chat.reGroundingApplied;
@@ -1046,12 +1039,10 @@ export function ChatView({ base, chat, repositories, projects, openExecutions, o
     <form className="conversation-composer" onSubmit={submit}>
       {latest.away && <button type="button" className="jump-latest" onClick={latest.jump}>↓ Jump to latest</button>}
       <NextStep />
-      {owner && projectId && <AutoApprove base={base} project={projectId} conversation={chat.active ?? ""}
-        busy={chat.busy || Boolean(chat.activeRun)}
+      {owner && projectId && <AutoApprove base={base} conversation={chat.active ?? chat.savedId}
+        busy={chat.busy || Boolean(chat.activeRun)} shownRun={chat.recoveredRunId} follow={chat.follow}
         kubernetes={Boolean(appAsk && appAsk.conversation === (chat.active ?? "") && goalOf(appAsk.text).kubernetes
           && (appAsk.kind === "change" || appAsk.kind === "goal"))}
-        plan={nextPlan ? { id: nextPlan.plan_id ?? "", ready: Boolean(chat.active && chat.recoveredRunId && nextPlan.plan_id && nextPlan.digest) } : null}
-        approvePlan={approveNextPlan} ask={request => chat.send(request, "plan", "coding")}
         onChanged={() => setProposed(count => count + 1)} />}
       <label className="sr-only" htmlFor="workspace-question">Message</label>
       <textarea ref={composer} id="workspace-question" rows={1} maxLength={3000} required

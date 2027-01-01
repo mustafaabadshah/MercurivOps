@@ -6,6 +6,7 @@ import { ModelTracking } from "./model-tracking";
 import { Monitoring } from "./monitoring";
 import { ApiKeys } from "./api-keys";
 import { SlackAlerts } from "./slack-alerts";
+import { StartWithWindows } from "./start-with-windows";
 import { ToolRow } from "./tool-row";
 import { AppLogo, hasLogo } from "./app-logo";
 import { Modal } from "./modal";
@@ -961,6 +962,7 @@ export function SettingsView({ base, workspace, theme, setTheme, createWorkspace
         </form>
       </div>
       {error && <p role="alert">{error}</p>}
+      {owner && <StartWithWindows base={base} />}
     </section>
     <details className="card stack">
       <summary aria-label="Model settings">Model settings{model ? ` · ${model}` : ""}</summary>

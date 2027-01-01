@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, ChatMeta, ChatVerification, LocalDirectoryGrantRequired } from "../../lib/client";
 import { Conversation, Context, Evidence, failureMessage, generalContext, load, Message, post, Project, put } from "../../lib/workspace-api";
 import { webClient } from "../../lib/web-client";
@@ -73,6 +73,8 @@ export function useConversation(base: string, onProject: (project: Project) => v
   progressTarget.current = { active, recoveredRunId, busy };
   const runConversation = useRef("");
   const recoveredCheckKey = useRef("");
+  const [follows, setFollows] = useState(0);
+  const [savedId, setSavedId] = useState(""); // a new chat is saved before its first answer ends
   const [hydrated, setHydrated] = useState(false);
   const stream = useRef<AbortController | null>(null);
   const earlierRequest = useRef<AbortController | null>(null);
@@ -308,7 +310,7 @@ export function useConversation(base: string, onProject: (project: Project) => v
       earlierRequest.current?.abort();
       earlierRequest.current = null;
     };
-  }, [base, active, legacy, repositoryId, projectId, hydrated]);
+  }, [base, active, legacy, repositoryId, projectId, hydrated, follows]);
 
   useEffect(() => {
     if (!active || !ready || busy) return;
@@ -365,7 +367,7 @@ export function useConversation(base: string, onProject: (project: Project) => v
       if (!disposed) await follow(latest.id, true);
     }).catch(() => { /* Legacy/development histories may have no durable graph runs. */ });
     return () => { disposed = true; if (timer) clearTimeout(timer); };
-  }, [base, active, ready, busy]);
+  }, [base, active, ready, busy, follows]);
 
   // WP10-AUD-03: dedicated history-loading effect with cancellation so project-context
   // changes inside an active conversation cleanly reload authoritative workflow history.
@@ -417,6 +419,7 @@ export function useConversation(base: string, onProject: (project: Project) => v
     earlierRequest.current = null;
     recoveredCheckKey.current = "";
     runConversation.current = "";
+    setSavedId("");
     setDraft("");
     setActiveRun(""); setCancelRequested(false);
     setNavigationVersion(version => version + 1);
@@ -715,7 +718,7 @@ export function useConversation(base: string, onProject: (project: Project) => v
             nextContext = { repository_id: null, project_id: event.projectId };
             if (!context.project_id) onProject({ id: event.projectId, name: event.name });
             break;
-          case "conversation_saved": id = event.conversationId; savedPrompt = true; remember(id); break;
+          case "conversation_saved": id = event.conversationId; savedPrompt = true; remember(id); setSavedId(id); break;
           case "done":
             if (event.status) setSavedRunStatus(event.status);
             if (event.conversationId) id = event.conversationId;
@@ -912,7 +915,9 @@ export function useConversation(base: string, onProject: (project: Project) => v
     recent, renamed, active, askedBy: asker.chat === active ? asker.name : "", navigationVersion, title: activeTitle.current, context, messages, pendingQuestion, answer, evidence, activity, model, error, ready, busy, open, send, draft, setDraft,
     activeRun, cancelRequested, stop, verification, workflowResults, provenance, modelResolution, modelMode,
     runtimeEngine, delegations, reGroundingApplied, localDirectoryGrantRequired, structuredError, recoveredRunId, wasRecovered, plans,
-    savedRunStatus, progressRefresh, refreshSavedProgress,
+    savedRunStatus, progressRefresh, refreshSavedProgress, savedId,
+    /** Shows the newest answer of this chat, also one that the server asked for. */
+    follow: useCallback(() => { recoveredCheckKey.current = ""; setFollows(count => count + 1); }, []),
     awsConnection, chooseAwsConnection, azureConnection, chooseAzureConnection, gcpConnection, chooseGcpConnection,
     kubeConnection, chooseKubeConnection,
     excluded, setConnectionEnabled, reconcileInventory,

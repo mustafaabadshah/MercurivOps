@@ -70,8 +70,9 @@ The owner asked for it, and chose that it stops at Merge. It is off until turned
 
 - It approves plans, opens pull requests, asks for a fix after a failed check (at most 3 times), and after your merge runs the app and turns on alerts.
 - It leaves workflow changes and files outside the plan to you.
-- Each approval it gives is recorded with "(auto-approve)". The browser says so, so this labels honest use; it is not a control.
-- It works only while the chat is open, with the signed-in person's own session.
+- Each approval it gives is recorded with "(auto-approve)". The server marks its own; the browser can mark a click too, so this labels honest use and is not a control.
+- Since 2027-01-01 the server does the work (`foundation/routes/auto_jobs.py`, table `auto_jobs`), so the page can be closed and a restart is survived. It acts only with the sign-in of the person who turned it on, and stops when that ends, when they are no longer owner, or when the emergency stop is on.
+- On this computer an answer in any chat is now finished and saved also when its page is closed. Before, it was lost.
 - To read a failed check it runs the project's Python tests in a container with no network, because Open Connector cannot download GitHub job logs. That is code nobody has read yet, on this computer.
 
 ## Status page (added 2026-12-31; architecture and security review pending)

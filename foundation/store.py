@@ -355,6 +355,21 @@ class ChatGoalRecord(Base):
     updated_at: Mapped[int]
 
 
+class AutoJobRecord(Base):
+    """Auto-approve of one chat. It works for the person who turned it on, and only while that sign-in lasts."""
+    __tablename__ = "auto_jobs"
+    conversation_id: Mapped[str] = mapped_column(ForeignKey("conversations.id", ondelete="CASCADE"), primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"))
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id"))
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    session_id: Mapped[str]
+    state: Mapped[str]  # WORKING and YOU go on; DONE, STOPPED and OFF have ended
+    said: Mapped[str]
+    memory_json: Mapped[str]
+    started_at: Mapped[int]
+    updated_at: Mapped[int]
+
+
 class IncidentRecord(Base):
     __tablename__ = "incident_records"
     id: Mapped[str] = mapped_column(primary_key=True)

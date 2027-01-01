@@ -11,17 +11,13 @@ from pydantic import BaseModel, Field
 from foundation.store import ChatGoalRecord
 
 
-class AutoApprove(BaseModel):
-    on: bool
-
-
 class GoalRequest(BaseModel):
     text: str = Field(min_length=1, max_length=2000)
     asked_at: int | None = Field(default=None, ge=0)  # a new chat is saved only after its first reply
 
 
 def install_goal_routes(router: APIRouter, *, auth: Callable, get_db: Callable, authorize_owner: Callable,
-                        conversation_of: Callable, now: Callable[[], int], record_audit: Callable) -> None:
+                        conversation_of: Callable, now: Callable[[], int]) -> None:
     base = "/workspaces/{workspace_id}/conversations/{conversation_id}/goal"
 
     def mine(db, session, workspace_id: str, conversation_id: str):
@@ -34,16 +30,6 @@ def install_goal_routes(router: APIRouter, *, auth: Callable, get_db: Callable, 
     def view(row: ChatGoalRecord | None) -> dict[str, Any]:
         return {"goal": row and {"text": row.text, "trained": row.trained, "project_id": row.project_id,
                                  "asked_at": row.updated_at}}
-
-    @router.post("/workspaces/{workspace_id}/conversations/{conversation_id}/auto-approve")
-    def auto_approve(workspace_id: str, conversation_id: str, body: AutoApprove,
-                     session: Annotated[Any, Depends(auth)], db: Annotated[Any, Depends(get_db)]):
-        """Keeps who turned Auto-approve on or off, and when. The approvals it gives are marked one by one."""
-        conversation = mine(db, session, workspace_id, conversation_id)
-        record_audit(db, workspace_id, session.user_id, "chat.auto_approve", conversation.id, "allowed",
-                     "on" if body.on else "off", conversation_id=conversation.id)
-        db.commit()
-        return {"on": body.on}
 
     @router.get(base)
     def goal_read(workspace_id: str, conversation_id: str,

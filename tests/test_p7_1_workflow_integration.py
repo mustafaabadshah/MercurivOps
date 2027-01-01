@@ -299,7 +299,7 @@ def test_p7_1_migration_schema_and_validation(tmp_path):
             require_revision(connection)
             validate_schema(connection, Base.metadata)
             revisions = connection.execute(text("SELECT version_num FROM alembic_version")).scalars().all()
-            assert revisions == [SCHEMA_REVISION] == ["r30_001"]
+            assert revisions == [SCHEMA_REVISION] == ["r31_001"]
         snapshot = inspect(engine)
         tables = set(snapshot.get_table_names())
         assert {"engineering_workflow_runs", "engineering_workflow_audit_events", "engineering_execution_plans"} <= tables
